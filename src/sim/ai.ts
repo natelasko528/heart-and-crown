@@ -67,13 +67,14 @@ function build(s: State, k: Kingdom, d: typeof D[0]) {
   if (r.net.food < 0.25 || (k.res.food < 60 && r.net.food < 0.6)) want.push('farm');
   const homes = r.popCap + pendingHomes; const soldiers = companiesOf(s, k.id).length * 2;
   if (homes < 14 || r.need + 3 + soldiers > homes) want.push('cottage');
-  if (r.net.timber < 0.7 + 0.35 * era) want.push('lumber');
-  if (mins > 1.2 && r.net.stone < 0.4 + 0.3 * era + (aim === 'cathedral' && era >= 2 ? 0.9 : 0)) want.push('quarry');
+  // do not keep cutting what is already rotting in the yard
+  if (r.net.timber < 0.7 + 0.35 * era && k.res.timber < 700) want.push('lumber');
+  if (mins > 1.2 && r.net.stone < 0.4 + 0.3 * era + (aim === 'cathedral' && era >= 2 ? 0.9 : 0) && k.res.stone < (aim === 'cathedral' ? 1800 : 400)) want.push('quarry');
   const monTarget = (aim === 'learning' ? 3 : 2) + era;
   if (mins > 2 && n('monastery') < monTarget) want.push('monastery');
-  if (r.net.iron < (aim === 'conquest' ? 0.5 : 0.25) + (aim === 'cathedral' && era >= 2 ? 0.2 : 0)) want.push('mine');
+  if (r.net.iron < (aim === 'conquest' ? 0.5 : 0.25) + (aim === 'cathedral' && era >= 2 ? 0.2 : 0) && k.res.iron < 500) want.push('mine');
   if (n('market') < Math.min(aim === 'learning' ? 3 : 4, 1 + Math.floor(n('cottage') / 3)) || (r.net.gold < 0.3 && n('market') < 6)) want.push('market');
-  const barT = k.personality === 'warlord' || aim === 'conquest' ? 1 + era : (mins > 5 ? 1 + Math.floor(era / 2) : 0);
+  const barT = k.personality === 'warlord' || aim === 'conquest' ? 1 + era + (era >= 1 ? 1 : 0) : (mins > 5 ? 1 + Math.floor(era / 2) : 0);
   if (n('barracks') < barT) want.push('barracks');
   if (era >= 1 && !n('granary')) want.push('granary'); if (!n('infirmary')) want.push('infirmary');
   if (n('university') < (aim === 'learning' ? 4 : 2) && r.net.gold > 0.4) want.push('university');
@@ -95,6 +96,8 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   const underAttack = s.companies.some(c => s.war[k.id][c.owner] && Math.hypot(c.x - k.hx, c.y - k.hy) < 8);
   const atWar = s.war[k.id].some(v => v);
   let desired = Math.round(((k.personality === 'warlord' || k.ai.aim === 'conquest' ? 3 : k.personality === 'expansionist' ? 2 : 1) + k.era) * d.army);
+  const warlike = k.personality === 'warlord' || k.ai.aim === 'conquest';
+  if (warlike && unlockedU(k, 'siege') && k.rates.net.gold > 0.25) desired = cap; // a siege train takes time to gather: build it before the war
   if (mins < 3) desired = Math.min(desired, 1); if (underAttack || atWar) desired = cap;
   desired = Math.min(desired, cap);
   if (mine.length + k.training.length < desired && k.pop >= 8 && (k.res.food > 80 || underAttack)) {
@@ -105,7 +108,10 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
       if (d.counter && tgt.length) { const cnt: Record<string, number> = {}; for (const c of tgt) cnt[c.type] = (cnt[c.type] ?? 0) + 1; const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
         const ctr = ({ militia: 'archers', archers: 'knights', knights: 'militia', siege: 'knights' } as Record<string, UType>)[top]; if (opts.includes(ctr)) choice = ctr; }
       else if (s.difficulty > 0 && opts.includes('knights') && rnd(s) < 0.5) choice = 'knights';
-      if (atWar && k.ai.target >= 0 && opts.includes('siege') && !mine.some(c => c.type === 'siege') && mine.length >= 2) choice = 'siege';
+      const engines = mine.filter(c => c.type === 'siege').length + k.training.filter(q => q.type === 'siege').length;
+      const wantEngines = warlike ? Math.max(1, Math.round(cap / 3)) : atWar && k.ai.target >= 0 ? (mine.length >= 5 ? 2 : 1) : 0;
+      if (opts.includes('siege') && mine.length >= 2 && engines < wantEngines && !underAttack) choice = 'siege';
+      else if (choice === 'siege' && engines >= wantEngines) choice = opts.find(o => o !== 'siege') ?? choice;
       trainCompany(s, k, choice);
     }
   }
@@ -131,7 +137,9 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
     const power = strength(s, k.id), theirs = strength(s, target.id);
     const hasSiege = mine.some(m => m.type === 'siege');
     let kind: 'raid' | 'assault' = 'raid'; let tx = target.hx, ty = target.hy;
-    if (s.difficulty === 0 || (power > theirs * 1.15 + 4 && (hasSiege || attackers >= 4))) kind = 'assault';
+    // keeps are fortified: without trebuchets an assault only feeds the keep's archers
+    const enginesNow = mine.filter(m => m.type === 'siege').length;
+    if (hasSiege && (s.difficulty === 0 || (enginesNow >= 2 && attackers >= 4 && power > theirs + 4))) kind = 'assault';
     if (kind === 'raid' || c.type === 'siege') {
       const prio: BType[] = threat(s, target) > 0.3 ? ['cathedral', 'university', 'monastery'] : ['farm', 'market', 'lumber', 'mine', 'quarry', 'monastery', 'cottage'];
       let best = null as null | { x: number; y: number }, bs = 1e9;
@@ -154,7 +162,7 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
     if (o.human && !s.headless) offerEvent(s, 'peace_offer', { from: k.id }); else if (aiWantsPeace(s, o, k)) makePeace(s, k.id, o.id);
   }
   // gang up on anyone about to win
-  if (d.contain) for (const o of others) if (!s.war[k.id][o.id] && threat(s, o) >= 0.55 && mins > 6 && s.time > s.truce[k.id][o.id] - 120) { declareWar(s, k.id, o.id); k.ai.target = o.id; return; }
+  if (d.contain) for (const o of others) if (!s.war[k.id][o.id] && threat(s, o) >= 0.45 && mins > 6 && s.time > s.truce[k.id][o.id] - 120) { declareWar(s, k.id, o.id); k.ai.target = o.id; return; }
   if (s.war[k.id].some(v => v)) return;
   const army = companiesOf(s, k.id).length; const power = strength(s, k.id);
   const cand = others.filter(o => !protectedK(o) && !s.pact[k.id][o.id] && s.time > s.truce[k.id][o.id]).sort((a, b) => (strength(s, a.id) + Math.hypot(a.hx - k.hx, a.hy - k.hy) * 0.6) - (strength(s, b.id) + Math.hypot(b.hx - k.hx, b.hy - k.hy) * 0.6));
@@ -164,7 +172,9 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
     if (wl && mins > [9, 7, 5.5][s.difficulty] && army >= 3 && power >= theirs * 0.9 + 4) {
       if (o.human && !s.headless) { // a warlord names his price first
         if (s.event && s.event.id === 'tribute') return;
-        if (!k.ai.demand || s.time - k.ai.demand > 420) { if (offerEvent(s, 'tribute', { from: k.id, amount: 50 + k.era * 40 })) k.ai.demand = s.time; return; }
+        if (!k.ai.demand || s.time - k.ai.demand > 420) { // the price climbs with every payment and with the size of the purse being squeezed; the truce it buys shrinks
+          const paid = k.ai.paid ?? 0; const amount = Math.round(Math.max(60 + k.era * 40, 0.22 * o.res.gold) * (1 + 0.5 * paid) / 5) * 5;
+          if (offerEvent(s, 'tribute', { from: k.id, amount, paid, truce: Math.max(150, 300 - 50 * paid) })) k.ai.demand = s.time; return; }
         if (s.time - k.ai.demand < 50) return;
       }
       declareWar(s, k.id, o.id); k.ai.target = o.id; return; }

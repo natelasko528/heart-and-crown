@@ -5,7 +5,7 @@ export const RES: ResKey[] = ['food', 'timber', 'stone', 'iron', 'gold'];
 export type Cost = Partial<Record<ResKey, number>>;
 export const DT = 0.2; // fixed simulation step, seconds
 export const MATCH_LIMIT = 45 * 60;
-export const PACE = { short: { pace: 0.85, limit: 40 * 60, name: 'Short' }, standard: { pace: 1.25, limit: 60 * 60, name: 'Standard' }, long: { pace: 2.6, limit: 110 * 60, name: 'Long' } } as const;
+export const PACE = { short: { pace: 0.85, limit: 40 * 60, name: 'Short' }, standard: { pace: 1.5, limit: 60 * 60, name: 'Standard' }, long: { pace: 2.6, limit: 110 * 60, name: 'Long' } } as const;
 export const EDICTS: Record<string, { name: string; desc: string }> = {
   none: { name: 'No edict', desc: 'The realm runs as it will.' },
   harvest: { name: 'Harvest Edict', desc: 'Farms +25%. Learning −20%.' },
@@ -24,32 +24,35 @@ export interface BDef {
   era: number; tech?: string; on: 'land' | 'hill'; unique?: boolean; out?: ResKey | 'learning'; housing?: number;
 }
 export const B: Record<BType, BDef> = {
-  keep: { name: 'Keep', plural: 'Keep', desc: 'Your seat. If it falls, your reign ends.', cost: {}, time: 0, hp: 1000, workers: 0, era: 0, on: 'land', unique: true, housing: 8 },
-  cottage: { name: 'Cottage', plural: 'Cottages', desc: 'Homes for 6 people. Happier beside markets and monasteries, miserable beside mines, quarries and barracks.', cost: { timber: 30 }, time: 8, hp: 150, workers: 0, era: 0, on: 'land', housing: 6 },
-  farm: { name: 'Farm', plural: 'Farms', desc: 'Grows food. Best on rich soil, beside water and beside other farms.', cost: { timber: 25 }, time: 8, hp: 160, workers: 2, era: 0, on: 'land', out: 'food' },
-  lumber: { name: 'Lumber Camp', plural: 'Lumber camps', desc: 'Cuts timber. Yield grows with every forest tile around it.', cost: { timber: 20 }, time: 8, hp: 160, workers: 2, era: 0, on: 'land', out: 'timber' },
-  quarry: { name: 'Quarry', plural: 'Quarries', desc: 'Cuts stone. Must sit on a hill; better with more hills around.', cost: { timber: 40 }, time: 10, hp: 200, workers: 3, era: 0, on: 'hill', out: 'stone' },
-  mine: { name: 'Iron Mine', plural: 'Mines', desc: 'Digs iron from a hill. Nearby cottages hate the noise.', cost: { timber: 50, stone: 30 }, time: 12, hp: 200, workers: 3, era: 1, tech: 'iron_working', on: 'hill', out: 'iron' },
-  market: { name: 'Market', plural: 'Markets', desc: 'Earns gold from every cottage around it. Walls beside it choke the trade roads.', cost: { timber: 60, stone: 40 }, time: 14, hp: 200, workers: 2, era: 1, tech: 'guilds', on: 'land', out: 'gold' },
-  monastery: { name: 'Monastery', plural: 'Monasteries', desc: 'Produces learning. Loves quiet woods and water; hates mines, quarries and barracks.', cost: { timber: 50, stone: 40 }, time: 14, hp: 220, workers: 2, era: 0, on: 'land', out: 'learning' },
-  barracks: { name: 'Barracks', plural: 'Barracks', desc: 'Lets you field 2 more companies and train better troops.', cost: { timber: 60, stone: 30 }, time: 12, hp: 260, workers: 1, era: 0, on: 'land' },
-  wall: { name: 'Wall', plural: 'Walls', desc: 'Blocks enemy companies until broken. Cheap, but strangles nearby markets.', cost: { stone: 20 }, time: 5, hp: 420, workers: 0, era: 0, tech: 'masonry', on: 'land' },
-  tower: { name: 'Watchtower', plural: 'Watchtowers', desc: 'Sees far and shoots attackers within 3 tiles.', cost: { stone: 45, timber: 30 }, time: 10, hp: 320, workers: 0, era: 0, tech: 'masonry', on: 'land' },
-  granary: { name: 'Granary', plural: 'Granaries', desc: 'Stores 250 more food and halves the bite of a hard winter.', cost: { timber: 50, stone: 20 }, time: 10, hp: 200, workers: 0, era: 1, on: 'land' },
-  infirmary: { name: 'Infirmary', plural: 'Infirmaries', desc: 'Herbalists who halve the toll of plague.', cost: { timber: 60, stone: 40, gold: 30 }, time: 12, hp: 200, workers: 1, era: 1, tech: 'herbalism', on: 'land' },
-  university: { name: 'University', plural: 'Universities', desc: 'Much learning, for a salary in gold. Better beside monasteries and other colleges.', cost: { timber: 100, stone: 120, gold: 80 }, time: 20, hp: 260, workers: 3, era: 2, tech: 'universities', on: 'land', out: 'learning' },
-  cathedral: { name: 'Great Cathedral', plural: 'Cathedral', desc: 'Five costly stages. Finish it and the realm is yours. Every rival will see it rising.', cost: { stone: 260, timber: 120, gold: 200, iron: 40 }, time: 55, hp: 900, workers: 0, era: 2, tech: 'cathedral_architecture', on: 'land', unique: true },
+  keep: { name: 'Keep', plural: 'Keep', desc: 'Your seat. If it falls, your reign ends.', cost: {}, time: 0, hp: 3200, workers: 0, era: 0, on: 'land', unique: true, housing: 8 },
+  cottage: { name: 'Cottage', plural: 'Cottages', desc: 'Homes for 6 people. Happier beside markets and monasteries, miserable beside mines, quarries and barracks.', cost: { timber: 30 }, time: 8, hp: 240, workers: 0, era: 0, on: 'land', housing: 6 },
+  farm: { name: 'Farm', plural: 'Farms', desc: 'Grows food. Best on rich soil, beside water and beside other farms.', cost: { timber: 25 }, time: 8, hp: 260, workers: 2, era: 0, on: 'land', out: 'food' },
+  lumber: { name: 'Lumber Camp', plural: 'Lumber camps', desc: 'Cuts timber. Yield grows with every forest tile around it.', cost: { timber: 20 }, time: 8, hp: 260, workers: 2, era: 0, on: 'land', out: 'timber' },
+  quarry: { name: 'Quarry', plural: 'Quarries', desc: 'Cuts stone. Must sit on a hill; better with more hills around.', cost: { timber: 40 }, time: 10, hp: 320, workers: 3, era: 0, on: 'hill', out: 'stone' },
+  mine: { name: 'Iron Mine', plural: 'Mines', desc: 'Digs iron from a hill. Nearby cottages hate the noise.', cost: { timber: 50, stone: 30 }, time: 12, hp: 320, workers: 3, era: 1, tech: 'iron_working', on: 'hill', out: 'iron' },
+  market: { name: 'Market', plural: 'Markets', desc: 'Earns gold from every cottage around it. Walls beside it choke the trade roads. A fourth market and beyond earn half.', cost: { timber: 60, stone: 40 }, time: 14, hp: 320, workers: 2, era: 1, tech: 'guilds', on: 'land', out: 'gold' },
+  monastery: { name: 'Monastery', plural: 'Monasteries', desc: 'Produces learning. Loves quiet woods and water; hates mines, quarries and barracks.', cost: { timber: 50, stone: 40 }, time: 14, hp: 350, workers: 2, era: 0, on: 'land', out: 'learning' },
+  barracks: { name: 'Barracks', plural: 'Barracks', desc: 'Lets you field 2 more companies and train better troops.', cost: { timber: 60, stone: 30 }, time: 12, hp: 420, workers: 1, era: 0, on: 'land' },
+  wall: { name: 'Wall', plural: 'Walls', desc: 'Blocks enemy companies until broken. Cheap, but strangles nearby markets.', cost: { stone: 20 }, time: 5, hp: 520, workers: 0, era: 0, tech: 'masonry', on: 'land' },
+  tower: { name: 'Watchtower', plural: 'Watchtowers', desc: 'Sees far and shoots attackers within 3 tiles.', cost: { stone: 45, timber: 30 }, time: 10, hp: 480, workers: 0, era: 0, tech: 'masonry', on: 'land' },
+  granary: { name: 'Granary', plural: 'Granaries', desc: 'Stores 250 more food and halves the bite of a hard winter.', cost: { timber: 50, stone: 20 }, time: 10, hp: 320, workers: 0, era: 1, on: 'land' },
+  infirmary: { name: 'Infirmary', plural: 'Infirmaries', desc: 'Herbalists who halve the toll of plague.', cost: { timber: 60, stone: 40, gold: 30 }, time: 12, hp: 320, workers: 1, era: 1, tech: 'herbalism', on: 'land' },
+  university: { name: 'University', plural: 'Universities', desc: 'Much learning, for a salary in gold. Better beside monasteries and other colleges.', cost: { timber: 100, stone: 150, gold: 140 }, time: 20, hp: 420, workers: 3, era: 2, tech: 'universities', on: 'land', out: 'learning' },
+  cathedral: { name: 'Great Cathedral', plural: 'Cathedral', desc: 'Five costly stages. Finish it and the realm is yours. Every rival will see it rising. Must stand four tiles from your keep, so guard it.', cost: { stone: 420, timber: 140, gold: 340, iron: 50 }, time: 70, hp: 1300, workers: 0, era: 2, tech: 'cathedral_architecture', on: 'land', unique: true },
 };
 export const BUILD_ORDER: BType[] = ['cottage', 'farm', 'lumber', 'quarry', 'monastery', 'barracks', 'wall', 'tower', 'mine', 'market', 'granary', 'infirmary', 'university', 'cathedral'];
 export const CATHEDRAL_STAGES = 5;
+// Keeps, walls and towers are fortified: troops other than trebuchets do only this share of their building damage to them.
+export const FORT_MUL = 0.28;
+export const isFort = (t: BType) => t === 'keep' || t === 'wall' || t === 'tower';
 
 export type UType = 'militia' | 'archers' | 'knights' | 'siege';
 export interface UDef { name: string; desc: string; cost: Cost; time: number; hp: number; atk: number; bld: number; speed: number; range: number; food: number; gold: number; tech?: string; barracks: boolean; }
 export const U: Record<UType, UDef> = {
-  militia: { name: 'Spearmen', desc: 'Cheap levy. Spears stop knights; arrows stop them.', cost: { food: 40, timber: 20 }, time: 10, hp: 110, atk: 7, bld: 6, speed: 1.1, range: 1.1, food: 0.10, gold: 0.02, barracks: false },
-  archers: { name: 'Archers', desc: 'Shoot from range. Cut down spearmen; ridden down by knights.', cost: { food: 30, timber: 40, gold: 15 }, time: 12, hp: 75, atk: 9, bld: 5, speed: 1.1, range: 2.4, food: 0.10, gold: 0.03, tech: 'fletching', barracks: true },
-  knights: { name: 'Knights', desc: 'Fast and heavy. Scatter archers; die on spears.', cost: { food: 60, iron: 50, gold: 50 }, time: 16, hp: 170, atk: 12, bld: 9, speed: 1.8, range: 1.1, food: 0.16, gold: 0.06, tech: 'knighthood', barracks: true },
-  siege: { name: 'Trebuchet', desc: 'Smashes walls and keeps from afar. Helpless against any troops.', cost: { timber: 120, iron: 60, gold: 60 }, time: 20, hp: 90, atk: 2, bld: 38, speed: 0.6, range: 3.2, food: 0.08, gold: 0.08, tech: 'siege_engineering', barracks: true },
+  militia: { name: 'Spearmen', desc: 'Cheap levy. Spears stop knights; arrows stop them.', cost: { food: 40, timber: 20 }, time: 10, hp: 110, atk: 7, bld: 6, speed: 1.1, range: 1.1, food: 0.10, gold: 0.03, barracks: false },
+  archers: { name: 'Archers', desc: 'Shoot from range. Cut down spearmen; ridden down by knights.', cost: { food: 30, timber: 40, gold: 25 }, time: 12, hp: 75, atk: 9, bld: 5, speed: 1.1, range: 2.4, food: 0.10, gold: 0.045, tech: 'fletching', barracks: true },
+  knights: { name: 'Knights', desc: 'Fast and heavy. Scatter archers; die on spears.', cost: { food: 60, iron: 50, gold: 80 }, time: 16, hp: 170, atk: 12, bld: 9, speed: 1.8, range: 1.1, food: 0.16, gold: 0.09, tech: 'knighthood', barracks: true },
+  siege: { name: 'Trebuchet', desc: 'Smashes walls and keeps from afar. Helpless against any troops.', cost: { timber: 110, iron: 50, gold: 80 }, time: 20, hp: 120, atk: 2, bld: 20, speed: 0.6, range: 3.2, food: 0.08, gold: 0.09, tech: 'siege_engineering', barracks: true },
 };
 export const UNIT_ORDER: UType[] = ['militia', 'archers', 'knights', 'siege'];
 // damage multiplier attacker -> defender
@@ -76,6 +79,7 @@ export const TECH: Record<string, TDef> = {
   herbalism: { name: 'Herbalism', era: 1, cost: 90, desc: 'Unlocks the infirmary.' },
   scriptoria: { name: 'Scriptoria', era: 1, cost: 110, desc: 'Monasteries yield 30% more learning.' },
   merchant_charter: { name: 'Merchant Charter', era: 1, cost: 120, desc: 'Markets earn 40% more. Forbids Royal Demesne.', excl: 'royal_demesne', req: ['guilds'] },
+  siege_engineering: { name: 'Siege Engineering', era: 1, cost: 110, desc: 'Unlocks trebuchets, the only real answer to walls, towers and keeps. They need iron.', req: ['iron_working'] },
   royal_demesne: { name: 'Royal Demesne', era: 1, cost: 120, desc: 'Taxes bring 30% more. Forbids Merchant Charter.', excl: 'merchant_charter' },
   castle_age: { name: 'Raise the Castles', era: 1, cost: 240, desc: 'Enter the High Middle Ages. Crowded towns grow restless, and siege engines appear.', advance: true },
 
@@ -83,16 +87,15 @@ export const TECH: Record<string, TDef> = {
   universities: { name: 'Universities', era: 2, cost: 360, desc: 'Unlocks the university.' },
   fortification: { name: 'Stone Fortification', era: 2, cost: 320, desc: 'Keep, walls and towers gain 60% strength.', req: ['masonry'] },
   cathedral_architecture: { name: 'Cathedral Architecture', era: 2, cost: 380, desc: 'Unlocks the Great Cathedral.', req: ['masonry'] },
-  siege_engineering: { name: 'Siege Engineering', era: 2, cost: 320, desc: 'Unlocks trebuchets, the answer to walls and keeps.' },
   scholasticism: { name: 'Scholasticism', era: 2, cost: 360, desc: 'All learning +25%. Forbids Crusading Zeal.', excl: 'crusading_zeal' },
   crusading_zeal: { name: 'Crusading Zeal', era: 2, cost: 340, desc: 'All troops hit 20% harder. Forbids Scholasticism.', excl: 'scholasticism' },
-  renaissance: { name: 'Open the Gates of Learning', era: 2, cost: 700, desc: 'Enter the Renaissance. Your siege engines hit half again as hard.', advance: true },
+  renaissance: { name: 'Open the Gates of Learning', era: 2, cost: 700, desc: 'Enter the Renaissance. Your siege engines hit a quarter harder, and the new learning needs gold for its patrons.', advance: true },
 
   
   printing_press: { name: 'Printing Press', era: 3, cost: 1500, desc: 'All learning +40%.' },
   banking: { name: 'Banking', era: 3, cost: 700, desc: 'All gold income +25%.' },
   gunnery: { name: 'Master Gunners', era: 3, cost: 700, desc: 'Keep and towers shoot 50% harder.' },
-  the_flowering: { name: 'The Flowering', era: 3, cost: 7000, desc: 'A golden age of learning. Complete it and the realm is yours.', req: ['printing_press'], final: true },
+  the_flowering: { name: 'The Flowering', era: 3, cost: 8800, desc: 'A golden age of learning. Complete it and the realm is yours.', req: ['printing_press'], final: true },
 };
 export const TECH_ORDER = Object.keys(TECH);
 export const ADVANCE_NEEDS = 3; // techs of the current era before you may advance

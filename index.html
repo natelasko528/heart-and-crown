@@ -106,7 +106,63 @@ label.f{display:block;font-weight:700;margin:10px 0 4px;font-size:14px}
 @keyframes pulse{50%{opacity:.55}}@keyframes glow{0%,100%{box-shadow:0 0 0 0 #ffd24a,0 0 0 0 #ffd24a88}50%{box-shadow:0 0 0 3px #ffd24a,0 0 14px 6px #ffd24a88}}
 @keyframes slide{from{transform:translateY(-10px);opacity:0}}@keyframes rise{from{transform:translateY(16px);opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+/* ---- small-phone HUD pass: the map stays visible and primary buttons stay on screen ---- */
+#top{padding:calc(var(--sat) + 3px) 4px 0;gap:0}
+.chip{height:44px}.chip i{font-size:11.5px;top:0;right:2px}
+#strip{gap:6px;padding:0 2px}
+#strip button{height:44px;display:flex;align-items:center;color:inherit}
+#strip .clock{margin-left:0;flex:none;font:600 13px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#strip .clock span{height:28px;min-width:54px;padding:0 9px;border-radius:14px;background:#0006;display:flex;align-items:center;justify-content:center}
+#strip .clock.paused span{background:var(--gold);color:#2b1d10;font-weight:700}
+#strip .study{height:44px;border-radius:0;background:none;overflow:visible;padding:0;position:static}
+#strip .study div{flex:1;min-width:0;height:28px;border-radius:14px;background:#0006;position:relative;overflow:hidden;font-size:12.5px;display:flex;align-items:center;padding:0 9px;white-space:nowrap}
+.amb{padding:0 4px 4px}.amb i{font-size:12px}
+#toasts{top:calc(var(--topH,92px) + var(--tutH,0px) + 6px)}
+.toast{pointer-events:none}.toast[data-a]{pointer-events:auto;min-height:44px;display:flex;align-items:center}
+button.toast{color:var(--ink);gap:8px;text-align:left;border-left:5px solid var(--gold)}button.toast img{width:40px;height:32px;object-fit:cover;border-radius:6px;flex:none}button.toast.bad{border-color:var(--red)}
+#tut{top:calc(var(--topH,92px) + 6px)}
+#tut.mini{padding:5px 8px;gap:7px;align-items:center;border-width:1.5px}#tut.mini img{width:34px;height:34px;border-radius:8px}#tut.mini .t{font-size:13px;line-height:1.25}#tut.mini .who,#tut.mini .skip{display:none}#tut.mini .btn{min-height:44px;margin-top:4px}
+#app.busy #float,#app.cardup #float{display:none}
+#sheet{max-height:40vh;overflow-anchor:none}
+#sheet h2{position:sticky;top:-10px;z-index:3;background:inherit;margin:-10px -10px 4px;padding:4px 10px 2px}
+#sheet h2 .x{height:44px;margin-top:0;margin-bottom:0}
+#app.mapmode #sheet{max-height:50vh;padding:8px 10px}
+.pbar .row{gap:8px}
+.btn.sm{min-height:44px;padding:4px 14px;font-size:14px;flex:none}
+.pmain{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;min-height:48px}.pmain>img{width:44px;height:44px;object-fit:contain;flex:none}.pmain .t{flex:1;min-width:0;font-size:13px;line-height:1.2}.pmain .t b{font-size:15px;margin-right:6px}.pmain .cost{display:inline-flex;vertical-align:middle}.pmain .note{display:block;margin-top:2px}
+.pmain .i{flex:none;width:28px;height:28px;border-radius:14px;border:1.5px solid #7b5a27;display:grid;place-items:center;font:italic 700 15px Georgia,serif;background:#fff7e0}
+.pinfo{max-height:20vh;overflow-y:auto;touch-action:pan-y;margin:4px 0 0;padding:6px 8px;border-radius:10px;background:#fff7e0cc;border:1px solid #a58c58}#sheet .pinfo p{margin:0 0 4px}
+.act{position:sticky;bottom:-8px;z-index:2;background:inherit;padding:4px 10px 8px;margin:6px -10px -8px}
+#confirm{min-height:52px;font-size:16px;flex-direction:column;gap:0}
+.cards,.pinfo,.timeline{overscroll-behavior:contain}
+.cpic{display:none}@media (min-height:780px){.cpic{display:block}}
+.seg button small{font-size:12px}.pill{font-size:12px}
+#seed{min-width:0;width:0}
+#screen .shade{flex:1 0 auto;padding-top:calc(var(--sat) + 16px) !important}
+#event .pic.tall{height:120px}
+@media (max-height:700px){.seg button{min-height:62px}.seg button img{width:28px;height:28px}#screen h1{font-size:34px}#screen .panel{padding:10px;margin-top:8px}label.f{margin:7px 0 3px}#screen .btn{min-height:48px}#screen .stack{margin-top:10px;gap:6px}#event .pic{height:60px}#event .pic.tall{height:72px}.card{min-height:118px}.card img.sp{width:54px;height:54px}#sheet{max-height:38vh}}
+#rotate{display:none;position:fixed;inset:0;z-index:60;background:#1a120b;color:#f6e7c3;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:24px;font-size:16px}#rotate b{font-size:22px}#rotate i{font-style:normal;font-size:44px;line-height:1}
+@media (orientation:landscape) and (max-height:500px){#rotate{display:flex}}
 </style>
+<!-- boot:start (engine: loading screen, preloads; keep this block together) -->
+<link rel="preload" as="image" href="assets/img/screen_title.webp" fetchpriority="high">
+<link rel="preload" as="image" href="assets/atlas.webp" fetchpriority="low">
+<style>
+html{-webkit-touch-callout:none}
+#boot{position:absolute;top:0;right:0;bottom:0;left:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 24px calc(env(safe-area-inset-bottom,0px) + 18vh);background:#1a120b;color:#fff3d3;text-align:center;transition:opacity .35s}
+#boot::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;z-index:-1;background:linear-gradient(rgba(18,11,6,0) 30%,rgba(18,11,6,.9) 62%,#120b06 100%),url(assets/img/screen_title.webp) center/cover no-repeat}
+#boot h1{font-size:42px;margin:0;line-height:1;letter-spacing:.5px;text-shadow:0 3px 12px #000}
+#boot .bar{width:min(260px,72%);height:8px;border-radius:4px;background:rgba(255,243,211,.22);overflow:hidden;margin-top:22px}
+#boot .bar u{display:block;height:100%;width:6%;border-radius:4px;background:#d9a531;transition:width .25s}
+#boot p{font-size:13.5px;font-style:italic;opacity:.85;margin:10px 0 0}
+#boot.mini{top:auto;bottom:0;padding:0;background:none;pointer-events:none}
+#boot.mini::before,#boot.mini h1,#boot.mini p{display:none}
+#boot.mini .bar{width:100%;height:4px;margin:0;border-radius:0;background:rgba(0,0,0,.35)}
+#boot.done{opacity:0;pointer-events:none}
+.booting #top,.booting #bottom,.booting #tut,.booting #toasts{visibility:hidden}
+</style>
+<script>document.documentElement.className+=' booting'</script>
+<!-- boot:end -->
 </head>
 <body>
 <div id="app">
@@ -115,12 +171,14 @@ label.f{display:block;font-weight:700;margin:10px 0 4px;font-size:14px}
   <div id="toasts"></div>
   <div id="tut" class="parch"></div>
   <div id="bottom">
-    <div id="float"><button id="home" aria-label="Centre on your keep"><img src="assets/img/ui_home.webp" alt=""></button><div id="speed"></div></div>
+    <div id="float"><button id="home" data-a="home" aria-label="Centre on your keep"><img src="assets/img/ui_home.webp" alt=""></button><div id="speed"></div></div>
     <div id="event" class="parch" style="display:none"></div>
     <div id="sheet" class="parch"></div>
     <nav class="wood" id="nav"></nav>
   </div>
   <div id="screen"></div>
+  <!-- boot:start (engine) --><div id="boot" role="status"><h1>Hearth &amp; Crown</h1><div class="bar"><u id="boot-bar"></u></div><p id="boot-msg">Raising the realm…</p></div><!-- boot:end -->
+  <div id="rotate"><i>⟳</i><b>Turn your phone upright</b><span>Hearth &amp; Crown is played in portrait.</span></div>
 </div>
 <script type="module" src="./src/main.ts"></script>
 </body>

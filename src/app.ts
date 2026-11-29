@@ -10,7 +10,7 @@ export const app = {
   selB: 0, selC: 0,
   order: null as null | { kind: 'hold' | 'raid' | 'assault' },
   breakdown: '',
-  settings: { sound: true },
+  settings: { sound: true, music: 0.75, sfxVol: 0.75 },
   flags: { moved: 0, breakdown: false, realm: false },
   ui: 0, // bump to force a UI refresh
 };

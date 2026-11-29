@@ -106,6 +106,6 @@ const frames = {};
 cells.forEach((c, i) => { frames[c.id] = [(i % cols) * C, Math.floor(i / cols) * C, C, C]; });
 await sharp({ create: { width: cols * C, height: rows * C, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
   .composite(cells.map((c, i) => ({ input: c.buf, left: (i % cols) * C, top: Math.floor(i / cols) * C })))
-  .webp({ quality: 88, alphaQuality: 92 }).toFile(path.join(OUT, 'atlas.webp'));
+  .webp({ quality: 80, alphaQuality: 80, effort: 6 }).toFile(path.join(OUT, 'atlas.webp')); // a third smaller than 88/92, indistinguishable at 3x zoom
 await fs.writeFile(path.join(OUT, 'atlas.json'), JSON.stringify({ frames, anims }));
 console.log(`Processed. atlas ${cols}x${rows} (${cells.length} sprites). Missing raw: ${missing}`);
