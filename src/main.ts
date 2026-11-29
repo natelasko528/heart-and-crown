@@ -1,0 +1,103 @@
+import { app, img } from './app';
+import { newGame, step, State, canPlace, prestige, fmtTime, victoryInfo, companiesOf } from './sim/sim';
+import './sim/ai';
+import { DT, B, ERA_NAMES } from './sim/data';
+import { initRender, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize } from './render';
+import { initUI, refresh, resetUI, orderTap, closeSheet, say } from './ui';
+import { sfx } from './audio';
+
+const SAVE = 'hc_save_v1'; const $ = (id: string) => document.getElementById(id)!;
+const screen = $('screen'); let endShown = false;
+try { Object.assign(app.settings, JSON.parse(localStorage.getItem('hc_settings') || '{}')); } catch { }
+function save() { const s = app.s; if (!s) return; try { if (s.over) localStorage.removeItem(SAVE); else localStorage.setItem(SAVE, JSON.stringify(s)); } catch { } }
+function loadSave(): State | null { try { const j = JSON.parse(localStorage.getItem(SAVE) || 'null'); return j && j.v === 1 && !j.over ? j : null; } catch { return null; } }
+function show(html: string, bg: string) { screen.style.backgroundImage = `url(${img(bg)})`; screen.innerHTML = `<div class="shade">${html}</div>`; screen.classList.add('on'); screen.scrollTop = 0; }
+function hide() { screen.classList.remove('on'); screen.innerHTML = ''; }
+function start(s: State) { app.s = s; endShown = false; app.speed = 1; closeSheet(); resetVisuals(); resetUI(); app.flags = { moved: 0, breakdown: false, realm: false }; app.cam.z = 0.95; const k = s.kingdoms[0]; centerOn(k.hx, k.hy); hide(); refresh(); }
+
+function title() {
+  app.s = null; const sv = loadSave();
+  show(`<h1>Hearth &amp; Crown<small>Raise a hamlet into a kingdom. Outbuild, outthink or outfight your rivals.</small></h1>
+    <div class="stack">${sv ? `<button class="btn go" data-s="continue">Continue your reign<small>&nbsp;· ${ERA_NAMES[sv.kingdoms[0].era]}, ${fmtTime(sv.time)}</small></button>` : ''}
+    <button class="btn ${sv ? '' : 'go'}" data-s="new">New realm</button>
+    <button class="btn" data-s="sound">Sound: ${app.settings.sound ? 'on' : 'off'}</button></div>`, 'screen_title');
+}
+const opts = { pace: 'standard' as 'short' | 'standard' | 'long', difficulty: 1, size: 'small' as 'small' | 'medium' | 'large', seed: Math.floor(Math.random() * 99999) + 1, tutorial: (() => { try { return !localStorage.getItem('hc_tut_done'); } catch { return true; } })() };
+function newScreen() {
+  const seg = (name: string, items: [string | number, string, string, string][], cur: any) => `<div class="seg">${items.map(([v, ic, l, h]) => `<button data-s="${name}:${v}" class="${cur === v ? 'on' : ''}"><img src="${img(ic)}" alt="">${l}<small>${h}</small></button>`).join('')}</div>`;
+  show(`<h1 style="font-size:30px">A new realm</h1><div class="panel parch">
+    <label class="f" style="margin-top:0">Rivals</label>${seg('diff', [[0, 'diff_0', 'Squire', 'Slow, careless, forgiving'], [1, 'diff_1', 'Knight', 'Plan their towns, unite against a leader'], [2, 'diff_2', 'King', 'Perfect layouts, counter your army']], opts.difficulty)}
+    <label class="f">Map</label>${seg('size', [['small', 'size_small', 'Small', '2 rivals'], ['medium', 'size_medium', 'Medium', '3 rivals'], ['large', 'size_large', 'Large', '3 rivals, room to roam']], opts.size)}
+    <label class="f">Length of reign</label>${seg('pace', [['short', 'ui_speed', 'Short', 'About 30 min'], ['standard', 'ui_time', 'Standard', 'About 40 to 55 min'], ['long', 'ui_pause', 'Long', 'An hour or more']] as any, opts.pace)}
+    <label class="f">Map seed</label><div class="row"><input id="seed" inputmode="numeric" value="${opts.seed}" style="flex:1;min-height:48px;border-radius:10px;border:1.5px solid #a58c58;padding:0 12px;font:600 17px system-ui;background:#fff7e0;user-select:text;-webkit-user-select:text"><button class="btn" data-s="reseed">Roll</button></div>
+    <label class="f">Tutorial</label><div class="seg"><button data-s="tut:1" class="${opts.tutorial ? 'on' : ''}" style="min-height:52px"><span>On</span><small>Three minutes, learn by doing</small></button><button data-s="tut:0" class="${opts.tutorial ? '' : 'on'}" style="min-height:52px"><span>Off</span><small>I know my way</small></button></div>
+    </div><div class="stack"><button class="btn go" data-s="start">Raise the banner</button><button class="btn" data-s="title">Back</button></div>`, 'screen_newgame');
+}
+function endScreen(s: State) {
+  const o = s.over!, w = s.kingdoms[o.winner], won = o.winner === 0, k = s.kingdoms[0];
+  const bg = !won ? 'screen_defeat' : o.type === 'conquest' ? 'screen_conquest' : o.type === 'learning' ? 'screen_learning' : o.type === 'prestige' ? 'screen_prestige' : 'screen_victory';
+  const v = victoryInfo(s, k);
+  const lesson = won ? '' : o.type === 'cathedral' ? `You had ${Math.round(v.cathedral * 5)} of 5 stages. A raid on their building site, or a faster quarry and market economy, would have changed this.` : o.type === 'learning' ? 'Their monasteries and universities out-studied yours. Raiding them, or more monasteries of your own in quiet woods, would have slowed The Flowering.' : o.type === 'conquest' ? (k.alive ? 'They took every keep but yours had no answer. Walls, towers and the right counter-troops hold a keep.' : 'Your keep fell. Watchtowers, walls and a company holding at home buy time; spears stop knights, archers stop spears.') : `Your prestige was ${prestige(s, k)} to their ${prestige(s, w)}. People, buildings, studies and cathedral stages all count.`;
+  const line = (e: { t: number; text: string; kind: string }) => `<div class="${e.kind}"><b>${fmtTime(e.t)}</b><span>${e.text.replace(/</g, '&lt;')}</span></div>`;
+  show(`<h1>${won ? 'Victory' : 'Defeat'}<small>${o.why}</small></h1>
+    <div class="panel parch"><p style="margin:0 0 6px">${won ? `Your reign lasted ${fmtTime(o.time)} and ended in the ${ERA_NAMES[k.era]}.` : lesson}</p>
+    <div class="kv"><span>People</span><b>${k.pop}</b></div><div class="kv"><span>Buildings raised / lost</span><b>${k.stats.built} / ${k.stats.lost}</b></div><div class="kv"><span>Studies mastered</span><b>${k.techs.length}</b></div><div class="kv"><span>Enemy buildings razed</span><b>${k.stats.razed}</b></div><div class="kv"><span>Companies slain / lost</span><b>${k.stats.kills} / ${k.stats.losses}</b></div><div class="kv tot"><span>Prestige</span><b>${prestige(s, k)}</b></div>
+    <label class="f">The chronicle of your reign</label><div class="timeline">${s.log.map(line).join('')}</div></div>
+    <div class="stack"><button class="btn go" data-s="again">Play again with a new strategy</button><button class="btn" data-s="title">Title</button></div>`, bg);
+  (won ? sfx.fanfare : sfx.dirge)(); try { localStorage.removeItem(SAVE); } catch { }
+}
+screen.addEventListener('click', ev => {
+  const el = (ev.target as HTMLElement).closest('[data-s]') as HTMLElement | null; if (!el) return; const [a, arg] = el.dataset.s!.split(':'); sfx.tap();
+  const readSeed = () => { const i = document.getElementById('seed') as HTMLInputElement | null; if (i) opts.seed = Math.max(1, parseInt(i.value.replace(/\D/g, '')) || 1) % 1000000; };
+  if (a === 'continue') { const sv = loadSave(); if (sv) start(sv); }
+  else if (a === 'new' || a === 'again') { opts.seed = Math.floor(Math.random() * 99999) + 1; if (a === 'again') opts.tutorial = false; newScreen(); }
+  else if (a === 'title') title();
+  else if (a === 'sound') { app.settings.sound = !app.settings.sound; try { localStorage.setItem('hc_settings', JSON.stringify(app.settings)); } catch { } title(); }
+  else if (a === 'diff') { readSeed(); opts.difficulty = +arg; newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as any; newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; newScreen(); }
+  else if (a === 'reseed') { opts.seed = Math.floor(Math.random() * 99999) + 1; newScreen(); }
+  else if (a === 'start') { readSeed(); try { localStorage.setItem('hc_tut_done', '1'); } catch { } start(newGame({ pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial })); sfx.horn(); save(); }
+});
+
+// ---- touch: one finger pans, two pinch, a tap selects ----
+const cv = $('c') as HTMLCanvasElement; const ptr = new Map<number, { x: number; y: number }>(); let moved = 0, downAt = 0, pinch = 0, multi = false, lastWhy = 0;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptr.size === 1) { moved = 0; downAt = performance.now(); multi = false; } else { multi = true; const [a, b] = [...ptr.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+cv.addEventListener('pointermove', e => {
+  const p = ptr.get(e.pointerId); if (!p || !app.s) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  if (ptr.size === 1) { app.cam.x -= dx / app.cam.z; app.cam.y -= dy / app.cam.z; moved += Math.abs(dx) + Math.abs(dy); app.flags.moved += Math.abs(dx) + Math.abs(dy); }
+  p.x = e.clientX; p.y = e.clientY;
+  if (ptr.size === 2) { const [a, b] = [...ptr.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); const r = cv.getBoundingClientRect(); if (pinch > 0) zoomAt((a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top, d / pinch); pinch = d; app.flags.moved += 30; }
+  clampCam();
+});
+const up = (e: PointerEvent) => { const had = ptr.has(e.pointerId); ptr.delete(e.pointerId); if (!had || !app.s) return; if (ptr.size === 0 && !multi && moved < 12 && performance.now() - downAt < 600) { const r = cv.getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); } };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); });
+cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 0.89); clampCam(); }, { passive: false });
+function zoomAt(px: number, py: number, f: number) { const c = app.cam, z0 = c.z, z1 = Math.max(0.34, Math.min(1.5, z0 * f)); const wx = px / z0 + c.x, wy = py / z0 + c.y; c.z = z1; c.x = wx - px / z1; c.y = wy - py / z1; }
+function tap(px: number, py: number) {
+  const s = app.s!; const [fx, fy] = screenToTile(px, py); const tx = Math.floor(fx), ty = Math.floor(fy); if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return; sfx.tap();
+  if (app.order) { orderTap(s, tx, ty); app.ui++; refresh(); return; }
+  if (app.place) { const why = canPlace(s, s.kingdoms[0], app.place.type, tx, ty); if (!why) { app.place.x = tx; app.place.y = ty; } else if (performance.now() - lastWhy > 900) { lastWhy = performance.now(); say(`Can't build there: ${why.toLowerCase()}.`, 'warn'); sfx.deny(); } app.ui++; refresh(); return; }
+  if (!s.explored[ty * s.w + tx]) return;
+  let best = 0, bd = 0.85; for (const c of companiesOf(s, 0)) { const d = Math.hypot(c.x - fx, c.y - 0.2 - fy); if (d < bd) { bd = d; best = c.id; } }
+  if (best) { app.tab = 'army'; app.selC = best; app.selB = 0; app.breakdown = ''; }
+  else if (s.bAt[ty * s.w + tx]) { app.selB = s.bAt[ty * s.w + tx]; app.breakdown = ''; if (app.tab !== 'army') app.tab = ''; }
+  else closeSheet();
+  app.ui++; refresh();
+}
+void B; void viewSize;
+
+// ---- main loop: fixed-step simulation, rendering every frame ----
+let lastT = 0, acc = 0, uiT = 0, saveT = 0, lastUi = -1;
+function frame(t: number) {
+  const dt = Math.min(0.1, (t - lastT) / 1000 || 0); lastT = t; const s = app.s;
+  if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
+  draw(dt, t / 1000);
+  if (s) { uiT += dt; if (uiT > 0.25 || lastUi !== app.ui) { uiT = 0; lastUi = app.ui; refresh(); } saveT += dt; if (saveT > 5) { saveT = 0; save(); }
+    if (s.over && !endShown) { endShown = true; setTimeout(() => endScreen(s), 900); } }
+  requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); }); addEventListener('pagehide', save);
+document.addEventListener('gesturestart', e => e.preventDefault());
+initUI({ quit: title, save });
+initRender(cv).then(() => { title(); requestAnimationFrame(frame); });
+import * as simApi from './sim/sim';
+(window as any).__hc = { app, step, newGame, sim: simApi, center: centerOn };

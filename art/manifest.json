@@ -1,0 +1,2336 @@
+{
+ "model": {
+  "sunburst": "gpt-image-2.6-sunburst",
+  "flare": "gpt-image-2.6-flare"
+ },
+ "styles": {
+  "sprite": "Hand-painted storybook medieval strategy-game sprite, viewed from a top-down three-quarter angle, warm earthy palette, bold readable silhouette, soft painterly shading, thick dark outline. One single object centered with empty margin around it, fully transparent background, no ground plane beyond a small tuft of grass at its base, no glow, no drop shadow, no text, no letters, no frame. Subject: ",
+  "unit": "Hand-painted storybook medieval strategy-game unit sprite, viewed from a top-down three-quarter angle, warm earthy palette, bold readable silhouette that reads at tiny size, thick dark outline, neutral grey-and-leather clothing with no heraldic colours. A tight group of three figures centered, fully transparent background, no ground, no glow, no shadow, no text. Subject: ",
+  "icon": "Medieval illuminated-manuscript style game icon, one single bold object filling the frame, thick dark outline, flat warm colours with simple shading, reads clearly at 32 pixels. Fully transparent background, no border, no frame, no text, no letters. Subject: ",
+  "texture": "Seamless tileable hand-painted storybook game ground texture, viewed straight down from directly above, perfectly flat and evenly lit, uniform detail edge to edge, no objects, no horizon, no shadows, no text. Subject: ",
+  "screen": "Hand-painted storybook medieval illustration, portrait orientation, warm palette, rich painterly detail, dramatic but cosy lighting, the lower third kept calm and dark enough for overlaid buttons. No text, no letters, no logos, no frame. Scene: ",
+  "illus": "Hand-painted storybook medieval illustration, landscape orientation, warm palette, painterly, clear single focal point, cosy but dramatic lighting. No text, no letters, no frame. Scene: ",
+  "portrait": "Hand-painted storybook medieval character portrait, head and shoulders, facing slightly left, warm palette, painterly, plain dark tapestry backdrop, an invented fictional character. No text, no letters, no frame. Subject: ",
+  "ui": "Seamless tileable hand-painted game interface material texture, flat, evenly lit, subtle, low contrast so text stays readable on top, no objects, no text. Subject: "
+ },
+ "assets": [
+  {
+   "id": "tex_grass",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "short green meadow grass with a few tiny wildflowers and clover, soft mottled greens"
+  },
+  {
+   "id": "tex_fertile",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "rich dark-golden farmland soil with faint ploughed furrows and scattered stubble, warm ochre and brown"
+  },
+  {
+   "id": "tex_water",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "calm river water, teal-blue with gentle painted ripples and soft lighter highlights"
+  },
+  {
+   "id": "tex_fog",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "aged dark parchment map paper with faint ink stains and subtle fibres, deep brown-sepia"
+  },
+  {
+   "id": "forest",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a dense cluster of five leafy oak and pine trees packed together"
+  },
+  {
+   "id": "hill",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a rocky grey-brown hill outcrop with boulders and a few glints of ore, low and wide"
+  },
+  {
+   "id": "ford",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a small wooden plank bridge over water, seen from above, running left to right"
+  },
+  {
+   "id": "keep_0",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a humble wooden motte-and-bailey lord's hall with a palisade, thatched roof and one plain white pennant, Dark Age"
+  },
+  {
+   "id": "keep_1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a square stone keep tower with a wooden palisade and one plain white pennant, Feudal Age"
+  },
+  {
+   "id": "keep_2",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a strong stone castle with four round corner towers, a gatehouse and plain white pennants, High Middle Ages"
+  },
+  {
+   "id": "keep_3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a grand Renaissance palace-castle with slate spires, tall windows, a courtyard and plain white pennants"
+  },
+  {
+   "id": "cottage_0",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a tiny wattle-and-daub peasant hut with a shaggy thatched roof and a smoking hole, Dark Age"
+  },
+  {
+   "id": "cottage_1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a timber-framed cottage with a neat thatched roof, a chimney and a small vegetable patch"
+  },
+  {
+   "id": "cottage_2",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "two half-timbered townhouses side by side with red clay tile roofs"
+  },
+  {
+   "id": "cottage_3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "an elegant three-storey Renaissance townhouse of brick and stone with a slate roof and flower boxes"
+  },
+  {
+   "id": "farm",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a small farmstead: a barn, a haystack and rows of golden wheat"
+  },
+  {
+   "id": "lumber",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a lumber camp: an open-sided sawing shed, a big pile of cut logs and an axe in a stump"
+  },
+  {
+   "id": "quarry",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a stone quarry pit with cut pale stone blocks, a wooden crane and a cart"
+  },
+  {
+   "id": "mine",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a mine entrance timbered into a rocky mound, with an ore cart on rails and a pile of dark iron ore"
+  },
+  {
+   "id": "market",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a lively market square with three striped canvas stalls, barrels and crates around a small well"
+  },
+  {
+   "id": "monastery",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a small stone monastery with a cloister, a bell tower and a herb garden"
+  },
+  {
+   "id": "barracks",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a wooden barracks longhouse with a training yard, straw practice dummies and a weapon rack"
+  },
+  {
+   "id": "wall",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a short thick section of crenellated grey stone wall, square footprint"
+  },
+  {
+   "id": "tower",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a tall round stone watchtower with a wooden hoarding roof and arrow slits"
+  },
+  {
+   "id": "granary",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a raised timber granary on stone staddle legs with grain sacks stacked beside it"
+  },
+  {
+   "id": "infirmary",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a herbalist's infirmary: a whitewashed cottage with bundles of drying herbs and a walled physic garden"
+  },
+  {
+   "id": "university",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a medieval university college: a stone quadrangle with an arched gate and a domed library tower"
+  },
+  {
+   "id": "cathedral",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "high",
+   "out": 224,
+   "subject": "a magnificent gothic cathedral with twin spires, flying buttresses and a rose window"
+  },
+  {
+   "id": "site",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a building site: wooden scaffolding around unfinished stone foundations, with a pile of timber"
+  },
+  {
+   "id": "rubble",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a heap of burnt rubble: charred beams and broken stones, lightly smoking"
+  },
+  {
+   "id": "militia",
+   "kind": "unit",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 128,
+   "subject": "three spearmen with long spears, round wooden shields and padded jackets"
+  },
+  {
+   "id": "archers",
+   "kind": "unit",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 128,
+   "subject": "three longbow archers with hoods and quivers, bows drawn"
+  },
+  {
+   "id": "knights",
+   "kind": "unit",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 128,
+   "subject": "three armoured knights on horseback with lances, plain steel plate"
+  },
+  {
+   "id": "siege",
+   "kind": "unit",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 128,
+   "subject": "one large wooden trebuchet on wheels with two crewmen beside it"
+  },
+  {
+   "id": "banner_0",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "medium",
+   "out": 128,
+   "subject": "a heraldic shield, royal blue field with a golden lion rampant"
+  },
+  {
+   "id": "banner_1",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "medium",
+   "out": 128,
+   "subject": "a heraldic shield, crimson red field with a black wolf's head"
+  },
+  {
+   "id": "banner_2",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "medium",
+   "out": 128,
+   "subject": "a heraldic shield, forest green field with a white stag's head"
+  },
+  {
+   "id": "banner_3",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "medium",
+   "out": 128,
+   "subject": "a heraldic shield, deep purple field with a golden merchant's ship"
+  },
+  {
+   "id": "ico_food",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a round loaf of bread with a sheaf of wheat"
+  },
+  {
+   "id": "ico_timber",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "three stacked cut logs"
+  },
+  {
+   "id": "ico_stone",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "two pale cut stone blocks"
+  },
+  {
+   "id": "ico_iron",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a dark iron ingot with an anvil shape"
+  },
+  {
+   "id": "ico_gold",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a small stack of gold coins"
+  },
+  {
+   "id": "ico_pop",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "three simple peasant heads in hoods"
+  },
+  {
+   "id": "ico_loyalty",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a red heart with a small golden crown on top"
+  },
+  {
+   "id": "ico_learning",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "an open book with a quill"
+  },
+  {
+   "id": "ui_build",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a wooden mallet crossed with a chisel"
+  },
+  {
+   "id": "ui_army",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "two crossed swords over a round shield"
+  },
+  {
+   "id": "ui_learn",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a rolled parchment scroll with a red wax seal"
+  },
+  {
+   "id": "ui_realm",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a golden crown"
+  },
+  {
+   "id": "ui_menu",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a brass hourglass"
+  },
+  {
+   "id": "ui_war",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a flaming torch crossed with an axe"
+  },
+  {
+   "id": "ui_peace",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a white dove carrying an olive branch"
+  },
+  {
+   "id": "ui_pact",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "two hands clasped in a handshake with a coin above"
+  },
+  {
+   "id": "tech_crop_rotation",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a wheat field divided into three coloured strips"
+  },
+  {
+   "id": "tech_forestry",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a woodsman's axe beside a young sapling"
+  },
+  {
+   "id": "tech_masonry",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a mason's trowel and a neat brick wall corner"
+  },
+  {
+   "id": "tech_militia_drill",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a spear and round shield standing upright"
+  },
+  {
+   "id": "tech_folk_moots",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "villagers' raised hands around a great oak tree"
+  },
+  {
+   "id": "tech_levy_law",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a war horn hanging over a rolled decree"
+  },
+  {
+   "id": "tech_feudalism",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a kneeling knight's helmet below a crown"
+  },
+  {
+   "id": "tech_iron_working",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a blacksmith's hammer striking a glowing bar on an anvil"
+  },
+  {
+   "id": "tech_fletching",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a longbow with three arrows"
+  },
+  {
+   "id": "tech_guilds",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a guild sign with scales hanging from an iron bracket"
+  },
+  {
+   "id": "tech_herbalism",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a mortar and pestle with green herbs"
+  },
+  {
+   "id": "tech_scriptoria",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "an illuminated manuscript page with a candle"
+  },
+  {
+   "id": "tech_merchant_charter",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a merchant's laden cart with a sealed charter"
+  },
+  {
+   "id": "tech_royal_demesne",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a royal treasure chest stamped with a crown"
+  },
+  {
+   "id": "tech_castle_age",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a stone castle tower with a flag"
+  },
+  {
+   "id": "tech_knighthood",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a knight's great helm with a plume and a lance"
+  },
+  {
+   "id": "tech_universities",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a scholar's cap on a stack of books"
+  },
+  {
+   "id": "tech_fortification",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a thick castle gatehouse with a portcullis"
+  },
+  {
+   "id": "tech_cathedral_architecture",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a gothic pointed arch with compasses and a set-square"
+  },
+  {
+   "id": "tech_scholasticism",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "an owl perched on a lectern"
+  },
+  {
+   "id": "tech_crusading_zeal",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a sword pointing upward wreathed in rays of light"
+  },
+  {
+   "id": "tech_renaissance",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a rising sun behind a domed building"
+  },
+  {
+   "id": "tech_siege_engineering",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a trebuchet arm flinging a stone"
+  },
+  {
+   "id": "tech_printing_press",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a wooden printing press with a printed sheet"
+  },
+  {
+   "id": "tech_banking",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a banker's ledger with a pile of coins and a key"
+  },
+  {
+   "id": "tech_the_flowering",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a radiant golden rose blooming from an open book"
+  },
+  {
+   "id": "screen_title",
+   "kind": "screen",
+   "size": "1024x1536",
+   "model": "sunburst",
+   "quality": "high",
+   "out": 0,
+   "subject": "a small thatched village beside a river at dawn with a wooden lord's hall on a hill above it, banners stirring, mist in the valley and distant mountains"
+  },
+  {
+   "id": "screen_victory",
+   "kind": "screen",
+   "size": "1024x1536",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a triumphant medieval city at golden hour with a great cathedral, cheering crowds in the square, flower petals in the air and bright banners flying"
+  },
+  {
+   "id": "screen_defeat",
+   "kind": "screen",
+   "size": "1024x1536",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a ruined castle keep at dusk under grey rain, a torn banner on a broken wall, embers glowing, a lone crow watching"
+  },
+  {
+   "id": "farm_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a prosperous manor farm with a large stone barn, a windmill and wide golden wheat fields"
+  },
+  {
+   "id": "lumber_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a water-powered sawmill with a big wheel, neat stacks of sawn planks and logs"
+  },
+  {
+   "id": "quarry_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a large stepped stone quarry with treadwheel cranes, cut marble blocks and ox carts"
+  },
+  {
+   "id": "monastery_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a great stone abbey with a tall church, cloister, bell tower and walled gardens"
+  },
+  {
+   "id": "barracks_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a stone garrison barracks with a tiled roof, armoury, training yard and weapon racks"
+  },
+  {
+   "id": "wall_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a tall thick section of dressed-stone curtain wall with a covered walkway and crenellations, square footprint"
+  },
+  {
+   "id": "tower_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a mighty tall stone bastion tower with machicolations and a conical slate roof"
+  },
+  {
+   "id": "mine_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a deep iron mine with a timber headframe, a waterwheel pump and heaped dark ore"
+  },
+  {
+   "id": "market_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a grand covered market hall of stone arches with many colourful stalls spilling out around a fountain"
+  },
+  {
+   "id": "granary_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a tall stone and timber tithe barn granary with a hoist and stacked grain sacks"
+  },
+  {
+   "id": "infirmary_late",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a stone hospital with an arcaded cloister, a tiled roof and a large physic garden"
+  },
+  {
+   "id": "cathedral_1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 224,
+   "subject": "the cross-shaped stone foundations of a cathedral just begun, with low walls, piles of cut stone and wooden cranes"
+  },
+  {
+   "id": "cathedral_2",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 224,
+   "subject": "a half-built gothic cathedral: tall roofless walls with pointed arches wrapped in wooden scaffolding"
+  },
+  {
+   "id": "cathedral_3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 224,
+   "subject": "a nearly finished gothic cathedral with its roof on and one spire complete, the second spire still in scaffolding"
+  },
+  {
+   "id": "fire",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 128,
+   "subject": "a fierce orange bonfire-like blaze with curling flames and a little dark smoke"
+  },
+  {
+   "id": "clash",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 128,
+   "subject": "a round cloud of battle dust with two crossed swords and a few sparks in it"
+  },
+  {
+   "id": "forest_2",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a dense cluster of four tall dark-green pine and fir trees"
+  },
+  {
+   "id": "forest_3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a dense cluster of broad old oak and beech trees with a fallen log"
+  },
+  {
+   "id": "hill_2",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a craggy grey rock outcrop with a ledge, scree and a small tuft of heather, low and wide"
+  },
+  {
+   "id": "decor_1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "a small scatter of meadow wildflowers and a mossy stone"
+  },
+  {
+   "id": "decor_2",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "one small round green bush with berries"
+  },
+  {
+   "id": "decor_3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "a small clump of river reeds and cattails"
+  },
+  {
+   "id": "tex_forest",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "shady forest floor of dark green moss, ferns and fallen leaves, deep greens"
+  },
+  {
+   "id": "tex_hill",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "dry rocky upland ground of grey-brown stone, gravel and sparse dry grass"
+  },
+  {
+   "id": "tex_dirt",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "packed earth village ground with worn cobbles and cart ruts, warm brown"
+  },
+  {
+   "id": "ui_parchment",
+   "kind": "ui",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "pale cream parchment paper with very faint fibres"
+  },
+  {
+   "id": "ui_wood",
+   "kind": "ui",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "dark polished oak planks running horizontally with fine grain"
+  },
+  {
+   "id": "ord_hold",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a round shield planted firmly in the ground"
+  },
+  {
+   "id": "ord_scout",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a brass spyglass over a rolled map"
+  },
+  {
+   "id": "ord_raid",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a burning torch"
+  },
+  {
+   "id": "ord_assault",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a battering ram with an iron ram's head"
+  },
+  {
+   "id": "ord_recall",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a curved hunting horn"
+  },
+  {
+   "id": "cal_famine",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "an empty wooden bowl with a single withered wheat stalk"
+  },
+  {
+   "id": "cal_plague",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a plague doctor's beaked mask"
+  },
+  {
+   "id": "cal_revolt",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a raised pitchfork and a burning torch crossed"
+  },
+  {
+   "id": "ruler_1",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a scarred, broad-shouldered northern jarl with a braided red beard, a wolf-fur cloak and an iron circlet, stern"
+  },
+  {
+   "id": "ruler_2",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a poised duchess in her forties with auburn hair under a green velvet hood, a silver stag brooch, calm and ambitious"
+  },
+  {
+   "id": "ruler_3",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a shrewd, smiling merchant prince with a trimmed grey beard, a purple silk cap and heavy gold chain"
+  },
+  {
+   "id": "advisor",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a kindly old steward with spectacles perched on his nose, a brown wool robe and a ring of keys, warm smile"
+  },
+  {
+   "id": "ev_wanderers",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "weary peasant families with bundles and a handcart waiting at a wooden village gate at dusk",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_merchant",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a trader's caravan of laden ox carts on a country road, the merchant showing timber and stone",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_tourney",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "two knights jousting in a tiltyard before a cheering crowd and bright pavilions",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_relic",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a hooded pilgrim opening a chest of glowing illuminated manuscripts in a candlelit hall",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_harvest",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "villagers carrying overflowing baskets of wheat and apples into a bursting barn at golden hour",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_bandits",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "hooded outlaws ambushing a cart on a shadowy forest road",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_deserters",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a band of weathered spearmen kneeling before a wooden hall, offering their spears",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_peace_offer",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a mounted envoy carrying a white flag approaching a castle gate across a quiet battlefield",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_pact_offer",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "two richly dressed envoys shaking hands over a table of coins, scales and a map",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_famine",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a snowbound village in deep winter with empty fields and thin smoke from a few chimneys",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_plague",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a deserted medieval street at night with a lantern-carrying plague doctor and shuttered doors",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_revolt",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "an angry crowd of peasants with torches and pitchforks before a burning barn",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "era_0",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a Dark Age hamlet of thatched huts around a wooden hall in misty forest",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "era_1",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a Feudal Age stone keep above a growing village with ploughed strip fields and knights riding out",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "era_2",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a High Middle Ages walled city with a castle, market square and a cathedral under construction",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "era_3",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a Renaissance city with domes, a university, printing shops and merchants' ships at the quay",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "screen_conquest",
+   "kind": "screen",
+   "size": "1024x1536",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a victorious army raising a blue-and-gold banner on the battlements of a captured castle at sunrise, the valley below at peace"
+  },
+  {
+   "id": "screen_learning",
+   "kind": "screen",
+   "size": "1024x1536",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a radiant Renaissance library-observatory with scholars, astrolabes, printing presses and sunlight streaming through tall windows onto open books"
+  },
+  {
+   "id": "screen_prestige",
+   "kind": "screen",
+   "size": "1024x1536",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "an old chronicler crowning a ruler in a great hall hung with tapestries, courtiers watching, a huge illuminated book open on a lectern"
+  },
+  {
+   "id": "app_icon",
+   "kind": "illus",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a golden crown resting above a small cosy thatched cottage with a glowing window, centred, on a deep blue background, bold and simple like an app icon",
+   "outw": 512,
+   "outh": 512
+  },
+  {
+   "id": "farm_e1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a feudal farmstead with a timber barn, an ox and plough and strips of wheat"
+  },
+  {
+   "id": "lumber_e1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a woodcutters' yard with a thatched sawpit shed, a horse-drawn log sledge and stacked logs"
+  },
+  {
+   "id": "quarry_e1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a hillside stone quarry with wooden ramps, a simple crane and masons' huts"
+  },
+  {
+   "id": "monastery_e1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a walled priory of stone and timber with a small church, a cloister and beehives"
+  },
+  {
+   "id": "barracks_e1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a timber-and-stone guardhouse barracks with a palisaded drill yard and archery butts"
+  },
+  {
+   "id": "wall_e1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a section of mortared rough-stone wall with wooden hoardings on top, square footprint"
+  },
+  {
+   "id": "tower_e1",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a square stone watchtower with a wooden fighting platform and a beacon brazier"
+  },
+  {
+   "id": "farm_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a grand Renaissance country estate farm with brick barns, orchards, a dovecote and neat enclosed fields"
+  },
+  {
+   "id": "lumber_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a large timber works with two waterwheels, a crane, a plank warehouse and a loaded barge"
+  },
+  {
+   "id": "quarry_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a vast terraced marble quarry with great wooden cranes, a stonecutters' workshop and statues in progress"
+  },
+  {
+   "id": "monastery_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a magnificent domed Renaissance abbey with arcaded cloisters, a library wing and formal gardens"
+  },
+  {
+   "id": "barracks_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a brick Renaissance arsenal with a parade square, cannon-free armoury halls and banners on poles"
+  },
+  {
+   "id": "wall_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a low thick angled bastion wall section faced with brick and stone, square footprint"
+  },
+  {
+   "id": "tower_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a broad round artillery-era bastion tower with a flat platform and a tall watch turret"
+  },
+  {
+   "id": "mine_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a large mine works with a tall headframe, twin waterwheels, a smelting furnace with chimney and ore wagons"
+  },
+  {
+   "id": "market_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "an elegant Renaissance exchange with a colonnaded loggia, a clock tower and a bustling piazza of stalls"
+  },
+  {
+   "id": "granary_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a tall brick Renaissance grain warehouse with arched doors, a crane beam and wagons"
+  },
+  {
+   "id": "infirmary_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a grand Renaissance hospital with a domed chapel, long arcaded wards and a fountain courtyard"
+  },
+  {
+   "id": "university_e3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a splendid Renaissance university with a domed observatory, a colonnaded court and a tall library"
+  },
+  {
+   "id": "keepr1_a",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a northern warlord's timber longhall fortress with carved dragon-head gables, a spiked palisade and wolf skulls on poles"
+  },
+  {
+   "id": "keepr1_b",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a grim dark-stone northern fortress with steep slate roofs, iron-banded gates and beacon fires"
+  },
+  {
+   "id": "keepr2_a",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a forest hunting-lodge stronghold of pale timber with green shingle roofs and antlers above the gate, on a mound"
+  },
+  {
+   "id": "keepr2_b",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "an elegant white-stone castle with tall slender towers and green conical roofs rising among trees"
+  },
+  {
+   "id": "keepr3_a",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a merchant's fortified trading house of brick with a watchtower, a warehouse and a small quay with barrels"
+  },
+  {
+   "id": "keepr3_b",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a rich merchant republic's palazzo-fortress with a tall clock tower, arcades, purple awnings and a harbour quay"
+  },
+  {
+   "id": "tex_grass2",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "lush meadow grass with daisies and buttercups, slightly darker soft greens"
+  },
+  {
+   "id": "tex_grass3",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "short dry summer grass with patches of bare earth and tiny yellow flowers, olive greens"
+  },
+  {
+   "id": "tex_fertile2",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "dark rich loam with rows of young green crop shoots, deep brown and fresh green"
+  },
+  {
+   "id": "tex_water2",
+   "kind": "texture",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 512,
+   "subject": "deeper river water, blue-green with soft swirling currents and a few floating leaves"
+  },
+  {
+   "id": "forest_4",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a dense cluster of autumn trees in gold, orange and red"
+  },
+  {
+   "id": "forest_5",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a dense cluster of slender white birch trees with light green leaves"
+  },
+  {
+   "id": "hill_3",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 192,
+   "subject": "a tall jagged snow-dusted rock peak with boulders at its foot"
+  },
+  {
+   "id": "decor_4",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "a small flock of four white sheep grazing"
+  },
+  {
+   "id": "decor_5",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "two brown cows standing together"
+  },
+  {
+   "id": "decor_6",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "a red deer stag and a doe"
+  },
+  {
+   "id": "decor_7",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 128,
+   "subject": "a ring of mossy ancient standing stones"
+  },
+  {
+   "id": "decor_8",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 128,
+   "subject": "the ivy-covered ruin of an old stone tower"
+  },
+  {
+   "id": "decor_9",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "a small wooden wayside shrine with flowers and a candle"
+  },
+  {
+   "id": "decor_10",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "a round golden haystack with a pitchfork"
+  },
+  {
+   "id": "decor_11",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "a tree stump ringed with red mushrooms"
+  },
+  {
+   "id": "decor_12",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "a small traveller's campfire with a cooking pot and a bedroll"
+  },
+  {
+   "id": "decor_13",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "a small wooden fishing boat with a net, seen from above"
+  },
+  {
+   "id": "decor_14",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "three white ducks swimming with lily pads"
+  },
+  {
+   "id": "decor_15",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "low",
+   "out": 96,
+   "subject": "a patch of red poppies and blue cornflowers"
+  },
+  {
+   "id": "decor_16",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 128,
+   "subject": "an old gnarled apple tree heavy with red apples"
+  },
+  {
+   "id": "fx_arrows",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a tight volley of five arrows flying to the upper right"
+  },
+  {
+   "id": "fx_smoke",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a soft round puff of grey chimney smoke"
+  },
+  {
+   "id": "fx_dust",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a low cloud of pale road dust"
+  },
+  {
+   "id": "fx_stone",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a single round grey boulder flying with a short motion trail"
+  },
+  {
+   "id": "fx_spark",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a bright golden four-point sparkle"
+  },
+  {
+   "id": "fx_coin",
+   "kind": "sprite",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a single spinning gold coin"
+  },
+  {
+   "id": "ev_comet",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "villagers pointing up at a bright comet in the night sky above a medieval village",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_wedding",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a noble wedding feast in a great hall with garlands, musicians and two families toasting",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_wolves",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a pack of wolves stalking sheep at the snowy edge of a village at dusk",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_scholar",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a travelling scholar with a donkey loaded with scrolls and an astrolabe arriving at a town gate",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_spring",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "pilgrims gathering at a glowing clear spring in a forest glade",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_fire",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "villagers passing buckets to fight a fire in thatched cottages at night",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_troupe",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a colourful troupe of jugglers, a bear and musicians performing in a market square",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_heir",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a hooded young noble presenting a signet ring to a lord in a torchlit hall",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_smugglers",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "smugglers unloading barrels from a small boat at a hidden river cove by lantern light",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_masons",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a guild of master masons unrolling grand building plans on a stone block at a building site",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "card_militia",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a line of determined spearmen with round shields bracing against a cavalry charge",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "card_archers",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "hooded longbowmen loosing a volley from a ridge at sunset",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "card_knights",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "armoured knights charging across a meadow with lances lowered and pennants streaming",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "card_siege",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a great trebuchet hurling a stone at a castle wall while engineers work the winch",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "vic_conquest",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a sword driven through a broken crown"
+  },
+  {
+   "id": "vic_cathedral",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a golden cathedral spire with a shining rose window"
+  },
+  {
+   "id": "vic_learning",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a radiant open book with a golden rose"
+  },
+  {
+   "id": "vic_prestige",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a laurel wreath around a quill and a crown"
+  },
+  {
+   "id": "tax_low",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a nearly empty coin purse with one coin"
+  },
+  {
+   "id": "tax_mid",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a balanced pair of scales with coins"
+  },
+  {
+   "id": "tax_high",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "an overflowing iron-bound tax chest with a padlock"
+  },
+  {
+   "id": "diff_0",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a young squire's wooden practice sword and small shield"
+  },
+  {
+   "id": "diff_1",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a knight's steel helm with a blue plume"
+  },
+  {
+   "id": "diff_2",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a king's jewelled crown over crossed sceptre and sword"
+  },
+  {
+   "id": "size_small",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a tiny island map with one castle"
+  },
+  {
+   "id": "size_medium",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a parchment map with three castles and a river"
+  },
+  {
+   "id": "size_large",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a wide unrolled parchment map with many castles, rivers and mountains"
+  },
+  {
+   "id": "ui_home",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a small castle keep seen from the front"
+  },
+  {
+   "id": "ui_sound",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a brass hunting horn with sound lines"
+  },
+  {
+   "id": "ui_tutor",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a lit lantern beside an open book"
+  },
+  {
+   "id": "ui_speed",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a galloping horse"
+  },
+  {
+   "id": "ui_pause",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "an hourglass lying on its side"
+  },
+  {
+   "id": "ui_cap",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a stack of full grain sacks"
+  },
+  {
+   "id": "ui_demolish",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a sledgehammer smashing a brick"
+  },
+  {
+   "id": "ui_house",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a small thatched cottage"
+  },
+  {
+   "id": "ui_worker",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a peasant's straw hat and a hoe"
+  },
+  {
+   "id": "ruler_1_war",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a scarred, broad-shouldered northern jarl with a braided red beard, a wolf-fur cloak and an iron circlet, furious, teeth bared, torchlight and smoke behind"
+  },
+  {
+   "id": "ruler_1_pact",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a scarred, broad-shouldered northern jarl with a braided red beard, a wolf-fur cloak and an iron circlet, pleased and welcoming, raising a goblet in a toast"
+  },
+  {
+   "id": "ruler_2_war",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a poised duchess in her forties with auburn hair under a green velvet hood and a silver stag brooch, furious, teeth bared, torchlight and smoke behind"
+  },
+  {
+   "id": "ruler_2_pact",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a poised duchess in her forties with auburn hair under a green velvet hood and a silver stag brooch, pleased and welcoming, raising a goblet in a toast"
+  },
+  {
+   "id": "ruler_3_war",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a shrewd merchant prince with a trimmed grey beard, a purple silk cap and heavy gold chain, furious, teeth bared, torchlight and smoke behind"
+  },
+  {
+   "id": "ruler_3_pact",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a shrewd merchant prince with a trimmed grey beard, a purple silk cap and heavy gold chain, pleased and welcoming, raising a goblet in a toast"
+  },
+  {
+   "id": "advisor_worried",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a kindly old steward with spectacles, a brown wool robe and a ring of keys, anxious, wringing his hands"
+  },
+  {
+   "id": "advisor_happy",
+   "kind": "portrait",
+   "size": "1024x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 256,
+   "subject": "a kindly old steward with spectacles, a brown wool robe and a ring of keys, delighted, clapping his hands"
+  },
+  {
+   "id": "screen_newgame",
+   "kind": "screen",
+   "size": "1024x1536",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a lord's wooden table seen from above with an unrolled parchment map of valleys and rivers, carved wooden castle tokens, a candle, a dagger and a seal"
+  },
+  {
+   "id": "screen_chronicle",
+   "kind": "screen",
+   "size": "1024x1536",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a monk chronicler writing in a huge illuminated book by candlelight in a scriptorium, shelves of scrolls behind"
+  },
+  {
+   "id": "ev_tribute",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "an armoured envoy with a mailed fist on a lord's table, pointing at an open treasure chest, armed warriors waiting in the doorway",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_laststand",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "villagers, smiths and farmers grabbing spears, pitchforks and shields to defend a castle gate, a determined crowd at dawn",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ev_ambition",
+   "kind": "illus",
+   "size": "1536x1024",
+   "model": "sunburst",
+   "quality": "medium",
+   "out": 0,
+   "subject": "a lord's council around a table with a map, a steward pointing out a plan, candles and banners, hopeful mood",
+   "outw": 640,
+   "outh": 427
+  },
+  {
+   "id": "ed_none",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a plain rolled parchment tied with string"
+  },
+  {
+   "id": "ed_harvest",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a golden sickle over a sheaf of wheat"
+  },
+  {
+   "id": "ed_fairs",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a striped fair tent with a pennant and coins"
+  },
+  {
+   "id": "ed_scholars",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "an owl holding a quill on an open book"
+  },
+  {
+   "id": "ed_works",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a mason's compasses over a stone block and a timber beam"
+  },
+  {
+   "id": "ed_war",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a war drum with crossed drumsticks and a red banner"
+  },
+  {
+   "id": "ui_goal",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "an archery target with an arrow in the bullseye"
+  },
+  {
+   "id": "ui_time",
+   "kind": "icon",
+   "size": "1024x1024",
+   "model": "flare",
+   "quality": "low",
+   "out": 96,
+   "subject": "a sundial with a long shadow"
+  }
+ ]
+}
