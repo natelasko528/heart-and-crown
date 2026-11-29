@@ -45,7 +45,7 @@ function objRow(o: M.ObjView, first: boolean, now: number) {
 function race3(r: M.Race) { return `<span class="race3" aria-hidden="true">${r.roads.map(x => `<span><img src="${img(M.ROADS[x.road].icon)}" alt=""><u><u class="me" style="width:${pct(x.me)}%"></u><u class="rv" style="width:${pct(x.rival)}%"></u></u></span>`).join('')}</span>`; }
 /** mode: full = header and objectives; mini = one tappable row; line = one line of text that takes no touches (placing, orders, open sheets). */
 export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
-  const p = M.chapterProgress(s), r = M.race(s), now = performance.now(); const rows = innerHeight >= 780 ? 3 : 2;
+  const p = M.chapterProgress(s), r = M.race(s), now = performance.now(); const rows = innerHeight >= 780 ? 2 : 1;
   const objs = M.activeObjectives(s, mode === 'full' ? rows : 1); const o = objs[0];
   const chap = p.ch < M.CHAPTER_COUNT ? `${p.ch + 1} · ${esc(p.title)}` : esc(p.title);
   if (mode === 'line') return `<div class="mline v-${r.verdict}"><img src="${img('ui_goal')}" alt=""><span>${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap}</span><i>${VERDICT[r.verdict]}</i></div>`;

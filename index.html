@@ -147,6 +147,9 @@ button.toast{color:var(--ink);gap:8px;text-align:left;border-left:5px solid var(
 #selall img{width:30px;height:30px}#selall i{position:absolute;right:3px;bottom:1px;font:700 10.5px system-ui,sans-serif;font-style:normal;color:#ffd24a;text-shadow:0 1px 2px #000}
 #desel{background:#7a1f19ee}#selall[hidden],#desel[hidden]{display:none}
 #cmd:empty{display:none}
+/* phone diet: while troops are selected the command bar takes the nav bar's place, and nothing else stacks on the map */
+#app.selmode nav{display:none}#app.selmode #cmd{margin:0;border-radius:12px 12px 0 0;padding-bottom:calc(var(--sab) + 4px)}
+#app.selmode #toasts .toast:not(.bad){display:none}
 #cmd{margin:0 4px 4px;border-radius:12px;background:#2a1c12f2;border:1.5px solid #7b5a27;box-shadow:0 3px 12px #000a;color:#f6e7c3;padding:3px 4px 4px}
 #cmd .inf{font:600 12px system-ui,sans-serif;padding:1px 4px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cmd .inf b{color:#ffd24a}
 #cmd .inf.wrap{white-space:normal;font-size:13px;line-height:1.3;padding:3px 4px 5px}

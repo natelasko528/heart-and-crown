@@ -6,8 +6,10 @@ import { setEdict } from './sim';
 import { toast } from './sim';
 import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone } from './sim';
 
+// Against a human ruler only: once at war, how long they raid before they may storm the keep (seconds), so a first siege is seen coming.
+const HUMAN_SIEGE_DELAY = [600, 360, 150];
 const D = [
-  { interval: 7, sample: 1, army: 0.6, contain: false, counter: false, guard: 0, builds: 1, retreat: false, muster: false },
+  { interval: 7, sample: 1, army: 0.6, contain: false, counter: false, guard: 0, builds: 1, retreat: true, muster: true },
   { interval: 4, sample: 8, army: 1, contain: true, counter: false, guard: 1, builds: 1, retreat: true, muster: true },
   { interval: 2.5, sample: 999, army: 1.3, contain: true, counter: true, guard: 1, builds: 2, retreat: true, muster: true },
 ];
@@ -106,8 +108,10 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   const atWar = s.war[k.id].some(v => v);
   let desired = Math.round(((k.personality === 'warlord' || k.ai.aim === 'conquest' ? 3 : k.personality === 'expansionist' ? 2 : 1) + k.era) * d.army);
   const warlike = k.personality === 'warlord' || k.ai.aim === 'conquest';
-  if (warlike && unlockedU(k, 'siege') && k.rates.net.gold > 0.25) desired = cap; // a siege train takes time to gather: build it before the war
-  if (mins < 3) desired = Math.min(desired, 1); if (underAttack || atWar) desired = cap;
+  // an easier ruler fields a smaller share of what its barracks allow, even at war
+  const full = Math.max(1, Math.round(cap * Math.min(1, d.army)));
+  if (warlike && unlockedU(k, 'siege') && k.rates.net.gold > 0.25 && s.difficulty > 0) desired = full; // a siege train takes time to gather: build it before the war
+  if (mins < 3) desired = Math.min(desired, 1); if (underAttack) desired = cap; else if (atWar) desired = Math.max(desired, full);
   desired = Math.min(desired, cap);
   if (mine.length + k.training.length < desired && k.pop >= 8 && (k.res.food > 80 || underAttack)) {
     const opts = (['knights', 'archers', 'militia', 'siege'] as UType[]).filter(t => unlockedU(k, t) && (!U[t].barracks || countOf(s, k.id, 'barracks', true) > 0) && canAfford(k, costOfU(k, t)));
@@ -151,7 +155,7 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   // peacetime: one company walks the bounds between the two buildings furthest apart
   let beat: [number, number, number, number] | null = null;
   if (!target && mine.length >= 2) { const own = s.buildings.filter(b => b.owner === k.id && b.type !== 'wall'); let bd = 5; for (const a of own) for (const b of own) { const dd = Math.hypot(a.x - b.x, a.y - b.y); if (dd > bd) { bd = dd; beat = [a.x, a.y, b.x, b.y]; } } }
-  let sent = 0;
+  let sent = 0, onHuman = 0;
   sorted.forEach((c, i) => {
     if (c.order.kind === 'recall') return;
     if (i < guards || !target || regrouping) {
@@ -168,14 +172,19 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
     if (c.hp < c.maxHp * 0.55 && Math.hypot(c.x - k.hx, c.y - k.hy) < 4) return; // heal up first
     const attackers = mine.length - guards; const need = s.difficulty === 0 ? 3 : 2;
     if (attackers < need && c.order.kind === 'hold') return;
-    if (c.order.k === target.id && (c.order.kind === 'raid' || c.order.kind === 'assault')) return;
+    if (c.order.k === target.id && (c.order.kind === 'raid' || c.order.kind === 'assault')) { onHuman++; return; }
+    // a forgiving ruler sends only a small force against a human realm and keeps the rest at home
+    if (target.human && s.difficulty === 0 && onHuman >= 4) { home(c, i); return; }
+    if (target.human) onHuman++;
     const mustering = c.order.kind === 'amove' && !!k.ai.muster && k.ai.muster.k === target.id;
     const power = strength(s, k.id), theirs = strength(s, target.id);
     const hasSiege = mine.some(m => m.type === 'siege');
     let kind: 'raid' | 'assault' = 'raid'; let tx = target.hx, ty = target.hy;
     // keeps are fortified: without trebuchets an assault only feeds the keep's archers
     const enginesNow = mine.filter(m => m.type === 'siege').length;
-    if (hasSiege && (s.difficulty === 0 || (enginesNow >= 2 && attackers >= 4 && power > theirs + 4))) kind = 'assault';
+    if (hasSiege && (enginesNow >= 2 && attackers >= 4 && power > theirs + 4)) kind = 'assault';
+    // a human realm is raided first and stormed later: the first siege comes after a war that has been felt
+    const siegeOk = !target.human || s.time - s.warSince[k.id][target.id] > HUMAN_SIEGE_DELAY[s.difficulty];
     if (kind === 'raid' || c.type === 'siege') {
       const prio: BType[] = threat(s, target) > 0.3 ? ['cathedral', 'university', 'monastery'] : ['farm', 'market', 'lumber', 'mine', 'quarry', 'monastery', 'cottage'];
       let best = null as null | { x: number; y: number }, bs = 1e9;
@@ -184,10 +193,11 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
         if (sc < bs) { bs = sc; best = b; } }
       // harassers split up and go for whatever lies furthest from the enemy keep
       if (w.harass && kind === 'raid' && c.type !== 'siege') { const outl = s.buildings.filter(b => b.owner === target.id && !['keep', 'wall', 'tower'].includes(b.type)).sort((a, b) => Math.hypot(b.x - target.hx, b.y - target.hy) - Math.hypot(a.x - target.hx, a.y - target.hy)); if (outl.length) best = outl[c.id % Math.min(3, outl.length)]; }
-      if (best && kind === 'raid') { tx = best.x; ty = best.y; } else if (!best) kind = 'assault';
+      if (best && kind === 'raid') { tx = best.x; ty = best.y; } else if (!best && siegeOk) kind = 'assault'; else if (!best) { home(c, i); return; }
       if (c.type === 'siege' && kind === 'raid' && power > theirs) kind = 'assault';
     }
     // a siege is prepared: the army gathers out of sight of the keep and storms it together
+    if (kind === 'assault' && !siegeOk) { kind = 'raid'; const b = s.buildings.find(bb => bb.owner === target.id && !['keep', 'wall', 'tower'].includes(bb.type)); if (!b) { home(c, i); return; } tx = b.x; ty = b.y; }
     if (kind === 'assault' && d.muster) {
       let m = k.ai.muster; if (!m || m.k !== target.id || s.time - m.t > 200) { const dx = k.hx - target.hx, dy = k.hy - target.hy, l = Math.hypot(dx, dy) || 1; const at = formationSlots(s, Math.round(target.hx + dx / l * COMBAT.musterDist), Math.round(target.hy + dy / l * COMBAT.musterDist), 1)[0]; m = k.ai.muster = { x: at[0], y: at[1], t: s.time, k: target.id }; }
       if (!m.go) { const force = sorted.filter((cc, ii) => ii >= guards && cc.order.kind !== 'recall' && !(cc.order.kind === 'assault' && cc.order.k === target.id)); const there = force.filter(cc => Math.hypot(cc.x - m!.x - 0.5, cc.y - m!.y - 0.5) < 3.5).length;
@@ -213,7 +223,7 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
   const wl = k.personality === 'warlord' || (k.ai.aim === 'conquest' && mins > 11);
   if (cand.length) {
     const o = cand[0], theirs = strength(s, o.id);
-    if (wl && mins > [9, 7, 5.5][s.difficulty] && army >= 3 && power >= theirs * 0.9 + 4) {
+    if (wl && mins > (o.human ? [16, 9, 5.5] : [9, 7, 5.5])[s.difficulty] && army >= 3 && power >= theirs * 0.9 + 4) {
       if (o.human && !s.headless) { // a warlord names his price first
         if (s.event && s.event.id === 'tribute') return;
         if (!k.ai.demand || s.time - k.ai.demand > 420) { // the price climbs with every payment and with the size of the purse being squeezed; the truce it buys shrinks

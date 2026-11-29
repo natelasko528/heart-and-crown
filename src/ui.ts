@@ -260,8 +260,9 @@ export function refresh() {
   for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; if (ts.pic) { noticeQ.push({ at: performance.now(), born: performance.now(), title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; } (ts.kind === 'bad' ? badQ : liveToasts).push({ n: ts.n, at: performance.now(), bad: ts.kind === 'bad', html: `<div class="toast ${ts.kind}" ${ts.x !== undefined ? `data-a="toast:${ts.x},${ts.y}"` : ''}>${esc(ts.text)}${ts.x !== undefined ? ' ›' : ''}</div>` }); sfx.toast(ts); }
   // what is open decides how much room everything else may take
   const busy = !!(app.tab || app.selB || app.breakdown || app.place || app.order), mapMode = !!(app.place || app.order), now = performance.now();
-  const appEl = $('app'); appEl.classList.toggle('busy', busy); appEl.classList.toggle('mapmode', mapMode); appEl.classList.toggle('cardup', !busy && !!(s.event || notice));
-  const maxT = mapMode || (busy && (s.event || notice)) ? 1 : busy ? 2 : 3;
+  const troops = app.sel.length > 0 || !!app.selE;
+  const appEl = $('app'); appEl.classList.toggle('busy', busy || troops); appEl.classList.toggle('selmode', troops && !app.tab && !app.place); appEl.classList.toggle('mapmode', mapMode); appEl.classList.toggle('cardup', !busy && !!(s.event || notice));
+  const maxT = mapMode || troops || busy ? 1 : 2;
   // old toasts expire; when there are too many, only ordinary news is dropped. Bad news (an attack, a fire) waits in line until it has been shown.
   for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > 6500) liveToasts.splice(i, 1);
   { let nb = liveToasts.filter(x => x.bad).length; while (nb < 3 && badQ.length) { const b = badQ.shift()!; b.at = now; liveToasts.push(b); nb++; }
@@ -466,7 +467,7 @@ function tutorial(s: State, k: Kingdom) {
   let st = STEPS[s.tut]; while (st.done && st.done(s, k)) { s.tut++; sfx.done(); if (s.tut >= STEPS.length) { s.tut = -1; el.className = 'parch'; return; } st = STEPS[s.tut]; }
   const [text, glow] = typeof st.text === 'function' ? st.text(s, k) : [st.text, st.glow ?? ''];
   // with a sheet or the placement bar open the card shrinks to a strip, so it never hides what it is talking about
-  el.className = 'parch on' + (app.tab || app.selB || app.breakdown || app.place || app.order ? ' mini' : '');
+  el.className = 'parch on' + (s.tut > 0 || app.tab || app.selB || app.breakdown || app.place || app.order || app.sel.length ? ' mini' : '');
   set('tut', `<img src="${img(st.mood ?? 'advisor')}" alt=""><div class="t"><span class="who">Steward · ${s.tut + 1} of ${STEPS.length}</span>${text}<div class="row">${st.done ? '' : `<button class="btn go" data-a="tutnext">${s.tut === STEPS.length - 1 ? 'Begin my reign' : 'Go on'}</button>`}<button class="skip" data-a="tutskip">Skip tutorial</button></div></div>`);
   if (glow) for (const sel of glow.split(',')) { const g = document.querySelector(sel); if (g) { g.classList.add('pulse'); glowing.push(g); } }
 }

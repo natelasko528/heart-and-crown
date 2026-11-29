@@ -23,7 +23,7 @@ function briefing(s: State, fresh: boolean) { show(briefingHtml(s, fresh), 'scre
 function missionPage() { const s = app.s; if (!s) return; const y = screen.classList.contains('on') ? screen.scrollTop : 0; show(missionPageHtml(s), 'screen_chronicle'); screen.scrollTop = y; }
 function backToRealm() { hide(); app.ui++; refresh(); }
 setMissionPage(missionPage);
-function start(s: State) { app.s = s; endShown = false; app.speed = 1; closeSheet(); resetVisuals(); resetUI(); app.flags = { moved: 0, breakdown: false, realm: false }; app.cam.z = 0.95; const k = s.kingdoms[0]; centerOn(k.hx, k.hy); hide(); refresh(); music.setState(musicState(s)); }
+function start(s: State) { app.s = s; endShown = false; app.speed = 1; closeSheet(); resetVisuals(); resetUI(); app.flags = { moved: 0, breakdown: false, realm: false }; app.cam.z = innerWidth < 500 ? 1.15 : 0.95; const k = s.kingdoms[0]; centerOn(k.hx, k.hy); hide(); refresh(); music.setState(musicState(s)); }
 
 // what the score should know about the realm: war, danger close to home, calamity
 function musicState(s: State) {

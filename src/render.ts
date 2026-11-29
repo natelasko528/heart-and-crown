@@ -444,7 +444,7 @@ function drawCompany(s: State, c: Company, now: number, dt: number, detail: bool
   const dx = wx - v.x, dy = wy - v.y, d = Math.hypot(dx, dy); const moving = d > 0.6;
   if (d > TS * 3) { v.x = wx; v.y = wy; } else { const f = Math.min(1, dt * 9); v.x += dx * f; v.y += dy * f; }
   if (moving) { v.walk += d * 0.05 + dt * 2; if (Math.abs(dx) > 0.4) v.face = dx > 0 ? 1 : -1; if (detail && Math.random() < dt * 4) emit('fx_dust', v.x - v.face * 10, v.y + 6, { vy: -5, max: 0.5, size: 6, grow: 10, a: 0.45 }); }
-  const out = c.owner < 0, k = out ? null : s.kingdoms[c.owner]; const fighting = s.time - c.fight < 0.6; const size = TS * (c.type === 'siege' ? 1.0 : c.type === 'knights' ? 0.98 : 0.86);
+  const out = c.owner < 0, k = out ? null : s.kingdoms[c.owner]; const fighting = s.time - c.fight < 0.6; const size = TS * (c.type === 'siege' ? 1.1 : c.type === 'knights' ? 1.08 : 0.98);
   const foeOfMine = c.owner !== 0 && hostile(s, 0, c.owner), sprite = c.type === 'bandits' ? 'militia' : c.type === 'brigands' ? 'archers' : c.type, ranged = c.type === 'archers' || c.type === 'brigands';
   let lx = 0, ly = 0, rot = 0, bob = 0, sqy = 1;
   // who or what are we hitting? used to aim lunges, arrows and stones
