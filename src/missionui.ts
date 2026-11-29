@@ -1,0 +1,136 @@
+// Missions on screen: the objective tracker under the top bar, the mission page, the briefing, "show me where",
+// and the cause-and-effect feedback when a building starts doing something. State logic is in sim/missions.ts.
+import { app, img } from './app';
+import { State, Kingdom, Building, isDone, AMB, ambReward, fmtTime } from './sim/sim';
+import { B, STYLES, ERA_NAMES, CATHEDRAL_STAGES, Personality } from './sim/data';
+import * as M from './sim/missions';
+import { floatText, ping } from './render';
+import { openTab, closeSheet, centreTile, say } from './ui';
+
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const pct = (f: number) => Math.round(Math.max(0, Math.min(1, f)) * 100);
+const rulerIdx = (k: Kingdom) => Math.max(1, STYLES.findIndex(x => x.color === k.color));
+export const mflags = { opened: false }; // has the player opened the mission page (the tutorial waits for it)
+let openPage: () => void = () => { }; export const setMissionPage = (f: () => void) => { openPage = f; };
+
+// ---------- "show me": move the camera or light the control that the objective needs ----------
+let lastSaid = { text: '', at: 0 };
+let guide: { sels: string[]; nav: string; until: number; scrolled: boolean } | null = null; let lit: Element[] = [];
+export function missionGo(s: State, id: string) {
+  const st = M.objectiveStep(s, id); if (!st) return; const w = st.where;
+  if (w.panel) { openPage(); return; }
+  if (w.tile) { closeSheet(); centreTile(w.tile[0], w.tile[1]); ping(w.tile[0], w.tile[1]); }
+  else if (w.tab) { if (app.tab !== w.tab || app.place || app.selB || app.breakdown || app.order) { closeSheet(); openTab(w.tab); } }
+  else if (w.chip) { closeSheet(); app.breakdown = w.chip; }
+  guide = { sels: w.sel ? w.sel.split(',') : w.chip ? ['#chip-' + w.chip] : [], nav: w.tab ? '#nav-' + w.tab : '', until: performance.now() + 14000, scrolled: false };
+  const text = `${st.why} ${st.hint}`.trim(), now = performance.now(); if (text !== lastSaid.text || now - lastSaid.at > 6000) { lastSaid = { text, at: now }; say(text, 'info'); } app.ui++; // a second tap on the same objective does not stack the same words again
+}
+function applyGuide(s: State) {
+  for (const g of lit) g.classList.remove('pulse'); lit = [];
+  if (!guide) return; if (performance.now() > guide.until || s.tut >= 0 || s.over) { guide = null; return; }
+  let el: HTMLElement | null = null;
+  if (app.place) el = document.querySelector(app.place.x >= 0 ? '#confirm' : '#nothing');
+  else { for (const sel of guide.sels) { const e = document.querySelector(sel) as HTMLElement | null; if (e && e.offsetWidth && !e.hidden) { el = e; break; } } if (!el && guide.nav && guide.sels.length && !app.tab) el = document.querySelector(guide.nav); }
+  if (!el) return; el.classList.add('pulse'); lit.push(el);
+  if (!guide.scrolled && el.closest('#sheet')) { guide.scrolled = true; const row = el.closest('.cards') as HTMLElement | null; if (row) row.scrollLeft = Math.max(0, el.offsetLeft - row.clientWidth / 2 + el.offsetWidth / 2); else el.scrollIntoView({ block: 'nearest' }); }
+}
+
+// ---------- the tracker ----------
+const VERDICT: Record<string, string> = { ahead: 'You lead', even: 'Even', behind: 'Behind', danger: 'Danger' };
+const lastCur: Record<string, number> = {}, tickAt: Record<string, number> = {}; let lastHtml = '', lastChapter = -1, chapterFlash = 0;
+function objRow(o: M.ObjView, first: boolean, now: number) {
+  const key = o.id; const v = o.cur + o.frac; if (lastCur[key] !== undefined && v > lastCur[key] + 0.004 && o.target > 1) tickAt[key] = now; lastCur[key] = v;
+  return `<button class="mobj${o.urgent ? ' urgent' : ''}${now - (tickAt[key] ?? -9999) < 1600 ? ' tick' : ''}" data-a="mgo:${o.id}" id="mo-${o.id}"><span class="mk">${o.urgent ? '!' : first ? '➤' : '○'}</span><span class="l">${esc(o.label)}</span>${o.txt ? `<b>${esc(o.txt)}</b>` : ''}<i>Show ›</i><u style="width:${pct(o.frac)}%"></u></button>`;
+}
+function race3(r: M.Race) { return `<span class="race3" aria-hidden="true">${r.roads.map(x => `<span><img src="${img(M.ROADS[x.road].icon)}" alt=""><u><u class="me" style="width:${pct(x.me)}%"></u><u class="rv" style="width:${pct(x.rival)}%"></u></u></span>`).join('')}</span>`; }
+/** mode: full = header and objectives; mini = one tappable row; line = one line of text that takes no touches (placing, orders, open sheets). */
+export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
+  const p = M.chapterProgress(s), r = M.race(s), now = performance.now(); const rows = innerHeight >= 780 ? 3 : 2;
+  const objs = M.activeObjectives(s, mode === 'full' ? rows : 1); const o = objs[0];
+  const chap = p.ch < M.CHAPTER_COUNT ? `${p.ch + 1} · ${esc(p.title)}` : esc(p.title);
+  if (mode === 'line') return `<div class="mline v-${r.verdict}"><img src="${img('ui_goal')}" alt=""><span>${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap}</span><i>${VERDICT[r.verdict]}</i></div>`;
+  if (mode === 'mini') return `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${race3(r)}<span class="chev">☰</span></button>`;
+  return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc"><u class="dot"></u>${esc(r.headline)}</span></span>${race3(r)}<span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
+}
+
+// ---------- cause and effect ----------
+const seen = new WeakMap<State, Map<number, { done: number; out: number }>>(); const gains: Record<string, { until: number; text: string }> = {}; let fbAt = 0;
+function gain(res: string, text: string) { gains[res] = { until: performance.now() + 2600, text }; }
+function feedback(s: State, k: Kingdom) {
+  const now = performance.now(); if (now - fbAt < 400) return; fbAt = now;
+  let m = seen.get(s); if (!m) { m = new Map(); seen.set(s, m); for (const b of s.buildings) if (b.owner === 0) m.set(b.id, { done: doneLevel(b), out: doneLevel(b) ? Math.round(M.baseOutput(s, k, b)) : 0 }); return; }
+  for (const b of s.buildings) if (b.owner === 0) {
+    const done = doneLevel(b), out = done && B[b.type].out ? Math.round(M.baseOutput(s, k, b)) : 0, p = m.get(b.id); if (!p) { m.set(b.id, { done, out: 0 }); continue; }
+    if (done > p.done) { if (b.type === 'cathedral') floatText(b.x, b.y, `Stage ${b.stage} of ${CATHEDRAL_STAGES} complete`, '#ffd24a'); else { const t = M.builtText(s, k, b); floatText(b.x, b.y, t.text); if (t.res) gain(t.res, t.text); } }
+    else if (done && p.done && out !== p.out) { const d = out - p.out, res = B[b.type].out!; floatText(b.x, b.y, `${d > 0 ? '+' : '−'}${Math.abs(d)} ${res} a minute`, d > 0 ? '#b9f29a' : '#ff9d8f'); if (d > 0) gain(res, `+${d}`); }
+    p.done = done; p.out = out;
+  }
+}
+const doneLevel = (b: Building) => b.type === 'cathedral' ? b.stage : isDone(b) ? 1 : 0;
+function applyGains() {
+  const now = performance.now();
+  for (const key of Object.keys(gains)) { const g = gains[key]; const el = key === 'learning' ? document.querySelector('#strip .study') : document.getElementById('chip-' + key); const on = now < g.until; if (!on) delete gains[key]; if (!el) continue;
+    el.classList.toggle('gain', on); let badge = el.querySelector('.gainb'); if (on && !badge) el.insertAdjacentHTML('beforeend', `<em class="gainb">${esc(g.text.replace(/ a minute$/, '/min'))}</em>`); else if (!on && badge) badge.remove(); }
+}
+/** One line for a building's info sheet: what it is doing for you at this moment. */
+export function nowLine(s: State, k: Kingdom, b: Building) { const t = M.buildingNow(s, k, b); return t ? `<p class="nowline"><img src="${img('ui_goal')}" alt=""><span>${esc(t)}</span></p>` : ''; }
+
+/** Called from ui.refresh() four times a second. */
+export function missionRefresh(s: State, k: Kingdom, st: { busy: boolean; mapMode: boolean; card: boolean }) {
+  const el = document.getElementById('mis'); if (!el) return;
+  const ms = M.missionState(s); if (lastChapter >= 0 && ms.ch > lastChapter) chapterFlash = performance.now() + 2500; lastChapter = ms.ch;
+  const mode = s.over || !k.alive || st.mapMode || st.busy ? 'line' : s.tut >= 0 ? 'mini' : app.selC ? 'line' : st.card ? 'mini' : 'full'; // one line of text whenever the map is being worked on
+  const html = trackerHtml(s, mode); if (html !== lastHtml) { lastHtml = html; el.innerHTML = html; }
+  feedback(s, k); applyGains(); applyGuide(s);
+}
+export function resetMissionUI() { guide = null; lit = []; lastHtml = ''; lastChapter = -1; chapterFlash = 0; mflags.opened = false; for (const o of [lastCur, tickAt, gains]) for (const key of Object.keys(o)) delete (o as any)[key]; }
+
+// ---------- full-screen pages (shown by main.ts in #screen; buttons use data-s) ----------
+const RIVAL_PLAN: Record<Personality, string> = {
+  warlord: 'A warlord. Will try to win by the sword: raids first, then an assault on the weakest keep.',
+  expansionist: 'An expansionist. Grows wide and studies hard: most often wins by The Flowering.',
+  merchant: 'A merchant prince. Trades, signs pacts and saves for a Great Cathedral.',
+};
+function roadsHtml() { return M.ROAD_ORDER.map(r => `<div class="item"><img class="ic" src="${img(M.ROADS[r].icon)}" alt=""><span class="t"><b>${M.ROADS[r].name}</b>${M.ROADS[r].win}</span></div>`).join(''); }
+export function briefingHtml(s: State, fresh: boolean): string {
+  const rivals = s.kingdoms.filter(o => o.id !== 0);
+  return `<button class="btn sm skipb" data-s="brief-go">${fresh ? 'Skip' : 'Close'} ›</button><h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley before a rival does.</small></h1>
+    <div class="panel parch"><div class="row" style="align-items:flex-start"><img class="portrait" src="${img('advisor')}" alt=""><p style="margin:0;font-size:14px;line-height:1.35">My lord, this wooden hall and six souls are yours. ${rivals.length === 2 ? 'Two' : 'Three'} rival courts share the valley, and each means to rule it. <b>Win before they do.</b> I will tell you what to do next at every step.</p></div>
+    <label class="f">Three ways to win</label><div class="list">${roadsHtml()}</div><p class="note" style="margin:6px 0 0">If nobody has won after ${Math.round(s.limit / 60)} minutes, the chroniclers crown the realm with the most prestige.</p>
+    <label class="f">Your rivals</label><div class="list">${rivals.map(o => `<div class="item${o.alive ? '' : ' done'}"><img class="portrait" src="${img('ruler_' + rulerIdx(o))}" alt=""><span class="t"><b>${esc(o.ruler)} of ${esc(o.name)}</b>${o.alive ? RIVAL_PLAN[o.personality] ?? '' : 'Their keep has fallen.'}</span></div>`).join('')}</div>
+    <label class="f">How you will be guided</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t">The <b style="display:inline">mission banner</b> under the top bar always shows your chapter, your next objectives and who is winning. Tap an objective to be shown where to act.</span></div></div>
+    <div class="stack"><button class="btn go" data-s="brief-go">${fresh ? 'Begin chapter 1: Settle the valley' : 'Back to the realm'}</button></div>`;
+}
+function raceHtml(s: State, r: M.Race) {
+  const row = (x: M.RoadRace) => `<div class="rrow"><img src="${img(M.ROADS[x.road].icon)}" alt=""><div class="grow"><div class="rl"><span>You</span><b>${esc(x.meTxt)}</b></div><div class="bar"><u style="width:${pct(x.me)}%"></u></div>${x.rivalId >= 0 ? `<div class="rl"><span>${esc(s.kingdoms[x.rivalId].name)}</span><b>${esc(x.rivalTxt)}</b></div><div class="bar r"><u style="width:${pct(x.rival)}%"></u></div>` : ''}</div></div>`;
+  const a = r.alert;
+  return `<div class="verdict v-${r.verdict}"><b>${VERDICT[r.verdict]}</b><span>${esc(r.headline)}</span></div>${r.roads.map(row).join('')}${r.clock ? `<p class="note" style="margin:6px 0 0">${esc(r.clock)}</p>` : ''}
+    ${a ? `<button class="item urgent" data-s="mgo:alert" id="mp-alert" style="margin-top:8px"><span class="mk">!</span><span class="t"><b>${esc(a.goal)}</b>${esc(a.why)}<i class="go">Show me ›</i></span></button>` : `<p class="note" style="margin:6px 0 0">${r.verdict === 'behind' ? 'No rival is close to winning yet. Press on with your objectives to close the gap.' : 'No rival is close to winning. Keep to your objectives.'}</p>`}`;
+}
+export function missionPageHtml(s: State): string {
+  mflags.opened = true; const ms = M.missionState(s), r = M.race(s), k = s.kingdoms[0];
+  const objHtml = (o: M.ObjView, first: boolean) => o.done || o.skipped ? `<div class="item done"><span class="mk">${o.done ? '✓' : '–'}</span><span class="t"><b>${esc(o.label)}</b>${o.skipped ? 'Set aside.' : ''}</span></div>`
+    : `<div class="orow"><button class="item${first ? ' sel' : ''}" data-s="mgo:${o.id}" id="mp-${o.id}"><span class="mk">${first ? '➤' : '○'}</span><span class="t"><b>${esc(o.label)}${o.txt ? ` <em>${esc(o.txt)}</em>` : ''}</b>${esc(o.why)}<div class="bar y"><u style="width:${pct(o.frac)}%"></u></div><i class="go">Show me where ›</i></span></button>${o.canSkip ? `<button class="btn sm" data-s="mskip:${o.id}">Set aside</button>` : ''}</div>`;
+  const chapters = Array.from({ length: M.CHAPTER_COUNT }, (_, i) => { const c = M.chapterInfo(i); const done = ms.chDone.includes(i), cur = i === ms.ch; const tag = done ? '<span class="pill pact">DONE</span>' : cur ? '<span class="pill war">NOW</span>' : '<span class="pill peace">LATER</span>';
+    let body = '';
+    if (cur) { const objs = M.chapterObjectives(s, i); let first = true; body = `<p class="note" style="margin:2px 0 6px">${esc(c.intro)}</p><div class="list">${objs.map(o => { const h = objHtml(o, first && !o.done && !o.skipped); if (!o.done && !o.skipped) first = false; return h; }).join('')}</div>${i >= 3 && !ms.road ? '<p class="note" style="margin:6px 0 0">The milestones of your road appear here once you have chosen it.</p>' : ''}`; }
+    else if (!done) body = `<p class="note" style="margin:2px 0 0">${esc(c.intro)}</p>`;
+    return `<div class="chap${cur ? ' cur' : ''}"><label class="f">Chapter ${i + 1} · ${esc(c.title)} ${tag}</label>${body}${c.reward ? `<p class="note" style="margin:4px 0 0">${done ? 'Reward received' : 'Reward'}: ${c.reward}.</p>` : i === M.CHAPTER_COUNT - 1 ? '<p class="note" style="margin:4px 0 0">Reward: the crown.</p>' : ''}</div>`; }).join('');
+  const canChoose = ms.ch >= 3;
+  const roads = `<label class="f">Your road to victory${ms.road ? '' : canChoose ? ' <span class="pill war">CHOOSE ONE</span>' : ''}</label><div class="list">${M.ROAD_ORDER.map(rd => { const R = M.ROADS[rd], on = ms.road === rd;
+    return `<button class="item${on ? ' sel' : ''}" data-s="road:${rd}" id="road-${rd}" ${canChoose && !on ? '' : 'disabled'}><img class="ic" src="${img(R.icon)}" alt=""><span class="t"><b>${R.name}${on ? ' <span class="pill pact">YOUR ROAD</span>' : ''}</b>${R.win} ${R.needs}${canChoose && !on ? `<i class="go">${ms.road ? 'Switch to this road ›' : 'Choose this road ›'}</i>` : ''}</span></button>`; }).join('')}</div>${canChoose ? (ms.road ? '<p class="note" style="margin:6px 0 0">You may switch roads, but what you built for the old one will not carry you far on the new.</p>' : '') : '<p class="note" style="margin:6px 0 0">You choose in chapter 4. Until then every road starts the same way.</p>'}`;
+  const am = s.amb ? AMB[s.amb.id] : null;
+  const side = am ? `<label class="f">Side goal from your court</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>${esc(am.label(s.amb!.target))} <em>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</em></b>Optional. Reward: ${ambReward(am) || 'prestige'}. It lapses in ${fmtTime(Math.max(0, (s.amb!.until ?? s.time) - s.time))}.</span></div>` : '';
+  return `<button class="btn sm skipb" data-s="mis-close">Close ›</button><h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley. Win by sword, spire or book before a rival does; if nobody has by ${Math.round(s.limit / 60)}:00, prestige decides. It is ${fmtTime(s.time)} now, in the ${ERA_NAMES[k.era]}.</small></h1>
+    <div class="panel parch"><label class="f" style="margin-top:0">Who is winning</label>${raceHtml(s, r)}</div>
+    <div class="panel parch">${canChoose ? roads : ''}${chapters}${canChoose ? '' : roads}${side}</div>
+    <div class="stack"><button class="btn go" data-s="mis-close">Back to the realm</button><button class="btn" data-s="brief">Read the briefing again</button></div>`;
+}
+export function endReportHtml(s: State): string {
+  const e = M.endReport(s);
+  const DID: Record<string, string> = { conquest: 'stormed every rival keep', cathedral: 'raised the Great Cathedral through all five stages', learning: 'completed The Flowering' }; const who = e.winner === 'You' ? 'You' : esc(e.winner);
+  const head = `<div class="row" style="align-items:center"><img src="${img(e.icon)}" width="44" height="44" alt=""><p style="margin:0"><b>${e.road === 'prestige' ? `${who} won on prestige.` : `${who} won by the ${e.roadName}.`}</b> ${e.road === 'prestige' ? 'Nobody finished a road before the chroniclers closed their books.' : `${e.won ? 'You' : 'They'} ${DID[e.road]}.`}${e.myRoad ? (e.myRoad === e.road && e.won ? '' : ` Your road was the ${M.ROADS[e.myRoad].name}.`) : ' You had not chosen a road.'}</p></div>`;
+  const table = `<label class="f">How far each realm got</label><div class="endt"><div class="h"><span></span>${M.ROAD_ORDER.map(r => `<span><img src="${img(M.ROADS[r].icon)}" alt="${M.ROADS[r].name}"></span>`).join('')}</div>${e.rows.map(row => `<div class="${row.winner ? 'win' : ''}"><span><b>${esc(row.name)}</b>${row.alive ? '' : ' †'}<small>prestige ${row.prestige}</small></span>${M.ROAD_ORDER.map((r, i) => `<span><u><u style="width:${pct(row.v[r])}%"></u></u><small>${esc(row.txt[i].replace(' rival keeps fallen', ' keeps').replace(/ of \d+ studies/, ' studies').replace(', building', '').replace(', awaiting gold', ''))}</small></span>`).join('')}</div>`).join('')}</div>`;
+  const chaps = `<label class="f">Your chapters</label><div class="chaps">${e.chapters.map((c, i) => `<span class="${c.done ? 'ok' : c.current ? 'cur' : ''}">${c.done ? '✓' : c.current ? '➤' : '○'} ${i + 1}. ${esc(c.title)}${c.current && c.total ? ` (${c.n}/${c.total})` : ''}</span>`).join('')}</div>`;
+  return `${head}${table}${chaps}<label class="f">For next time</label><p style="margin:0 0 6px">${esc(e.tip)}</p>`;
+}

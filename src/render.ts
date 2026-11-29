@@ -1,7 +1,7 @@
 // Canvas renderer. Art is static painted sprites; every bit of motion here is coded.
-import { State, Building, Company, getB, canPlace, yieldAt, unlockedB } from './sim/sim';
+import { State, Building, Company, Camp, getB, canPlace, yieldAt, unlockedB, hostile } from './sim/sim';
 import { T, B, U, BType, CATHEDRAL_STAGES, STYLES } from './sim/data';
-import { app, img } from './app';
+import { app, img, assetUrl } from './app';
 import { sfx } from './audio';
 
 export const TS = 64; // world pixels per tile
@@ -10,19 +10,57 @@ let atlas: HTMLImageElement | null = null; let frames: Record<string, number[]> 
 const tex: Record<string, HTMLImageElement> = {}; const splats = new Map<string, HTMLCanvasElement>();
 const TEX_IDS = ['tex_grass', 'tex_grass2', 'tex_grass3', 'tex_fertile', 'tex_fertile2', 'tex_water', 'tex_water2', 'tex_fog', 'tex_forest', 'tex_hill', 'tex_dirt'];
 
-function load(src: string) { return new Promise<HTMLImageElement | null>(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }); }
-export async function initRender(canvas: HTMLCanvasElement, onProgress?: (f: number) => void) {
-  cv = canvas; ctx = cv.getContext('2d')!; resize(); watchSize();
-  // atlas, its frame table and the ground textures all load side by side; the atlas is most of the bytes
-  let got = 0; const total = 6 + 1 + TEX_IDS.length; const tick = (w: number) => { got += w; onProgress?.(Math.min(1, got / total)); };
-  const again = async (src: string) => (await load(src)) ?? (await load(src)); // one retry: a dropped request must not leave the map unpainted
-  const [a, j] = await Promise.all([again('assets/atlas.webp').then(i => { tick(6); return i; }), fetch('assets/atlas.json').then(r => r.json()).catch(() => ({})).then(v => { tick(1); return v; }),
-    ...TEX_IDS.map(async id => { const i = await again(img(id)); if (i) tex[id] = i; tick(1); })]);
-  atlas = a; frames = j.frames ?? j;
+// ---- critical art: the atlas, its frame table and the ground textures. Each is fetched with a stall watchdog (no bytes
+//      for STALL_MS: abort) and retried with backoff; if any still fails initRender rejects, and the boot screen offers a
+//      retry. A realm never starts with missing art.
+const STALL_MS = 15000, TRIES = 3;
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+async function fetchOnce(url: string, onFrac?: (f: number) => void): Promise<Blob> {
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined, stall: (e: Error) => void = () => { };
+  const watchdog = new Promise<never>((_, rej) => { stall = rej; });
+  const kick = (ms = STALL_MS) => { clearTimeout(timer); timer = setTimeout(() => { ac?.abort(); stall(new Error('stalled: ' + url)); }, ms); };
+  const work = (async () => {
+    kick(); const res = await fetch(url, { cache: 'force-cache', signal: ac?.signal }); // URLs are content-versioned, so any cached copy is the right one if (!res.ok) throw new Error(res.status + ' ' + url);
+    const total = +(res.headers.get('content-length') || 0), body = res.body;
+    if (!body || !body.getReader) { kick(60000); return await res.blob(); } // no streams: one generous deadline instead
+    const rd = body.getReader(), parts: Uint8Array[] = []; let got = 0;
+    for (;;) { kick(); const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (total) onFrac?.(Math.min(1, got / total)); }
+    return new Blob(parts as BlobPart[], { type: res.headers.get('content-type') || '' });
+  })();
+  work.catch(() => { });
+  try { return await Promise.race([work, watchdog]); } finally { clearTimeout(timer); }
+}
+function decode(blob: Blob): Promise<HTMLImageElement> {
+  return new Promise((res, rej) => { const u = URL.createObjectURL(blob), i = new Image(); const t = setTimeout(() => rej(new Error('decode timed out')), 20000);
+    i.onload = () => { clearTimeout(t); res(i); }; i.onerror = () => { clearTimeout(t); URL.revokeObjectURL(u); rej(new Error('not an image')); }; i.src = u; });
+}
+async function critical<T>(path: string, use: (b: Blob) => Promise<T>, onFrac?: (f: number) => void, onRetry?: () => void): Promise<T> {
+  const url = assetUrl(path);
+  for (let n = 0; ; n++) {
+    try { return await use(await fetchOnce(n ? url + (url.includes('?') ? '&' : '?') + 'r=' + n : url, onFrac)); } // a fresh URL, so a retry is never glued to the stalled request
+    catch (e) { if (n + 1 >= TRIES) throw e; onRetry?.(); await pause(1000 * 2 ** n); }
+  }
+}
+export async function initRender(canvas: HTMLCanvasElement, onProgress?: (f: number) => void, onRetry?: () => void) {
+  if (!cv) { cv = canvas; ctx = cv.getContext('2d')!; resize(); watchSize(); }
+  // atlas, frame table and textures load side by side; the atlas is most of the bytes. Called again to retry: what already arrived is kept.
+  const part: Record<string, number> = {}, wt: Record<string, number> = { atlas: 6 }; let total = 6 + 1 + TEX_IDS.length;
+  const prog = (k: string, f: number) => { part[k] = Math.max(part[k] ?? 0, f); let got = 0; for (const [key, v] of Object.entries(part)) got += v * (wt[key] ?? 1); onProgress?.(Math.min(1, got / total)); };
+  if (atlas) prog('atlas', 1); if (frames.keep_0) prog('json', 1); for (const id of TEX_IDS) if (tex[id]) prog(id, 1);
+  await Promise.all([
+    atlas ? null : critical('assets/atlas.webp', decode, f => prog('atlas', f * 0.95), onRetry).then(i => { atlas = i; prog('atlas', 1); }),
+    frames.keep_0 ? null : critical('assets/atlas.json', async b => { const j = JSON.parse(await b.text()); const f = j.frames ?? j; if (!f || !f.keep_0) throw new Error('frame table is incomplete'); return f; }, undefined, onRetry).then(f => { frames = f; prog('json', 1); }),
+    ...TEX_IDS.map(id => tex[id] ? null : critical(`assets/img/${id}.webp`, decode, undefined, onRetry).then(i => { tex[id] = i; prog(id, 1); })),
+  ]);
+  void total;
 }
 // The backing store is capped at 2x: a 3x phone screen costs 2.25 times the fill for no visible gain on painted art.
-// If frames still run long the cap steps down by itself (never back up, so it cannot oscillate).
-let scaleCap = 2, slowFor = 0, frameMs = 16, autoScale = true;
+// If frames run long the cap steps down by itself; after six seconds at full frame rate it tries one step back up. A step
+// up that does not hold (slow again within ten seconds) sets a ceiling for the rest of the realm, so it cannot oscillate.
+const SCALE_MAX = 2;
+let scaleCap = SCALE_MAX, scaleCeil = SCALE_MAX, slowFor = 0, fastFor = 0, probeUntil = 0, frameMs = 16, autoScale = true;
+export function resetScale() { scaleCap = scaleCeil = SCALE_MAX; slowFor = fastFor = 0; probeUntil = 0; frameMs = 16; if (cv) resize(); }
 function resize() {
   const r = cv.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; const d = Math.min(scaleCap, devicePixelRatio || 1);
   const bw = Math.round(r.width * d), bh = Math.round(r.height * d); W = r.width; H = r.height; dpr = d;
@@ -34,12 +72,17 @@ function watchSize() {
   window.visualViewport?.addEventListener('resize', resize);
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(cv);
 }
-function watchFrameTime(dt: number) {
-  if (dt <= 0 || dt >= 0.1) return; frameMs += (dt * 1000 - frameMs) * 0.08; if (!autoScale) return;
+let lastFrameAt = 0;
+function watchFrameTime(_dt: number) {
+  // own clock: the loop caps dt at 0.1 s, which would hide exactly the slowest frames; gaps over a second are the page being hidden
+  const now = performance.now(), ms = now - lastFrameAt; lastFrameAt = now; if (ms <= 0 || ms > 1000) return; const dt = ms / 1000;
+  frameMs += (ms - frameMs) * 0.08; if (!autoScale) return;
   slowFor = frameMs > 40 ? slowFor + dt : Math.min(0, slowFor + dt); // under 25 frames a second (30 is normal in low-power mode)
-  if (slowFor > 1.5 && scaleCap > 1) { scaleCap = Math.max(1, scaleCap - 0.5); slowFor = -2.5; frameMs = 20; resize(); }
+  fastFor = frameMs < 18 ? fastFor + dt : 0;                          // at the display's full rate
+  if (slowFor > 1.5 && scaleCap > 1) { if (now < probeUntil) scaleCeil = scaleCap - 0.5; scaleCap = Math.max(1, scaleCap - 0.5); slowFor = -2.5; fastFor = 0; frameMs = 20; resize(); }
+  else if (fastFor > 6 && scaleCap < scaleCeil && dpr < (devicePixelRatio || 1)) { scaleCap = Math.min(scaleCeil, scaleCap + 0.5); fastFor = 0; slowFor = -2.5; probeUntil = now + 10000; resize(); }
 }
-export const renderDebug = { get scale() { return dpr; }, get frameMs() { return frameMs; }, get chunks() { return [gChunks.size, fChunks.size]; }, setScale(cap: number, auto = false) { scaleCap = cap; autoScale = auto; slowFor = 0; resize(); } };
+export const renderDebug = { get scale() { return dpr; }, get frameMs() { return frameMs; }, get chunks() { return [gChunks.size, fChunks.size, Math.round(chunkBytes / 1048576)]; }, get cap() { return [scaleCap, scaleCeil]; }, setScale(cap: number, auto = false) { scaleCap = scaleCeil = cap; autoScale = auto; slowFor = fastFor = 0; resize(); } };
 export const viewSize = () => [W, H];
 export function screenToTile(px: number, py: number): [number, number] { return [(px / app.cam.z + app.cam.x) / TS, (py / app.cam.z + app.cam.y) / TS]; }
 export function centerOn(tx: number, ty: number, bias = 0.42) { app.cam.x = (tx + 0.5) * TS - W / app.cam.z / 2; app.cam.y = (ty + 0.5) * TS - H * bias / app.cam.z; clampCam(); }
@@ -118,6 +161,15 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number,
 //      (parchment fog with its torn edge) is cached the same way; watched/unwatched dimming is one tiny scaled image.
 const CT = 4, CW = CT * TS; // tiles per chunk side (one repeat of the 4x4-tile textures), world px per chunk
 interface Chunk { c: HTMLCanvasElement | null; key: number; used: number; empty: boolean; R: number }
+// Chunk canvases are held to a memory budget that suits older iPhones (Safari caps all canvases together at a few hundred MB);
+// past it, the least recently drawn chunks are freed. Chunks drawn this frame are never freed.
+const CHUNK_BUDGET = 48 * 1048576; let chunkBytes = 0;
+function freeChunk(ch: Chunk) { if (ch.c) { chunkBytes -= ch.c.width * ch.c.height * 4; ch.c.width = ch.c.height = 0; ch.c = null; } }
+function trimChunks() {
+  if (chunkBytes <= CHUNK_BUDGET) return; const all: [Map<string, Chunk>, string, Chunk][] = [];
+  for (const m of [gChunks, fChunks]) for (const [id, ch] of m) if (ch.used !== frameNo) all.push([m, id, ch]);
+  all.sort((a, b) => a[2].used - b[2].used); for (const [m, id, ch] of all) { if (chunkBytes <= CHUNK_BUDGET * 0.85) break; freeChunk(ch); m.delete(id); }
+}
 const gChunks = new Map<string, Chunk>(), fChunks = new Map<string, Chunk>(); let frameNo = 0, buildUntil = 0, keyEmpty = false, keyFull = false, lastKey = 0, warm = 3;
 const chunkRes = () => { const want = app.cam.z * dpr; return want <= 0.5 ? 0.5 : want <= 1 ? 1 : want <= 1.5 ? 1.5 : 2; }; // 2 is the textures' own resolution
 function chunkKey(s: State, cx: number, cy: number, fog: boolean): number { // changes exactly when what the chunk shows changes
@@ -130,7 +182,7 @@ function chunkKey(s: State, cx: number, cy: number, fog: boolean): number { // c
   keyEmpty = fog ? all : !any; keyFull = fog && none; return h; // full: nothing known anywhere near, the chunk is solid parchment
 }
 function chunkCanvas(ch: Chunk, cx: number, cy: number, R: number) {
-  const size = Math.round(CW * R); ch.c ??= document.createElement('canvas'); ch.c.width = ch.c.height = size; ch.R = R;
+  const size = Math.round(CW * R); ch.c ??= document.createElement('canvas'); chunkBytes += (size * size - ch.c.width * ch.c.height) * 4; ch.c.width = ch.c.height = size; ch.R = R;
   const g = ch.c.getContext('2d')!; g.setTransform(R, 0, 0, R, -cx * CW * R, -cy * CW * R); return g;
 }
 function buildGround(s: State, ch: Chunk, cx: number, cy: number, R: number) {
@@ -192,7 +244,8 @@ function getChunk(map: Map<string, Chunk>, s: State, cx: number, cy: number, R: 
 }
 // paint every chunk that touches a device-pixel rectangle (world point p lands at p * k + o) into g
 function paintChunks(g: CanvasRenderingContext2D, map: Map<string, Chunk>, s: State, fog: boolean, k: number, ox: number, oy: number, vw: number, vh: number) {
-  const R = chunkRes(), lim = (v: number, n: number) => Math.max(-1, Math.min(Math.ceil((n + 3) / CT), v)); let pending = false, drew = 0;
+  // the parchment must reach every edge the camera can show (it may look past the map by different amounts on each side); ground stops at the map
+  const R = chunkRes(), lim = (v: number, n: number) => fog ? v : Math.max(-1, Math.min(Math.ceil((n + 3) / CT), v)); let pending = false, drew = 0;
   const cx0 = lim(Math.floor(-ox / k / CW), s.w), cx1 = lim(Math.floor((vw - ox) / k / CW), s.w), cy0 = lim(Math.floor(-oy / k / CW), s.h), cy1 = lim(Math.floor((vh - oy) / k / CW), s.h);
   g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'; // chunk edges are snapped to whole device pixels so neighbours meet without a hairline
   for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
@@ -201,9 +254,7 @@ function paintChunks(g: CanvasRenderingContext2D, map: Map<string, Chunk>, s: St
     const X0 = Math.round(cx * CW * k + ox), X1 = Math.round((cx + 1) * CW * k + ox), Y0 = Math.round(cy * CW * k + oy), Y1 = Math.round((cy + 1) * CW * k + oy);
     g.drawImage(ch.c, X0, Y0, X1 - X0, Y1 - Y0); drew++;
   }
-  const keep = Math.max(48, drew + 24); if (map.size > keep + 16) { // forget what has not been on screen for a while, oldest first; zero the canvas so iOS frees it at once
-    const old = [...map].sort((a, b) => a[1].used - b[1].used); for (const [id, ch] of old) { if (map.size <= keep || ch.used === frameNo) break; if (ch.c) ch.c.width = ch.c.height = 0; map.delete(id); }
-  }
+  trimChunks();
   return { pending, drew };
 }
 // ---- view layers. The chunks are composed into two screen-sized pictures at device resolution: the ground, and the
@@ -233,7 +284,7 @@ function drawLayer(L: Layer, s: State, fog: boolean, camX: number, camY: number)
   if (L.blank) return;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(L.c, rx - L.ox - LM, ry - L.oy - LM); ctx.restore();
 }
-function dropChunks() { warm = 3; groundL.ok = veilL.ok = false; for (const m of [gChunks, fChunks]) { for (const ch of m.values()) if (ch.c) ch.c.width = ch.c.height = 0; m.clear(); } }
+function dropChunks() { warm = 3; groundL.ok = veilL.ok = false; for (const m of [gChunks, fChunks]) { for (const ch of m.values()) freeChunk(ch); m.clear(); } }
 // known-but-unwatched land: two pixels a tile, stretched with smoothing, gives one soft-edged veil in a single draw
 let dimC: HTMLCanvasElement | null = null, dimAny = false;
 function buildDim(s: State) {
@@ -301,6 +352,7 @@ export function draw(dt: number, now: number) {
   const byRow: Record<number, (Building | Company)[]> = {};
   for (const b of s.buildings) if (b.y >= y0 && b.y <= y1 && b.x >= x0 - 1 && b.x <= x1 + 1 && ex(b.x, b.y)) (byRow[b.y] ??= []).push(b);
   for (const c of s.companies) { const ty = Math.floor(c.y), tx = Math.floor(c.x); if (ty < y0 || ty > y1 || tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) continue; if (c.owner !== 0 && !vis[ty * s.w + tx]) continue; (byRow[ty] ??= []).push(c); }
+  if (s.camps) for (const cp of s.camps) if (cp.y >= y0 && cp.y <= y1 && ex(cp.x, cp.y)) (byRow[cp.y] ??= [] as any).push(cp as any);
   for (const r of s.rubble) if (ex(r.x, r.y) && !s.bAt[r.y * s.w + r.x]) { const age = s.time - r.t; if (age < 90) { if (age < 0.4 && r.x >= x0 && r.x <= x1 && r.y >= y0 && r.y <= y1) sfx.collapse(); spr('rubble', (r.x + 0.5) * TS, (r.y + 0.95) * TS, TS * 1.1, { alpha: Math.min(1, (90 - age) / 30) }); if (detail && age < 40 && Math.random() < dt * 1.5) emit('fx_smoke', (r.x + 0.5) * TS, (r.y + 0.5) * TS, { vy: -14, vx: 5, max: 2.2, size: 16, grow: 16, a: 0.6 }); } }
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
@@ -311,7 +363,7 @@ export function draw(dt: number, now: number) {
       else if (!s.bAt[i] && detail) drawDecor(s, x, y, t, r, now);
     }
     const row = byRow[y]; if (!row) continue; row.sort((a, b) => a.y - b.y);
-    for (const e of row) if ('type' in e && (e as Building).maxHp !== undefined && 'prog' in e) drawBuilding(s, e as Building, now, dt, detail); else drawCompany(s, e as Company, now, dt, detail);
+    for (const e of row) if ('gar' in e) drawCamp(s, e as unknown as Camp, now, dt, detail); else if ('type' in e && (e as Building).maxHp !== undefined && 'prog' in e) drawBuilding(s, e as Building, now, dt, detail); else drawCompany(s, e as Company, now, dt, detail);
   }
   if (app.place) drawPlacement(s, now, true); // yield numbers again, above the sprites, so trees and haystacks cannot hide them
   // 6. particles
@@ -328,6 +380,7 @@ export function draw(dt: number, now: number) {
   for (let i = 0; i < 5; i++) { const cw = 420 + i * 90, px = ((now * (9 + i * 2) + i * 700) % (s.w * TS + cw * 2)) - cw, py = (h2(i, 9) * s.h * TS + Math.sin(now * 0.05 + i) * 80); ctx.beginPath(); ctx.ellipse(px, py, cw / 2, cw / 4.2, 0, 0, 7); ctx.fill(); }
   // 9. selection & orders above everything
   drawOverlays(s, now);
+  drawMissionFx(dt, now);
 }
 
 function drawDecor(s: State, x: number, y: number, t: number, r: number, now: number) {
@@ -391,27 +444,63 @@ function drawCompany(s: State, c: Company, now: number, dt: number, detail: bool
   const dx = wx - v.x, dy = wy - v.y, d = Math.hypot(dx, dy); const moving = d > 0.6;
   if (d > TS * 3) { v.x = wx; v.y = wy; } else { const f = Math.min(1, dt * 9); v.x += dx * f; v.y += dy * f; }
   if (moving) { v.walk += d * 0.05 + dt * 2; if (Math.abs(dx) > 0.4) v.face = dx > 0 ? 1 : -1; if (detail && Math.random() < dt * 4) emit('fx_dust', v.x - v.face * 10, v.y + 6, { vy: -5, max: 0.5, size: 6, grow: 10, a: 0.45 }); }
-  const k = s.kingdoms[c.owner]; const fighting = s.time - c.fight < 0.6; const size = TS * (c.type === 'siege' ? 1.0 : c.type === 'knights' ? 0.98 : 0.86);
+  const out = c.owner < 0, k = out ? null : s.kingdoms[c.owner]; const fighting = s.time - c.fight < 0.6; const size = TS * (c.type === 'siege' ? 1.0 : c.type === 'knights' ? 0.98 : 0.86);
+  const foeOfMine = c.owner !== 0 && hostile(s, 0, c.owner), sprite = c.type === 'bandits' ? 'militia' : c.type === 'brigands' ? 'archers' : c.type, ranged = c.type === 'archers' || c.type === 'brigands';
   let lx = 0, ly = 0, rot = 0, bob = 0, sqy = 1;
   // who or what are we hitting? used to aim lunges, arrows and stones
   let tx = 0, ty = 0, hasT = false;
   if (fighting) {
-    let bd = 1e9; for (const e of s.companies) if (e.owner !== c.owner && s.war[c.owner][e.owner]) { const dd = Math.hypot(e.x - c.x, e.y - c.y); if (dd < bd && dd < 4) { bd = dd; tx = e.x * TS; ty = e.y * TS; hasT = true; } }
+    let bd = 1e9; for (const e of s.companies) if (hostile(s, c.owner, e.owner)) { const dd = Math.hypot(e.x - c.x, e.y - c.y) - (e.id === c.tgt ? 10 : 0); if (dd < bd && dd < 4) { bd = dd; tx = e.x * TS; ty = e.y * TS; hasT = true; } }
+    if (!hasT && s.camps) for (const cp of s.camps) { const dd = Math.hypot(cp.x + 0.5 - c.x, cp.y + 0.5 - c.y); if (dd < 3.4 && c.order.id === cp.id) { tx = (cp.x + 0.5) * TS; ty = (cp.y + 0.4) * TS; hasT = true; } }
+    if (!hasT && out && c.order.id) { const b = getB(s, c.order.id); if (b) { tx = (b.x + 0.5) * TS; ty = (b.y + 0.4) * TS; hasT = true; } }
     if ((!hasT || c.type === 'siege') && (c.order.kind === 'raid' || c.order.kind === 'assault')) { let bb = 1e9; for (const b of s.buildings) if (b.owner === c.order.k) { const dd = Math.hypot(b.x + 0.5 - c.x, b.y + 0.5 - c.y); if (dd < bb && dd < 4.5) { bb = dd; tx = (b.x + 0.5) * TS; ty = (b.y + 0.4) * TS; hasT = true; } } }
   }
   if (moving) { bob = Math.abs(Math.sin(v.walk)) * (c.type === 'knights' ? 4.5 : 3); rot = Math.sin(v.walk) * (c.type === 'siege' ? 0.02 : 0.05); }
-  else if (!fighting) { sqy = 1 + Math.sin(now * 2.2 + c.id) * 0.018; }
+  else if (!fighting) { sqy = 1 + Math.sin(now * 2.2 + c.id) * 0.018; // idle troops turn to face the nearest threat
+    let bd = 6.5, fx = 0; for (const e of s.companies) if (hostile(s, c.owner, e.owner)) { const dd = Math.hypot(e.x - c.x, e.y - c.y); if (dd < bd) { bd = dd; fx = e.x - c.x; } } if (Math.abs(fx) > 0.15) v.face = fx > 0 ? 1 : -1; }
   if (fighting && hasT) {
     const ax = tx - v.x, ay = ty - v.y, al = Math.hypot(ax, ay) || 1; if (Math.abs(ax) > 2) v.face = ax > 0 ? 1 : -1; v.shot -= dt;
-    if (c.type === 'archers') { sqy = 1 + Math.sin(now * 9) * 0.03; if (v.shot <= 0) { v.shot = 0.75; const sp = 320; emit('fx_arrows', v.x, v.y - 18, { vx: ax / al * sp, vy: ay / al * sp, max: Math.min(0.9, al / sp), size: 22, rot: Math.atan2(ay, ax) + Math.PI / 4, a: 1 }); sfx.arrows(); } }
+    if (ranged) { sqy = 1 + Math.sin(now * 9) * 0.03; if (v.shot <= 0) { v.shot = 0.75; const sp = 320; emit('fx_arrows', v.x, v.y - 18, { vx: ax / al * sp, vy: ay / al * sp, max: Math.min(0.9, al / sp), size: 22, rot: Math.atan2(ay, ax) + Math.PI / 4, a: 1 }); sfx.arrows(); } }
     else if (c.type === 'siege') { const cyc = (now * 0.7 + c.id * 0.3) % 1; rot = cyc < 0.15 ? -0.16 * (cyc / 0.15) : -0.16 * (1 - (cyc - 0.15) / 0.85); if (v.shot <= 0) { v.shot = 1.43; const T2 = Math.max(0.5, al / 260); emit('fx_stone', v.x, v.y - 30, { vx: ax / al * (al / T2), vy: ay / T2 - 0.5 * 420 * T2, g: 420, max: T2, size: 16, spin: 7 }); sfx.trebuchet(); sfx.impact(T2); } }
     else { const l = Math.max(0, Math.sin(now * (c.type === 'knights' ? 7 : 9) + c.id)); lx = ax / al * l * 9; ly = ay / al * l * 9; if (detail && Math.random() < dt * 5) emit('fx_spark', v.x + ax * 0.5 + (Math.random() - 0.5) * 14, v.y + ay * 0.5 - 14, { max: 0.3, size: 10, spin: 9 }); if (al < TS * 1.6) { spr('clash', v.x + ax * 0.5, v.y + ay * 0.5 + 6, 30 + Math.sin(now * 16) * 6, { alpha: 0.85, rot: Math.sin(now * 5) * 0.3 }); sfx.clash(); } }
   }
-  const sel = app.selC === c.id;
-  // shadow / colour ring so the owner reads at a glance
-  ctx.fillStyle = k.color + (sel ? 'ee' : '99'); ctx.strokeStyle = sel ? '#fff' : '#0006'; ctx.lineWidth = sel ? 3 : 1.5; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, size * (sel ? 0.5 + Math.sin(now * 5) * 0.03 : 0.42), size * 0.2, 0, 0, 7); ctx.fill(); ctx.stroke();
-  spr(c.type, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot });
+  const sel = c.owner === 0 && app.sel.includes(c.id), eyed = app.selE === c.id, pz = 1 / Math.max(0.55, app.cam.z);
+  // the ring says whose they are and what they are to you: yours (blue; white and pulsing when selected), hostile (red), at peace (pale, dashed)
+  const rx = size * (sel ? 0.52 + Math.sin(now * 5) * 0.03 : 0.42), ry = size * (sel ? 0.25 : 0.2);
+  if (sel && def0(c).range > 1.5) { ctx.strokeStyle = '#ffffff40'; ctx.lineWidth = 1.5 * pz; ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, def0(c).range * TS, def0(c).range * TS * 0.86, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); } // bowshot, faintly
+  ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx, ry, 0, 0, 7);
+  if (c.owner === 0) { ctx.fillStyle = k!.color + (sel ? 'ee' : '99'); ctx.fill(); ctx.strokeStyle = sel ? '#fff' : '#0006'; ctx.lineWidth = sel ? 3.5 * pz : 1.5; ctx.stroke(); if (sel) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 4 * pz, ry + 3 * pz, 0, 0, 7); ctx.stroke(); } }
+  else if (foeOfMine) { ctx.fillStyle = out ? '#1a1414cc' : k!.color + 'aa'; ctx.fill(); ctx.strokeStyle = '#ff3b2e'; ctx.lineWidth = 3 * pz; ctx.stroke(); }
+  else { ctx.fillStyle = k!.color + '55'; ctx.fill(); ctx.strokeStyle = '#f4f0e6'; ctx.lineWidth = 2 * pz; ctx.setLineDash([5 * pz, 4 * pz]); ctx.stroke(); ctx.setLineDash([]); }
+  if (eyed) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([6, 5]); ctx.lineDashOffset = now * 18; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 7 * pz, ry + 5 * pz, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  if (out) sprDark(sprite, v.x + lx, v.y + 14 - bob + ly, size, v.face, sqy, rot); else spr(sprite, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot });
+  // pennant over foreign troops: red = at war with you, white = at peace, black = outlaws
+  if (c.owner !== 0) { const px = v.x + size * 0.3, py = v.y - size * 0.62 - bob, h = 20 * Math.max(1, pz * 0.8), w = 15 * Math.max(1, pz * 0.8), fl = Math.sin(now * 6 + c.id) * 2;
+    ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, py + h * 0.55); ctx.lineTo(px, py - h * 0.6); ctx.stroke();
+    ctx.fillStyle = out ? '#141010' : foeOfMine ? '#e2352a' : '#fbf8ee'; ctx.strokeStyle = out ? '#e8e0d0' : '#2a1c12'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py - h * 0.6); ctx.lineTo(px + w, py - h * 0.35 + fl); ctx.lineTo(px, py - h * 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (out) { ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.arc(px + w * 0.33, py - h * 0.35 + fl * 0.3, 2.2, 0, 7); ctx.fill(); } }
   const hf = c.hp / c.maxHp; if (hf < 0.999 || sel) bar(v.x, v.y - size * 0.82, size * 0.7, hf, hf > 0.5 ? '#4f9b46' : '#c8362f');
+}
+const def0 = (c: Company) => U[c.type];
+// outlaws wear the same gear as honest soldiers, darkened: the painting is tinted once and kept
+const darkC = new Map<string, HTMLCanvasElement>();
+function sprDark(id: string, cx: number, by: number, w: number, face: number, sy: number, rot: number) {
+  const f = frames[id]; if (!f || !atlas) { spr(id, cx, by, w, { sx: face, sy, rot }); return; }
+  let c = darkC.get(id); if (!c) { c = document.createElement('canvas'); c.width = f[2]; c.height = f[3]; const g = c.getContext('2d')!; g.drawImage(atlas, f[0], f[1], f[2], f[3], 0, 0, f[2], f[3]); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(28,14,22,0.5)'; g.fillRect(0, 0, f[2], f[3]); darkC.set(id, c); }
+  ctx.save(); ctx.translate(cx, by); if (rot) ctx.rotate(rot); ctx.scale(face, sy); ctx.drawImage(c, -w / 2, -w, w, w); ctx.restore();
+}
+// outlaw lairs: a bandit camp (bedrolls, a fire, a black banner) or a ruined tower where brigands squat
+function drawCamp(s: State, cp: Camp, now: number, dt: number, detail: boolean) {
+  const cx = (cp.x + 0.5) * TS, by = (cp.y + 0.98) * TS, eyed = app.selE === cp.id, pz = 1 / Math.max(0.55, app.cam.z);
+  ctx.fillStyle = '#1a141488'; ctx.strokeStyle = '#ff3b2e'; ctx.lineWidth = 2.5 * pz; ctx.beginPath(); ctx.ellipse(cx, by - 8, TS * 0.62, TS * 0.3, 0, 0, 7); ctx.fill(); ctx.stroke();
+  if (eyed) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([6, 5]); ctx.lineDashOffset = now * 18; ctx.beginPath(); ctx.ellipse(cx, by - 8, TS * 0.72, TS * 0.38, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  if (cp.kind === 'ruin') spr('decor_8', cx, by, TS * 1.5);
+  else { spr('decor_12', cx - 6, by, TS * 1.25); const fl = 0.85 + Math.sin(now * 13 + cp.id) * 0.15; spr('fire', cx + TS * 0.34, by - 2, TS * 0.42 * fl); if (detail && Math.random() < dt * 1.2) emit('fx_smoke', cx + TS * 0.34, by - TS * 0.4, { vy: -18, vx: 6, max: 2, size: 10, grow: 16, a: 0.5 }); }
+  // the black banner
+  const px = cx - TS * 0.42, py = by - TS * 0.95, fl = Math.sin(now * 5 + cp.id) * 3; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px, by - 6); ctx.lineTo(px, py); ctx.stroke();
+  ctx.fillStyle = '#141010'; ctx.strokeStyle = '#e8e0d0'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 26, py + 9 + fl); ctx.lineTo(px, py + 20); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.arc(px + 9, py + 10 + fl * 0.3, 3, 0, 7); ctx.fill();
+  if (cp.kind === 'camp' && cp.hp < cp.maxHp - 0.5) bar(cx, by - TS * 1.12, TS * 0.8, cp.hp / cp.maxHp, cp.hp / cp.maxHp > 0.5 ? '#4f9b46' : '#c8362f');
+  if (app.cam.z < 0.75 || eyed) label(cp.kind === 'camp' ? 'Bandit camp' : 'Ruins', cx, by + 14, '#000');
 }
 
 function drawPlacement(s: State, now: number, labels = false) {
@@ -425,12 +514,53 @@ function drawPlacement(s: State, now: number, labels = false) {
   }
   if (p.x >= 0 && !labels) { const cx = (p.x + 0.5) * TS, by = (p.y + 0.98) * TS; ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 4; ctx.beginPath(); roundRect(ctx, p.x * TS + 2, p.y * TS + 2, TS - 4, TS - 4, 9); ctx.stroke(); spr(buildingSprite(s, { type: p.type, owner: 0, stage: 1 }), cx, by - Math.abs(Math.sin(now * 3)) * 4, TS * (SIZE[p.type] ?? 1.3), { alpha: 0.82 }); }
 }
+// a short ring where an order was just given: green = march, red = attack, blue = guard / return
+const marks: { x: number; y: number; kind: string; t: number }[] = [];
+export function orderMark(fx: number, fy: number, kind: 'move' | 'atk' | 'guard') { marks.push({ x: fx * TS, y: fy * TS, kind, t: performance.now() }); if (marks.length > 6) marks.shift(); }
+const MARK_COL: Record<string, string> = { move: '#7dff6a', atk: '#ff4a3a', guard: '#6ab8ff' };
+function destMark(x: number, y: number, col: string, now: number, cross: boolean, pz: number) {
+  ctx.strokeStyle = '#000a'; ctx.lineWidth = 5 * pz; ctx.beginPath(); ctx.ellipse(x, y, (11 + Math.sin(now * 5) * 2) * pz, (7 + Math.sin(now * 5) * 1.3) * pz, 0, 0, 7); ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = 3 * pz; ctx.stroke();
+  if (cross) { ctx.beginPath(); for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + ax * 7 * pz, y + ay * 5 * pz); ctx.lineTo(x + ax * 19 * pz, y + ay * 13 * pz); } ctx.stroke(); }
+  else { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x, y + 1 * pz); ctx.lineTo(x - 6 * pz, y - 13 * pz); ctx.lineTo(x + 6 * pz, y - 13 * pz); ctx.closePath(); ctx.fill(); }
+}
 function drawOverlays(s: State, now: number) {
-  const c = s.companies.find(c => c.id === app.selC);
-  if (c && c.owner === 0) { const v = cvis.get(c.id); const o = c.order; if (v && o.tx >= 0 && o.kind !== 'recall') { ctx.setLineDash([8, 8]); ctx.lineDashOffset = -now * 30; ctx.strokeStyle = o.kind === 'raid' || o.kind === 'assault' ? '#ff5240' : '#ffe27a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(v.x, v.y); ctx.lineTo((o.tx + 0.5) * TS, (o.ty + 0.5) * TS); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc((o.tx + 0.5) * TS, (o.ty + 0.5) * TS, 10 + Math.sin(now * 5) * 2, 0, 7); ctx.stroke(); } }
+  const pz = 1 / Math.max(0.55, app.cam.z);
+  // where each selected company is going, and what it is going to do there
+  for (const c of s.companies) if (c.owner === 0 && app.sel.includes(c.id)) { const v = cvis.get(c.id), o = c.order; if (!v || o.tx < 0) continue;
+    let gx = (o.tx + 0.5) * TS, gy = (o.ty + 0.5) * TS; const red = o.kind === 'raid' || o.kind === 'assault' || o.kind === 'attack' || o.kind === 'amove', blue = o.kind === 'guard' || o.kind === 'recall';
+    if (o.kind === 'attack' && o.tt === 'c') { const e = s.companies.find(e => e.id === o.id), ev = e && cvis.get(e.id); if (ev) { gx = ev.x; gy = ev.y + 6; } }
+    if (o.kind === 'recall') { gx = (s.kingdoms[0].hx + 0.5) * TS; gy = (s.kingdoms[0].hy + 1.5) * TS; }
+    const col = red ? '#ff4a3a' : blue ? '#6ab8ff' : o.kind === 'patrol' ? '#ffe27a' : '#7dff6a'; const far = Math.hypot(gx - v.x, gy - v.y) > TS * 0.45;
+    if (o.kind === 'hold' && !far) continue;
+    if (far) { ctx.setLineDash([8 * pz, 7 * pz]); ctx.lineDashOffset = -now * 30; ctx.strokeStyle = '#0008'; ctx.lineWidth = 5 * pz; ctx.beginPath(); ctx.moveTo(v.x, v.y + 6);
+      // the road they will take: along the found path when there is one
+      const pts: number[] = c.path.length > 1 && c.path.length < 80 && c.tgt === undefined ? c.path : []; for (let i = 1; i < pts.length - 1; i += 2) ctx.lineTo((pts[i] % s.w + 0.5) * TS, (Math.floor(pts[i] / s.w) + 0.5) * TS);
+      ctx.lineTo(gx, gy); ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = 2.5 * pz; ctx.stroke(); ctx.setLineDash([]); }
+    destMark(gx, gy, col, now, red, pz);
+    if (o.kind === 'patrol' && o.px !== undefined && o.py !== undefined) { const qx = (o.px + 0.5) * TS, qy = (o.py + 0.5) * TS; ctx.setLineDash([3 * pz, 8 * pz]); ctx.strokeStyle = col; ctx.lineWidth = 2.5 * pz; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(qx, qy); ctx.stroke(); ctx.setLineDash([]); destMark(qx, qy, col, now, false, pz); } }
+  // the first end of a patrol beat, while the second is being chosen
+  if (app.order && app.order.kind === 'patrol' && app.order.x !== undefined) destMark((app.order.x + 0.5) * TS, (app.order.y! + 0.5) * TS, '#ffe27a', now, false, pz);
+  // rally banner
+  { const r = s.kingdoms[0].rally; if (r && s.kingdoms[0].alive) { const x = (r.x + 0.5) * TS, y = (r.y + 0.7) * TS, fl = Math.sin(now * 5) * 2; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 34); ctx.stroke(); ctx.fillStyle = s.kingdoms[0].color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, y - 34); ctx.lineTo(x + 20, y - 27 + fl); ctx.lineTo(x, y - 19); ctx.closePath(); ctx.fill(); ctx.stroke(); } }
+  // order pings
+  for (let i = marks.length - 1; i >= 0; i--) { const m = marks[i], a = (performance.now() - m.t) / 650; if (a >= 1) { marks.splice(i, 1); continue; } ctx.globalAlpha = 1 - a; ctx.strokeStyle = MARK_COL[m.kind]; ctx.lineWidth = 4 * pz; ctx.beginPath(); ctx.ellipse(m.x, m.y, (8 + a * 34) * pz, (5 + a * 22) * pz, 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
+  // drag-box
+  if (app.lasso) { const L = app.lasso, z = app.cam.z, x = Math.min(L.x0, L.x1) / z + app.cam.x, y = Math.min(L.y0, L.y1) / z + app.cam.y, w = Math.abs(L.x1 - L.x0) / z, h = Math.abs(L.y1 - L.y0) / z; ctx.fillStyle = '#ffffff22'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([8 * pz, 6 * pz]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+    if (w < 8 && h < 8) { ctx.beginPath(); ctx.arc(x, y, 26 * pz, 0, 7); ctx.stroke(); } }
   const b = app.selB ? getB(s, app.selB) : undefined;
   if (b) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 3.5; ctx.setLineDash([10, 6]); ctx.lineDashOffset = now * 20; ctx.beginPath(); roundRect(ctx, b.x * TS + 1, b.y * TS + 1, TS - 2, TS - 2, 10); ctx.stroke(); ctx.setLineDash([]); }
-  if (app.order) { ctx.fillStyle = `rgba(255,82,64,${0.05 + Math.sin(now * 4) * 0.02})`; ctx.fillRect(app.cam.x, app.cam.y, W / app.cam.z, H / app.cam.z); }
+  if (app.order && app.order.kind === 'amove') { ctx.fillStyle = `rgba(255,82,64,${0.05 + Math.sin(now * 4) * 0.02})`; ctx.fillRect(app.cam.x, app.cam.y, W / app.cam.z, H / app.cam.z); }
   void U;
 }
-export function resetVisuals() { dropChunks(); cvis.clear(); bvis.clear(); parts.length = 0; visT = -1; placeCache.key = ''; }
+// ---- missions: a line of text that rises from a tile ("+36 food a minute") and a ring that marks where to act ----
+const floats: { x: number; y: number; life: number; text: string; col: string }[] = []; let pingAt: { x: number; y: number; until: number } | null = null;
+export function floatText(tx: number, ty: number, text: string, col = '#b9f29a') { if (floats.length > 12) floats.shift(); const x = (tx + 0.5) * TS, y = (ty + 0.2) * TS - floats.filter(f => Math.abs(f.x - (tx + 0.5) * TS) < 4 && f.life < 0.6).length * 22; floats.push({ x, y, life: 0, text, col }); for (let i = 0; i < 6; i++) emit('fx_spark', x + (Math.random() - 0.5) * 44, y + 24 - Math.random() * 30, { vy: -34, max: 0.8 + Math.random() * 0.5, size: 12 + Math.random() * 8, spin: 3 }); }
+export function ping(tx: number, ty: number, secs = 7) { pingAt = { x: tx, y: ty, until: performance.now() + secs * 1000 }; }
+function drawMissionFx(dt: number, now: number) {
+  const z = app.cam.z;
+  if (pingAt) { if (performance.now() > pingAt.until) pingAt = null; else { const cx = (pingAt.x + 0.5) * TS, cy = (pingAt.y + 0.5) * TS, ph = (now * 1.2) % 1; ctx.lineWidth = 4 / Math.max(0.6, z); ctx.strokeStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(cx, cy, TS * 0.62, 0, 7); ctx.stroke(); ctx.globalAlpha = 1 - ph; ctx.beginPath(); ctx.arc(cx, cy, TS * (0.62 + ph * 0.9), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+    const by = cy - TS * 0.8 - Math.abs(Math.sin(now * 4)) * 10; ctx.fillStyle = '#ffd24a'; ctx.strokeStyle = '#000c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx, by + 14); ctx.lineTo(cx - 12, by - 6); ctx.lineTo(cx + 12, by - 6); ctx.closePath(); ctx.stroke(); ctx.fill(); } }
+  for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.life += dt; if (f.life > 2.6) { floats.splice(i, 1); continue; }
+    const k = f.life / 2.6, y = f.y - 46 * (1 - (1 - k) * (1 - k)); ctx.globalAlpha = k < 0.75 ? 1 : (1 - k) / 0.25; ctx.font = `700 ${Math.round(16 / Math.max(0.7, z))}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4 / Math.max(0.7, z); ctx.strokeStyle = '#000d'; ctx.strokeText(f.text, f.x, y); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, y); ctx.globalAlpha = 1; }
+}
+export function resetVisuals() { floats.length = 0; pingAt = null; dropChunks(); resetScale(); cvis.clear(); bvis.clear(); parts.length = 0; visT = -1; placeCache.key = ''; }

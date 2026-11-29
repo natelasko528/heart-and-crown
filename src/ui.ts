@@ -1,9 +1,12 @@
 // HUD and bottom sheets. Everything you act with sits in the lower part of the screen.
 import { app, img, Tab } from './app';
-import { B, BType, BUILD_ORDER, U, UNIT_ORDER, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS } from './sim/data';
+import { B, BType, BUILD_ORDER, U, UNIT_ORDER, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, STANCES, STANCE_DESC, OUTLAW } from './sim/data';
+import { Company, Camp, Building, hostile, orderGroup, formationSlots, canReach, spawnTutorialBandit } from './sim/sim';
+import { isVisible, orderMark, ping } from './render';
 import { State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU, canAfford, canPlace, yieldAt, placeBuilding, demolish, fundCathedral, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, declareWar, proposePeace, proposePact, EVENTS, resolveEvent, victoryInfo, prestige, strength, fmtTime, countOf, toast, isDone, has, techCost, setEdict, AMB, ambReward } from './sim/sim';
 import { buildingSprite, centerOn, placeTiles, clampCam, TS } from './render';
 import { sfx } from './audio';
+import { missionRefresh, missionGo, resetMissionUI, nowLine, mflags } from './missionui';
 
 const $ = (id: string) => document.getElementById(id)!;
 const last: Record<string, string> = {};
@@ -23,7 +26,9 @@ const isArmed = (key: string) => !!armed && armed.key === key && performance.now
 const arm = (key: string) => { armed = { key, at: performance.now(), until: performance.now() + 6000 }; };
 // a confirmation only counts after a short pause, so a double tap can never both arm and confirm
 const confirmed = (key: string) => isArmed(key) && performance.now() - armed!.at > 450;
-let mapTapAt = 0; // when a finger last lifted from the map
+let mapTapAt = 0, mapTapX = 0, mapTapY = 0; // when and where a finger last tapped the map
+/** Called for every real tap on the map (not for pans): the click that belongs to the same touch must not press a button that appears under it. */
+export function noteMapTap(x: number, y: number) { mapTapAt = performance.now(); mapTapX = x; mapTapY = y; }
 let placeInfo = false, builtHere = 0, lastSpeed = 1, sheetKind = '', placeKey = '', layoutKey = '', sheetTouch = false, sheetScrollAt = 0;
 const rowX: Record<string, number> = {}; // scroll position of each card row
 // the part of the screen where the map can be seen and touched (canvas pixels)
@@ -45,14 +50,13 @@ function keepTileVisible(tx: number, ty: number) { const f = freeWindow(), z = a
 export function openTab(t: Tab) { const showing = app.tab === t && !app.breakdown && !app.selB && !app.place && !app.order; app.tab = showing ? '' : t; app.place = null; app.selB = 0; app.order = null; app.breakdown = ''; if (t !== 'army') app.selC = 0; if (t === 'realm') app.flags.realm = true; app.ui++; }
 export function closeSheet() { app.tab = ''; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
 
-export function initUI(actions: { quit: () => void; save: () => void }) {
+export function initUI(actions: { quit: () => void; save: () => void; missions?: () => void; briefing?: () => void }) {
   $('nav').innerHTML = ([['build', 'Build'], ['army', 'Army'], ['learn', 'Learn'], ['realm', 'Realm'], ['menu', 'Menu']] as [Tab, string][]).map(([t, l]) => `<button data-a="tab:${t}" id="nav-${t}"><img src="${img('ui_' + t)}" alt="">${l}</button>`).join('');
   // the sheet is not rebuilt under a finger that is scrolling it: a rebuild would cut the scroll short
   const shEl = $('sheet'); const touching = (e: TouchEvent) => { sheetTouch = e.touches.length > 0; if (!sheetTouch) app.ui++; };
   for (const t of ['touchstart', 'touchend', 'touchcancel'] as const) shEl.addEventListener(t, touching, { passive: true });
   shEl.addEventListener('scroll', () => { sheetScrollAt = performance.now(); }, { capture: true, passive: true });
   // A tap on the map can open a sheet under the same finger. The click that belongs to that touch must not press a button on it.
-  $('c').addEventListener('pointerup', () => { mapTapAt = performance.now(); });
   // A sideways swipe that nothing can scroll is the browser's "back" gesture, which would leave the game. Swallow it.
   let tx0 = 0, ty0 = 0, trow: HTMLElement | null = null;
   document.addEventListener('touchstart', e => { const t = e.touches[0]; tx0 = t.clientX; ty0 = t.clientY; trow = (e.target as HTMLElement).closest?.('.cards') as HTMLElement | null; }, { passive: true });
@@ -60,8 +64,11 @@ export function initUI(actions: { quit: () => void; save: () => void }) {
     if (!trow || (dx > 0 ? trow.scrollLeft <= 0 : trow.scrollLeft >= trow.scrollWidth - trow.clientWidth - 1)) e.preventDefault(); }, { passive: false });
   document.getElementById('app')!.addEventListener('click', ev => {
     const el = (ev.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || el.hasAttribute('disabled')) return;
-    if (performance.now() - mapTapAt < 350) return;
-    const [a, arg] = el.dataset.a!.split(':'); const s = app.s; if (!s) return; const k = s.kingdoms[0]; sfx.tap();
+    if (performance.now() - mapTapAt < 350 && Math.hypot(ev.clientX - mapTapX, ev.clientY - mapTapY) < 56) return; // only the tap-through of the same finger, never a quick press elsewhere
+    const [a, arg] = el.dataset.a!.split(':'); const s = app.s; if (!s) return; const k = s.kingdoms[0];
+    if (el.closest('#float')) floatTapAt = performance.now();
+    if ((a === 'ev' || a === 'noticeok') && performance.now() - cardAt < 600) return; // the card has only just appeared: this tap was aimed at what it covered
+    sfx.tap();
     switch (a) {
       case 'tab': openTab(arg as Tab); break;
       case 'close': closeSheet(); break;
@@ -76,21 +83,33 @@ export function initUI(actions: { quit: () => void; save: () => void }) {
       case 'fund': if (fundCathedral(s, k)) sfx.place(); else { sfx.deny(); say('Not enough to fund the next stage.', 'warn'); } break;
       case 'tech': { const key = 'tech:' + arg; if (k.researching && k.researching !== arg && k.rprog > techCost(s, k.researching) * 0.1 && !isArmed(key)) arm(key); else { armed = null; if (setResearch(s, k, arg)) sfx.done(); } break; }
       case 'train': { const r = trainCompany(s, k, arg as UType); if (r) { sfx.deny(); say(r, 'warn'); } else sfx.place(); break; }
-      case 'selc': app.selC = app.selC === +arg ? 0 : +arg; app.order = null; break;
-      case 'find': { const c = s.companies.find(c => c.id === app.selC) ?? companiesOf(s, 0)[0]; if (c) centreTile(Math.floor(c.x), Math.floor(c.y)); break; }
-      case 'ord': order(s, arg); break;
+      case 'selc': { const mine = companiesOf(s, 0); if (+arg === -1) setSel(app.sel.length === mine.length ? [] : mine.map(c => c.id)); else { const on = app.sel.includes(+arg); setSel(on ? app.sel.filter(i => i !== +arg) : [...app.sel, +arg]); const c = mine.find(c => c.id === +arg); if (c && !on) centreTile(Math.floor(c.x), Math.floor(c.y)); } app.order = null; break; }
+      case 'cmd': command(s, arg); break;
+      case 'desel': setSel([]); app.order = null; app.selE = 0; break;
+      case 'selall': selectInView(s); break;
+      case 'askyes': if (app.ask && performance.now() - app.ask.at > 500) confirmWar(s); break;
+      case 'askno': app.ask = null; break;
+      case 'atkall': { const e = s.companies.find(c => c.id === app.selE), cp = s.camps?.find(c => c.id === app.selE); const mine = companiesOf(s, 0); if (!mine.length) { sfx.deny(); say('You have no companies. Raise some in the Army tab.', 'warn'); break; } setSel(mine.map(c => c.id)); if (e) attackCompanyOrAsk(s, mine, e); else if (cp) attackCamp(s, mine, cp); app.selE = 0; break; }
+      case 'eclose': app.selE = 0; break;
+      case 'rally': app.order = app.order?.kind === 'rally' ? null : { kind: 'rally' }; app.selB = 0; break;
+      case 'rallyclr': k.rally = undefined; say('New companies will muster at the keep again.', 'info'); break;
+      case 'find': { const c = selected(s)[0] ?? companiesOf(s, 0)[0]; if (c) centreTile(Math.floor(c.x), Math.floor(c.y)); break; }
+      case 'ord': app.order = null; break; // Cancel on the bar of an order that was waiting for a tap
       case 'tax': k.tax = +arg; break;
       case 'edict': if (setEdict(s, k, arg)) { sfx.horn(); say(`${EDICTS[arg].name} is proclaimed across the realm.`, 'info'); } else { sfx.deny(); say(`The heralds are still on the road. A new edict can be proclaimed in ${Math.ceil(k.edictAt - s.time)}s.`, 'warn'); } break;
-      case 'war': { const key = 'war:' + arg; if (confirmed(key)) { armed = null; declareWar(s, 0, +arg); sfx.horn(); } else if (!isArmed(key)) arm(key); break; }
+      case 'war': { const key = 'war:' + arg; if (confirmed(key)) { armed = null; const o = s.kingdoms[+arg], hadPact = !!s.pact[0][o.id]; declareWar(s, 0, +arg); sfx.horn(); void o; void hadPact; /* declareWar itself now tells the player, on every path that starts a war */ } else if (!isArmed(key)) arm(key); break; }
       case 'peace': if (proposePeace(s, k, s.kingdoms[+arg])) { say(`${s.kingdoms[+arg].ruler} accepts your peace.`, 'good'); sfx.good(); } else { say(`${s.kingdoms[+arg].ruler} refuses. They think they are winning.`, 'warn'); sfx.deny(); } break;
       case 'pact': if (proposePact(s, k, s.kingdoms[+arg])) { say(`A trade pact is signed with ${s.kingdoms[+arg].name}. Markets +15%.`, 'good'); sfx.good(); } else { say(`${s.kingdoms[+arg].ruler} does not trust you enough for a pact.`, 'warn'); sfx.deny(); } break;
       case 'ev': { const msg = resolveEvent(s, +arg); if (msg) say(msg, 'info'); break; }
-      case 'raidb': { const b = getB(s, app.selB); if (b) { const key = 'atk:' + arg + b.id; if (s.war[0][b.owner] || confirmed(key)) { armed = null; sendAll(s, arg as 'raid' | 'assault', b.x, b.y, b.owner); } else if (!isArmed(key)) arm(key); } break; } // at peace this starts a war, so it asks first
+      case 'raidb': { const b = getB(s, app.selB); if (b) { const tb = arg === 'assault' ? getB(s, s.kingdoms[b.owner].keepId) ?? b : b; if (!companiesOf(s, 0).length) { sfx.deny(); say('You have no companies. Raise some in the Army tab.', 'warn'); } else if (s.war[0][b.owner]) sendAll(s, arg as 'raid' | 'assault', b.x, b.y, b.owner); else { app.ask = { k: b.owner, what: 'b', id: tb.id, at: performance.now() }; app.selB = 0; sfx.warn(); } } break; } // at peace this starts a war, so it asks first, naming the realm
       case 'sound': app.settings.sound = !app.settings.sound; try { localStorage.setItem('hc_settings', JSON.stringify(app.settings)); } catch { } break;
       case 'mus': case 'sfxv': app.settings[a === 'mus' ? 'music' : 'sfxVol'] = +arg; try { localStorage.setItem('hc_settings', JSON.stringify(app.settings)); } catch { } if (a === 'sfxv') sfx.done(); break;
       case 'quit': actions.save(); actions.quit(); break;
       case 'noticeok': notice = noticeQ.shift() ?? null; if (notice) notice.at = performance.now(); break;
-      case 'tutnext': s.tut++; if (s.tut === STEPS.length - 1) closeSheet(); break;
+      case 'mis': actions.missions?.(); break;
+      case 'brief': actions.briefing?.(); break;
+      case 'mgo': missionGo(s, arg); break;
+      case 'tutnext': s.tut++; if (s.tut === STEPS.length - 1) closeSheet(); if (s.tut >= STEPS.length - 1) setSel([]); /* the mission tracker opens fully once nobody is under command */ break;
       case 'evopen': closeSheet(); break;
       case 'tutskip': s.tut = -1; break;
       case 'toast': { const [x, y] = arg.split(',').map(Number); if (s.explored[y * s.w + x]) centreTile(x, y); else say('That place lies beyond the fog. Send scouts to see it.', 'info'); break; }
@@ -99,30 +118,131 @@ export function initUI(actions: { quit: () => void; save: () => void }) {
     if (a === 'build' && app.place) focusPlace(s); // after the sheet has shrunk to the placement bar
   });
 }
-function order(s: State, kind: string) {
-  const mine = companiesOf(s, 0); const sel = app.selC === -1 ? mine : mine.filter(c => c.id === app.selC); if (!sel.length) return;
-  const k = s.kingdoms[0];
-  if (kind === 'scout') { for (const c of sel) if (c.type !== 'siege') orderCompany(s, c, { kind: 'scout', tx: -1, ty: -1, k: -1 }); say('They ride out to see what lies beyond the fog.', 'info'); app.order = null; }
-  else if (kind === 'recall') { for (const c of sel) orderCompany(s, c, { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 }); app.order = null; }
-  else app.order = app.order?.kind === kind ? null : { kind: kind as any };
+// ---- direct command: select companies on the map, then tap where they should go or what they should attack ----
+export const selected = (s: State): Company[] => s.companies.filter(c => c.owner === 0 && app.sel.includes(c.id));
+let selAt = 0;
+export function setSel(ids: number[]) { selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
+const scr = (c: { x: number; y: number }) => [(c.x * TS - app.cam.x) * app.cam.z, (c.y * TS - app.cam.y) * app.cam.z];
+function inView(s: State) { const f = freeWindow(); return companiesOf(s, 0).filter(c => { const [x, y] = scr(c); return x > 0 && x < f.w && y > f.top - 6 && y < f.bottom + 6; }); }
+function selectInView(s: State) {
+  const mine = companiesOf(s, 0); if (!mine.length) { sfx.deny(); say('You have no companies yet. Raise some in the Army tab.', 'warn'); return; }
+  const v = inView(s); if (v.length) { setSel(v.map(c => c.id)); sfx.muster(); } else { setSel(mine.map(c => c.id)); sfx.muster(); say(`None of your companies are in view, so all ${mine.length} are selected.`, 'info'); } app.tab = ''; app.selB = 0;
+}
+/** Drag-box from a long press: every company of yours inside it. */
+export function boxSelect(s: State, x0: number, y0: number, x1: number, y1: number) {
+  const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
+  const inb = companiesOf(s, 0).filter(c => { const [x, y] = scr(c); return x >= ax - 10 && x <= bx + 10 && y - 8 >= ay - 14 && y - 8 <= by + 14; });
+  if (inb.length) { setSel(inb.map(c => c.id)); app.tab = ''; app.selB = 0; sfx.muster(); } else sfx.deny(); app.ui++;
+}
+const realmOf = (s: State, owner: number) => owner < 0 ? 'Outlaws' : s.kingdoms[owner].name;
+function attackCompany(s: State, sel: Company[], e: Company) {
+  for (const c of sel) orderCompany(s, c, { kind: 'attack', tx: Math.floor(e.x), ty: Math.floor(e.y), k: e.owner, id: e.id, tt: 'c' });
+  orderMark(e.x, e.y, 'atk'); sfx.muster();
+}
+function attackCompanyOrAsk(s: State, sel: Company[], e: Company) { if (hostile(s, 0, e.owner)) attackCompany(s, sel, e); else { app.ask = { k: e.owner, what: 'c', id: e.id, at: performance.now() }; sfx.warn(); } }
+function attackCamp(s: State, sel: Company[], cp: Camp) {
+  for (const c of sel) orderCompany(s, c, { kind: 'attack', tx: cp.x, ty: cp.y, k: -1, id: cp.id, tt: 'camp' });
+  orderMark(cp.x + 0.5, cp.y + 0.5, 'atk'); sfx.muster(); say(cp.kind === 'camp' ? 'They march to burn out the bandit camp.' : 'They march on the ruins. Kill the brigands and the hoard is yours.', 'info');
+}
+function attackBuilding(s: State, sel: Company[], b: Building) {
+  const keep = b.type === 'keep'; for (const c of sel) orderCompany(s, c, { kind: keep ? 'assault' : 'raid', tx: b.x, ty: b.y, k: b.owner });
+  orderMark(b.x + 0.5, b.y + 0.5, 'atk'); sfx.horn(); say(keep ? `Your banners march on the keep of ${s.kingdoms[b.owner].name}.` : `Your men ride to burn that ${B[b.type].name}.`, 'info');
+}
+// the one place a war can start from the map: the player has read the realm's name and pressed the red button
+function confirmWar(s: State) {
+  const a = app.ask; app.ask = null; if (!a) return; let sel = selected(s); if (!sel.length) sel = companiesOf(s, 0);
+  declareWar(s, 0, a.k); // the sim announces it (and the torn-up pact)
+  if (a.what === 'c') { const e = s.companies.find(c => c.id === a.id); if (e && sel.length) attackCompany(s, sel, e); else sfx.horn(); }
+  else { const b = getB(s, a.id); if (b && sel.length) attackBuilding(s, sel, b); else sfx.horn(); }
+}
+/** The buttons of the command bar. */
+function command(s: State, kind: string) {
+  const sel = selected(s); if (!sel.length) return; const k = s.kingdoms[0]; app.ask = null;
+  if (kind === 'amove' || kind === 'patrol') { app.order = app.order?.kind === kind ? null : { kind }; return; }
+  app.order = null;
+  if (kind === 'stop') { for (const c of sel) orderCompany(s, c, { kind: 'hold', tx: Math.floor(c.x), ty: Math.floor(c.y), k: -1 }); sfx.place(); /* the marker on the map says it; no toast */ }
+  else if (kind === 'scout') { for (const c of sel) if (c.type !== 'siege') orderCompany(s, c, { kind: 'scout', tx: -1, ty: -1, k: -1 }); sfx.muster(); say('They ride out to see what lies beyond the fog.', 'info'); }
+  else if (kind === 'recall') { for (const c of sel) orderCompany(s, c, { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 }); orderMark(k.hx + 0.5, k.hy + 1.5, 'guard'); sfx.muster(); /* the marker on the map says it; no toast */ }
+  else if (kind === 'stance') { const st = ((sel[0].stance ?? 0) + 1) % 3; for (const c of sel) c.stance = st; sfx.place(); say(`Stance: ${STANCES[st].toLowerCase()}. ${STANCE_DESC[st]}`, 'info'); }
 }
 export function sendAll(s: State, kind: 'raid' | 'assault', x: number, y: number, target: number) {
-  const mine = companiesOf(s, 0).filter(c => app.selC > 0 ? c.id === app.selC : true); if (!mine.length) { say('You have no companies. Train some in the Army tab.', 'warn'); return; }
+  let mine = selected(s); if (!mine.length) mine = companiesOf(s, 0); if (!mine.length) { say('You have no companies. Train some in the Army tab.', 'warn'); return; }
   const tk = s.kingdoms[target]; for (const c of mine) orderCompany(s, c, { kind, tx: kind === 'assault' ? tk.hx : x, ty: kind === 'assault' ? tk.hy : y, k: target }); sfx.horn();
   say(kind === 'assault' ? `Your banners march on the keep of ${tk.name}.` : `Your companies ride to raid ${tk.name}.`, 'info'); app.order = null;
 }
-// a tap on the map while giving an order
+// a tap on the map while a command waits for its place (attack-move, patrol, rally point). None of these can start a war.
 export function orderTap(s: State, tx: number, ty: number): boolean {
-  if (!app.order) return false; const mine = companiesOf(s, 0); const sel = app.selC === -1 ? mine : mine.filter(c => c.id === app.selC);
-  if (app.order.kind === 'hold') { sel.forEach((c, i) => orderCompany(s, c, { kind: 'hold', tx: Math.max(0, Math.min(s.w - 1, tx + (i % 2))), ty: Math.max(0, Math.min(s.h - 1, ty + (i >> 1))), k: -1 })); say('They will hold that ground and fight whoever comes near.', 'info'); app.order = null; return true; }
-  let best: any = null, bd = 2.6; for (const b of s.buildings) if (b.owner !== 0) { const d = Math.hypot(b.x - tx, b.y - ty); if (d < bd) { bd = d; best = b; } }
-  if (!best) { say('Tap one of a rival\'s buildings to raid it.', 'warn'); return true; }
-  const keep = best.type === 'keep'; for (const c of sel) orderCompany(s, c, { kind: keep ? 'assault' : 'raid', tx: best.x, ty: best.y, k: best.owner }); sfx.horn(); say(keep ? `Your men march on the keep of ${s.kingdoms[best.owner].name}.` : `Your men ride to burn that ${B[best.type as BType].name}.`, 'info'); app.order = null; return true;
+  const o = app.order; if (!o) return false; const sel = selected(s); const [x, y] = formationSlots(s, tx, ty, 1)[0];
+  if (o.kind === 'rally') { s.kingdoms[0].rally = { x, y }; orderMark(x + 0.5, y + 0.5, 'guard'); sfx.place(); say('New companies will muster at that banner.', 'info'); app.order = null; return true; }
+  if (!sel.length) { app.order = null; return true; }
+  if (o.kind === 'amove') { if (!sel.some(c => canReach(s, c, x, y))) { sfx.deny(); say('They cannot reach that place.', 'warn'); return true; } orderGroup(s, sel, 'amove', tx, ty); orderMark(tx + 0.5, ty + 0.5, 'atk'); sfx.muster(); app.flags.marched = true; app.order = null; return true; }
+  if (o.kind === 'patrol') {
+    if (o.x === undefined) { o.x = x; o.y = y; orderMark(x + 0.5, y + 0.5, 'move'); sfx.place(); return true; }
+    orderGroup(s, sel, 'patrol', o.x, o.y!, { px: x, py: y }); orderMark(x + 0.5, y + 0.5, 'move'); sfx.muster(); /* the marker on the map says it; no toast */ app.order = null; return true;
+  }
+  app.order = null; return true;
+}
+// what lies under the finger
+function pickAt(s: State, fx: number, fy: number) {
+  const tx = Math.floor(fx), ty = Math.floor(fy); let own: Company | undefined, other: Company | undefined, bd = 0.85;
+  for (const c of s.companies) { const d = Math.hypot(c.x - fx, c.y - 0.2 - fy); if (d >= bd) continue; const cx = Math.floor(c.x), cy = Math.floor(c.y); if (c.owner !== 0 && !(cx >= 0 && cy >= 0 && cx < s.w && cy < s.h && isVisible(s, cx, cy))) continue; bd = d; if (c.owner === 0) { own = c; other = undefined; } else { other = c; own = undefined; } }
+  const seen = tx >= 0 && ty >= 0 && tx < s.w && ty < s.h && !!s.explored[ty * s.w + tx];
+  const camp = seen && s.camps ? s.camps.find(c => Math.hypot(c.x + 0.5 - fx, c.y + 0.4 - fy) < 0.75) : undefined;
+  const b = seen && s.bAt[ty * s.w + tx] ? getB(s, s.bAt[ty * s.w + tx]) : undefined;
+  return { own, other, camp, b, seen };
+}
+let lastOwnTap = { id: 0, at: 0 };
+/** Every tap on the map that is not placing a building comes here. */
+export function mapTap(s: State, fx: number, fy: number) {
+  const tx = Math.floor(fx), ty = Math.floor(fy); const sel = selected(s); if (sel.length !== app.sel.length) setSel(sel.map(c => c.id)); // the fallen leave the selection
+  if (app.order) { orderTap(s, tx, ty); return; }
+  const hit = pickAt(s, fx, fy), now = performance.now(); app.ask = null;
+  if (hit.own) { const c = hit.own;
+    if (lastOwnTap.id === c.id && now - lastOwnTap.at < 480) { const same = inView(s).filter(o => o.type === c.type); setSel([...new Set([c.id, ...same.map(o => o.id)])]); sfx.muster(); lastOwnTap = { id: 0, at: 0 }; } // double tap: all of that kind in view
+    else { setSel(app.sel.includes(c.id) ? app.sel.filter(i => i !== c.id) : [...app.sel, c.id]); lastOwnTap = { id: c.id, at: now }; }
+    app.tab = ''; app.selB = 0; app.breakdown = ''; return; }
+  if (sel.length) {
+    if (hit.other) { attackCompanyOrAsk(s, sel, hit.other); return; }
+    if (hit.camp) { attackCamp(s, sel, hit.camp); return; }
+    if (hit.b && hit.b.owner !== 0) { if (s.war[0][hit.b.owner]) attackBuilding(s, sel, hit.b); else { app.ask = { k: hit.b.owner, what: 'b', id: hit.b.id, at: now }; sfx.warn(); } return; }
+    if (hit.b) { const b = hit.b, k = s.kingdoms[0];
+      if (b.type === 'keep') { for (const c of sel) orderCompany(s, c, { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 }); orderMark(b.x + 0.5, b.y + 0.5, 'guard'); sfx.muster(); /* the marker on the map says it; no toast */ }
+      else { orderGroup(s, sel, 'guard', b.x, b.y, { id: b.id }); orderMark(b.x + 0.5, b.y + 0.5, 'guard'); sfx.place(); /* the marker on the map says it; no toast */ }
+      return; }
+    const slot = formationSlots(s, tx, ty, 1)[0];
+    if (Math.hypot(slot[0] - tx, slot[1] - ty) > 2.5 || !sel.some(c => canReach(s, c, slot[0], slot[1]))) { sfx.deny(); say('They cannot reach that place.', 'warn'); return; }
+    orderGroup(s, sel, 'move', tx, ty); orderMark(tx + 0.5, ty + 0.5, 'move'); sfx.place(); app.flags.marched = true; return;
+  }
+  if (!hit.seen) return;
+  if (hit.other) { app.selE = hit.other.id; app.selB = 0; app.tab = ''; app.breakdown = ''; return; }
+  if (hit.camp) { app.selE = hit.camp.id; app.selB = 0; app.tab = ''; app.breakdown = ''; return; }
+  app.selE = 0;
+  if (hit.b) { app.selB = hit.b.id; app.breakdown = ''; if (app.tab !== 'army') app.tab = ''; }
+  else closeSheet();
+}
+const ORDER_NOW: Record<string, string> = { hold: 'Holding ground', scout: 'Scouting', raid: 'Raiding', assault: 'Assaulting a keep', recall: 'Marching home', move: 'Marching', amove: 'Attack-moving', attack: 'Attacking', patrol: 'On patrol', guard: 'Standing guard' };
+// the bar above the navigation: orders for the selection, a war that waits for a yes, or what a foreign company is
+function cmdBar(s: State): string {
+  const btn = (id: string, label: string, pic: string, cls = '') => `<button data-a="cmd:${id}" id="cmd-${id}" class="${cls}">${pic.length < 3 ? `<span class="g">${pic}</span>` : `<img src="${img(pic)}" alt="">`}${label}</button>`;
+  if (app.ask) { const a = app.ask, o = s.kingdoms[a.k]; const e = a.what === 'c' ? s.companies.find(c => c.id === a.id) : undefined, b = a.what === 'b' ? getB(s, a.id) : undefined;
+    if (!o || !o.alive || s.war[0][a.k] || (!e && !b)) { app.ask = null; } else return `<div class="inf wrap">You are <b>at peace</b> with <b>${esc(o.name)}</b>. Attacking ${e ? `their ${U[e.type].name}` : `their ${B[b!.type].name}`} means <b>war with ${esc(o.name)}</b>${s.pact[0][a.k] ? ', tears up your trade pact, and every court will trust you less' : ''}.</div><div class="bts"><button data-a="askno" id="ask-no" class="calm">Stay at peace</button><button data-a="askyes" id="ask-yes" class="war">Declare war on ${esc(o.name)}</button></div>`; }
+  const sel = selected(s);
+  if (sel.length && !app.order) { const cnt: Record<string, number> = {}; for (const c of sel) cnt[c.type] = (cnt[c.type] ?? 0) + 1; const st = sel[0].stance ?? 0; const mixed = sel.some(c => (c.stance ?? 0) !== st);
+    const what = Object.keys(cnt).map(t => `${cnt[t] > 1 ? cnt[t] + ' ' : ''}${U[t as UType].name}`).join(', '); const doing = sel.length === 1 ? ORDER_NOW[sel[0].order.kind] : `${sel.length} companies`;
+    return `<div class="inf"><span><b>${esc(what)}</b> · ${doing} · tap ground to move, a foe to attack</span><button data-a="desel" id="cmd-x" aria-label="Deselect">✕</button></div><div class="bts">${btn('amove', 'Attack-move', 'ord_raid')}${btn('stop', 'Stop', 'ord_hold')}${btn('patrol', 'Patrol', '⇄')}${btn('scout', 'Scout', 'ord_scout')}${btn('stance', mixed ? 'Stance' : ['Charge', 'Defend', 'Hold fire'][st], mixed ? '◐' : ['⚔', '⛨', '✋'][st], 'on')}${btn('recall', 'Recall', 'ord_recall')}</div>`; }
+  if (app.selE && !sel.length) { const e = s.companies.find(c => c.id === app.selE), cp = s.camps?.find(c => c.id === app.selE); const n = companiesOf(s, 0).length;
+    const acts = (label: string) => `<div class="bts"><button data-a="eclose" id="e-close" class="calm">Close</button><button data-a="atkall" id="e-attack" class="war" ${n ? '' : 'disabled'}>${n ? label : 'No companies to send'}</button></div>`;
+    if (e && e.owner !== 0) { const out = e.owner < 0, war = out || !!s.war[0][e.owner], o = out ? null : s.kingdoms[e.owner];
+      return `<div class="inf wrap"><b>${esc(realmOf(s, e.owner))}: ${U[e.type].name}</b> (${Math.round(e.hp / e.maxHp * 100)}% strength). ${out ? 'Outlaws, hostile to every realm. Your troops attack them on sight.' : war ? `You are <b>at war</b> with ${esc(o!.name)}. Your troops attack them on sight.` : `You are <b>at peace</b> with ${esc(o!.name)}${s.pact[0][e.owner] ? ' and trade with them' : ''}: white pennant, your troops let them pass.`}</div>${acts(war ? 'Attack with all' : 'Attack (declares war)…')}`; }
+    if (cp) return `<div class="inf wrap"><b>${cp.kind === 'camp' ? 'Bandit camp' : 'Brigands\' ruin'}</b>. ${cp.kind === 'camp' ? `It sends raids at every realm until it is burned. Its hoard: ${OUTLAW.campLoot.gold} gold, ${OUTLAW.campLoot.food} food.` : `Bowmen guard a hoard here: ${OUTLAW.ruinLoot.gold} gold, ${OUTLAW.ruinLoot.timber} timber for whoever kills them and walks in.`}</div>${acts('Attack with all')}`;
+    app.selE = 0; }
+  return '';
 }
 
 interface Notice { at: number; born: number; title: string; html: string }
 let notice: Notice | null = null; const noticeQ: Notice[] = []; // announcements wait their turn; none is dropped unread
-let shownToast = 0; const liveToasts: { n: number; at: number; html: string }[] = [];
+let shownToast = 0; const liveToasts: { n: number; at: number; html: string; bad?: boolean }[] = [], badQ: { n: number; at: number; html: string; bad?: boolean }[] = [];
+let cardAt = 0, cardKey = '', floatTapAt = 0; // when the decision card or notice now on screen first appeared; when a floating button was last tapped
 export function refresh() {
   const s = app.s; if (!s) return; const k = s.kingdoms[0], r = k.rates;
   // resource chips
@@ -131,20 +251,24 @@ export function refresh() {
   const t = k.researching ? TECH[k.researching] : null; const left = s.limit - s.time; const tc = k.researching ? techCost(s, k.researching) : 1;
   const am = s.amb ? AMB[s.amb.id] : null; const amHtml = am ? `<div class="amb"><img src="${img('ui_goal')}" alt=""><span>${esc(am.label(s.amb!.target))} <b>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</b></span><i>${ambReward(am)}</i></div>` : '';
   set('strip', `<span class="era">${ERA_NAMES[k.era]}</span><button class="study" data-a="tab:learn"><div>${t ? `<u style="width:${Math.min(100, k.rprog / tc * 100).toFixed(0)}%"></u><span>📖 ${esc(t.name)}</span>` : '<span>⚠ No study chosen. Tap to pick</span>'}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="Pause or resume"><span>${app.speed === 0 ? '❚❚ Paused' : left < 300 ? '⌛ ' + fmtTime(Math.max(0, left)) : fmtTime(s.time)}</span></button>`);
-  set('amb', amHtml);
+  void amHtml; // the ambition now shows on the mission page as a side goal (see missionui.ts)
   set('speed', [[0, '❚❚'], [1, '1×'], [2, '2×'], [3, '3×']].map(([v, l]) => `<button data-a="speed:${v}" class="${app.speed === v ? 'on' : ''}" aria-label="Speed ${l}">${l}</button>`).join(''));
   for (const tb of ['build', 'army', 'learn', 'realm', 'menu']) $('nav-' + tb).className = app.tab === tb ? 'on' : '';
   const dot = (id: string, on: boolean) => { const el = $('nav-' + id); const has2 = !!el.querySelector('.dot'); if (on && !has2) el.insertAdjacentHTML('beforeend', '<span class="dot"></span>'); else if (!on && has2) el.querySelector('.dot')!.remove(); };
   dot('learn', !k.researching && availableTechs(k).length > 0); dot('army', companiesOf(s, 0).some(c => s.time - c.fight < 2)); dot('build', !!s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.prog === -1));
   // toasts
-  for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; if (ts.pic) { noticeQ.push({ at: performance.now(), born: performance.now(), title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; } liveToasts.push({ n: ts.n, at: performance.now(), html: `<div class="toast ${ts.kind}" ${ts.x !== undefined ? `data-a="toast:${ts.x},${ts.y}"` : ''}>${esc(ts.text)}${ts.x !== undefined ? ' ›' : ''}</div>` }); sfx.toast(ts); }
+  for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; if (ts.pic) { noticeQ.push({ at: performance.now(), born: performance.now(), title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; } (ts.kind === 'bad' ? badQ : liveToasts).push({ n: ts.n, at: performance.now(), bad: ts.kind === 'bad', html: `<div class="toast ${ts.kind}" ${ts.x !== undefined ? `data-a="toast:${ts.x},${ts.y}"` : ''}>${esc(ts.text)}${ts.x !== undefined ? ' ›' : ''}</div>` }); sfx.toast(ts); }
   // what is open decides how much room everything else may take
   const busy = !!(app.tab || app.selB || app.breakdown || app.place || app.order), mapMode = !!(app.place || app.order), now = performance.now();
   const appEl = $('app'); appEl.classList.toggle('busy', busy); appEl.classList.toggle('mapmode', mapMode); appEl.classList.toggle('cardup', !busy && !!(s.event || notice));
   const maxT = mapMode || (busy && (s.event || notice)) ? 1 : busy ? 2 : 3;
-  while (liveToasts.length && (now - liveToasts[0].at > 6500 || liveToasts.length > maxT)) liveToasts.shift();
+  // old toasts expire; when there are too many, only ordinary news is dropped. Bad news (an attack, a fire) waits in line until it has been shown.
+  for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > 6500) liveToasts.splice(i, 1);
+  { let nb = liveToasts.filter(x => x.bad).length; while (nb < 3 && badQ.length) { const b = badQ.shift()!; b.at = now; liveToasts.push(b); nb++; }
+    let extra = liveToasts.length - Math.max(maxT, nb); for (let i = 0; extra > 0 && i < liveToasts.length;) { if (!liveToasts[i].bad) { liveToasts.splice(i, 1); extra--; } else i++; } }
   // decision card and announcements: a full card when the map is free, a small pill under the top bar while a sheet is open
-  const ev = s.event; const evEl = $('event'); let pill = '';
+  // a card never lands under a finger that has just used the speed or home buttons it would cover
+  const ev = now - floatTapAt < 900 ? null : s.event; const evEl = $('event'); let pill = '';
   if (!notice && noticeQ.length) { notice = noticeQ.shift()!; notice.at = now; }
   if (notice) { if (busy || ev) notice.at = now; else if (now - notice.at > 9000) { notice = noticeQ.shift() ?? null; if (notice) notice.at = now; } } // the 9 seconds only run while it can be read
   evEl.className = 'parch';
@@ -153,16 +277,23 @@ export function refresh() {
     if (set('event', `<div class="pic" style="background-image:url(${img('ev_' + ev.id)})"><h3>${esc(d.title)}</h3></div><div class="timer"><u id="evt"></u></div><p>${esc(d.text(s, ev.data))}</p><div class="ch">${d.choices.map((c, i) => `<button class="btn" data-a="ev:${i}" ${(c.costFn ? !canAfford(k, c.costFn(ev.data)) : c.cost && !canAfford(k, c.cost)) ? 'disabled' : ''}>${esc(c.label)}<small>${esc(c.hint)}</small></button>`).join('')}</div>`)) sfx.card(ev.id + ev.until);
     const u = document.getElementById('evt'); if (u) u.style.width = pct + '%';
   }
-  else if (notice && busy) { evEl.style.display = 'none'; last.event = ''; pill = `<button class="toast bad" data-a="evopen" id="evpill"><span><b>${esc(notice.title)}</b> · tap to read ›</span></button>`; }
-  else if (notice) { evEl.style.display = ''; set('event', notice.html); }
+  else if (notice && now - floatTapAt >= 900 && busy) { evEl.style.display = 'none'; last.event = ''; pill = `<button class="toast bad" data-a="evopen" id="evpill"><span><b>${esc(notice.title)}</b> · tap to read ›</span></button>`; }
+  else if (notice && now - floatTapAt >= 900) { evEl.style.display = ''; set('event', notice.html); }
   else { evEl.style.display = 'none'; last.event = ''; }
+  { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
   set('toasts', pill + liveToasts.map(x => x.html).join(''));
+  // direct command: the bar, and the select-all / deselect buttons beside the map
+  set('cmd', app.place ? '' : cmdBar(s));
+  { const sk = app.sel.join(','); if (sk !== selKey && performance.now() - selAt > 520) { // after a pause, so a double tap is not spoilt by the camera moving under it
+    selKey = sk; const cs = selected(s); if (cs.length) keepTileVisible(Math.floor(cs.reduce((a, c) => a + c.x, 0) / cs.length), Math.floor(cs.reduce((a, c) => a + c.y, 0) / cs.length)); } } // the bar that just appeared must not hide the troops it commands
+  { const show = companiesOf(s, 0).length > 0 && !app.sel.length, sa = $('selall'); if (sa.hidden === show) sa.hidden = !show; }
   // the sheet: keep each card row where the finger left it, and start a different sheet from its top
   const sh = $('sheet'); const row = sh.querySelector('.cards') as HTMLElement | null; if (row && row.id) rowX[row.id] = row.scrollLeft;
   const kind = app.place ? 'place' : app.order ? 'order' : app.breakdown ? 'b:' + app.breakdown : app.selB ? 'sel' + app.selB : app.tab + (app.tab === 'army' ? app.selC : '');
   const holdSheet = kind === sheetKind && (sheetTouch || now - sheetScrollAt < 180);
   if (!holdSheet && set('sheet', sheet(s, k))) { const r2 = sh.querySelector('.cards') as HTMLElement | null; if (r2 && r2.id && rowX[r2.id]) r2.scrollLeft = rowX[r2.id]; }
   if (kind !== sheetKind) { sheetKind = kind; sh.scrollTop = 0; }
+  missionRefresh(s, k, { busy, mapMode, card: !!(s.event || notice) });
   tutorial(s, k);
   // tell the CSS how tall the top bar and the steward card are, so toasts and the card never sit under them
   const tutEl = $('tut'); const lk = $('top').offsetHeight + ':' + (tutEl.classList.contains('on') ? tutEl.offsetHeight + 6 : 0);
@@ -170,7 +301,7 @@ export function refresh() {
   // a chosen tile must never end up under the placement bar
   const pk = app.place && app.place.x >= 0 ? app.place.x + ',' + app.place.y : ''; if (pk !== placeKey) { placeKey = pk; if (pk) keepTileVisible(app.place!.x, app.place!.y); }
 }
-export function resetUI() { notice = null; noticeQ.length = 0; armed = null; placeInfo = false; builtHere = 0; sheetKind = ''; placeKey = ''; for (const key of Object.keys(rowX)) delete rowX[key]; shownToast = app.s ? app.s.toastN : 0; liveToasts.length = 0; for (const key of Object.keys(last)) delete last[key]; }
+export function resetUI() { app.sel = []; app.selE = 0; app.ask = null; app.lasso = null; tutB = false; tutFocus = -1; resetMissionUI(); badQ.length = 0; cardKey = ''; notice = null; noticeQ.length = 0; armed = null; placeInfo = false; builtHere = 0; sheetKind = ''; placeKey = ''; for (const key of Object.keys(rowX)) delete rowX[key]; shownToast = app.s ? app.s.toastN : 0; liveToasts.length = 0; for (const key of Object.keys(last)) delete last[key]; }
 
 function volRow(label: string, act: string, cur: number) { return `<div class="item" style="flex-wrap:wrap;opacity:${app.settings.sound ? 1 : 0.5}"><span class="t" style="flex:1 1 100%"><b>${label} volume</b></span><div class="seg" style="flex:1 1 100%">${[0, 0.25, 0.5, 0.75, 1].map(v => `<button data-a="${act}:${v}" id="${act}-${v * 100}" class="${Math.abs(cur - v) < 0.13 ? 'on' : ''}" style="min-height:48px;font-size:14px">${v ? v * 100 + '%' : 'Off'}</button>`).join('')}</div></div>`; }
 function head(title: string, icon?: string) { return `<h2>${icon ? `<img src="${img(icon)}" width="28" height="28" alt="">` : ''}${title}<button class="x" data-a="close" aria-label="Close">×</button></h2>`; }
@@ -188,6 +319,8 @@ function sheet(s: State, k: Kingdom): string {
     case 'learn': return learnSheet(s, k);
     case 'realm': return realmSheet(s, k);
     case 'menu': return `${head('Menu', 'ui_menu')}<div class="list">
+      <button class="item" data-a="mis" id="menu-mission"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>Your mission</b>Chapters, objectives, rewards and who is winning.</span></button>
+      <button class="item" data-a="brief" id="menu-brief"><img class="ic" src="${img('ui_tutor')}" alt=""><span class="t"><b>Mission briefing</b>Who you are, who your rivals are and the three ways to win.</span></button>
       <button class="item" data-a="sound"><img class="ic" src="${img('ui_sound')}" alt=""><span class="t"><b>Sound: ${app.settings.sound ? 'on' : 'off'}</b>Tap to switch.</span></button>
       ${volRow('Music', 'mus', app.settings.music)}${volRow('Effects', 'sfxv', app.settings.sfxVol)}
       <button class="item" data-a="quit"><img class="ic" src="${img('ui_home')}" alt=""><span class="t"><b>Save and leave</b>Your realm is saved every few seconds. Continue any time from the title screen.</span></button></div>
@@ -227,38 +360,39 @@ function placeBar(s: State, k: Kingdom): string {
   return `<div class="pbar"><div class="row"><button class="pmain" data-a="pinfo" id="pinfo" aria-label="About this building"><img src="${img(buildingSprite(s, { type: p.type, owner: 0 }))}" alt=""><span class="t"><b>${d.name}</b>${costHtml(k, c)}<span class="note">${hint}</span></span><span class="i">${placeInfo ? '×' : 'i'}</span></button><button class="btn sm" data-a="build:${p.type}" id="pback">${builtHere ? 'Done' : 'Back'}</button></div>${info}${act}</div>`;
 }
 // Same idea while an order waits for a tap on the map.
-function orderBar(): string { const kind = app.order!.kind, hold = kind === 'hold';
-  return `<div class="pbar"><div class="row"><div class="pmain"><img src="${img('ord_' + kind)}" alt=""><span class="t"><b>${hold ? 'Hold ground' : 'Raid'}</b><span class="note">${hold ? 'Tap the map where they should stand guard.' : 'Tap a rival building to burn it, or their keep to assault it.'}</span></span></div><button class="btn sm" data-a="ord:${kind}" id="pback">Cancel</button></div></div>`;
+function orderBar(): string { const o = app.order!, kind = o.kind;
+  const title = kind === 'amove' ? 'Attack-move' : kind === 'patrol' ? 'Patrol' : kind === 'rally' ? 'Rally point' : 'Order';
+  const note = kind === 'amove' ? 'Tap the map. They march there and fight anything hostile on the way.' : kind === 'patrol' ? (o.x === undefined ? 'Tap the first end of their beat.' : 'Now tap the other end. They will walk between the two and fight what crosses it.') : kind === 'rally' ? 'Tap the map where new companies should muster.' : 'Tap the map.';
+  return `<div class="pbar"><div class="row"><div class="pmain"><img src="${img(kind === 'amove' ? 'ord_raid' : kind === 'rally' ? 'banner_0' : 'ord_hold')}" alt=""><span class="t"><b>${title}</b><span class="note">${note}</span></span></div><button class="btn sm" data-a="ord:${kind}" id="pback">Cancel</button></div></div>`;
 }
 
 function buildingSheet(s: State, k: Kingdom, b: any): string {
   const d = B[b.type as BType], own = b.owner === 0, o = s.kingdoms[b.owner];
   let body = `<div class="row"><img src="${img(buildingSprite(s, b))}" width="72" height="72" alt="" style="object-fit:contain"><div class="grow"><p style="margin:0">${own ? d.desc : `Belongs to ${o.name}.`}</p><div class="bar ${b.hp / b.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${b.hp / b.maxHp * 100}%"></u></div></div></div>`;
+  body += nowLine(s, k, b);
   if (own) {
-    if (b.type === 'cathedral') { const c = costOfB(s, k, 'cathedral'); body += `<p><b>Stage ${Math.min(CATHEDRAL_STAGES, b.stage + (b.prog >= 0 ? 1 : 0))} of ${CATHEDRAL_STAGES}.</b> ${b.prog === -1 ? 'The masons await your gold.' : 'The masons are at work.'}</p>${b.prog === -1 ? `<button class="btn go" style="width:100%" data-a="fund" ${canAfford(k, c) ? '' : 'disabled'}>Fund stage ${b.stage + 1}&nbsp;${costHtml(k, c)}</button>` : `<div class="bar y"><u style="width:${Math.max(0, b.prog) * 100}%"></u></div>`}`; }
+    if (b.type === 'cathedral') { const c = costOfB(s, k, 'cathedral'); body = `<p style="margin-top:0"><b>Stage ${Math.min(CATHEDRAL_STAGES, b.stage + (b.prog >= 0 ? 1 : 0))} of ${CATHEDRAL_STAGES}.</b> ${b.prog === -1 ? 'The masons await your gold.' : 'The masons are at work.'}</p>${b.prog === -1 ? `<button class="btn go" style="width:100%" data-a="fund" id="fund" ${canAfford(k, c) ? '' : 'disabled'}>Fund stage ${b.stage + 1}&nbsp;${costHtml(k, c)}</button>` : `<div class="bar y"><u style="width:${Math.max(0, b.prog) * 100}%"></u></div>`}<div style="height:8px"></div>` + body; }
     else if (!isDone(b)) body += `<p class="note">Under construction: ${Math.round(b.prog * 100)}%.</p>`;
     else if (d.out || b.type === 'cottage') { const y = yieldAt(s, 0, b.type, b.x, b.y); body += y.parts.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span><b class="${v >= 0 ? 'p' : 'n'}">${v >= 0 ? '+' : '−'}${Math.abs(b.type === 'cottage' ? v : v * 60).toFixed(b.type === 'cottage' ? 0 : 1)}</b></div>`).join('') + `<p class="note">${b.type === 'cottage' ? 'Loyalty from this cottage\'s surroundings.' : `Base yield each minute, before staffing (${Math.round(k.rates.staff * 100)}%), loyalty and studies.`}</p>`; }
-    if (b.type !== 'keep') body += isArmed('demolish:' + b.id) ? `<div class="row act"><button class="btn wide" data-a="disarm" id="keepit" style="flex:2">Keep it</button><button class="btn war wide" data-a="demolish" id="demolish">Yes, pull it down</button></div>` : `<div class="row act"><button class="btn wide" data-a="demolish" id="demolish"><img src="${img('ui_demolish')}" width="24" height="24" alt="">Pull it down</button></div>`;
+    if ((b.type === 'keep' || b.type === 'barracks') && isDone(b)) body += `<div class="row" style="margin-top:8px"><button class="btn wide" data-a="rally" id="rally"><img src="${img('banner_0')}" width="24" height="24" alt="">${k.rally ? 'Move rally point' : 'Set rally point'}<small>where new companies muster</small></button>${k.rally ? '<button class="btn sm" data-a="rallyclr" id="rallyclr">Clear</button>' : ''}</div>`;
+    if (b.type !== 'keep') body += isArmed('demolish:' + b.id) ? `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="disarm" id="keepit" style="flex:2">Keep it</button><button class="btn war wide" data-a="demolish" id="demolish">Yes, pull it down</button></div>` : `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="demolish" id="demolish"><img src="${img('ui_demolish')}" width="24" height="24" alt="">Pull it down</button></div>`;
   } else {
     const war = s.war[0][b.owner]; const n = companiesOf(s, 0).length;
-    body += `<p class="note">${war ? 'You are at war.' : 'You are at peace. Attacking will declare war.'} ${n ? `${n} ${n === 1 ? 'company' : 'companies'} ready.` : 'You have no companies yet.'}</p><div class="row">${b.type !== 'keep' ? `<button class="btn war wide" data-a="raidb:raid" ${n ? '' : 'disabled'}><img src="${img('ord_raid')}" width="26" height="26" alt="">${isArmed('atk:raid' + b.id) ? 'Tap again: this means war' : 'Raid this'}</button>` : ''}<button class="btn war wide" data-a="raidb:assault" ${n ? '' : 'disabled'}><img src="${img('ord_assault')}" width="26" height="26" alt="">${isArmed('atk:assault' + b.id) ? 'Tap again: this means war' : 'Assault their keep'}</button></div>`;
+    body += `<p class="note">${war ? 'You are at war.' : `You are at peace with ${o.name}. Attacking will declare war; you will be asked first.`} ${n ? `${n} ${n === 1 ? 'company' : 'companies'} ready.` : 'You have no companies yet.'}</p><div class="row">${b.type !== 'keep' ? `<button class="btn war wide" data-a="raidb:raid" ${n ? '' : 'disabled'}><img src="${img('ord_raid')}" width="26" height="26" alt="">${war ? 'Raid this' : 'Raid (declares war)…'}</button>` : ''}<button class="btn war wide" data-a="raidb:assault" ${n ? '' : 'disabled'}><img src="${img('ord_assault')}" width="26" height="26" alt="">${war ? 'Assault their keep' : 'Assault (declares war)…'}</button></div>`;
   }
   return head(own ? d.name : `${o.name}: ${d.name}`) + body;
 }
 
 const ORDER_TEXT: Record<string, string> = { hold: 'Holding ground', scout: 'Scouting', raid: 'Raiding', assault: 'Assaulting a keep', recall: 'Marching home' };
 function armySheet(s: State, k: Kingdom): string {
-  const mine = companiesOf(s, 0), cap = k.rates.capCompanies; const selAll = app.selC === -1; const sel = selAll || mine.some(c => c.id === app.selC);
+  const mine = companiesOf(s, 0), cap = k.rates.capCompanies; const selAll = mine.length > 0 && app.sel.length === mine.length; const sel = mine.some(c => app.sel.includes(c.id));
   const train = UNIT_ORDER.map(t => { const d = U[t], un = unlockedU(k, t), c = costOfU(k, t); const needB = d.barracks && countOf(s, 0, 'barracks', true) === 0;
     return `<button class="card${!un || needB ? ' lock' : ''}${un && !canAfford(k, c) ? ' poor' : ''}" data-a="train:${t}" id="train-${t}" ${un && !needB ? '' : 'disabled'}><img class="sp" src="${img(t)}" alt=""><b>${d.name}</b>${un ? (needB ? '<small>Needs a barracks</small>' : costHtml(k, c)) : `<small>Needs ${TECH[d.tech!].name}</small>`}</button>`; }).join('');
   const q = k.training.length ? `<p class="note">Training ${U[k.training[0].type].name}: ${Math.ceil(k.training[0].t)}s${k.training.length > 1 ? ` (+${k.training.length - 1} waiting)` : ''}</p>` : '';
-  const rows = mine.map(c => `<button class="item${app.selC === c.id || selAll ? ' sel' : ''}" data-a="selc:${c.id}" id="co-${c.id}"><img class="ic" src="${img(c.type)}" alt=""><span class="t"><b>${U[c.type].name}</b>${ORDER_TEXT[c.order.kind]}${s.time - c.fight < 2 ? ' · <b style="display:inline;color:#b3312a">fighting</b>' : ''}<div class="bar ${c.hp / c.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${c.hp / c.maxHp * 100}%"></u></div></span></button>`).join('');
-  const ob = (kind: string, label: string) => `<button class="btn wide${app.order?.kind === kind ? ' go' : ''}" data-a="ord:${kind}" id="ord-${kind}" style="flex-direction:column;gap:0;padding:4px 2px;font-size:12.5px"><img src="${img('ord_' + kind)}" width="26" height="26" alt="">${label}</button>`;
-  const one = mine.find(c => c.id === app.selC); const pic = one ? `<div class="pic cpic" style="height:74px;border-radius:10px;margin:0 0 6px;background:url(${img('card_' + one.type)}) center 30%/cover"></div>` : '';
-  const find = `<button class="btn wide" data-a="find" id="ord-find" aria-label="Show them on the map" style="flex-direction:column;gap:0;padding:4px 2px;font-size:12.5px"><span style="font-size:20px;line-height:26px">◎</span>Find</button>`;
-  // the orders sit right under the header, so they can never be pushed below the fold by the company list
-  const orders = sel ? `${pic}<div class="row" style="gap:5px;margin:2px 0 4px">${ob('hold', 'Hold')}${ob('scout', 'Scout')}${ob('raid', 'Raid')}${ob('recall', 'Recall')}${find}</div><p class="note" style="margin:2px 0 8px">${one ? U[one.type].desc + ' ' : 'All companies. '}Give an order; they carry it out on their own and fall back when badly hurt.</p>` : mine.length ? '<p class="note" style="margin-top:0">Tap a company to give it orders.</p>' : '<p class="note" style="margin-top:0">You have no soldiers. Spearmen can be raised without a barracks.</p>';
-  return head(`Army ${mine.length + k.training.length}/${cap}`, 'ui_army') + orders + (mine.length > 1 ? `<div class="tabs"><button data-a="selc:-1" class="${selAll ? 'on' : ''}">Order all companies at once</button></div>` : '') + `<div class="list">${rows}</div>${q}<div class="cards" id="traincards" style="margin-top:6px">${train}</div><p class="note">Spears beat knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone.</p>`;
+  const sts = ['', ' · defensive', ' · holding fire'];
+  const rows = mine.map(c => `<button class="item${app.sel.includes(c.id) ? ' sel' : ''}" data-a="selc:${c.id}" id="co-${c.id}"><img class="ic" src="${img(c.type)}" alt=""><span class="t"><b>${U[c.type].name}</b>${ORDER_NOW[c.order.kind] ?? ''}${sts[c.stance ?? 0]}${s.time - c.fight < 2 ? ' · <b style="display:inline;color:#b3312a">fighting</b>' : ''}<div class="bar ${c.hp / c.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${c.hp / c.maxHp * 100}%"></u></div></span></button>`).join('');
+  const orders = mine.length ? `<p class="note" style="margin-top:0">${sel ? 'Selected. Close this sheet and tap the map: ground to march, a foe to attack, your own building to guard it. Their orders are in the bar above.' : 'Tap a company here or on the map to select it; tap more to add them. Then tap the map to command them.'}</p>` : '<p class="note" style="margin-top:0">You have no soldiers. Spearmen can be raised without a barracks.</p>';
+  return head(`Army ${mine.length + k.training.length}/${cap}`, 'ui_army') + orders + (mine.length > 1 ? `<div class="tabs"><button data-a="selc:-1" class="${selAll ? 'on' : ''}">${selAll ? 'Deselect all' : 'Select all companies'}</button></div>` : '') + `<div class="list">${rows}</div>${q}<div class="cards" id="traincards" style="margin-top:6px">${train}</div><p class="note">Spears beat knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Stances: aggressive troops chase what they see, defensive ones fight what comes near and fall back to heal, hold-fire troops wait for your word.</p>`;
 }
 
 function learnSheet(s: State, k: Kingdom): string {
@@ -301,7 +435,7 @@ function buildStep(type: BType, why: string, where: string) {
     return [`${why} Tap <b>Build</b>, then choose <b>${n}</b>.`, '#nav-build']; };
 }
 const STEPS: Step[] = [
-  { text: 'Welcome, my lord. This hall and a handful of huts are yours. I am your steward; let me show you the realm. It will take three minutes.', mood: 'advisor_happy' },
+  { text: 'Welcome, my lord. Your mission: make this hamlet the greatest realm in the valley before your rivals do. I am your steward. First the basics; it will take three minutes.', mood: 'advisor_happy' },
   { text: 'Drag the map with one thumb to look around. Pinch with two fingers to zoom.', done: () => app.flags.moved > 140 },
   { text: buildStep('farm', 'Your people must eat.', 'Glowing tiles are your land; the number is the food a farm would grow there each minute. <b>Tap the greenest tile.</b>'), done: s => countOf(s, 0, 'farm') > 0 },
   { text: buildStep('lumber', 'Now timber.', 'Tap a glowing tile. The more forest beside it, the more timber it cuts.'), done: s => countOf(s, 0, 'lumber') > 0 },
@@ -309,15 +443,23 @@ const STEPS: Step[] = [
   { text: 'Every number explains itself. Tap the <b>bread</b> at the top to see what feeds your larder and what drains it.', glow: '#chip-food', done: () => app.flags.breakdown },
   { text: () => listOpen('learn') ? ['Choose your first study. Any of them will serve you.', '#sheet .item:not([disabled])'] : ['Knowledge moves you through the ages. Open <b>Learn</b>.', '#nav-learn'], done: (_s, k) => !!k.researching || k.techs.length > 0 },
   { text: () => listOpen('army') ? ['Raise a company of <b>Spearmen</b>.', '#train-militia'] : ['The land beyond is hidden. Open <b>Army</b>.', '#nav-army'], done: (s, k) => k.training.length > 0 || companiesOf(s, 0).length > 0 },
+  // direct command, learnt by doing: select, march, attack a feeble bandit scout placed near the keep, then scout
   { text: s => { const mine = companiesOf(s, 0); if (!mine.length) return ['Your spearmen are mustering. They will be ready in a few moments.', ''];
-      if (app.order) return ['Not that order. Tap <b>Cancel</b>.', '#pback']; if (!listOpen('army')) return ['Your spearmen are ready. Open <b>Army</b>.', '#nav-army'];
-      if (app.selC !== -1 && !mine.some(c => c.id === app.selC)) return ['Tap the company to select it.', '#co-' + mine[0].id];
-      return ['Now tap <b>Scout</b>. You give the order; they do the rest.', '#ord-scout']; }, done: s => companiesOf(s, 0).some(c => c.order.kind === 'scout') },
-  { text: 'Last, your court. Open <b>Realm</b>.', glow: '#nav-realm', done: () => app.flags.realm },
-  { text: 'Edicts, taxes, rival courts and the three roads to victory (conquest, the cathedral, learning) all live here. Look through it, then tap <b>Go on</b>.' },
-  { text: 'You can pause or change the speed of time with the buttons at the lower right, and still give orders while paused. Your rivals will leave you in peace for a few minutes. Rule well, my lord.', glow: '#speed', mood: 'advisor_happy' },
+      if (tutFocus !== 0) { tutFocus = 0; closeSheet(); setTimeout(() => { const c = app.s && app.s.tut >= 0 ? companiesOf(app.s, 0)[0] : null; if (c) centreTile(Math.floor(c.x), Math.floor(c.y)); }, 350); } // centre once the sheet has closed and this card has its full height, or the men end up underneath it on a small phone
+      if (app.tab || app.selB || app.breakdown || app.place) return ['Close this panel with the <b>×</b> so you can see your men.', '#sheet h2 .x'];
+      return ['Your spearmen stand below the keep, on the blue ring. <b>Tap them on the map</b> to take command.', '']; }, done: s => selected(s).length > 0 },
+  { text: s => { if (!selected(s).length) return ['Tap your spearmen again to select them.', '']; return ['The white ring means they await your word, and the bar below holds their orders. Now <b>tap open ground</b> nearby: they will march there.', '']; }, done: () => !!app.flags.marched },
+  { text: s => { const b = spawnTutorialBandit(s); if (b) { if (!tutB) { tutB = true; const k = s.kingdoms[0]; centreTile(Math.round((b.x + k.hx) / 2), Math.round((b.y + k.hy + 1) / 2)); } ping(Math.floor(b.x), Math.floor(b.y), 1.2); } else tutB = true;
+      if (app.ask) return ['That is a neighbour at peace. Tap <b>Stay at peace</b>.', '#ask-no'];
+      if (!selected(s).length) return ['A bandit scout is skulking near your keep. First <b>tap your spearmen</b> to select them.', ''];
+      return ['A <b>bandit scout</b> (black pennant, red ring) is skulking near your keep. With your men selected, <b>tap the bandit</b> to attack him.', '']; }, done: s => tutB && !s.companies.some(c => c.tut) },
+  { text: s => { if (!selected(s).length) return ['Well struck. Troops also fight on their own when a foe comes near; realms at peace wear a white pennant and are left alone. Now <b>tap your spearmen</b> once more.', ''];
+      return ['Well struck. Troops also fight on their own when a foe comes near; realms at peace wear a white pennant and are left alone. Now tap <b>Scout</b> and they will explore by themselves.', '#cmd-scout']; }, done: s => companiesOf(s, 0).some(c => c.order.kind === 'scout') },
+  { text: () => app.tab || app.selB || app.breakdown || app.place || app.order ? ['Good. Now close this panel with the <b>×</b>.', '#sheet h2 .x'] : ['This banner is your <b>mission</b>: your chapter, what to do next, and who is winning. It is always here. <b>Tap it</b> to see the whole plan.', '#mis-head'], done: () => mflags.opened },
+  { text: 'Chapter 1 carries on from here. The banner shows your next objectives; <b>tap one and I will show you where to act</b>. The buttons at the lower right pause or speed up time. Your rivals will leave you in peace for a few minutes. Rule well, my lord.', glow: '#speed', mood: 'advisor_happy' },
 ];
 let glowing: Element[] = [];
+let selKey = ''; let tutB = false, tutFocus = -1; // the tutorial's bandit scout has been placed; the camera has been brought to the troops
 function tutorial(s: State, k: Kingdom) {
   const el = $('tut'); for (const g of glowing) g.classList.remove('pulse'); glowing = [];
   if (s.tut < 0 || s.tut >= STEPS.length || s.over) { if (s.tut >= STEPS.length) s.tut = -1; el.className = 'parch'; last.tut = ''; return; }

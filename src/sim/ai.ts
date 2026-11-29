@@ -1,14 +1,23 @@
 // Rival rulers. They play by exactly the same rules and prices as the player.
 // Difficulty changes how they think (cadence, placement care, countering, ganging up on a leader), never their income.
-import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES } from './data';
+import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT } from './data';
+import { hostile, formationSlots, Company } from './sim';
 import { setEdict } from './sim';
+import { toast } from './sim';
 import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone } from './sim';
 
 const D = [
-  { interval: 7, sample: 1, army: 0.6, contain: false, counter: false, guard: 0, builds: 1 },
-  { interval: 4, sample: 8, army: 1, contain: true, counter: false, guard: 1, builds: 1 },
-  { interval: 2.5, sample: 999, army: 1.3, contain: true, counter: true, guard: 1, builds: 2 },
+  { interval: 7, sample: 1, army: 0.6, contain: false, counter: false, guard: 0, builds: 1, retreat: false, muster: false },
+  { interval: 4, sample: 8, army: 1, contain: true, counter: false, guard: 1, builds: 1, retreat: true, muster: true },
+  { interval: 2.5, sample: 999, army: 1.3, contain: true, counter: true, guard: 1, builds: 2, retreat: true, muster: true },
 ];
+// How each ruler fights. nerve: they break off when their strength at the front falls below this share of the enemy's.
+// harass: raiding parties split up and go for outlying buildings. home: share of the army kept at home in wartime. camps: companies wanted before burning out bandits.
+const WAR: Record<string, { nerve: number; harass: boolean; home: number; camps: number; scouts: number }> = {
+  warlord: { nerve: 0.45, harass: false, home: 0.25, camps: 2, scouts: 1 },
+  expansionist: { nerve: 0.75, harass: true, home: 0.34, camps: 3, scouts: 2 },
+  merchant: { nerve: 0.95, harass: false, home: 0.5, camps: 3, scouts: 1 },
+};
 const AIMS: Record<string, [string, number][]> = {
   warlord: [['conquest', 0.7], ['cathedral', 0.15], ['learning', 0.15]],
   merchant: [['cathedral', 0.55], ['learning', 0.35], ['conquest', 0.1]],
@@ -93,7 +102,7 @@ function build(s: State, k: Kingdom, d: typeof D[0]) {
 
 function military(s: State, k: Kingdom, d: typeof D[0]) {
   const mine = companiesOf(s, k.id); const mins = s.time / 60; const cap = k.rates.capCompanies;
-  const underAttack = s.companies.some(c => s.war[k.id][c.owner] && Math.hypot(c.x - k.hx, c.y - k.hy) < 8);
+  const underAttack = s.companies.some(c => c.owner >= 0 && s.war[k.id][c.owner] && Math.hypot(c.x - k.hx, c.y - k.hy) < 8);
   const atWar = s.war[k.id].some(v => v);
   let desired = Math.round(((k.personality === 'warlord' || k.ai.aim === 'conquest' ? 3 : k.personality === 'expansionist' ? 2 : 1) + k.era) * d.army);
   const warlike = k.personality === 'warlord' || k.ai.aim === 'conquest';
@@ -121,19 +130,46 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
     k.ai.target = -1; const enemy = s.kingdoms.find(o => o.alive && s.war[k.id][o.id]); if (enemy) k.ai.target = enemy.id;
   }
   const target = k.ai.target >= 0 ? s.kingdoms[k.ai.target] : null;
-  const guards = underAttack ? mine.length : Math.min(mine.length, d.guard ? Math.ceil(mine.length / 3) : 0);
+  const w = WAR[k.personality]; const home = (c: Company, i: number) => { if (c.order.kind !== 'hold' || Math.hypot(c.order.tx - k.hx, c.order.ty - k.hy) > 3) orderCompany(s, c, { kind: 'hold', tx: k.hx + (i % 3) - 1, ty: k.hy + 1 + (i % 2), k: -1 }); };
+  const guards = underAttack ? mine.length : Math.min(mine.length, d.guard ? Math.ceil(mine.length * (target ? w.home : 0.34)) : 0);
   const sorted = mine.slice().sort((a, b) => (a.type === 'archers' ? -1 : 0) - (b.type === 'archers' ? -1 : 0));
+  // losing at the front: break off and fall back together rather than die one company at a time
+  const away = mine.filter(c => (c.order.kind === 'raid' || c.order.kind === 'assault' || c.order.kind === 'amove') && Math.hypot(c.x - k.hx, c.y - k.hy) > 6);
+  const front = away.filter(c => s.time - c.fight < 3);
+  if (d.retreat && front.length) {
+    const cx = front.reduce((a, c) => a + c.x, 0) / front.length, cy = front.reduce((a, c) => a + c.y, 0) / front.length; let own = 0, foe = 0;
+    for (const c of s.companies) { if (Math.hypot(c.x - cx, c.y - cy) > 7) continue; const v = c.hp * U[c.type].atk / 100; if (c.owner === k.id) own += v; else if (hostile(s, k.id, c.owner)) foe += v; }
+    if (foe > 0 && own < foe * w.nerve) { for (const c of away) orderCompany(s, c, { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 }); k.ai.fallUntil = s.time + 45; k.ai.muster = undefined;
+      if (target && target.human) toast(s, 0, `${k.name}'s companies are breaking off and falling back.`, 'good', Math.floor(cx), Math.floor(cy)); return; }
+  }
+  const regrouping = s.time < (k.ai.fallUntil ?? 0);
+  // a cry for help from an outlying building: the home companies march out to it (those posted close by go of their own accord)
+  const alarm = !underAttack && k.alarm && s.time - k.alarm.t < 6 && s.buildings.some(b => b.owner === k.id && Math.hypot(b.x - k.alarm!.x, b.y - k.alarm!.y) < 5) ? k.alarm : null;
+  // peacetime: burn out a bandit camp that sits too close
+  let camp = !target && !underAttack && s.camps ? s.camps.filter(c => c.kind === 'camp' && Math.hypot(c.x - k.hx, c.y - k.hy) < 17).sort((a, b) => Math.hypot(a.x - k.hx, a.y - k.hy) - Math.hypot(b.x - k.hx, b.y - k.hy))[0] : undefined;
+  if (camp && (mine.filter(c => c.type !== 'siege' && c.hp > c.maxHp * 0.6).length < w.camps || s.time < (k.ai.campAt ?? 0))) camp = mine.some(c => c.order.kind === 'attack' && c.order.id === camp!.id) ? camp : undefined;
+  // peacetime: one company walks the bounds between the two buildings furthest apart
+  let beat: [number, number, number, number] | null = null;
+  if (!target && mine.length >= 2) { const own = s.buildings.filter(b => b.owner === k.id && b.type !== 'wall'); let bd = 5; for (const a of own) for (const b of own) { const dd = Math.hypot(a.x - b.x, a.y - b.y); if (dd > bd) { bd = dd; beat = [a.x, a.y, b.x, b.y]; } } }
+  let sent = 0;
   sorted.forEach((c, i) => {
     if (c.order.kind === 'recall') return;
-    if (i < guards || !target) {
-      if (!target && i === mine.length - 1 && mine.length >= 1 && !underAttack && c.type !== 'siege') { if (c.order.kind !== 'scout') orderCompany(s, c, { kind: 'scout', tx: -1, ty: -1, k: -1 }); }
-      else if (c.order.kind !== 'hold' || Math.hypot(c.order.tx - k.hx, c.order.ty - k.hy) > 3) orderCompany(s, c, { kind: 'hold', tx: k.hx + (i % 3) - 1, ty: k.hy + 1 + (i % 2), k: -1 });
+    if (i < guards || !target || regrouping) {
+      const idle = c.type !== 'siege' && c.hp > c.maxHp * 0.6;
+      if (alarm && idle) { if (!(c.order.kind === 'amove' && Math.hypot(c.order.tx - alarm.x, c.order.ty - alarm.y) < 4) && Math.hypot(c.x - alarm.x, c.y - alarm.y) > 3) orderCompany(s, c, { kind: 'amove', tx: Math.floor(alarm.x), ty: Math.floor(alarm.y), k: -1 }); return; }
+      if (c.order.kind === 'amove' && !alarm && k.alarm && s.time - k.alarm.t < 12) return; // still seeing the raiders off
+      if (camp && idle && !regrouping && sent < 3 && i >= 1) { sent++; if (!(c.order.kind === 'attack' && c.order.id === camp.id)) { orderCompany(s, c, { kind: 'attack', tx: camp.x, ty: camp.y, k: -1, id: camp.id, tt: 'camp' }); k.ai.campAt = s.time + 100; } return; }
+      const fromEnd = mine.length - 1 - i;
+      if (!target && fromEnd < w.scouts && !underAttack && c.type !== 'siege' && (fromEnd === 0 || mine.length >= 4)) { if (c.order.kind !== 'scout') orderCompany(s, c, { kind: 'scout', tx: -1, ty: -1, k: -1 }); }
+      else if (!target && beat && !underAttack && idle && i === 0 && mine.length >= 3) { if (c.order.kind !== 'patrol') { const [a, b2] = [formationSlots(s, beat[0], beat[1], 1)[0], formationSlots(s, beat[2], beat[3], 1)[0]]; orderCompany(s, c, { kind: 'patrol', tx: a[0], ty: a[1], k: -1, px: b2[0], py: b2[1] }); } }
+      else home(c, i);
       return;
     }
     if (c.hp < c.maxHp * 0.55 && Math.hypot(c.x - k.hx, c.y - k.hy) < 4) return; // heal up first
     const attackers = mine.length - guards; const need = s.difficulty === 0 ? 3 : 2;
     if (attackers < need && c.order.kind === 'hold') return;
     if (c.order.k === target.id && (c.order.kind === 'raid' || c.order.kind === 'assault')) return;
+    const mustering = c.order.kind === 'amove' && !!k.ai.muster && k.ai.muster.k === target.id;
     const power = strength(s, k.id), theirs = strength(s, target.id);
     const hasSiege = mine.some(m => m.type === 'siege');
     let kind: 'raid' | 'assault' = 'raid'; let tx = target.hx, ty = target.hy;
@@ -146,9 +182,17 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
       for (const b of s.buildings) if (b.owner === target.id && b.type !== 'keep' && b.type !== 'wall') {
         const pi = prio.indexOf(b.type); const sc = Math.hypot(b.x - k.hx, b.y - k.hy) + (pi < 0 ? 30 : s.difficulty === 2 ? pi * 4 : 8) + (b.type === 'cathedral' ? -40 : 0);
         if (sc < bs) { bs = sc; best = b; } }
+      // harassers split up and go for whatever lies furthest from the enemy keep
+      if (w.harass && kind === 'raid' && c.type !== 'siege') { const outl = s.buildings.filter(b => b.owner === target.id && !['keep', 'wall', 'tower'].includes(b.type)).sort((a, b) => Math.hypot(b.x - target.hx, b.y - target.hy) - Math.hypot(a.x - target.hx, a.y - target.hy)); if (outl.length) best = outl[c.id % Math.min(3, outl.length)]; }
       if (best && kind === 'raid') { tx = best.x; ty = best.y; } else if (!best) kind = 'assault';
       if (c.type === 'siege' && kind === 'raid' && power > theirs) kind = 'assault';
     }
+    // a siege is prepared: the army gathers out of sight of the keep and storms it together
+    if (kind === 'assault' && d.muster) {
+      let m = k.ai.muster; if (!m || m.k !== target.id || s.time - m.t > 200) { const dx = k.hx - target.hx, dy = k.hy - target.hy, l = Math.hypot(dx, dy) || 1; const at = formationSlots(s, Math.round(target.hx + dx / l * COMBAT.musterDist), Math.round(target.hy + dy / l * COMBAT.musterDist), 1)[0]; m = k.ai.muster = { x: at[0], y: at[1], t: s.time, k: target.id }; }
+      if (!m.go) { const force = sorted.filter((cc, ii) => ii >= guards && cc.order.kind !== 'recall' && !(cc.order.kind === 'assault' && cc.order.k === target.id)); const there = force.filter(cc => Math.hypot(cc.x - m!.x - 0.5, cc.y - m!.y - 0.5) < 3.5).length;
+        if (there >= Math.ceil(force.length * 0.8) || s.time - m.t > 80) m.go = 1; else { if (!mustering) { const sl = formationSlots(s, m.x, m.y, force.length); const at = sl[Math.max(0, force.indexOf(c))] ?? sl[0]; orderCompany(s, c, { kind: 'amove', tx: at[0], ty: at[1], k: -1 }); } return; } }
+    } else if (mustering && kind === 'raid') { /* plans changed: fall through and raid */ }
     orderCompany(s, c, { kind, tx, ty, k: target.id });
   });
 }

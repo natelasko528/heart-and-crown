@@ -46,22 +46,54 @@ export const CATHEDRAL_STAGES = 5;
 export const FORT_MUL = 0.28;
 export const isFort = (t: BType) => t === 'keep' || t === 'wall' || t === 'tower';
 
-export type UType = 'militia' | 'archers' | 'knights' | 'siege';
-export interface UDef { name: string; desc: string; cost: Cost; time: number; hp: number; atk: number; bld: number; speed: number; range: number; food: number; gold: number; tech?: string; barracks: boolean; }
+export type UType = 'militia' | 'archers' | 'knights' | 'siege' | 'bandits' | 'brigands';
+export interface UDef { name: string; desc: string; cost: Cost; time: number; hp: number; atk: number; bld: number; speed: number; range: number; food: number; gold: number; tech?: string; barracks: boolean; outlaw?: boolean; }
 export const U: Record<UType, UDef> = {
   militia: { name: 'Spearmen', desc: 'Cheap levy. Spears stop knights; arrows stop them.', cost: { food: 40, timber: 20 }, time: 10, hp: 110, atk: 7, bld: 6, speed: 1.1, range: 1.1, food: 0.10, gold: 0.03, barracks: false },
   archers: { name: 'Archers', desc: 'Shoot from range. Cut down spearmen; ridden down by knights.', cost: { food: 30, timber: 40, gold: 25 }, time: 12, hp: 75, atk: 9, bld: 5, speed: 1.1, range: 2.4, food: 0.10, gold: 0.045, tech: 'fletching', barracks: true },
   knights: { name: 'Knights', desc: 'Fast and heavy. Scatter archers; die on spears.', cost: { food: 60, iron: 50, gold: 80 }, time: 16, hp: 170, atk: 12, bld: 9, speed: 1.8, range: 1.1, food: 0.16, gold: 0.09, tech: 'knighthood', barracks: true },
+  // outlaws: never trained by anyone; they belong to no realm (owner -1) and are hostile to all
+  bandits: { name: 'Bandits', desc: 'Outlaws from a camp in the wilds. They pillage farms and stores and run from a real fight.', cost: {}, time: 0, hp: 80, atk: 6, bld: 4, speed: 1.2, range: 1.1, food: 0, gold: 0, barracks: false, outlaw: true },
+  brigands: { name: 'Brigands', desc: 'Bowmen squatting in old ruins. They guard what they have stolen.', cost: {}, time: 0, hp: 60, atk: 6, bld: 2, speed: 1.1, range: 2.2, food: 0, gold: 0, barracks: false, outlaw: true },
   siege: { name: 'Trebuchet', desc: 'Smashes walls and keeps from afar. Helpless against any troops.', cost: { timber: 110, iron: 50, gold: 80 }, time: 20, hp: 120, atk: 2, bld: 20, speed: 0.6, range: 3.2, food: 0.08, gold: 0.09, tech: 'siege_engineering', barracks: true },
 };
 export const UNIT_ORDER: UType[] = ['militia', 'archers', 'knights', 'siege'];
 // damage multiplier attacker -> defender
 export const COUNTER: Record<UType, Record<UType, number>> = {
-  militia: { militia: 1, archers: 0.8, knights: 1.7, siege: 1.6 },
-  archers: { militia: 1.6, archers: 1, knights: 0.7, siege: 1.6 },
-  knights: { militia: 0.7, archers: 1.7, knights: 1, siege: 1.8 },
-  siege: { militia: 1, archers: 1, knights: 1, siege: 1 },
+  militia: { militia: 1, archers: 0.8, knights: 1.7, siege: 1.6, bandits: 1, brigands: 0.8 },
+  archers: { militia: 1.6, archers: 1, knights: 0.7, siege: 1.6, bandits: 1.6, brigands: 1 },
+  knights: { militia: 0.7, archers: 1.7, knights: 1, siege: 1.8, bandits: 0.9, brigands: 1.7 },
+  siege: { militia: 1, archers: 1, knights: 1, siege: 1, bandits: 1, brigands: 1 },
+  bandits: { militia: 1, archers: 0.8, knights: 1.2, siege: 1.6, bandits: 1, brigands: 1 },
+  brigands: { militia: 1.4, archers: 1, knights: 0.7, siege: 1.6, bandits: 1, brigands: 1 },
 };
+// ---- direct command and engagement. Stances: 0 aggressive, 1 defensive, 2 hold fire.
+export const STANCES = ['Aggressive', 'Defensive', 'Hold fire'] as const;
+export const STANCE_DESC = ['They chase any foe they see.', 'They fight what comes near, then return; badly hurt, they fall back to heal.', 'They do not fight unless you point at a target.'] as const;
+export const COMBAT = {
+  aggSight: 5, aggLeash: 8,     // aggressive: engage foes within sight, chase this far from the post
+  defSight: 3.5, defLeash: 5,   // defensive: engage what comes near, then return
+  raidSight: 3.2, passSight: 1.3, // while raiding / while scouting or marching home
+  alarmAgg: 9, alarmDef: 6, alarmFor: 3, // idle troops answer a cry for help from a building or company this near their post, for this many seconds after the last blow
+  counterPull: 1.5,             // how many tiles further a company will reach for the foe it counters
+  stick: 0.8,                   // reluctance to switch targets, in tiles
+  kiteAt: 1.25, kiteSpeed: 0.5, // archers give ground before melee troops, at this share of their speed
+  fallback: 0.35, healed: 0.85, // defensive troops fall back to the keep below this health and return to their post above this
+  spacing: 0.55, push: 0.7,     // companies closer than this are eased apart at this speed
+  musterDist: 7.5,              // rivals gather this far from a keep before storming it
+} as const;
+// ---- outlaws: always hostile, so there is something to fight without diplomacy
+export const OUTLAW = {
+  camps: { small: 2, medium: 3, large: 4 }, ruins: { small: 2, medium: 2, large: 3 },
+  keepDist: 8, apart: 6,                 // never this near a keep / another lair
+  campHp: 420, campLoot: { gold: 80, food: 50 } as Cost, ruinLoot: { gold: 50, timber: 40 } as Cost,
+  firstRaid: 170, raidEvery: [150, 230], // seconds; the first raid, then a random gap in this range per camp
+  raidGrow: 600,                         // one more company in each raid for every this many seconds of game time (at most 3)
+  pillage: 28, steal: { food: 25, gold: 15 } as Cost, // seconds a raid spends at a building, and what it carries off if not driven away
+  garrisonEvery: 90, respawn: 480,       // a camp replaces its guards; a destroyed camp is replaced elsewhere after this long
+  sight: 3.2, leash: 5, flee: 0.35,
+  tutorial: { hp: 34, atk: 2 },          // the tutorial's lone bandit scout
+} as const;
 
 export interface TDef { name: string; era: number; cost: number; desc: string; excl?: string; advance?: boolean; req?: string[]; final?: boolean; }
 export const TECH: Record<string, TDef> = {
