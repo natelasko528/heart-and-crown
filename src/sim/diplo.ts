@@ -1,7 +1,7 @@
 // Reading the rival courts: who leads the race and how soon they could win, who would join a league against a leader and
 // why (or why not), how each ruler feels about you and what they are doing now. Pure state reads, no DOM, no changes.
 import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs } from './sim';
-import { B, CATHEDRAL_STAGES, ERA_NAMES } from './data';
+import { B, U, FORT_MUL, CATHEDRAL_STAGES, ERA_NAMES } from './data';
 
 /** A league against a leader forms at this share of the way to victory (cathedral stages, or The Flowering begun). */
 export const CONTAIN = 0.45;
@@ -65,7 +65,7 @@ export function leagueForecast(s: State): string {
 export const names = (ks: Kingdom[]) => ks.length <= 1 ? (ks[0]?.name ?? '') : ks.slice(0, -1).map(k => k.name).join(', ') + ' and ' + ks[ks.length - 1].name;
 
 // ---------- how soon could a realm win? ----------
-export interface Eta { road: 'conquest' | 'cathedral' | 'learning'; secs: number; txt: string; real: boolean; lo: number; hi: number }
+export interface Eta { road: 'conquest' | 'cathedral' | 'learning'; secs: number; txt: string; real: boolean; lo: number; hi: number; stalled?: boolean }
 /** Raw estimate of seconds to victory on each road from the realm's progress and income right now (it jumps with every
  *  delivery and payday: use etas(), which smooths it). real: far enough along to be a threat. */
 function rawEtas(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
@@ -73,13 +73,30 @@ function rawEtas(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
   const c = s.buildings.find(b => b.owner === k.id && b.type === 'cathedral');
   // the cathedral's own estimate (economy code): stage time, or the bill less the stores over the income, whichever is longer
   if (c) { const last = c.stage >= CATHEDRAL_STAGES - 1 && c.stage < CATHEDRAL_STAGES ? `, could finish within ${Math.max(1, Math.ceil((1 - Math.max(0, c.prog)) * stageSecs(s, k) / 60))} min if funded` : '';
-    out.push({ road: 'cathedral', secs: Math.min(5400, cathedralEta(s, k)), txt: `cathedral stage ${c.stage} of ${CATHEDRAL_STAGES}, ${cathedralStatus(s, k, c)}${last}`, real: c.stage >= 1 }); }
+    const ce = cathedralEta(s, k), stuck = !(ce < 5400); // an income that cannot pay for the stages left: say stalled, never a four-figure clock
+    out.push({ road: 'cathedral', secs: Math.min(5400, ce), stalled: stuck, txt: `cathedral stage ${c.stage} of ${CATHEDRAL_STAGES}, ${stuck ? `stalled: ${cathedralStatus(s, k, c)}` : cathedralStatus(s, k, c)}${stuck ? '' : last}`, real: c.stage >= 1 }); }
   const lp = learningPath(s, k), rate = Math.max(0.01, k.rates?.learning ?? 0.01);
   const fl = k.researching === 'the_flowering';
-  out.push({ road: 'learning', secs: Math.min(5400, (lp.total - lp.done) / rate * (k.era >= 3 && k.res.gold <= 0 ? 2 : 1)), txt: fl ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${ERA_NAMES[k.era]}, ${Math.round(lp.done / lp.total * 100)}% of the learning`, real: fl });
-  const rivals = s.kingdoms.filter(o => o.alive && o.id !== k.id).length, taken = k.stats.keeps ?? 0;
-  out.push({ road: 'conquest', secs: rivals * 480, txt: `${taken} ${taken === 1 ? 'keep' : 'keeps'} taken, ${rivals} left`, real: taken > 0 && rivals > 0 });
+  const ls = (lp.total - lp.done) / rate * (k.era >= 3 && k.res.gold <= 0 ? 2 : 1);
+  out.push({ road: 'learning', secs: Math.min(5400, ls), stalled: fl && !(ls < 5400), txt: fl ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${ERA_NAMES[k.era]}, ${Math.round(lp.done / lp.total * 100)}% of the learning`, real: fl });
+  const rivals = s.kingdoms.filter(o => o.alive && o.id !== k.id).length, taken = k.stats.keeps ?? 0, cq = conquestSecs(s, k);
+  out.push({ road: 'conquest', secs: cq.secs, stalled: cq.stalled, txt: `${taken} ${taken === 1 ? 'keep' : 'keeps'} taken, ${rivals} left${cq.stalled ? `, stalled: ${cq.why}` : ''}`, real: taken > 0 && rivals > 0 });
   return out;
+}
+/** How long the realm's siege train would take to break every keep left, weakest first: marching at trebuchet pace, then the
+ *  keep's and its towers' hit points over what the army does to stone (trebuchets in full, other troops a quarter). Stalled when
+ *  there is no trebuchet, or the defenders (with the levies a keep calls up) outmatch the army. */
+export function conquestSecs(s: State, k: Kingdom): { secs: number; stalled: boolean; why: string } {
+  const army = companiesOf(s, k.id), engines = army.filter(c => c.type === 'siege').length; const foes = s.kingdoms.filter(o => o.alive && o.id !== k.id).sort((a, b) => strength(s, a.id) - strength(s, b.id));
+  if (!foes.length) return { secs: 0, stalled: false, why: '' };
+  if (!engines) return { secs: 5400, stalled: true, why: 'no trebuchets' };
+  let dps = 0; for (const c of army) dps += U[c.type].bld * (c.type === 'siege' ? (k.era >= 3 ? 1.25 : 1) : FORT_MUL) * (0.5 + 0.5 * c.hp / c.maxHp);
+  let t = 0, power = strength(s, k.id), x = k.hx, y = k.hy;
+  for (const o of foes) { const keep = s.buildings.find(b => b.id === o.keepId); if (!keep) continue;
+    const towers = s.buildings.filter(b => b.owner === o.id && b.type === 'tower' && Math.hypot(b.x - keep.x, b.y - keep.y) < 4.5).reduce((a, b) => a + b.hp, 0);
+    const def = strength(s, o.id) + 16; if (power < def * 0.9) return { secs: 5400, stalled: true, why: `${o.name}'s defenders outmatch the army` };
+    t += Math.hypot(keep.x - x, keep.y - y) / U.siege.speed + (keep.hp + towers * 0.5) / Math.max(1, dps) + 90; power -= def * 0.5; x = keep.x; y = keep.y; }
+  return { secs: Math.min(5400, t), stalled: false, why: '' };
 }
 /** Once a second (from the site hook): a moving average of each estimate that counts down with the clock, and its typical
  *  error, kept in state.eta so a reload shows the same thing. A setback (a razed stage, a stalled study) resets it. */
@@ -88,7 +105,7 @@ export function trackEtas(s: State) {
   for (const k of s.kingdoms) { if (!k.alive) continue; for (const e of rawEtas(s, k)) { const key = k.id + ':' + e.road, v = m[key];
     if (!v) { m[key] = [e.secs, Math.min(120, e.secs * 0.15)]; continue; }
     const pred = Math.max(0, v[0] - 1), err = e.secs - pred;
-    if (err > Math.max(240, pred)) { m[key] = [e.secs, Math.min(120, e.secs * 0.15)]; continue; }
+    if (err > Math.max(240, pred) || (pred >= 5000 && e.secs < 5000)) { m[key] = [e.secs, Math.min(120, e.secs * 0.15)]; continue; } // a setback, or a stall broken
     v[0] = Math.max(0, pred + A * err); v[1] = v[1] + A * (Math.abs(err) - v[1]); } }
 }
 /** Estimated seconds to victory on each road, smoothed, with a range (lo-hi) that reflects how much the estimate has wobbled. */
@@ -97,8 +114,8 @@ export function etas(s: State, k: Kingdom): Eta[] {
     return { ...e, secs, lo: Math.max(0, secs - spread), hi: secs + spread }; }).sort((a, b) => a.secs - b.secs);
 }
 /** "~4 min" or "3-7 min". */
-export function etaRange(e: { secs: number; lo: number; hi: number }) {
-  if (e.secs >= 5400) return '90+ min'; const lo = Math.max(1, Math.floor(e.lo / 60)), hi = Math.max(lo, Math.ceil(e.hi / 60));
+export function etaRange(e: { secs: number; lo: number; hi: number; stalled?: boolean }) {
+  if (e.stalled) return 'stalled'; if (e.secs >= 5400) return '90+ min'; const lo = Math.max(1, Math.floor(e.lo / 60)), hi = Math.max(lo, Math.ceil(e.hi / 60));
   return hi - lo <= 1 ? (e.secs < 90 ? '~1 min' : `~${Math.round(e.secs / 60)} min`) : `${lo}-${hi} min`;
 }
 export const fastest = (s: State, k: Kingdom) => etas(s, k)[0];
@@ -122,7 +139,10 @@ export function moodWhy(s: State, o: Kingdom): string[] {
   return out.slice(0, 4);
 }
 const AIM_NAME: Record<string, string> = { conquest: 'conquest: storming every keep', cathedral: 'the Great Cathedral', learning: 'The Flowering' };
-export const aimName = (o: Kingdom) => AIM_NAME[o.ai.aim] ?? 'not yet decided';
+const USUAL: Record<string, string> = { warlord: 'conquest', merchant: 'cathedral', expansionist: 'learning' };
+const TURNED: Record<string, string> = { conquest: 'the sword', cathedral: 'building', learning: 'learning' };
+/** The court's real aim, and a word when it is not the one its kind usually takes ("Wolfmark has turned to building"). */
+export const aimName = (o: Kingdom) => { const a = AIM_NAME[o.ai.aim] ?? 'not yet decided'; return USUAL[o.personality] && o.ai.aim && o.ai.aim !== USUAL[o.personality] ? `${a} (${o.name} has turned to ${TURNED[o.ai.aim]}, unlike most ${o.personality}s)` : a; };
 /** What the rival is doing right now, in a few words. Before you have met them only what is public is known. */
 export function intent(s: State, o: Kingdom): string {
   const plan = s.sq?.plan; if (plan && plan.k === o.id) { const b = s.buildings.find(x => x.id === plan.b); return `Gathering riders to raid your ${b ? B[b.type].name.toLowerCase() : 'lands'} in ${fmtTime(Math.max(0, plan.at - s.time))}`; }

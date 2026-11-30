@@ -1,8 +1,8 @@
 // Canvas renderer. Art is static painted sprites; every bit of motion here is coded.
 import { State, Building, Company, Camp, Site, getB, canPlace, yieldAt, unlockedB, hostile, canUpgradeNow, upgradeInfo } from './sim/sim';
 import { companiesOf, weigh, fortFire } from './sim/sim'; // battles: who is fighting where, and who is winning
-import { rangeOf, terrainOf, walled, abilityOn } from './sim/sim'; // tactics on the map
-import { VOLLEY } from './sim/data';
+import { rangeOf, terrainOf, walled, abilityOn, onHillRanged } from './sim/sim'; // tactics on the map
+import { VOLLEY, TACT } from './sim/data';
 import { COMBAT } from './sim/data';
 import type { Project } from './sim/sim';
 import { projLabel, ZONE } from './sim/projects';
@@ -83,10 +83,10 @@ function watchFrameTime(_dt: number) {
   // own clock: the loop caps dt at 0.1 s, which would hide exactly the slowest frames; gaps over a second are the page being hidden
   const now = performance.now(), ms = now - lastFrameAt; lastFrameAt = now; if (ms <= 0 || ms > 1000) return; const dt = ms / 1000;
   frameMs += (ms - frameMs) * 0.08; if (!autoScale) return;
-  slowFor = frameMs > 40 ? slowFor + dt : Math.min(0, slowFor + dt); // under 25 frames a second (30 is normal in low-power mode)
+  slowFor = frameMs > 36 ? slowFor + dt : Math.min(0, slowFor + dt); // under about 28 frames a second (30 is normal in low-power mode); heavy late-game views sat at 25-29 fps at full scale
   fastFor = frameMs < 18 ? fastFor + dt : 0;                          // at the display's full rate
-  if (slowFor > 1.5 && scaleCap > 1) { if (now < probeUntil) scaleCeil = scaleCap - 0.5; scaleCap = Math.max(1, scaleCap - 0.5); slowFor = -2.5; fastFor = 0; frameMs = 20; resize(); }
-  else if (fastFor > 6 && scaleCap < scaleCeil && dpr < (devicePixelRatio || 1)) { scaleCap = Math.min(scaleCeil, scaleCap + 0.5); fastFor = 0; slowFor = -2.5; probeUntil = now + 10000; resize(); }
+  if (slowFor > (farNow ? 1 : 1.5) && scaleCap > 1) { if (now < probeUntil) scaleCeil = scaleCap - 0.5; scaleCap = Math.max(1, scaleCap - (farNow ? 1 : 0.5)); /* zoomed out and slow: straight down a whole step */ slowFor = -2.5; fastFor = 0; frameMs = 20; resize(); }
+  else if (fastFor > 6 && !farNow && scaleCap < scaleCeil && dpr < (devicePixelRatio || 1)) { /* no probing up while zoomed out: each step re-paints every chunk */ scaleCap = Math.min(scaleCeil, scaleCap + 0.5); fastFor = 0; slowFor = -2.5; probeUntil = now + 10000; resize(); }
 }
 export const renderDebug = { /** QA: median ms of n synchronous frames (battle FPS checks) */ benchDraw(n: number, tick?: () => void) { const t: number[] = []; let now = performance.now() / 1000; for (let i = 0; i < n; i++) { if (tick && i % 8 === 0) tick(); const a = performance.now(); now += 1 / 60; draw(1 / 60, now); ctx.getImageData(0, 0, 1, 1); t.push(performance.now() - a); } t.sort((x, y) => x - y); return +t[Math.floor(n / 2)].toFixed(2); }, get scale() { return dpr; }, get frameMs() { return frameMs; }, get chunks() { return [gChunks.size, fChunks.size, Math.round(chunkBytes / 1048576)]; }, get cap() { return [scaleCap, scaleCeil]; }, setScale(cap: number, auto = false) { scaleCap = scaleCeil = cap; autoScale = auto; slowFor = fastFor = 0; resize(); } };
 export const viewSize = () => [W, H];
@@ -189,7 +189,7 @@ function trimChunks() {
   all.sort((a, b) => a[2].used - b[2].used); for (const [m, id, ch] of all) { if (chunkBytes <= CHUNK_BUDGET * 0.85) break; freeChunk(ch); m.delete(id); }
 }
 const gChunks = new Map<string, Chunk>(), fChunks = new Map<string, Chunk>(); let frameNo = 0, buildUntil = 0, keyEmpty = false, keyFull = false, lastKey = 0, warm = 8;
-const chunkRes = () => { const want = app.cam.z * dpr; return want <= 0.5 ? 0.5 : want <= 1 ? 1 : want <= 1.5 ? 1.5 : 2; }; // 2 is the textures' own resolution
+const chunkRes = () => { const want = app.cam.z * dpr; return want <= 0.5 ? 0.5 : want <= 0.75 ? 0.75 : want <= 1 ? 1 : want <= 1.5 ? 1.5 : 2; }; // 2 is the textures' own resolution
 function chunkKey(s: State, cx: number, cy: number, fog: boolean): number { // changes exactly when what the chunk shows changes
   let h = fog ? 7 : 3, any = false, all = true, none = true; const m = fog ? 3 : 1;
   for (let y = cy * CT - m; y < cy * CT + CT + m; y++) for (let x = cx * CT - m; x < cx * CT + CT + m; x++) {
@@ -254,7 +254,7 @@ function getChunk(map: Map<string, Chunk>, s: State, cx: number, cy: number, R: 
   if (!ch || ch.key !== key) {
     // painting is spread over frames once the budget for this frame is spent: show the old picture, or the same
     // chunk at another resolution, rather than stall a pan or a pinch
-    if (performance.now() > buildUntil) { if (ch && ch.c) { ch.used = frameNo; return ch; } for (const r2 of [2, 1.5, 1, 0.5]) { const o = map.get(r2 + ':' + cx + ':' + cy); if (o && o.c) { o.used = frameNo; return o; } } }
+    if (performance.now() > buildUntil) { if (ch && ch.c) { ch.used = frameNo; return ch; } for (const r2 of [2, 1.5, 1, 0.75, 0.5]) { const o = map.get(r2 + ':' + cx + ':' + cy); if (o && o.c) { o.used = frameNo; return o; } } }
     if (!ch) { ch = { c: null, key: 0, used: 0, empty: false, R }; map.set(id, ch); }
     (fog ? buildFog : buildGround)(s, ch, cx, cy, R); ch.key = key;
   }
@@ -279,7 +279,10 @@ function paintChunks(g: CanvasRenderingContext2D, map: Map<string, Chunk>, s: St
 //      veil over it (dimmed unwatched land + parchment fog). A still or gently panning camera then costs two unscaled
 //      copies a frame; the chunks are only re-composed when the view leaves the layer's margin, zooms, or its content changes.
 const LM = 128; // spare device pixels around the screen that a pan can use before the layer is re-composed
-interface Layer { c: HTMLCanvasElement | null; k: number; ox: number; oy: number; sig: number; ok: boolean; blank: boolean; at?: number }
+interface Layer { c: HTMLCanvasElement | null; k: number; ox: number; oy: number; sig: number; ok: boolean; blank: boolean; at?: number; far?: boolean; baked?: boolean }
+// zoomed out (z <= 0.6) the trees, hills, fords and the light on the water are baked into the ground layer, still, instead of
+// being drawn (and swayed) one by one every frame: hundreds of sprites a frame on a slow phone, for detail too small to see move
+let farNow = false;
 const groundL: Layer = { c: null, k: 0, ox: 0, oy: 0, sig: 0, ok: false, blank: false }, veilL: Layer = { c: null, k: 0, ox: 0, oy: 0, sig: 0, ok: false, blank: false };
 let sigDim = false;
 function regionSig(s: State, fog: boolean, k: number, ox: number, oy: number, vw: number, vh: number): number { // changes exactly when the picture would
@@ -292,7 +295,7 @@ function regionSig(s: State, fog: boolean, k: number, ox: number, oy: number, vw
 function drawLayer(L: Layer, s: State, fog: boolean, camX: number, camY: number) {
   const bw = cv.width, bh = cv.height, k = app.cam.z * dpr, w = bw + 2 * LM, h = bh + 2 * LM, rx = Math.round(camX), ry = Math.round(camY);
   if (!L.c) L.c = document.createElement('canvas'); if (L.c.width !== w || L.c.height !== h) { L.c.width = w; L.c.height = h; L.ok = false; }
-  const same = L.k === k && Math.abs(rx - L.ox) <= LM && Math.abs(ry - L.oy) <= LM, fits = L.ok && same; const tnow = performance.now();
+  const same = L.k === k && Math.abs(rx - L.ox) <= LM && Math.abs(ry - L.oy) <= LM && (fog || !!L.far === farNow), fits = L.ok && same; const tnow = performance.now();
   // while chunks are still being painted (after a load or a jump) the partial picture is re-composed every 150 ms, not every frame;
   // the veil (fog and the dimming of unwatched land) changes with every step a company takes, so it is re-composed at most every 0.4 s while the view fits
   const waitPending = same && !L.ok && tnow - (L.at ?? 0) < 150;
@@ -301,9 +304,26 @@ function drawLayer(L: Layer, s: State, fog: boolean, camX: number, camY: number)
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
     if (fog && dim && dimC) { g.setTransform(k, 0, 0, k, rx + LM, ry + LM); g.imageSmoothingEnabled = true; g.drawImage(dimC, 0, 0, s.w * TS, s.h * TS); }
     const r = paintChunks(g, fog ? fChunks : gChunks, s, fog, k, rx + LM, ry + LM, w, h); L.ok = !r.pending; L.blank = r.drew === 0 && !(fog && dim);
+    if (!fog) { L.far = farNow; L.baked = farNow && !r.pending && r.drew > 0; if (L.baked) bakeTerrain(g, s, k, rx + LM, ry + LM, w, h); }
   }
   if (L.blank) return;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(L.c, rx - L.ox - LM, ry - L.oy - LM); ctx.restore();
+}
+function bakeTerrain(g: CanvasRenderingContext2D, s: State, k: number, ox: number, oy: number, vw: number, vh: number) {
+  const x0 = Math.max(0, Math.floor(-ox / k / TS) - 1), x1 = Math.min(s.w - 1, Math.floor((vw - ox) / k / TS) + 1), y0 = Math.max(0, Math.floor(-oy / k / TS) - 1), y1 = Math.min(s.h - 1, Math.floor((vh - oy) / k / TS) + 2);
+  const keep = ctx; ctx = g; g.setTransform(k, 0, 0, k, ox, oy); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'medium';
+  try {
+    const SP = TS * 2, off = (SP - TS) / 2; if (tex.tex_water2) { g.globalAlpha = 0.42; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = s.terrain[y * s.w + x]; if ((t !== T.WATER && t !== T.FORD) || s.explored[y * s.w + x] !== 1) continue; const c = splat('tex_water2', x + 1, y + 2); if (c) g.drawImage(c, x * TS - off, y * TS - off, SP, SP); } g.globalAlpha = 1; }
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (s.explored[y * s.w + x] === 1 && !terrainSprite(s, x, y, 0, false) && !s.bAt[y * s.w + x] && app.cam.z > 0.5) drawDecor(s, x, y, s.terrain[y * s.w + x], h2(x, y, 1), 0); // the tufts, stones and flowers too (still)
+  } finally { ctx = keep; g.setTransform(1, 0, 0, 1, 0, 0); }
+}
+// a tree, hill or ford standing on tile (x, y); false when the tile has none
+function terrainSprite(s: State, x: number, y: number, now: number, sway: boolean): boolean {
+  const i = y * s.w + x, t = s.terrain[i], cx = (x + 0.5) * TS, by = (y + 0.98) * TS, r = h2(x, y, 1);
+  if (t === T.FOREST) { const v = r < 0.34 ? 'forest' : r < 0.6 ? 'forest_2' : r < 0.82 ? 'forest_3' : r < 0.93 ? 'forest_5' : 'forest_4'; spr(frames[v] ? v : 'forest', cx + (h2(x, y, 2) - 0.5) * 8, by + 3, TS * (1.3 + r * 0.14), sway ? { skew: Math.sin(now * 0.9 + x * 1.7 + y) * 0.022 } : {}); return true; }
+  if (t === T.HILL && !s.bAt[i]) { const v = r < 0.45 ? 'hill' : r < 0.85 ? 'hill_2' : 'hill_3'; spr(frames[v] ? v : 'hill', cx, by, TS * 1.22); return true; }
+  if (t === T.FORD) { spr('ford', cx, by + 2, TS * 1.12); return true; }
+  return false;
 }
 function dropChunks() { warm = 8; groundL.ok = veilL.ok = false; for (const m of [gChunks, fChunks]) { for (const ch of m.values()) freeChunk(ch); m.clear(); } }
 // known-but-unwatched land: two pixels a tile, stretched with smoothing, gives one soft-edged veil in a single draw
@@ -349,9 +369,9 @@ export function draw(dt: number, now: number) {
   const detail = z > 0.5; const ex = (x: number, y: number) => s.explored[y * s.w + x] === 1;
   // 1 + 2. ground, from the chunk cache (see buildGround), then the only part of it that moves: light on the water
   const camX = (-app.cam.x * z + sx) * dpr, camY = (-app.cam.y * z + sy) * dpr;
-  drawLayer(groundL, s, false, camX, camY);
+  farNow = z <= 0.6; drawLayer(groundL, s, false, camX, camY); const baked = farNow && !!groundL.baked && !groundL.blank;
   const SP = TS * 2, off = (SP - TS) / 2;
-  if (tex.tex_water2) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = s.terrain[y * s.w + x]; if ((t !== T.WATER && t !== T.FORD) || !ex(x, y)) continue; const c = splat('tex_water2', x + 1, y + 2); if (!c) continue; ctx.globalAlpha = 0.3 + 0.25 * Math.sin(now * 1.3 + x * 0.9 + y * 1.3); ctx.drawImage(c, x * TS - off + Math.sin(now * 0.6 + y) * 2, y * TS - off, SP, SP); }
+  if (tex.tex_water2 && !baked) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = s.terrain[y * s.w + x]; if ((t !== T.WATER && t !== T.FORD) || !ex(x, y)) continue; const c = splat('tex_water2', x + 1, y + 2); if (!c) continue; ctx.globalAlpha = 0.3 + 0.25 * Math.sin(now * 1.3 + x * 0.9 + y * 1.3); ctx.drawImage(c, x * TS - off + Math.sin(now * 0.6 + y) * 2, y * TS - off, SP, SP); }
   ctx.globalAlpha = 1;
   // a hard winter whitens your valley (one fill, cheap); snow falls in front of the sprites below
   const winter = s.kingdoms[0] && s.time < s.kingdoms[0].famineUntil; if (winter) { ctx.fillStyle = 'rgba(232,242,255,0.34)'; ctx.fillRect(x0 * TS, y0 * TS, (x1 - x0 + 1) * TS, (y1 - y0 + 1) * TS); }
@@ -382,11 +402,9 @@ export function draw(dt: number, now: number) {
   for (const r of s.rubble) if (ex(r.x, r.y) && !s.bAt[r.y * s.w + r.x]) { const age = s.time - r.t; if (age < 90) { if (age < 0.4 && r.x >= x0 && r.x <= x1 && r.y >= y0 && r.y <= y1) sfx.collapse(); spr('rubble', (r.x + 0.5) * TS, (r.y + 0.95) * TS, TS * 1.1, { alpha: Math.min(1, (90 - age) / 30) }); if (detail && age < 40 && Math.random() < dt * 1.5) emit('fx_smoke', (r.x + 0.5) * TS, (r.y + 0.5) * TS, { vy: -14, vx: 5, max: 2.2, size: 16, grow: 16, a: 0.6 }); } }
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
-      if (!ex(x, y)) continue; const i = y * s.w + x, t = s.terrain[i], cx = (x + 0.5) * TS, by = (y + 0.98) * TS, r = h2(x, y, 1);
-      if (t === T.FOREST) { const v = r < 0.34 ? 'forest' : r < 0.6 ? 'forest_2' : r < 0.82 ? 'forest_3' : r < 0.93 ? 'forest_5' : 'forest_4'; spr(frames[v] ? v : 'forest', cx + (h2(x, y, 2) - 0.5) * 8, by + 3, TS * (1.3 + r * 0.14), { skew: Math.sin(now * 0.9 + x * 1.7 + y) * 0.022 }); }
-      else if (t === T.HILL && !s.bAt[i]) { const v = r < 0.45 ? 'hill' : r < 0.85 ? 'hill_2' : 'hill_3'; spr(frames[v] ? v : 'hill', cx, by, TS * 1.22); }
-      else if (t === T.FORD) spr('ford', cx, by + 2, TS * 1.12);
-      else if (!s.bAt[i] && detail) drawDecor(s, x, y, t, r, now);
+      if (!ex(x, y)) continue; const i = y * s.w + x, t = s.terrain[i];
+      if (t === T.FOREST || t === T.HILL || t === T.FORD) { if (!baked) terrainSprite(s, x, y, now, true); }
+      else if (!s.bAt[i] && detail && !baked) drawDecor(s, x, y, t, h2(x, y, 1), now);
     }
     const row = byRow[y]; if (!row) continue; row.sort((a, b) => a.y - b.y);
     for (const e of row) if ('sk' in e) drawSite(s, e as unknown as Site, now); else if ('gar' in e) drawCamp(s, e as unknown as Camp, now, dt, detail); else if ('type' in e && (e as Building).maxHp !== undefined && 'prog' in e) drawBuilding(s, e as Building, now, dt, detail); else drawCompany(s, e as Company, now, dt, detail);
@@ -595,6 +613,7 @@ function drawBattleFx(s: State, dt: number, now: number) {
   const z = app.cam.z, pz = 1 / Math.max(0.55, z); const vx0 = app.cam.x - TS, vy0 = app.cam.y - TS, vx1 = app.cam.x + W / z + TS, vy1 = app.cam.y + H / z + TS; const on = (x: number, y: number) => x > vx0 && x < vx1 && y > vy0 && y < vy1;
   for (let i = dmgF.length - 1; i >= 0; i--) { const f = dmgF[i]; f.life += dt; if (f.life > 1.3) { dmgF.splice(i, 1); continue; } if (!on(f.x, f.y)) continue; const k = f.life / 1.3; ctx.globalAlpha = k < 0.7 ? 1 : (1 - k) / 0.3; drawTxt(f.text, f.x, f.y - 26 * k * pz, 15, f.col, pz); }
   ctx.globalAlpha = 1;
+  if (z >= 0.45) for (const b of s.buildings) if (b.supp !== undefined && b.supp > s.time && (b.type === 'keep' || b.type === 'tower') && on((b.x + 0.5) * TS, (b.y + 0.5) * TS) && isVisible(s, b.x, b.y)) drawTxt('Heads down', (b.x + 0.5) * TS, (b.y - 0.55) * TS, 13, '#ffd24a', pz); // a volley swept the wall-walk: it shoots half as hard
   if (z >= 0.5) { // keeps and towers loose arrows at what they shoot, so their fire can be seen
     for (const b of s.buildings) if (b.shot !== undefined && s.time - b.shot < 0.25 && (b.type === 'keep' || b.type === 'tower') && Math.random() < dt * 2.2 && on((b.x + 0.5) * TS, (b.y + 0.5) * TS) && isVisible(s, b.x, b.y)) {
       let t: Company | null = null, bd = 4; for (const c of s.companies) if (hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < bd) { bd = d; t = c; } }
@@ -607,6 +626,9 @@ function drawBattleFx(s: State, dt: number, now: number) {
     if (bars.length) { ctx.fillStyle = '#000b'; ctx.beginPath(); for (const [x, y] of bars) roundRect(ctx, x - w / 2 - 2 * pz, y - 2 * pz, w + 4 * pz, h + 4 * pz, 4 * pz); ctx.fill(); // beginPath first: without it the fill took the last cloud shadow's ellipse along (the hard dark ellipse)
       ctx.fillStyle = '#e2352a'; for (const [x, y] of bars) ctx.fillRect(x - w / 2, y, w, h); ctx.fillStyle = '#4f8fff'; for (const [x, y, f] of bars) ctx.fillRect(x - w / 2, y, w * f, h); ctx.fillStyle = '#fff'; for (const [x, y, f] of bars) ctx.fillRect(x - w / 2 + w * f - pz, y - 2 * pz, 2 * pz, h + 4 * pz);
       for (const [x, y, f, t] of bars) drawTxt('⚔ ' + t, x, y - 8 * pz, 12, f >= 0.47 ? '#fff3d3' : '#ffb0a6', pz); } }
+  // aiming a volley: the reach of each ready archer company, so the spot can be chosen
+  if (app.order && app.order.kind === 'volley') for (const c of s.companies) if (c.owner === 0 && app.sel.includes(c.id) && c.type === 'archers' && (c.ab ?? 0) <= s.time) { const v = cvis.get(c.id); if (!v) continue; const r = (VOLLEY.reach + (onHillRanged(s, c) ? TACT.hillRange : 0)) * TS;
+    ctx.fillStyle = 'rgba(255,210,74,0.07)'; ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 3 * pz; ctx.setLineDash([10 * pz, 7 * pz]); ctx.lineDashOffset = -now * 30; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, r, r * 0.86, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); }
   // your assault waiting for its trebuchets says so, and how many are in place
   const waiting = s.companies.filter(c => c.owner === 0 && c.form !== undefined && s.time - c.form < 1);
   if (waiting.length) { const k0 = waiting[0].order.k, tk = s.kingdoms[k0], keep = tk ? getB(s, tk.keepId) : undefined; const eng = s.companies.filter(c => c.owner === 0 && c.type === 'siege' && c.order.kind === 'assault' && c.order.k === k0);

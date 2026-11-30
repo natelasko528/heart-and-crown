@@ -91,16 +91,32 @@ export const LABOUR = { per: 0.04, max: 0.4, settle: 10, idleLoy: 0.4, idleLoyMa
 // a call-up of the levy from the keep or the cathedral: two companies of spearmen at once, paid in people and food, once in a while
 export const LEVY = { companies: 2, people: 4, cost: { food: 60, timber: 20 } as Cost, gap: 240 } as const;
 // sellswords hired for gold alone at a market or the keep
-export const SELLSWORDS = { gold: 110, gap: 90 } as const;
+export const SELLSWORDS = { gold: 110, gap: 90, over: 2 } as const; // may go this many companies over the army limit
+// storage: timber, stone and iron stop piling up at a cap that grows with the age and with every granary (its yard stores goods too)
+export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300 } as const;
+// tribute: the warlord's price stops climbing after this many payments; a tributary pays a fixed sum a minute instead; walls and towers make him think twice
+export const TRIBUTE = { capPaid: 3, tributary: { gold: 8, perEra: 4, loy: 6 }, tower: 3, wall: 0.4, wallMax: 12 } as const;
+// great works: a late sink for stone, timber and iron. Costs rise ×1.35 with each one built (and with the pace). road '' is open to all
+export interface CivicDef { name: string; road: string; cost: Cost; max: number; desc: string; }
+export const CIVIC: Record<string, CivicDef> = {
+  monument: { name: 'Raise a monument', road: '', cost: { stone: 350, timber: 150 }, max: 6, desc: '+25 prestige each' },
+  festival: { name: 'Hold a festival', road: '', cost: { food: 200, timber: 120, gold: 60 }, max: 99, desc: '+14 loyalty for a while' },
+  bell: { name: 'Bell tower', road: 'cathedral', cost: { stone: 400, timber: 200, iron: 60 }, max: 2, desc: 'cathedral masons +10% each' },
+  wing: { name: 'Library wing', road: 'learning', cost: { stone: 300, timber: 250 }, max: 3, desc: 'learning +5% each' },
+  siege: { name: 'Siege works', road: 'conquest', cost: { timber: 300, iron: 150 }, max: 2, desc: 'your troops hit keeps +10% each' },
+  garrison: { name: 'Hire guards for your project', road: '*', cost: { gold: 120, stone: 150 }, max: 99, desc: 'a company of hired guards holds the hill or a fort for you (over the army limit)' },
+};
 // The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
 // (multiplied by the match pace), so every quarry speeds them; idle labourers help them at half their usual effect. Stages 2 to 5 each ask for something first.
-export const CATHEDRAL = { site: { stone: 120, timber: 60, gold: 80 } as Cost, bill: { stone: 640, timber: 200, gold: 480, iron: 80 } as Cost, stageTime: 125, labour: 0.5 } as const;
+export const CATHEDRAL = { site: { stone: 120, timber: 60, gold: 80 } as Cost, bill: { stone: 1000, timber: 240, gold: 220, iron: 70 } as Cost, // mostly stone: the stone pile is what raises a cathedral
+   stageTime: 125, labour: 0.5 } as const;
 export interface StageGate { name: string; text: string; opts: { label: string; cost?: Cost; learning?: number; hint: string; need?: string; loy?: number }[]; }
 export const CATH_STAGE_NAMES = ['Foundations', 'The masons\' lodge', 'Windows of coloured glass', 'A relic for the altar', 'Consecration'];
+// each stage asks for a city task (free once it stands) or a payment; `near` counts your buildings of a kind within `r` tiles of the site
 export const CATH_GATES: (StageGate | null)[] = [null,
-  { name: 'The masons\' lodge', text: 'The masons need a lodge beside the site.', opts: [{ label: 'Lodge them in a house', need: 'lodge', hint: 'Free while a cottage or granary of yours stands beside the cathedral' }, { label: 'Raise a lodge hut', cost: { timber: 120, stone: 40 }, hint: 'Pay for a hut on the site' }] },
-  { name: 'Windows of coloured glass', text: 'The windows want glass.', opts: [{ label: 'Buy stained glass', cost: { gold: 120 }, need: 'market', loy: 4, hint: 'From one of your markets. The people love it: +4 loyalty for a while' }, { label: 'Plain glass', cost: { stone: 120, timber: 80 }, hint: 'Your own glaziers, from sand and firewood' }] },
-  { name: 'A relic for the altar', text: 'An altar needs a relic.', opts: [{ label: 'Buy one from a pilgrim', cost: { gold: 150 }, hint: 'A bone of a saint, they say' }, { label: 'Search the archives', learning: 250, hint: 'Your monks spend 250 learning of your current study on it' }] },
+  { name: 'The masons\' lodge', text: 'The masons need lodgings near the site.', opts: [{ label: 'House the masons', need: 'cottage:3:3', hint: 'Free once 3 of your cottages stand within 3 tiles of the cathedral' }, { label: 'Raise a lodge hut', cost: { timber: 160, stone: 60 }, hint: 'Pay for a hut on the site' }] },
+  { name: 'Windows of coloured glass', text: 'The windows want glass.', opts: [{ label: 'Glass from a nearby market', need: 'market:1:3', loy: 4, hint: 'Free once one of your markets stands within 3 tiles of the site. +4 loyalty for a while' }, { label: 'Plain glass', cost: { stone: 160, timber: 100 }, hint: 'Your own glaziers, from sand and firewood' }] },
+  { name: 'A relic for the altar', text: 'An altar needs a relic.', opts: [{ label: 'Lent by a monastery', need: 'monastery:1:4', hint: 'Free once a monastery of yours stands within 4 tiles of the site' }, { label: 'Buy one from a pilgrim', cost: { gold: 150 }, hint: 'A bone of a saint, they say' }] },
   { name: 'Consecration', text: 'The last stage is consecrated with a feast.', opts: [{ label: 'A great feast', cost: { food: 220, gold: 60 }, loy: 10, hint: 'The whole realm eats: +10 loyalty for a while' }, { label: 'A quiet mass', cost: { gold: 200 }, hint: 'Gold for the bishop instead' }] },
 ];
 // The Flowering is studied in four parts. At each mark a named work is finished and the realm chooses what to make of it.
@@ -173,6 +189,7 @@ export const TACT = {
   breakAt: 22, rallyAt: 65,               // below this a company breaks and runs; it stands again above this
   routeSpeed: 1.25, routeTaken: 1.25,     // a routing company runs faster but is cut down if caught
   wallTaken: 0.45,                        // a shield wall takes this share of the harm
+  wallFort: 0.6,                          // ... and this share of the arrows from keeps and towers
 } as const;
 export type AbilityId = 'wall' | 'volley' | 'charge' | 'pots';
 export interface AbilityDef { id: AbilityId; name: string; short: string; desc: string; cd: number; dur: number }
@@ -183,7 +200,7 @@ export const ABIL: Partial<Record<UType, AbilityDef>> = {
   knights: { id: 'charge', name: 'Charge', short: 'Charge', desc: 'For 6 s they ride much faster; the first blow lands hard and can break the foe. Never into a shield wall.', cd: 45, dur: 6 },
   siege: { id: 'pots', name: 'Fire pots', short: 'Fire', desc: 'For 12 s the trebuchet hurls burning pots: a third more harm to buildings.', cd: 50, dur: 12 },
 };
-export const VOLLEY = { radius: 1.6, dmg: 14, mor: 10, reach: 4.4 } as const;
+export const VOLLEY = { radius: 1.6, dmg: 14, mor: 10, reach: 4.4, supp: 10, suppFire: 0.4 } // supp: a volley on a keep's or tower's wall-walk halves its fire for this many seconds as const;
 export const CHARGE = { speed: 1.7, dmg: 18, mor: 26, splash: 8, reach: 6 } as const;
 export const POTS = 1.35; // fire pots: harm to buildings while they burn (siege bench: keeps with two towers still hold against seven companies)
 // ---- the armoury: realm-wide upgrades for every company, bought with gold and iron (the army's sink for a full purse). Each line has three tiers, one per age from the Feudal Age.
@@ -192,7 +209,7 @@ export const ARMS: Record<string, ArmsDef> = {
   blades: { name: 'Better spears and blades', desc: 'Spearmen and knights hit harder.', tiers: [{ iron: 30, timber: 50, gold: 60 }, { iron: 60, timber: 100, gold: 130 }, { iron: 100, timber: 160, gold: 210 }], era: 1, per: 0.12 }, // iron, or timber and gold in its place (economy pass: iron was the bottleneck)
   bows: { name: 'Fletching and bowstrings', desc: 'Archers and trebuchet crews hit harder.', tiers: [{ timber: 80, gold: 50 }, { timber: 150, gold: 110 }, { timber: 240, gold: 180 }], era: 1, per: 0.12 },
   mail: { name: 'Mail and padded coats', desc: 'Every company takes less harm from other companies.', tiers: [{ iron: 40, timber: 60, gold: 60 }, { iron: 75, timber: 120, gold: 130 }, { iron: 120, timber: 180, gold: 210 }], era: 1, per: 0.09 },
-  walls: { name: 'Arrow slits and hoardings', desc: 'Your keep and towers shoot harder.', tiers: [{ stone: 90, gold: 40 }, { stone: 170, gold: 90 }, { stone: 260, gold: 150 }], era: 1, per: 0.2 },
+  walls: { name: 'Arrow slits and hoardings', desc: 'Your keep and towers shoot harder.', tiers: [{ stone: 90, gold: 40 }, { stone: 170, gold: 90 }, { stone: 260, gold: 150 }], era: 1, per: 0.15 },
 };
 export const ARMS_ORDER = Object.keys(ARMS);
 // ---- outlaws: always hostile, so there is something to fight without diplomacy
@@ -243,7 +260,7 @@ export const TECH: Record<string, TDef> = {
   
   printing_press: { name: 'Printing Press', era: 3, cost: 1500, desc: 'All learning +40%.' },
   banking: { name: 'Banking', era: 3, cost: 700, desc: 'All gold income +25%.' },
-  gunnery: { name: 'Master Gunners', era: 3, cost: 700, desc: 'Keep and towers shoot 50% harder.' },
+  gunnery: { name: 'Master Gunners', era: 3, cost: 700, desc: 'Keep and towers shoot 30% harder.' },
   the_flowering: { name: 'The Flowering', era: 3, cost: 8800, desc: 'A golden age of learning. Complete it and the realm is yours.', req: ['printing_press'], final: true },
 };
 export const TECH_ORDER = Object.keys(TECH);

@@ -148,7 +148,8 @@ button.toast{color:var(--ink);gap:8px;text-align:left;border-left:5px solid var(
 #desel{background:#7a1f19ee}#selall[hidden],#desel[hidden]{display:none}
 #cmd:empty{display:none}
 /* phone diet: while troops are selected the command bar takes the nav bar's place, and nothing else stacks on the map */
-#app.selmode nav{display:none}#app.selmode #cmd{margin:0;border-radius:12px 12px 0 0;padding-bottom:calc(var(--sab) + 4px)}
+#cmd .kchips{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 3px}#cmd .kchip{font:700 12px system-ui,sans-serif;padding:3px 8px;min-height:30px;border-radius:15px;background:#f3e2b8;color:#3a2616;box-shadow:inset 0 0 0 1px #b08a4a}#cmd .kchip i{font-style:normal;opacity:.7}
+#app.selmode nav{padding:2px 3px calc(var(--sab) + 2px);border-top:1px solid #7b5a27}#app.selmode nav button{height:44px;flex-direction:row;gap:5px;font-size:12px}#app.selmode nav button img{width:24px;height:24px}#app.selmode #cmd{margin:0;border-radius:12px 12px 0 0;padding-bottom:4px} /* commanding: a slim nav row stays in reach under the command bar */
 #app.selmode #toasts .toast:not(.bad):not(.battle):not(#evpill){display:none}
 /* ---- reading a fight (combat pass): the battle chip, what is under command, a one-row command bar, ordinary news top right ---- */
 #app.selmode #mis .mobj{display:none} /* while commanding, only the one-line mission banner stays */
@@ -172,10 +173,13 @@ button.toast{color:var(--ink);gap:8px;text-align:left;border-left:5px solid var(
 #sheet>.list:last-child,#sheet>.note:last-child,#sheet>p:last-child{margin-bottom:16px} /* the last row (armoury, a queue button) never sits flush on the nav */
 .toast[data-a^="tx:"]{pointer-events:auto;min-height:40px;display:flex;align-items:center;gap:4px}.toast .tx{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.toast.open .tx{display:block;-webkit-line-clamp:unset}.toast>i{font-style:normal;flex:none}
 button.toast.more{pointer-events:auto;align-self:flex-end;min-height:36px;padding:3px 12px;font:700 12.5px system-ui,sans-serif;border-left-color:#7a6a45;opacity:.92}
-.toast.battle{flex-wrap:wrap}.toast.battle .why{flex:1 1 100%;font:italic 600 12px system-ui,sans-serif;color:#5a3a10;margin-top:-1px}.toast.battle.bad .why{color:#8e1f19}
+.toast.battle{flex-wrap:wrap}.toast.battle .why{flex:1 1 100%;font:italic 700 12px system-ui,sans-serif;margin-top:-1px}.toast.battle .why.g{color:#2f6a2b}.toast.battle .why.b{color:#9a231b}.toast.battle .why.race{font-style:normal;color:#5a3d12}
 #cmd .bts.one button.ab{background:linear-gradient(#3e5a7a,#24384f)}#cmd .bts.one button.ab.on{background:linear-gradient(#f3c95a,#d39a22);color:#2b1d10}
 #cmd .inf.thin b.w{color:#ff8f80}#cmd .inf.thin{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:15px}
 #toasts .toast{animation:none}#toasts .toast.fresh{animation:slide .25s ease-out}
+#cmd .inf.top{display:flex;align-items:center;gap:6px;padding:0 0 3px 0}#cmd .inf.top>.inf.thin{flex:1;min-width:0;padding:0 4px}
+#cmd-pause{flex:none;width:52px;height:44px;border-radius:9px;background:linear-gradient(#5a3d22,#3a2616);border:1px solid #0008;color:#f6e7c3;font:700 15px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}#cmd-pause small{font:600 11.5px system-ui,sans-serif;opacity:.85}
+#app.toastlow #toasts{top:auto;bottom:calc(var(--botH,160px) + 6px);flex-direction:column-reverse}
 .pips{font:700 12px system-ui,sans-serif;color:#7a4a00;letter-spacing:1px;display:inline!important}
 #cmd{margin:0 4px 4px;border-radius:12px;background:#2a1c12f2;border:1.5px solid #7b5a27;box-shadow:0 3px 12px #000a;color:#f6e7c3;padding:3px 4px 4px}
 #cmd .inf{font:600 12px system-ui,sans-serif;padding:1px 4px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cmd .inf b{color:#ffd24a}
@@ -210,6 +214,7 @@ button.toast.more{pointer-events:auto;align-self:flex-end;min-height:36px;paddin
 .gainb{position:absolute;left:50%;bottom:-12px;transform:translateX(-50%);z-index:8;font:700 12px system-ui,sans-serif;color:#12300c;background:#b9f29a;border-radius:8px;padding:1px 6px;white-space:nowrap;box-shadow:0 1px 4px #0008}
 .nowline{display:flex;gap:6px;align-items:flex-start;margin:6px 0 !important;padding:6px 8px;border-radius:10px;background:#e6f2d0;border:1px solid #8fb36b}.nowline img{width:18px;height:18px;flex:none;margin-top:1px}
 #screen .skipb{align-self:flex-end;margin-bottom:8px;min-height:48px;font-size:14px}
+#screen .mbar{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;padding:calc(var(--sat) + 6px) 0 6px;margin-bottom:6px;background:#1a120b;box-shadow:0 0 0 100vmax #1a120b;clip-path:inset(0 -100vmax -6px);border-bottom:1px solid #5a4020}#screen .mbar .skipb{position:static;margin:0;box-shadow:none} /* the mission page's Close sits in its own bar: page text scrolls under the bar, never under the button */
 .verdict{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:#fff7e0cc;border:1.5px solid #a58c58;font-size:14px;margin-bottom:4px}.verdict b{flex:none;padding:2px 9px;border-radius:9px;color:#fff;background:#8a6a20;font:700 12.5px system-ui,sans-serif}
 .verdict.v-ahead b{background:var(--green)}.verdict.v-behind b{background:#c96a1a}.verdict.v-danger b{background:var(--red)}
 /* diplomacy: rival cards in Realm, the league line, race threats (missionui) */

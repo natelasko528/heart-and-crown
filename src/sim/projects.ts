@@ -124,7 +124,7 @@ export function aiProjects(s: State, k: Kingdom) {
   const send = free.sort((a, b) => Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y)).slice(0, need);
   for (const c of send) { orderCompany(s, c, { kind: 'amove', tx: target.x + (c.id % 3) - 1, ty: target.y + (c.id % 2), k: -1 }); c.proj = target.id; }
   if (send.length) k.stats.proj = (k.stats.proj ?? 0) + 1;
-  if (send.length && k.id !== 0 && target.owner === 0) toast(s, 0, `${k.name} is sending ${send.length} ${send.length === 1 ? 'company' : 'companies'} to take ${target.name} from you.`, 'warn', target.x, target.y);
+  if (send.length && k.id !== 0 && target.owner === 0 && s.time - (target.warnAt ?? -1e9) > 120 && (target.warnAt = s.time)) toast(s, 0, /* one warning per site every two minutes, not one per party sent */ `${k.name} is sending ${send.length} ${send.length === 1 ? 'company' : 'companies'} to take ${target.name} from you.`, 'warn', target.x, target.y);
 }
 
 // ---- for the tracker and the map

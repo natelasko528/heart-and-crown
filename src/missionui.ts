@@ -15,10 +15,13 @@ let openPage: () => void = () => { }; export const setMissionPage = (f: () => vo
 
 // ---------- "show me": move the camera or light the control that the objective needs ----------
 let lastSaid = { text: '', at: 0 };
+/** a tile the next placement should start next to ("build a cottage toward these hills") */
+export let placeAim: { t: [number, number]; until: number } | null = null; export const clearPlaceAim = () => { placeAim = null; };
 let guide: { sels: string[]; nav: string; until: number; scrolled: boolean } | null = null; let lit: Element[] = [];
 export function missionGo(s: State, id: string) {
   const st = M.objectiveStep(s, id); if (!st) return; const w = st.where;
   if (w.panel) { openPage(); return; }
+  placeAim = w.aim ? { t: w.aim, until: performance.now() + 120000 } : null;
   if (w.tile) { closeSheet(); centreTile(w.tile[0], w.tile[1]); ping(w.tile[0], w.tile[1]); }
   else if (w.tab) { if (app.tab !== w.tab || app.place || app.selB || app.breakdown || app.order) { closeSheet(); openTab(w.tab); } }
   else if (w.chip) { closeSheet(); app.breakdown = w.chip; }
@@ -79,7 +82,8 @@ export function nowLine(s: State, k: Kingdom, b: Building) { const t = M.buildin
 export function missionRefresh(s: State, k: Kingdom, st: { busy: boolean; mapMode: boolean; card: boolean }) {
   const el = document.getElementById('mis'); if (!el) return;
   const ms = M.missionState(s); if (lastChapter >= 0 && ms.ch > lastChapter) chapterFlash = performance.now() + 2500; lastChapter = ms.ch;
-  const mode = s.over || !k.alive || st.mapMode || st.busy ? 'line' : s.tut >= 0 ? 'mini' : app.selC ? 'line' : st.card ? 'mini' : 'full'; // one line of text whenever the map is being worked on
+  const tutBanner = s.tut >= 0 && !app.tab && !app.selB && !app.breakdown; // the tutorial points at the banner: a skirmish of your scouts must not fold it away
+  const mode = s.over || !k.alive || st.mapMode || (st.busy && !tutBanner) ? 'line' : s.tut >= 0 ? 'mini' : app.selC ? 'line' : st.card ? 'mini' : 'full'; // one line of text whenever the map is being worked on
   const html = trackerHtml(s, mode); if (html !== lastHtml) { lastHtml = html; el.innerHTML = html; }
   feedback(s, k); applyGains(); applyGuide(s);
 }
@@ -129,7 +133,7 @@ export function missionPageHtml(s: State): string {
     return `<button class="item${on ? ' sel' : ''}" data-s="road:${rd}" id="road-${rd}" ${canChoose && !on ? '' : 'disabled'}><img class="ic" src="${img(R.icon)}" alt=""><span class="t"><b>${R.name}${on ? ' <span class="pill pact">YOUR ROAD</span>' : ''}</b>${R.win} ${R.needs}${canChoose && !on ? (roadAsk.r === rd && performance.now() - roadAsk.at < 6000 ? `<i class="go" style="color:#b3312a">Tap again to ${ms.road ? 'switch to' : 'take'} this road for good ›</i>` : `<i class="go">${ms.road ? 'Switch to this road ›' : 'Choose this road ›'}</i>`) : ''}</span></button>`; }).join('')}</div>${canChoose ? (ms.road ? '<p class="note" style="margin:6px 0 0">You may switch roads, but what you built for the old one will not carry you far on the new.</p>' : '') : '<p class="note" style="margin:6px 0 0">You choose in chapter 4. Until then every road starts the same way.</p>'}`;
   const am = s.amb ? AMB[s.amb.id] : null;
   const side = am ? `<label class="f">Side goal from your court</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>${esc(am.label(s.amb!.target))} <em>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</em></b>Optional. Reward: ${ambReward(am) || 'prestige'}. It lapses in ${fmtTime(Math.max(0, (s.amb!.until ?? s.time) - s.time))}.</span></div>` : '';
-  return `<button class="btn sm skipb" data-s="mis-close">Close ›</button><h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley. Win by sword, spire or book before a rival does; if nobody has by ${Math.round(s.limit / 60)}:00, prestige decides. It is ${fmtTime(s.time)} now, in the ${ERA_NAMES[k.era]}.</small></h1>
+  return `<div class="mbar"><button class="btn sm skipb" data-s="mis-close">Close ›</button></div><h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley. Win by sword, spire or book before a rival does; if nobody has by ${Math.round(s.limit / 60)}:00, prestige decides. It is ${fmtTime(s.time)} now, in the ${ERA_NAMES[k.era]}.</small></h1>
     <div class="panel parch"><label class="f" style="margin-top:0">Who is winning</label>${raceHtml(s, r)}</div>
     <div class="panel parch">${canChoose ? roads : ''}${chapters}${canChoose ? '' : roads}${side}</div>
     <div class="stack"><button class="btn go" data-s="mis-close">Back to the realm</button><button class="btn" data-s="brief">Read the briefing again</button></div>`;
@@ -138,7 +142,7 @@ export function endReportHtml(s: State): string {
   const e = M.endReport(s);
   const DID: Record<string, string> = { conquest: 'stormed every rival keep', cathedral: 'raised the Great Cathedral through all five stages', learning: 'completed The Flowering' }; const who = e.winner === 'You' ? 'You' : esc(e.winner);
   const head = `<div class="row" style="align-items:center"><img src="${img(e.icon)}" width="44" height="44" alt=""><p style="margin:0"><b>${e.road === 'prestige' ? `${who} won on prestige.` : `${who} won by the ${e.roadName}.`}</b> ${e.road === 'prestige' ? 'Nobody finished a road before the chroniclers closed their books.' : `${e.won ? 'You' : 'They'} ${DID[e.road]}.`}${e.myRoad ? (e.myRoad === e.road && e.won ? '' : ` Your road was the ${M.ROADS[e.myRoad].name}.`) : ' You had not chosen a road.'}</p></div>`;
-  const table = `<label class="f">How far each realm got</label><div class="endt"><div class="h"><span></span>${M.ROAD_ORDER.map(r => `<span><img src="${img(M.ROADS[r].icon)}" alt="${M.ROADS[r].name}"></span>`).join('')}</div>${e.rows.map(row => `<div class="${row.winner ? 'win' : ''}"><span><b>${esc(row.name)}</b>${row.alive ? '' : ' †'}<small>prestige ${row.prestige}</small></span>${M.ROAD_ORDER.map((r, i) => `<span><u><u style="width:${pct(row.v[r])}%"></u></u><small>${esc(row.txt[i].replace(' rival keeps fallen', ' keeps').replace(/ of \d+ studies/, ' studies').replace(', building', '').replace(', awaiting gold', ''))}</small></span>`).join('')}</div>`).join('')}</div>`;
+  const table = `<label class="f">How far each realm got</label><div class="endt"><div class="h"><span></span>${M.ROAD_ORDER.map(r => `<span><img src="${img(M.ROADS[r].icon)}" alt="${M.ROADS[r].name}"></span>`).join('')}</div>${e.rows.map(row => `<div class="${row.winner ? 'win' : ''}"><span><b>${esc(row.name)}</b>${row.alive ? '' : ' †'}<small>prestige ${row.prestige}</small></span>${M.ROAD_ORDER.map((r, i) => `<span><u><u style="width:${pct(row.v[r])}%"></u></u><small>${esc(row.txt[i].replace(' rival keeps taken', ' keeps taken').replace(/, \d+ fell to others/, '').replace(/ of \d+ studies/, ' studies').replace(', building', '').replace(', awaiting gold', ''))}</small></span>`).join('')}</div>`).join('')}</div>`;
   const chaps = `<label class="f">Your chapters</label><div class="chaps">${e.chapters.map((c, i) => `<span class="${c.done ? 'ok' : c.current ? 'cur' : ''}">${c.done ? '✓' : c.current ? '➤' : '○'} ${i + 1}. ${esc(c.title)}${c.current && c.total ? ` (${c.n}/${c.total})` : ''}</span>`).join('')}</div>`;
   return `${head}${table}${chaps}<label class="f">For next time</label><p style="margin:0 0 6px">${esc(e.tip)}</p>`;
 }

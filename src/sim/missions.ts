@@ -10,8 +10,8 @@ import { projectView } from './projects';
 
 export type Road = 'conquest' | 'cathedral' | 'learning';
 /** Where to act: a tab to open, controls to light (first selector that exists wins), a map tile to show, a resource chip, or the mission page. */
-export interface Where { tab?: 'build' | 'army' | 'learn' | 'realm'; sel?: string; tile?: [number, number]; chip?: string; panel?: boolean; }
-export interface MissionState { v: 1; ch: number; road: Road | ''; done: string[]; skipped: string[]; chDone: number[]; base: Record<string, number>; since: Record<string, number>; alert: { k: number; road: Road; level: number } | null; }
+export interface Where { tab?: 'build' | 'army' | 'learn' | 'realm'; sel?: string; tile?: [number, number]; aim?: [number, number] /* placement starts at the free tile nearest this */; chip?: string; panel?: boolean; }
+export interface MissionState { v: 1; ch: number; road: Road | ''; done: string[]; skipped: string[]; chDone: number[]; base: Record<string, number>; since: Record<string, number>; alert: { k: number; road: Road; level: number; goal?: string } | null; }
 declare module './sim' { interface State { mis?: MissionState } }
 
 export const ROADS: Record<Road, { name: string; icon: string; win: string; needs: string }> = {
@@ -61,18 +61,18 @@ function techStep(c: Ctx, id: string): Step {
   return { where: { tab: 'learn', sel: '#tech-' + id }, hint: busy ? `${busy}choose ${t.name} in Learn when they finish (switching now loses their progress).` : `Open Learn and choose ${t.name}.` };
 }
 function buildStep(c: Ctx, type: BType): Step {
-  const { s, k } = c, d = B[type];
-  if (k.era < d.era) { const r = techStep(c, advanceOf(k.era)); return { where: r.where, hint: `A ${d.name} needs the ${ERA_NAMES[d.era]}. ${r.hint}` }; }
-  if (d.tech && !has(k, d.tech)) { const r = techStep(c, d.tech); return { where: r.where, hint: `A ${d.name} needs ${TECH[d.tech].name}. ${r.hint}` }; }
+  const { s, k } = c, d = B[type]; const an = /^[AEIOU]/i.test(d.name) ? 'an' : 'a', An = an === 'an' ? 'An' : 'A';
+  if (k.era < d.era) { const r = techStep(c, advanceOf(k.era)); return { where: r.where, hint: `${An} ${d.name} needs the ${ERA_NAMES[d.era]}. ${r.hint}` }; }
+  if (d.tech && !has(k, d.tech)) { const r = techStep(c, d.tech); return { where: r.where, hint: `${An} ${d.name} needs ${TECH[d.tech].name}. ${r.hint}` }; }
   if (!(d.unique && countOf(s, 0, type)) && !anyTile(s, k, type)) {
-    if (d.on === 'hill') { const h = nearestTerrain(s, k, T.HILL); return { where: h ? { tile: h } : scoutWhere(s), hint: h ? `No hill lies inside your lands yet. Buildings claim the land two tiles around them: build a cottage toward these hills, then the ${d.name} on the hill.` : 'No hill is known yet. Send a company to scout for hills.' }; }
-    return { where: { tab: 'build', sel: '#card-cottage' }, hint: `There is no free tile for a ${d.name} in your lands. Buildings claim the land two tiles around them: build outward first.` };
+    if (d.on === 'hill') { const h = nearestTerrain(s, k, T.HILL); return { where: h ? { tab: 'build', sel: '#card-cottage', aim: h } : scoutWhere(s), hint: h ? `No hill lies inside your lands yet. Buildings claim the land two tiles around them: choose Cottage and build it on the tile picked for you, toward the hills, then the ${d.name} on the hill.` : 'No hill is known yet. Send a company to scout for hills.' }; }
+    return { where: { tab: 'build', sel: '#card-cottage' }, hint: `There is no free tile for ${an} ${d.name} in your lands. Buildings claim the land two tiles around them: build outward first.` };
   }
   const sh = shortOf(k, costOfB(s, k, type));
   if (sh) { // short of something nobody makes yet: point at what makes it, not at the card the player cannot afford
     const maker = ({ food: 'farm', timber: 'lumber', stone: 'quarry', iron: 'mine', gold: 'market' } as Record<string, BType>)[sh.res];
-    if (maker && maker !== type && !countOf(s, 0, maker, true) && !(c as { depth?: number }).depth) { const r = buildStep({ ...c, depth: 1 } as Ctx, maker); return { where: r.where, hint: `You are ${sh.text} short of a ${d.name}, and nothing in your realm makes ${sh.res} yet. ${r.hint}` }; }
-    return { where: { tab: 'build', sel: '#card-' + type }, hint: `You are ${sh.text} short of a ${d.name}. ${sh.tip}` }; }
+    if (maker && maker !== type && !countOf(s, 0, maker, true) && !(c as { depth?: number }).depth) { const r = buildStep({ ...c, depth: 1 } as Ctx, maker); return { where: r.where, hint: `You are ${sh.text} short of ${an} ${d.name}, and nothing in your realm makes ${sh.res} yet. ${r.hint}` }; }
+    return { where: { tab: 'build', sel: '#card-' + type }, hint: `You are ${sh.text} short of ${an} ${d.name}. ${sh.tip}` }; }
   return { where: { tab: 'build', sel: '#card-' + type }, hint: `Open Build, choose ${d.name}, tap a glowing tile, then confirm.` };
 }
 function unitStep(c: Ctx, type: UType): Step {
@@ -269,7 +269,7 @@ export function objectiveStep(s: State, id: string): { label: string; why: strin
   if (id === 'idle') { const next = chapterObjectives(s).find(o => !o.done && !o.skipped); const want = next ? CHAPTERS[ms.ch].objs(c).find(d => d.id === next.id) : undefined; const st = want ? want.step(c) : null; const useful = st && st.where.tab === 'learn' && st.where.sel ? st : null;
     return { label: 'Choose a new study', why: IDLE_WHY, hint: useful ? useful.hint : 'Open Learn and choose a study.', where: useful ? useful.where : { tab: 'learn', sel: '#sheet .item:not([disabled])' } }; }
   if (id === 'proj') { const pv = projectView(s); if (!pv) return null; const mine = s.companies.some(c => c.owner === 0); return { label: pv.label, why: pv.why, hint: mine ? `Here it is. Select companies (Army, then Select all companies), close the sheet and tap ${pv.road === 'learning' ? 'the brigands, then the manuscript itself' : 'inside the ring: the stronger side standing in it for 15 seconds takes it. Set them to Defend (the stance button) so they do not chase foes out of it'}.` : 'You need companies: raise some in Army first.', where: pv.tile ? { tile: pv.tile, sel: '#selall' } : { tab: 'army' } }; }
-  if (id === 'prep') { const k = s.kingdoms[0], c = { s, k, ms }; const st = k.calamity === 'plague' ? buildStep(c, 'infirmary') : countOf(s, 0, 'granary', true) > 0 ? { where: { chip: 'food' }, hint: 'Your granary is ready: it keeps most of the larder safe. Keep the farms working and the people will come through.' } : k.res.food < (k.calFood ?? CALAMITY.winter.readyFood) && k.rates.net.food > 0.1 ? { where: { chip: 'food' }, hint: 'Your farms are filling the larder. A granary keeps more of it safe through the frost.' } : buildStep(c, 'granary');
+  if (id === 'prep') { const k = s.kingdoms[0], c = { s, k, ms }; const st = k.calamity === 'plague' ? buildStep(c, 'infirmary') : countOf(s, 0, 'granary', true) > 0 ? { where: { chip: 'food' }, hint: 'Your granary is ready: it keeps most of the larder safe. Keep the farms working and the people will come through.' } : k.res.food >= (k.calFood ?? CALAMITY.winter.readyFood) ? { where: { chip: 'food' }, hint: 'Your larder is full enough: the people will come through, and they will trust your stores. A granary would keep even more of it safe.' } : k.rates.net.food > 0.1 ? { where: { chip: 'food' }, hint: 'Your farms are filling the larder. A granary keeps more of it safe through the frost.' } : buildStep(c, 'granary');
     return { label: k.calamity === 'plague' ? 'Prepare for the plague' : 'Prepare for the winter', why: k.calamity === 'plague' ? PREP_WHY.plague : PREP_WHY.famine, hint: st.hint, where: st.where }; }
   if (id === 'homes') return { label: 'Build cottages', why: HOMES_WHY, hint: 'Open Build, choose Cottage, and place it beside a market or monastery if you can.', where: { tab: 'build', sel: '#card-cottage' } };
   if (id === 'alert' || id === 'danger') { const a = id === 'alert' ? race(s).alert : race(s).danger; return a ? { label: a.goal, why: a.why, hint: a.hint, where: a.where } : null; }
@@ -283,25 +283,25 @@ export function chapterProgress(s: State) { const ms = ensure(s); const o = chap
 export interface RoadRace { road: Road; me: number; meTxt: string; rival: number; rivalTxt: string; rivalId: number; }
 export interface Alert { k: number; road: Road; level: number; goal: string; note: string; why: string; hint: string; where: Where; frac: number; }
 /** A realm far enough along a road to win it, and how soon it could at its present pace. */
-export interface Threat { k: number; road: Road; secs: number; lo: number; hi: number; txt: string; short: string; }
+export interface Threat { k: number; road: Road; secs: number; lo: number; hi: number; stalled?: boolean; txt: string; short: string; }
 /** headline and alert are about VICTORY only (who could win first, and the answer); danger is raids and sieges at home; league is who would turn on you. */
 export interface Race { roads: RoadRace[]; verdict: 'ahead' | 'even' | 'behind' | 'danger'; headline: string; alert: Alert | null; danger: Alert | null; clock: string; threats: Threat[]; mine: Threat | null; league: string; }
 export function roadText(s: State, k: Kingdom, road: Road): string {
-  if (road === 'conquest') { const total = s.kingdoms.length - 1, dead = s.kingdoms.filter(o => !o.alive && o.id !== k.id).length; return `${dead} of ${total} rival keeps fallen${(k.stats.keeps ?? 0) ? `, ${k.stats.keeps} taken` : ''}`; }
+  if (road === 'conquest') { const total = s.kingdoms.length - 1, dead = s.kingdoms.filter(o => !o.alive && o.id !== k.id).length, mine = k.stats.keeps ?? 0; return `${mine} of ${total} rival keeps taken${dead > mine ? `, ${dead - mine} fell to others` : ''}`; }
   if (road === 'cathedral') { const c = cathedral(s, k.id); return c ? `stage ${c.stage} of ${CATHEDRAL_STAGES}${c.stage < CATHEDRAL_STAGES ? ', ' + cathedralStatus(s, k, c) : ''}` : 'not begun'; }
   return has(k, 'the_flowering') ? 'The Flowering complete' : k.researching === 'the_flowering' ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${Math.round(victoryInfo(s, k).learning * 100)}% of the learning`;
 }
 function shortTxt(s: State, k: Kingdom, road: Road) { if (road === 'cathedral') { const c = cathedral(s, k.id); return c ? `cathedral ${c.stage}/${CATHEDRAL_STAGES}` : 'no cathedral'; } if (road === 'learning') return k.researching === 'the_flowering' ? `Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${Math.round(victoryInfo(s, k).learning * 100)}% learning`; return `${k.stats.keeps ?? 0} keeps taken`; }
-const eta = (t: { secs: number; lo: number; hi: number }) => etaRange(t);
+const eta = (t: { secs: number; lo: number; hi: number; stalled?: boolean }) => etaRange(t);
 export const etaText = eta;
 export function race(s: State): Race {
   const me = s.kingdoms[0], mv = victoryInfo(s, me), rivals = s.kingdoms.filter(o => o.id !== 0 && o.alive);
   const roads: RoadRace[] = ROAD_ORDER.map(road => { let best = rivals[0], bv = -1; for (const o of rivals) { const v = victoryInfo(s, o)[road]; if (v > bv) { bv = v; best = o; } } return { road, me: mv[road], meTxt: roadText(s, me, road), rival: Math.max(0, bv), rivalTxt: best ? roadText(s, best, road) : '', rivalId: best ? best.id : -1 }; });
   // victory threats: realms far enough along a road to win it, ranked by how soon they could at their present pace
-  const threats: Threat[] = []; for (const o of rivals) for (const e of etas(s, o)) if (e.real) threats.push({ k: o.id, road: e.road, secs: e.secs, lo: e.lo, hi: e.hi, txt: e.txt, short: shortTxt(s, o, e.road) });
+  const threats: Threat[] = []; for (const o of rivals) for (const e of etas(s, o)) if (e.real) threats.push({ k: o.id, road: e.road, secs: e.secs, lo: e.lo, hi: e.hi, stalled: e.stalled, txt: e.txt, short: shortTxt(s, o, e.road) });
   threats.sort((a, b) => a.secs - b.secs);
   const myAll = etas(s, me); const myE = myAll.find(e => e.real) ?? (s.mis?.road ? myAll.find(e => e.road === s.mis!.road) : undefined);
-  const mine: Threat | null = myE ? { k: 0, road: myE.road, secs: myE.secs, lo: myE.lo, hi: myE.hi, txt: myE.txt, short: shortTxt(s, me, myE.road) } : null;
+  const mine: Threat | null = myE ? { k: 0, road: myE.road, secs: myE.secs, lo: myE.lo, hi: myE.hi, stalled: myE.stalled, txt: myE.txt, short: shortTxt(s, me, myE.road) } : null;
   // the answer to the soonest threat that has one
   let alert: Alert | null = null;
   for (const t of threats) { const o = s.kingdoms[t.k];
@@ -311,13 +311,23 @@ export function race(s: State): Race {
     if (t.road === 'learning') { const f = o.rprog / techCost(s, 'the_flowering'); const b = nearest(s, me, x => x.owner === o.id && (x.type === 'university' || x.type === 'monastery')); const seen = !!s.explored[o.hy * s.w + o.hx];
       alert = { k: o.id, road: 'learning', level: f >= 0.5 || t.secs < 480 ? 2 : 1, frac: victoryInfo(s, o).learning, goal: `Slow ${o.name}'s Flowering: burn their schools`, note: `${Math.floor(f * 100)}%, ${eta(t)}`,
         why: `${o.name} could complete The Flowering in ${eta(t)} and win at once. Every university and monastery you burn slows it; taking their keep ends it.`, hint: b ? `This ${B[b.type].name} feeds their studies. Select your companies (the All button), then tap it to attack.` : 'Their schools are hidden in the fog. Scout their lands, then raid every monastery and university you find.', where: b ? { tile: [b.x, b.y] } : seen ? { tile: [o.hx, o.hy] } : scoutWhere(s) }; break; }
-    if (t.road === 'conquest') { alert = { k: o.id, road: 'conquest', level: t.secs < 480 ? 2 : 1, frac: Math.max(0.45, victoryInfo(s, o).conquest), goal: `Stop ${o.name} taking every keep`, note: `${o.stats.keeps} taken`,
-      why: `${o.name} has already stormed a keep. If every rival keep falls to them, they win.`, hint: 'Build a watchtower beside your keep and keep two companies holding at home. A trade pact or a marriage with the others keeps them from joining in.', where: { tab: 'build', sel: '#card-tower' } }; break; }
+    if (t.road === 'conquest') { if (t.stalled) continue; const tg = o.ai.target >= 0 && o.ai.target !== 0 && s.kingdoms[o.ai.target]?.alive ? s.kingdoms[o.ai.target] : null;
+      // one lever at a time, each read from the realm, so the objective completes and moves on: a tower by the keep, a home guard, an ally in its target, then its siege train
+      const tower = s.buildings.some(b => b.owner === 0 && b.type === 'tower' && isDone(b) && Math.hypot(b.x - me.hx, b.y - me.hy) < 3.6);
+      const home = companiesOf(s, 0).filter(c => Math.hypot(c.x - me.hx, c.y - me.hy) < 4 && (c.order.kind === 'hold' || c.order.kind === 'guard')).length;
+      const allied = !tg || s.pact[0][tg.id] || s.rel[tg.id][0] >= 40 || s.war[0][tg.id];
+      const lever: [string, string, Where] = !tower ? ['build a watchtower beside your keep', 'Open Build, choose Watchtower and place it within three tiles of your keep: it shoots attackers and sees them coming.', { tab: 'build', sel: '#card-tower' }]
+        : home < 2 ? ['keep two companies at home', 'Select two companies and tap your keep: they hold beside it, heal there and fight anything that comes.', { tile: [me.hx, me.hy] }]
+        : !allied ? [`ally with ${tg!.name}, its target`, `Open Realm: a trade pact or gifts to ${tg!.name} keep them standing against ${o.name}, so its army stays busy there.`, { tab: 'realm', sel: `#pact-${tg!.id},#gift-${tg!.id}` }]
+        : ['stall its siege train', `Open Realm and pay saboteurs against ${o.name}: they burn trebuchets in their sheds. Every engine lost costs it minutes.`, { tab: 'realm', sel: '#stall-' + o.id }];
+      alert = { k: o.id, road: 'conquest', level: t.secs < 480 ? 2 : 1, frac: Math.max(0.45, victoryInfo(s, o).conquest), goal: `Stop ${o.name}'s conquest: ${lever[0]}`, note: `${o.stats.keeps} taken, ${eta(t)}`,
+        why: `${o.name} has stormed ${o.stats.keeps === 1 ? 'a keep' : `${o.stats.keeps} keeps`} and its siege train could take the rest in ${eta(t)}. If every rival keep falls to them, they win.`, hint: lever[1], where: lever[2] }; break; }
   }
   // a married or trading partner: razing their work means war and a broken promise; say so, and offer the quieter lever
   if (alert && !s.war[0][alert.k]) { const o = s.kingdoms[alert.k], wed = !!o.ai.wed, pact = !!s.pact[0][o.id];
     if (wed || pact) { const ties = [wed ? 'your marriage' : '', pact ? 'your trade pact' : ''].filter(Boolean).join(' and '); const a0: Alert = alert;
-      alert = { ...a0, goal: `Stall ${o.name}'s ${a0.road === 'cathedral' ? 'cathedral' : 'Flowering'}: pay saboteurs`, why: `${a0.why.split('.')[0]}. Razing it means war: it would break ${ties}, and every court trusts a breaker less. Saboteurs paid in Realm set it back without a war; gifts keep them friendly meanwhile.`, hint: `Open Realm and use "Pay saboteurs" on ${o.name}. Or race them: every study or stage you finish first counts.`, where: { tab: 'realm', sel: '#stall-' + o.id } }; } }
+      const noun = a0.road === 'cathedral' ? 'cathedral' : a0.road === 'learning' ? 'Flowering' : 'siege train', act = a0.road === 'conquest' ? 'Attacking its army' : a0.road === 'cathedral' ? 'Razing it' : 'Burning its schools';
+      alert = { ...a0, goal: `Stall ${o.name}'s ${noun}: pay saboteurs`, why: `${a0.why.split('.')[0]}. ${act} means war: it would break ${ties}, and every court trusts a breaker less. Saboteurs paid in Realm set it back without a war; gifts keep them friendly meanwhile.`, hint: `Open Realm and use "Pay saboteurs" on ${o.name}. Or race them: every study or stage you finish first counts.`, where: { tab: 'realm', sel: '#stall-' + o.id } }; } }
   // danger at home, apart from the race: enemies near the keep, or a war against a stronger army
   let danger: Alert | null = null;
   for (const o of rivals) { if (!s.war[0][o.id]) continue; const n = s.companies.filter(q => q.owner === o.id && Math.hypot(q.x - me.hx, q.y - me.hy) < 9).length;
@@ -325,9 +335,12 @@ export function race(s: State): Race {
     if (!danger && strength(s, o.id) > strength(s, 0) * 1.3 + 3) danger = { k: o.id, road: 'conquest', level: 1, frac: 0.5, goal: `Ready your defences against ${o.name}`, note: 'at war', why: `${o.name} is at war with you and fields a stronger army.`, hint: 'Build a watchtower beside your keep, keep two companies holding at home, and offer or buy peace in Realm.', where: { tab: 'realm' } }; }
   const top = threats[0]; const rv = roads.slice().sort((a, b) => b.rival - a.rival)[0], best = roads.slice().sort((a, b) => b.me - a.me)[0];
   let verdict: Race['verdict'], headline: string;
+  // like with like: your soonest estimate against every rival's soonest, whatever the road (a rival not yet 'close' may still be quicker)
+  const myBest = myAll.filter(e => !e.stalled)[0], anyBest = rivals.map(o => ({ o, e: etas(s, o).filter(e => !e.stalled)[0] })).filter(x => x.e).sort((a, b) => a.e.secs - b.e.secs)[0];
   if (!rivals.length) { verdict = 'ahead'; headline = 'No rival is left standing'; }
-  else if (top && (!mine || top.secs <= mine.secs)) { verdict = top.secs < 600 || (alert && alert.level >= 2) ? 'danger' : 'behind'; headline = `${s.kingdoms[top.k].name} could win first: ${top.short}, ${eta(top)}`; }
-  else if (mine && (myE!.real || (top && mine.secs < top.secs))) { verdict = 'ahead'; headline = `You lead: ${mine.short}, ${eta(mine)}${top ? `. ${s.kingdoms[top.k].name} ${eta(top)}` : ''}`; }
+  else if (top && (!myBest || top.secs <= myBest.secs)) { verdict = top.secs < 600 || (alert && alert.level >= 2) ? 'danger' : 'behind'; headline = `${s.kingdoms[top.k].name} could win first: ${top.short}, ${eta(top)}`; }
+  else if (myBest && myBest.secs < 5400 && (!anyBest || myBest.secs < anyBest.e.secs) && (myBest.real || mine)) { verdict = 'ahead'; headline = `You lead: ${shortTxt(s, me, myBest.road)}, ${eta(myBest)}${anyBest ? `. ${anyBest.o.name} ${eta(anyBest.e)}` : ''}`; }
+  else if (anyBest && myBest && anyBest.e.secs < myBest.secs && (anyBest.e.real || anyBest.e.secs < 1800)) { verdict = anyBest.e.secs < myBest.secs * 0.85 ? 'behind' : 'even'; headline = `${anyBest.o.name} is on pace to finish first: ${shortTxt(s, anyBest.o, anyBest.e.road)}, ${eta(anyBest.e)}`; }
   else if (rv.rival - best.me > 0.12 && rv.rivalId >= 0) { verdict = 'behind'; headline = `${s.kingdoms[rv.rivalId].name} is furthest along: ${shortTxt(s, s.kingdoms[rv.rivalId], rv.road)}`; }
   else if (best.me - rv.rival > 0.08) { verdict = 'ahead'; headline = `You are furthest along: ${shortTxt(s, me, best.road)}`; }
   else { verdict = 'even'; headline = rv.rival < 0.12 && best.me < 0.12 ? 'No one is ahead yet' : `Neck and neck with ${rv.rivalId >= 0 ? s.kingdoms[rv.rivalId].name : 'the field'}`; }
@@ -409,6 +422,7 @@ function stepMissions(s: State) {
   const a = race(s).alert, old = ms.alert;
   if (a && (!old || old.k !== a.k || old.road !== a.road || a.level > old.level) && (s.time - (ms.base.alertAt ?? -999) > 40 || (old && a.level > old.level))) { ms.base.alertAt = s.time; const t = a.where.tile; toast(s, 0, `${a.goal} (${a.note}). ${a.why}`, a.level >= 2 ? 'bad' : 'warn', t ? t[0] : undefined, t ? t[1] : undefined); }
   else if (!a && old && s.time - (ms.base.alertAt ?? -999) > 20) toast(s, 0, `The threat from ${s.kingdoms[old.k].name} has passed. Back to your own road.`, 'good');
-  ms.alert = a ? { k: a.k, road: a.road, level: a.level } : null;
+  else if (a && old && old.k === a.k && old.road === a.road && old.goal && old.goal !== a.goal) toast(s, 0, `Done. Next, to stop ${s.kingdoms[a.k].name}: ${a.goal.split(': ').slice(1).join(': ') || a.goal}.`, 'good');
+  ms.alert = a ? { k: a.k, road: a.road, level: a.level, goal: a.goal } : null;
 }
 setMissionHook(stepMissions);
