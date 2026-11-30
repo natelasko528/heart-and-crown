@@ -3,18 +3,45 @@
 //   npx tsx scripts/measure.ts [games] [difficulty] [pace] [humanAim|""] [verbose]
 import { newGame, step, prestige, victoryInfo, aiHook, resolveEvent, EVENTS, canAfford, getB, companiesOf, trainCompany, orderCompany, strength, unlockedU } from '../src/sim/sim';
 import '../src/sim/ai';
+import * as SIM from '../src/sim/sim';
+import { B } from '../src/sim/data';
+// ---- economy probe: stockpiles every 5 minutes; from minute 12 on, whether the stand-in had a useful economic option (every 5 s),
+// and the gaps between its economic actions (placing a building, an upgrade, a trade, a feast, a cathedral stage begun, a work chosen).
+// A "dead" stretch is more than 60 s with no useful option. Written against optional exports, so it also runs on older code.
+const S: any = SIM; if (process.env.ECON_OFF && S.econCfg) S.econCfg.ai = false; // compare: nobody upgrades, trades or feasts
+if (process.env.ECON_LEGACY && S.econCfg) { S.econCfg.ai = false; S.econCfg.legacy = true; (B as any).granary.era = 1; } // compare: the economy rules from before the late-game pass
+const ECON_AT = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+const econAgg: any = { stock: Object.fromEntries(ECON_AT.map(m => [m, { food: [], timber: [], stone: [], iron: [], gold: [] }])), deadN: [], deadSecs: [], deadLong: [], deadNoTradeN: [], deadNoTradeSecs: [], gapsOver60: [], gapMax: [], actsPerMin: [], opt: {} as Record<string, number>, samples: 0, ups: [], trades: [], feasts: [] };
+function anyTile(s: any, k: any, t: string) { for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (!S.canPlace(s, k, t, x, y)) return true; return false; }
+function econOptions(s: any, h: any): string[] {
+  const out: string[] = [], r = h.rates; if (!r) return out; const spare = h.pop - r.need;
+  for (const t of ['farm', 'lumber', 'quarry', 'mine', 'market', 'monastery', 'university']) { if (!S.unlockedB(h, t) || !S.canAfford(h, S.costOfB(s, h, t)) || spare < (B as any)[t].workers) continue; if (anyTile(s, h, t)) { out.push('build'); break; } }
+  if (h.pop >= r.popCap - 1 && S.canAfford(h, S.costOfB(s, h, 'cottage')) && anyTile(s, h, 'cottage')) out.push('cottage');
+  if (h.res.food >= r.foodCap - 1 && r.net.food > 0 && S.unlockedB(h, 'granary') && S.canAfford(h, S.costOfB(s, h, 'granary')) && anyTile(s, h, 'granary')) out.push('granary');
+  const c = s.buildings.find((b: any) => b.owner === 0 && b.type === 'cathedral');
+  if (c && c.prog === -1 && (S.cathedralGate ? S.cathedralGate(s, h, c)?.opts.some((o: any) => !o.why) : S.canAfford(h, S.costOfB(s, h, 'cathedral')))) out.push('cathedral');
+  if (S.canUpgradeNow && s.buildings.some((b: any) => b.owner === 0 && S.canUpgradeNow(s, h, b))) out.push('upgrade');
+  if (S.trade && s.buildings.some((b: any) => b.owner === 0 && b.type === 'market' && S.isDone(b)) && ['food', 'timber', 'stone', 'iron'].some(g => g === 'food' ? h.res.food >= r.foodCap - 1 : h.res[g] > 600)) out.push('trade');
+  if (S.canFeast && !S.canFeast(s, h) && h.res.food >= r.foodCap - 1) out.push('feast');
+  if (S.pendingWork && S.pendingWork(h) >= 0) out.push('work');
+  return out;
+}
+const econSig = (s: any, h: any) => { const c = s.buildings.find((b: any) => b.owner === 0 && b.type === 'cathedral'); return h.stats.built + (h.stats.ups ?? 0) + (h.stats.trades ?? 0) + (h.stats.feasts ?? 0) + (c ? c.stage * 2 + (c.prog >= 0 ? 1 : 0) : 0) + (h.works ?? []).filter((v: number) => v >= 0).length; };
 const games = +(process.argv[2] ?? 10), diff = +(process.argv[3] ?? 1), pace = (process.argv[4] || 'standard') as any, aim = process.argv[5] || '', verbose = !!process.argv[6];
 const avg = (a: number[]) => a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : 0;
-const agg: any = { types: {}, humanWins: 0, mins: [], firstKeepKill: [], siegeSecs: [], tributes: [], tributeGold: [], maxAmbSecs: [], ambDone: [], evRepeatsEarly: [], gold: { 10: [], 20: [], 30: [], 40: [], 50: [] }, stone: { 10: [], 20: [], 30: [], 40: [], 50: [] }, timber: { 10: [], 20: [], 30: [], 40: [], 50: [] }, food: { 30: [] }, iron: { 30: [] }, lead: { 30: [], 40: [], 50: [] }, humanLead: { 30: [], 40: [], 50: [] }, humanEra: { 10: [], 20: [], 30: [], 40: [] }, wars: [], humanDead: 0, winnerSeat: {} };
+const agg: any = { types: {}, humanWins: 0, mins: [], firstKeepKill: [], siegeSecs: [], tributes: [], tributeGold: [], maxAmbSecs: [], ambDone: [], evRepeatsEarly: [], gold: { 10: [], 20: [], 30: [], 40: [], 50: [] }, stone: { 10: [], 20: [], 30: [], 40: [], 50: [] }, timber: { 10: [], 20: [], 30: [], 40: [], 50: [] }, food: { 30: [] }, iron: { 30: [] }, lead: { 30: [], 40: [], 50: [] }, humanLead: { 30: [], 40: [], 50: [] }, humanEra: { 10: [], 20: [], 30: [], 40: [] }, wars: [], humanDead: 0, winnerSeat: {}, warOn: [], warWhy: {}, demands: [], leagues: [], leagueLead: [], warnLead: [], envoys: [], envoysPerWarMin: [], winnerBy: {}, met: [], metMin: [], sites: [] };
 const t0 = Date.now();
 for (let g = 0; g < games; g++) {
   const s = newGame({ seed: 2000 + g * 13, size: g % 2 ? 'medium' : 'small', pace, difficulty: diff, tutorial: false });
   const scripted = aim === 'siegehuman'; const h = s.kingdoms[0]; if (aim) h.ai.aim = scripted ? 'conquest' : aim;
   const evs: string[] = []; let tributes = 0, tribGold = 0, ambStart = 0, ambCur = '', maxAmb = 0, firstKill = 0; const siegeStart: Record<number, number> = {}; const wasAlive = s.kingdoms.map(() => true); let lastEv: any = null; let wars = 0; const warPrev = s.kingdoms.map(() => 0);
   const marks = new Set<number>();
+  const eSt = { marks: new Set<number>(), dead: 0, deadNT: 0, deadN: 0, deadSecs: 0, deadLong: 0, deadNTN: 0, deadNTSecs: 0, sig: -1, lastAct: 12 * 60, gaps: [] as number[] };
+  // diplomacy log: wars declared on the human (and the warning that came before), tribute demands, leagues, envoys
+  let logN = 0, demands = 0, leagues = 0, envoys = 0, warOn = 0, warSecs = 0; const waryAt: Record<number, number> = {}, demandAt: Record<number, number> = {}, planAt: Record<number, number> = {}; let metAt = 0;
   while (!s.over && s.tick < 60000) {
     step(s);
-    if (h.alive && s.time >= h.ai.next) { aiHook(s, h);
+    if (h.alive && s.time >= h.ai.next) { aiHook(s, h); S.aiEconomy?.(s, h); // the stand-in also feasts, trades, upgrades and chooses works
       // scripted human conqueror: the AI brain runs the town; this runs the war the way a focused player would:
       // gather 3 trebuchets and escorts at home, then throw everything at the weakest keep, and never accept peace.
       if (scripted) { const mine = companiesOf(s, 0); const eng = mine.filter(c => c.type === 'siege').length + h.training.filter(q => q.type === 'siege').length;
@@ -24,12 +51,31 @@ for (let g = 0; g < games; g++) {
         const threatened = s.companies.some(c => c.owner !== 0 && s.war[0][c.owner] && Math.hypot(c.x - h.hx, c.y - h.hy) < 7);
         if ((ready || (marching && mine.filter(c => c.type === 'siege').length >= 1)) && rivals.length && !threatened) { const cur = marching ? mine.find(c => c.order.kind === 'assault')!.order.k : rivals[0].id; const tk = s.kingdoms[cur].alive ? s.kingdoms[cur] : rivals[0]; for (const c of mine) if (!(c.order.kind === 'assault' && c.order.k === tk.id) && c.order.kind !== 'recall') orderCompany(s, c, { kind: 'assault', tx: tk.hx, ty: tk.hy, k: tk.id }); }
         else for (const c of mine) if (c.order.kind !== 'hold' && c.order.kind !== 'recall') orderCompany(s, c, { kind: 'hold', tx: h.hx + (c.id % 3) - 1, ty: h.hy + 1 + (c.id % 2), k: -1 }); } }
+    if (s.event && s.event !== lastEv && s.event.id === 'tribute') { demands++; demandAt[s.event.data.from] = s.time; }
+    if (s.event && s.event !== lastEv && s.event.id === 'coalition') leagues++;
+    if (s.event && s.event !== lastEv && s.event.id === 'peace_offer') envoys++;
+    for (const k of s.kingdoms) { const w = (k.ai as any).wary; if (w && w.k === 0 && waryAt[k.id] === undefined) waryAt[k.id] = w.at; const pl = (s as any).sq?.plan; if (pl && planAt[pl.k] === undefined) planAt[pl.k] = s.time; }
+    if (!metAt && (s as any).met?.length) metAt = s.time;
+    while (logN < s.log.length) { const L = s.log[logN++]; const m = /^(.+) declared war on Your Realm\./.exec(L.text); if (!m) continue; const k = s.kingdoms.find(x => x.name === m[1]); if (!k) continue; warOn++;
+      const why = waryAt[k.id] !== undefined ? 'league' : planAt[k.id] !== undefined ? 'raid' : demandAt[k.id] !== undefined ? 'tribute' : k.personality === 'warlord' ? 'warlord' : 'other';
+      agg.warWhy[why] = (agg.warWhy[why] ?? 0) + 1; const at = why === 'league' ? waryAt[k.id] : why === 'raid' ? planAt[k.id] : why === 'tribute' ? demandAt[k.id] : undefined;
+      if (at !== undefined) agg.warnLead.push(Math.round(L.t - at)); if (why === 'league') agg.leagueLead.push(Math.round(L.t - at!)); delete waryAt[k.id]; delete planAt[k.id]; delete demandAt[k.id]; }
+    if (s.tick % 5 === 0) for (const k of s.kingdoms) if (k.id && s.war[0][k.id]) warSecs += 1;
     if (s.event && s.event !== lastEv) { lastEv = s.event; const e = s.event, d = EVENTS[e.id]; evs.push(e.id);
       // policy: take the first affordable choice; pay tribute only if weaker than the demander
       let pick = d.choices.findIndex(c => { const cost = c.costFn ? c.costFn(e.data) : c.cost; return !cost || canAfford(h, cost); }); if (pick < 0) pick = d.choices.length - 1;
       if (e.id === 'peace_offer' && (scripted || h.ai.aim === 'conquest')) pick = 1;
+      // a league: pay once if it leaves a reserve, otherwise let them come
+      if (e.id === 'coalition') { const cost = d.choices[0].costFn!(e.data); pick = canAfford(h, cost) && h.res.gold - (cost.gold ?? 0) >= 150 && ((s as any).coalPaid ?? 0) < 1 ? 0 : 2; }
       if (e.id === 'tribute') { const cost = d.choices[0].costFn!(e.data); if (canAfford(h, cost)) { pick = 0; tributes++; tribGold += cost.gold ?? 0; } else pick = 1; }
       resolveEvent(s, pick); }
+    if (h.alive && s.tick % 25 === 0) { const m5 = Math.floor(s.time / 60);
+      if (ECON_AT.includes(m5) && !eSt.marks.has(m5)) { eSt.marks.add(m5); for (const r of ['food', 'timber', 'stone', 'iron', 'gold']) econAgg.stock[m5][r].push(Math.round((h.res as any)[r])); }
+      if (s.time >= 720) { const o = econOptions(s, h); econAgg.samples++; for (const x of o) econAgg.opt[x] = (econAgg.opt[x] ?? 0) + 1;
+        const nt = o.filter(x => x !== 'trade');
+        if (!o.length) eSt.dead += 5; else { if (eSt.dead > 60) { eSt.deadN++; eSt.deadSecs += eSt.dead; eSt.deadLong = Math.max(eSt.deadLong, eSt.dead); } eSt.dead = 0; }
+        if (!nt.length) eSt.deadNT += 5; else { if (eSt.deadNT > 60) { eSt.deadNTN++; eSt.deadNTSecs += eSt.deadNT; } eSt.deadNT = 0; }
+        const sg = econSig(s, h); if (eSt.sig >= 0 && sg !== eSt.sig) { eSt.gaps.push(s.time - eSt.lastAct); eSt.lastAct = s.time; } eSt.sig = sg; } }
     if (s.tick % 5 === 0) {
       const a = s.amb ? s.amb.id + s.amb.target : ''; if (a !== ambCur) { if (ambCur) maxAmb = Math.max(maxAmb, s.time - ambStart); ambCur = a; ambStart = s.time; } else if (ambCur) maxAmb = Math.max(maxAmb, s.time - ambStart);
       for (const k of s.kingdoms) { const kb = getB(s, k.keepId); if (k.alive && kb) { if (kb.hp < kb.maxHp * 0.98 && !siegeStart[k.id]) siegeStart[k.id] = s.time; if (kb.hp >= kb.maxHp * 0.999) siegeStart[k.id] = 0; }
@@ -42,7 +88,12 @@ for (let g = 0; g < games; g++) {
     }
   }
   if (!s.over) { console.log('game', g, 'did not end'); continue; }
-  const o = s.over!; agg.types[o.type] = (agg.types[o.type] ?? 0) + 1; if (o.winner === 0) agg.humanWins++; agg.mins.push(+(o.time / 60).toFixed(1)); if (firstKill) agg.firstKeepKill.push(+(firstKill / 60).toFixed(1)); agg.tributes.push(tributes); agg.tributeGold.push(tribGold); agg.maxAmbSecs.push(Math.round(maxAmb)); agg.ambDone.push(s.ambDone); agg.wars.push(wars); if (!h.alive) agg.humanDead++;
+  { if (eSt.dead > 60) { eSt.deadN++; eSt.deadSecs += eSt.dead; eSt.deadLong = Math.max(eSt.deadLong, eSt.dead); } if (eSt.deadNT > 60) { eSt.deadNTN++; eSt.deadNTSecs += eSt.deadNT; }
+    if (s.over!.time > 720) { eSt.gaps.push(s.over!.time - eSt.lastAct); econAgg.deadN.push(eSt.deadN); econAgg.deadSecs.push(eSt.deadSecs); econAgg.deadLong.push(eSt.deadLong); econAgg.deadNoTradeN.push(eSt.deadNTN); econAgg.deadNoTradeSecs.push(eSt.deadNTSecs);
+      econAgg.gapsOver60.push(eSt.gaps.filter(x => x > 60).length); econAgg.gapMax.push(Math.round(Math.max(...eSt.gaps))); econAgg.actsPerMin.push(+((eSt.gaps.length - 1) / ((s.over!.time - 720) / 60)).toFixed(2));
+      econAgg.ups.push(h.stats.ups ?? 0); econAgg.trades.push((h.stats as any).trades ?? 0); econAgg.feasts.push((h.stats as any).feasts ?? 0); } }
+  const o = s.over!; agg.types[o.type] = (agg.types[o.type] ?? 0) + 1; if (o.winner === 0) agg.humanWins++; agg.mins.push(+(o.time / 60).toFixed(1)); if (firstKill) agg.firstKeepKill.push(+(firstKill / 60).toFixed(1)); agg.tributes.push(tributes); agg.tributeGold.push(tribGold); agg.maxAmbSecs.push(Math.round(maxAmb)); agg.ambDone.push(s.ambDone); agg.wars.push(wars); if (!h.alive) agg.humanDead++; agg.warOn.push(warOn); agg.demands.push(demands); agg.leagues.push(leagues); agg.envoys.push(envoys); agg.envoysPerWarMin.push(warSecs > 60 ? envoys / (warSecs / 60) : 0); if (metAt) agg.metMin.push(+(metAt / 60).toFixed(1)); agg.sites.push(((s as any).sites ?? []).length);
+  { const w = s.kingdoms[o.winner]; const key = `${w.human ? 'human' : w.personality}/${o.type}`; agg.winnerBy[key] = (agg.winnerBy[key] ?? 0) + 1; }
   // repeats before the pool is exhausted: count events (non-diplomatic) that repeat within the first 12 draws
   const pool = evs.filter(e => !['tribute', 'peace_offer', 'pact_offer'].includes(e)); const first = pool.slice(0, 12); agg.evRepeatsEarly.push(first.length - new Set(first).size);
   if (verbose) console.log(g, o.type, 'winner', o.winner, (o.time / 60).toFixed(1) + 'm', s.kingdoms.map(k => `${k.id}${k.personality[0]}${k.alive ? '' : '†'}/${k.ai.aim.slice(0, 4)} e${k.era} p${k.pop} t${k.techs.length} c${(victoryInfo(s, k).cathedral * 5).toFixed(1)} P${prestige(s, k)}`).join(' | '), 'trib', tributes, tribGold, 'maxAmb', Math.round(maxAmb), 'amb', s.ambDone, 'ev', pool.length);
@@ -51,6 +102,14 @@ const sum: any = { games, diff, pace, aim, types: agg.types, humanWins: agg.huma
 for (const m of [10, 20, 30, 40, 50]) sum['g/s/t@' + m] = `${avg(agg.gold[m])}/${avg(agg.stone[m])}/${avg(agg.timber[m])} (n${agg.gold[m].length})`;
 sum['food/iron@30'] = `${avg(agg.food[30])}/${avg(agg.iron[30])}`;
 for (const m of [30, 40, 50]) sum['lead@' + m] = `best ${avg(agg.lead[m])} human ${avg(agg.humanLead[m])}`;
+sum.warsDeclaredOnHuman = avg(agg.warOn); sum.warOnHumanWhy = agg.warWhy; sum.tributeDemandsPerGame = avg(agg.demands); sum.gamesWithDemand = agg.demands.filter((x: number) => x > 0).length; sum.gamesWithWarOnHuman = agg.warOn.filter((x: number) => x > 0).length;
+sum.leagueCardsPerGame = avg(agg.leagues); sum.leagueLeadSecs = agg.leagueLead.length ? `${avg(agg.leagueLead)} avg, ${Math.min(...agg.leagueLead)} min (n${agg.leagueLead.length})` : '-'; sum.warningLeadSecs = agg.warnLead.length ? `${avg(agg.warnLead)} avg, ${Math.min(...agg.warnLead)} min (n${agg.warnLead.length})` : '-';
+sum.envoysPerGame = avg(agg.envoys); sum.envoysPer10WarMin = +(avg(agg.envoysPerWarMin) * 10).toFixed(2); sum.firstContactMin = avg(agg.metMin); sum.sitesLeftAtEnd = avg(agg.sites); sum.winnerBy = agg.winnerBy;
 sum.humanEra = [10, 20, 30, 40].map(m => avg(agg.humanEra[m])).join('/');
+{ const st: any = {}; for (const m of ECON_AT) { const e = econAgg.stock[m]; if (e.gold.length) st[m] = ['food', 'timber', 'stone', 'iron', 'gold'].map(r => avg(e[r])).join('/') + ` (n${e.gold.length})`; }
+  sum.econ = { 'stock f/t/s/i/g by minute': st, 'dead stretches >60s per game (no useful option, from 12:00)': avg(econAgg.deadN), 'dead seconds per game': avg(econAgg.deadSecs), 'longest dead stretch avg (s)': avg(econAgg.deadLong),
+    'dead stretches if market trade does not count': avg(econAgg.deadNoTradeN), 'dead seconds if trade does not count': avg(econAgg.deadNoTradeSecs),
+    'economic actions per minute (from 12:00)': avg(econAgg.actsPerMin), 'gaps >60s between actions per game': avg(econAgg.gapsOver60), 'longest gap avg (s)': avg(econAgg.gapMax),
+    'option availability (share of 5s samples)': Object.fromEntries(Object.entries(econAgg.opt).map(([k, v]: any) => [k, +(v / Math.max(1, econAgg.samples)).toFixed(2)])), 'upgrades/trades/feasts per game': `${avg(econAgg.ups)}/${avg(econAgg.trades)}/${avg(econAgg.feasts)}` }; }
 sum.secs = (Date.now() - t0) / 1000;
 console.log(JSON.stringify(sum, null, 1));

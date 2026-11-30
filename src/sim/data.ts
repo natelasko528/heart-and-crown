@@ -35,13 +35,78 @@ export const B: Record<BType, BDef> = {
   barracks: { name: 'Barracks', plural: 'Barracks', desc: 'Lets you field 2 more companies and train better troops.', cost: { timber: 60, stone: 30 }, time: 12, hp: 420, workers: 1, era: 0, on: 'land' },
   wall: { name: 'Wall', plural: 'Walls', desc: 'Blocks enemy companies until broken. Cheap, but strangles nearby markets.', cost: { stone: 20 }, time: 5, hp: 520, workers: 0, era: 0, tech: 'masonry', on: 'land' },
   tower: { name: 'Watchtower', plural: 'Watchtowers', desc: 'Sees far and shoots attackers within 3 tiles.', cost: { stone: 45, timber: 30 }, time: 10, hp: 480, workers: 0, era: 0, tech: 'masonry', on: 'land' },
-  granary: { name: 'Granary', plural: 'Granaries', desc: 'Stores 250 more food and halves the bite of a hard winter.', cost: { timber: 50, stone: 20 }, time: 10, hp: 320, workers: 0, era: 1, on: 'land' },
+  granary: { name: 'Granary', plural: 'Granaries', desc: 'Stores 250 more food, and in a hard winter less of it spoils and the fields suffer less.', cost: { timber: 50, stone: 20 }, time: 10, hp: 320, workers: 0, era: 0, on: 'land' },
   infirmary: { name: 'Infirmary', plural: 'Infirmaries', desc: 'Herbalists who halve the toll of plague.', cost: { timber: 60, stone: 40, gold: 30 }, time: 12, hp: 320, workers: 1, era: 1, tech: 'herbalism', on: 'land' },
   university: { name: 'University', plural: 'Universities', desc: 'Much learning, for a salary in gold. Better beside monasteries and other colleges.', cost: { timber: 100, stone: 150, gold: 140 }, time: 20, hp: 420, workers: 3, era: 2, tech: 'universities', on: 'land', out: 'learning' },
-  cathedral: { name: 'Great Cathedral', plural: 'Cathedral', desc: 'Five costly stages. Finish it and the realm is yours. Every rival will see it rising. Must stand four tiles from your keep, so guard it.', cost: { stone: 420, timber: 140, gold: 340, iron: 50 }, time: 70, hp: 1300, workers: 0, era: 2, tech: 'cathedral_architecture', on: 'land', unique: true },
+  cathedral: { name: 'Great Cathedral', plural: 'Cathedral', desc: 'Five stages, each asking for something of its own; the masons build them from your stores as stone, timber, gold and iron arrive, so every quarry speeds them. Finish it and the realm is yours. Every rival will see it rising. Must stand four tiles from your keep, so guard it.', cost: { stone: 420, timber: 140, gold: 340, iron: 50 }, time: 70, hp: 1300, workers: 0, era: 2, tech: 'cathedral_architecture', on: 'land', unique: true },
 };
-export const BUILD_ORDER: BType[] = ['cottage', 'farm', 'lumber', 'quarry', 'monastery', 'barracks', 'wall', 'tower', 'mine', 'market', 'granary', 'infirmary', 'university', 'cathedral'];
+export const BUILD_ORDER: BType[] = ['cottage', 'farm', 'lumber', 'quarry', 'monastery', 'granary', 'barracks', 'wall', 'tower', 'mine', 'market', 'infirmary', 'university', 'cathedral'];
 export const CATHEDRAL_STAGES = 5;
+
+// ---- the late-game economy: upgrades, the market exchange, feasts, the cathedral's stages and The Flowering's works ----
+// Building upgrades. Tier 1 is the building as placed; tiers 2 and 3 cost resources, need an age and often a neighbour,
+// raise output (mul, of the tier-1 yield) or homes, add a job, and swap the sprite. Costs are multiplied by UPGRADE_PACE(pace).
+export interface TierDef { name: string; era: number; cost: Cost; time: number; mul: number; workers: number; housing?: number; loy?: number; need?: string; }
+export const TIERS: Partial<Record<BType, [TierDef, TierDef, TierDef]>> = {
+  farm: [{ name: 'Field', era: 0, cost: {}, time: 0, mul: 1, workers: 2 },
+    { name: 'Manor farm', era: 1, cost: { timber: 50, stone: 40 }, time: 12, mul: 1.25, workers: 3, need: 'water_or_farm' },
+    { name: 'Great estate', era: 2, cost: { timber: 90, stone: 90, gold: 50 }, time: 20, mul: 1.5, workers: 4, need: 'granary_or_2farms' }],
+  lumber: [{ name: 'Lumber camp', era: 0, cost: {}, time: 0, mul: 1, workers: 2 },
+    { name: 'Sawpit', era: 1, cost: { timber: 40, stone: 50 }, time: 12, mul: 1.25, workers: 3, need: 'forest3' },
+    { name: 'Sawmill', era: 2, cost: { stone: 120, gold: 60, iron: 15 }, time: 20, mul: 1.5, workers: 4, need: 'forestry' }],
+  quarry: [{ name: 'Quarry', era: 0, cost: {}, time: 0, mul: 1, workers: 3 },
+    { name: 'Deep quarry', era: 1, cost: { timber: 80, stone: 40 }, time: 12, mul: 1.25, workers: 4, need: 'masonry' },
+    { name: 'Stoneworks', era: 2, cost: { timber: 140, stone: 80, gold: 60, iron: 20 }, time: 20, mul: 1.5, workers: 5, need: 'hills2' }],
+  mine: [{ name: 'Iron mine', era: 1, cost: {}, time: 0, mul: 1, workers: 3 },
+    { name: 'Deep mine', era: 1, cost: { timber: 90, stone: 70 }, time: 12, mul: 1.25, workers: 4 },
+    { name: 'Great mine', era: 2, cost: { timber: 150, stone: 140, gold: 80 }, time: 20, mul: 1.5, workers: 5, need: 'quarry_or_mine' }],
+  market: [{ name: 'Market', era: 1, cost: {}, time: 0, mul: 1, workers: 2 },
+    { name: 'Market hall', era: 1, cost: { timber: 100, stone: 90, gold: 40 }, time: 14, mul: 1.25, workers: 3, need: 'cottages3' },
+    { name: 'Guildhall', era: 2, cost: { timber: 150, stone: 180, gold: 100 }, time: 20, mul: 1.5, workers: 4, need: 'cottages4' }],
+  monastery: [{ name: 'Monastery', era: 0, cost: {}, time: 0, mul: 1, workers: 2 },
+    { name: 'Abbey', era: 1, cost: { timber: 80, stone: 90, gold: 30 }, time: 14, mul: 1.25, workers: 3, need: 'quiet' },
+    { name: 'Great abbey', era: 2, cost: { timber: 100, stone: 200, gold: 120 }, time: 20, mul: 1.5, workers: 4, need: 'scriptoria' }],
+  cottage: [{ name: 'Cottage', era: 0, cost: {}, time: 0, mul: 1, workers: 0, housing: 6 },
+    { name: 'Townhouse', era: 1, cost: { timber: 60, stone: 40 }, time: 10, mul: 1, workers: 0, housing: 8, loy: 2, need: 'market_or_holy' },
+    { name: 'Burgher house', era: 2, cost: { timber: 90, stone: 90, gold: 40 }, time: 16, mul: 1, workers: 0, housing: 9, loy: 4, need: 'market_and_holy' }],
+};
+export const UPGRADE_PACE = (pace: number) => 0.6 + 0.4 * pace; // 0.94 short, 1.2 standard, 1.64 long
+/** What each neighbour condition asks, in words. */
+export const NEED_TEXT: Record<string, string> = {
+  water_or_farm: 'water or another farm beside it', granary_or_2farms: 'a granary or two farms beside it', forest3: '3 forest tiles beside it', forestry: 'the Forestry study',
+  masonry: 'the Masonry study', hills2: '2 open hills beside it', quarry_or_mine: 'a quarry or another mine beside it', cottages3: '3 cottages touching it', cottages4: '4 cottages touching it',
+  quiet: 'no mine, quarry or barracks beside it', scriptoria: 'the Scriptoria study', market_or_holy: 'a market, monastery or the keep beside it', market_and_holy: 'both a market and a monastery (or the keep) beside it',
+};
+// Market exchange: sell surplus for gold, buy what is short. Gold per unit when selling; buying costs `spread` times as much.
+// Every lot sold lowers that good's price by `drop`, every lot bought raises it by `rise`; one lot's worth recovers every `recover` seconds.
+export const TRADE = { price: { food: 0.3, timber: 0.4, stone: 0.5, iron: 0.85 } as Partial<Record<ResKey, number>>, spread: 2, lot: 50, drop: 0.9, rise: 1.1, recover: 25 } as const;
+export const TRADE_RES: ResKey[] = ['food', 'timber', 'stone', 'iron'];
+// A feast turns a full larder into loyalty.
+export const FEAST = { food: 150, loy: 10, gap: 120 } as const;
+// Idle people become labourers: every idle person speeds building, upgrading and the cathedral's masons, up to a limit.
+export const LABOUR = { per: 0.04, max: 0.4 } as const;
+// The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
+// (multiplied by the match pace), so every quarry speeds them; idle labourers help them at half their usual effect. Stages 2 to 5 each ask for something first.
+export const CATHEDRAL = { site: { stone: 120, timber: 60, gold: 80 } as Cost, bill: { stone: 640, timber: 200, gold: 480, iron: 80 } as Cost, stageTime: 125, labour: 0.5 } as const;
+export interface StageGate { name: string; text: string; opts: { label: string; cost?: Cost; learning?: number; hint: string; need?: string; loy?: number }[]; }
+export const CATH_STAGE_NAMES = ['Foundations', 'The masons\' lodge', 'Windows of coloured glass', 'A relic for the altar', 'Consecration'];
+export const CATH_GATES: (StageGate | null)[] = [null,
+  { name: 'The masons\' lodge', text: 'The masons need a lodge beside the site.', opts: [{ label: 'Lodge them in a house', need: 'lodge', hint: 'Free while a cottage or granary of yours stands beside the cathedral' }, { label: 'Raise a lodge hut', cost: { timber: 120, stone: 40 }, hint: 'Pay for a hut on the site' }] },
+  { name: 'Windows of coloured glass', text: 'The windows want glass.', opts: [{ label: 'Buy stained glass', cost: { gold: 120 }, need: 'market', loy: 4, hint: 'From one of your markets. The people love it: +4 loyalty for a while' }, { label: 'Plain glass', cost: { stone: 120, timber: 80 }, hint: 'Your own glaziers, from sand and firewood' }] },
+  { name: 'A relic for the altar', text: 'An altar needs a relic.', opts: [{ label: 'Buy one from a pilgrim', cost: { gold: 150 }, hint: 'A bone of a saint, they say' }, { label: 'Search the archives', learning: 250, hint: 'Your monks spend 250 learning of your current study on it' }] },
+  { name: 'Consecration', text: 'The last stage is consecrated with a feast.', opts: [{ label: 'A great feast', cost: { food: 220, gold: 60 }, loy: 10, hint: 'The whole realm eats: +10 loyalty for a while' }, { label: 'A quiet mass', cost: { gold: 200 }, hint: 'Gold for the bishop instead' }] },
+];
+// The Flowering is studied in four parts. At each mark a named work is finished and the realm chooses what to make of it.
+export interface WorkDef { at: number; name: string; desc: string; opts: { label: string; cost?: Cost; hint: string }[]; }
+export const WORKS: WorkDef[] = [
+  { at: 0.3, name: 'The Great Library', desc: 'Every book of the valley under one roof.', opts: [{ label: 'Endow its copyists', cost: { gold: 150 }, hint: 'Learning +15%' }, { label: 'Open it to the people', hint: '+6 loyalty' }] },
+  { at: 0.6, name: 'The Painters\' Academy', desc: 'Masters and their pupils fill the town with colour.', opts: [{ label: 'Fresco every church', cost: { gold: 120, stone: 120 }, hint: '+8 loyalty' }, { label: 'Paint for princes', hint: '+25 gold a minute from commissions' }] },
+  { at: 0.85, name: 'The Observatory', desc: 'A tower to read the heavens.', opts: [{ label: 'Chart the heavens', cost: { timber: 150, iron: 80 }, hint: 'Learning +20%' }, { label: 'Teach the navigators', hint: 'Markets +30%' }] },
+];
+// Road perks: what committing to a road buys. Switching drops the perk and costs loyalty for a while.
+export const ROAD_PERK = { book: { uni: 0.75, learn: 0.1 }, spire: { stage: 0.85, arch: 0.7 }, sword: { unit: 0.85, perBarracks: 1, maxExtra: 2 }, switchLoy: 12 } as const;
+// Calamities are announced this long ahead, with an objective to prepare.
+export const CALAMITY = { warn: 100, winter: { len: 45, spoil: 0.25, spoilGranary: 0.1, eat: 1.5, eatGranary: 1.25, readyFood: 200 }, plague: { spread: 0.3, spreadNear: 0.07, sick: 30, sickNear: 15, deathEvery: 12, maxLen: 120, near: 4 } } as const;
 // Keeps, walls and towers are fortified: troops other than trebuchets do only this share of their building damage to them.
 export const FORT_MUL = 0.28;
 export const isFort = (t: BType) => t === 'keep' || t === 'wall' || t === 'tower';
@@ -79,18 +144,37 @@ export const COMBAT = {
   stick: 0.8,                   // reluctance to switch targets, in tiles
   kiteAt: 1.25, kiteSpeed: 0.5, // archers give ground before melee troops, at this share of their speed
   fallback: 0.35, healed: 0.85, // defensive troops fall back to the keep below this health and return to their post above this
-  spacing: 0.55, push: 0.7,     // companies closer than this are eased apart at this speed
+  spacing: 0.8, push: 0.9,      // companies closer than this are eased apart at this speed (so a blob reads as separate companies)
   musterDist: 7.5,              // rivals gather this far from a keep before storming it
+  // pace of a fight: company-against-company damage is scaled by dmg, so a fight of four against four lasts about a minute and can be read and answered;
+  // keeps and towers shooting at companies by fire (their fire was tuned against the old, faster fights)
+  dmg: 0.4, fire: 0.7,
+  formUp: 8,                    // your assault waits this far from the keep until its trebuchets have caught up
+  hitToast: 20,                 // seconds between "your companies are under attack" alerts
+  scoutFlee: 0.5,               // scouts break off and ride home below this share of their strength
 } as const;
+// ---- the armoury: realm-wide upgrades for every company, bought with gold and iron (the army's sink for a full purse). Each line has three tiers, one per age from the Feudal Age.
+export interface ArmsDef { name: string; desc: string; tiers: Cost[]; era: number; per: number }
+export const ARMS: Record<string, ArmsDef> = {
+  blades: { name: 'Better spears and blades', desc: 'Spearmen and knights hit harder.', tiers: [{ iron: 60, gold: 50 }, { iron: 120, gold: 110 }, { iron: 200, gold: 180 }], era: 1, per: 0.12 },
+  bows: { name: 'Fletching and bowstrings', desc: 'Archers and trebuchet crews hit harder.', tiers: [{ timber: 80, gold: 50 }, { timber: 150, gold: 110 }, { timber: 240, gold: 180 }], era: 1, per: 0.12 },
+  mail: { name: 'Mail and padded coats', desc: 'Every company takes less harm from other companies.', tiers: [{ iron: 80, gold: 50 }, { iron: 150, gold: 110 }, { iron: 240, gold: 180 }], era: 1, per: 0.09 },
+  walls: { name: 'Arrow slits and hoardings', desc: 'Your keep and towers shoot harder.', tiers: [{ stone: 90, gold: 40 }, { stone: 170, gold: 90 }, { stone: 260, gold: 150 }], era: 1, per: 0.2 },
+};
+export const ARMS_ORDER = Object.keys(ARMS);
 // ---- outlaws: always hostile, so there is something to fight without diplomacy
 export const OUTLAW = {
-  camps: { small: 2, medium: 3, large: 4 }, ruins: { small: 2, medium: 2, large: 3 },
+  camps: { small: 3, medium: 3, large: 4 }, ruins: { small: 2, medium: 2, large: 3 },
   keepDist: 8, apart: 6,                 // never this near a keep / another lair
   campHp: 420, campLoot: { gold: 80, food: 50 } as Cost, ruinLoot: { gold: 50, timber: 40 } as Cost,
   firstRaid: 170, raidEvery: [150, 230], // seconds; the first raid, then a random gap in this range per camp
-  raidGrow: 600,                         // one more company in each raid for every this many seconds of game time (at most 3)
+  raidGrow: 480, raidMax: 4,             // one more company in each raid for every this many seconds of game time (at most raidMax)
   pillage: 28, steal: { food: 25, gold: 15 } as Cost, // seconds a raid spends at a building, and what it carries off if not driven away
-  garrisonEvery: 90, respawn: 480,       // a camp replaces its guards; a destroyed camp is replaced elsewhere after this long
+  garrisonEvery: 90, respawn: 180, respawnRand: 60, // a camp replaces its guards; a destroyed camp is replaced elsewhere after 180-240 s
+  // free companies paid by a rival probe your border once the grace period is over (outlaws: no war is declared); human realm only
+  probeEvery: [270, 330] as const, probeFirst: 120, probeGrow: 720, probeMax: 4,
+  // a bounty on one bandit camp every few minutes: burn it in time for the reward
+  bountyEvery: 180, bountyFor: 240, bountyGold: 60,
   sight: 3.2, leash: 5, flee: 0.35,
   tutorial: { hp: 34, atk: 2 },          // the tutorial's lone bandit scout
 } as const;

@@ -2,6 +2,8 @@
 //   npx tsx scripts/balance.ts [games] [difficulty]
 import { newGame, step, prestige, victoryInfo } from '../src/sim/sim';
 import '../src/sim/ai';
+import * as SIM from '../src/sim/sim'; import { B } from '../src/sim/data';
+{ const S: any = SIM; if (process.env.ECON_OFF) S.econCfg.ai = false; if (process.env.ECON_LEGACY) { S.econCfg.ai = false; S.econCfg.legacy = true; (B as any).granary.era = 1; } } // A/B: the economy pass switched off
 import type { Personality } from '../src/sim/data';
 const games = +(process.argv[2] ?? 30), diff = +(process.argv[3] ?? 1);
 const P: Personality[] = ['warlord', 'expansionist', 'merchant'];

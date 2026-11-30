@@ -23,7 +23,7 @@ export function missionGo(s: State, id: string) {
   else if (w.tab) { if (app.tab !== w.tab || app.place || app.selB || app.breakdown || app.order) { closeSheet(); openTab(w.tab); } }
   else if (w.chip) { closeSheet(); app.breakdown = w.chip; }
   guide = { sels: w.sel ? w.sel.split(',') : w.chip ? ['#chip-' + w.chip] : [], nav: w.tab ? '#nav-' + w.tab : '', until: performance.now() + 14000, scrolled: false };
-  const text = `${st.why} ${st.hint}`.trim(), now = performance.now(); if (text !== lastSaid.text || now - lastSaid.at > 6000) { lastSaid = { text, at: now }; say(text, 'info'); } app.ui++; // a second tap on the same objective does not stack the same words again
+  const text = (st.hint || st.why).trim(), now = performance.now(); if (text !== lastSaid.text || now - lastSaid.at > 6000) { lastSaid = { text, at: now }; say(text, 'info'); } app.ui++; // a second tap on the same objective does not stack the same words again
 }
 function applyGuide(s: State) {
   for (const g of lit) g.classList.remove('pulse'); lit = [];
@@ -87,9 +87,9 @@ export function resetMissionUI() { guide = null; lit = []; lastHtml = ''; lastCh
 
 // ---------- full-screen pages (shown by main.ts in #screen; buttons use data-s) ----------
 const RIVAL_PLAN: Record<Personality, string> = {
-  warlord: 'A warlord. Will try to win by the sword: raids first, then an assault on the weakest keep.',
+  warlord: 'A warlord. Will try to win by the sword: a demand for tribute, raids, then an assault on the weakest keep.',
   expansionist: 'An expansionist. Grows wide and studies hard: most often wins by The Flowering.',
-  merchant: 'A merchant prince. Trades, signs pacts and saves for a Great Cathedral.',
+  merchant: 'A merchant prince. Trades, signs pacts and most often saves for a Great Cathedral.',
 };
 function roadsHtml() { return M.ROAD_ORDER.map(r => `<div class="item"><img class="ic" src="${img(M.ROADS[r].icon)}" alt=""><span class="t"><b>${M.ROADS[r].name}</b>${M.ROADS[r].win}</span></div>`).join(''); }
 export function briefingHtml(s: State, fresh: boolean): string {
@@ -97,15 +97,21 @@ export function briefingHtml(s: State, fresh: boolean): string {
   return `<button class="btn sm skipb" data-s="brief-go">${fresh ? 'Skip' : 'Close'} ›</button><h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley before a rival does.</small></h1>
     <div class="panel parch"><div class="row" style="align-items:flex-start"><img class="portrait" src="${img('advisor')}" alt=""><p style="margin:0;font-size:14px;line-height:1.35">My lord, this wooden hall and six souls are yours. ${rivals.length === 2 ? 'Two' : 'Three'} rival courts share the valley, and each means to rule it. <b>Win before they do.</b> I will tell you what to do next at every step.</p></div>
     <label class="f">Three ways to win</label><div class="list">${roadsHtml()}</div><p class="note" style="margin:6px 0 0">If nobody has won after ${Math.round(s.limit / 60)} minutes, the chroniclers crown the realm with the most prestige.</p>
-    <label class="f">Your rivals</label><div class="list">${rivals.map(o => `<div class="item${o.alive ? '' : ' done'}"><img class="portrait" src="${img('ruler_' + rulerIdx(o))}" alt=""><span class="t"><b>${esc(o.ruler)} of ${esc(o.name)}</b>${o.alive ? RIVAL_PLAN[o.personality] ?? '' : 'Their keep has fallen.'}</span></div>`).join('')}</div>
+    <label class="f">Your rivals <span class="note">· meet them and Realm shows their real aim</span></label><div class="list">${rivals.map(o => `<div class="item${o.alive ? '' : ' done'}"><img class="portrait" src="${img('ruler_' + rulerIdx(o))}" alt=""><span class="t"><b>${esc(o.ruler)} of ${esc(o.name)}</b>${o.alive ? RIVAL_PLAN[o.personality] ?? '' : 'Their keep has fallen.'}</span></div>`).join('')}</div>
     <label class="f">How you will be guided</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t">The <b style="display:inline">mission banner</b> under the top bar always shows your chapter, your next objectives and who is winning. Tap an objective to be shown where to act.</span></div></div>
     <div class="stack"><button class="btn go" data-s="brief-go">${fresh ? 'Begin chapter 1: Settle the valley' : 'Back to the realm'}</button></div>`;
 }
 function raceHtml(s: State, r: M.Race) {
   const row = (x: M.RoadRace) => `<div class="rrow"><img src="${img(M.ROADS[x.road].icon)}" alt=""><div class="grow"><div class="rl"><span>You</span><b>${esc(x.meTxt)}</b></div><div class="bar"><u style="width:${pct(x.me)}%"></u></div>${x.rivalId >= 0 ? `<div class="rl"><span>${esc(s.kingdoms[x.rivalId].name)}</span><b>${esc(x.rivalTxt)}</b></div><div class="bar r"><u style="width:${pct(x.rival)}%"></u></div>` : ''}</div></div>`;
-  const a = r.alert;
-  return `<div class="verdict v-${r.verdict}"><b>${VERDICT[r.verdict]}</b><span>${esc(r.headline)}</span></div>${r.roads.map(row).join('')}${r.clock ? `<p class="note" style="margin:6px 0 0">${esc(r.clock)}</p>` : ''}
-    ${a ? `<button class="item urgent" data-s="mgo:alert" id="mp-alert" style="margin-top:8px"><span class="mk">!</span><span class="t"><b>${esc(a.goal)}</b>${esc(a.why)}<i class="go">Show me ›</i></span></button>` : `<p class="note" style="margin:6px 0 0">${r.verdict === 'behind' ? 'No rival is close to winning yet. Press on with your objectives to close the gap.' : 'No rival is close to winning. Keep to your objectives.'}</p>`}`;
+  const eta = (secs: number) => secs < 90 ? '~1 min' : secs >= 5400 ? '90+ min' : `~${Math.round(secs / 60)} min`;
+  // who could win first: every realm far enough along to win, soonest first, and you
+  const list = r.threats.slice(0, 3).map(t => ({ ...t, me: false })).concat(r.mine ? [{ ...r.mine, me: true }] : []).sort((a, b) => a.secs - b.secs);
+  const th = list.length ? `<div class="threats">${list.map(t => `<div class="th${t.me ? ' me' : ''}"><img src="${img(M.ROADS[t.road].icon)}" alt=""><b>${t.me ? 'You' : esc(s.kingdoms[t.k].name)}: ${esc(t.txt)}</b><em>${eta(t.secs)}</em></div>`).join('')}</div><p class="note" style="margin:0 0 4px">Estimated time to victory at the present pace.</p>` : '';
+  const a = r.alert, d = r.danger;
+  return `<div class="verdict v-${r.verdict}"><b>${VERDICT[r.verdict]}</b><span>${esc(r.headline)}</span></div>${th}${r.roads.map(row).join('')}${r.clock ? `<p class="note" style="margin:6px 0 0">${esc(r.clock)}</p>` : ''}
+    ${a ? `<button class="item urgent" data-s="mgo:alert" id="mp-alert" style="margin-top:8px"><span class="mk">!</span><span class="t"><b>${esc(a.goal)}</b>${esc(a.why)}<i class="go">Show me ›</i></span></button>` : `<p class="note" style="margin:6px 0 0">${r.verdict === 'behind' ? 'No rival is close to winning yet. Press on with your objectives to close the gap.' : 'No rival is close to winning. Keep to your objectives.'}</p>`}
+    ${r.league ? `<p class="league${s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? ' hot' : ''}" style="margin-top:8px">${esc(r.league)}</p>` : ''}
+    ${d ? `<label class="f">Danger at home</label><button class="item${d.level >= 2 ? ' urgent' : ''}" data-s="mgo:danger" id="mp-danger"><span class="mk">!</span><span class="t"><b>${esc(d.goal)}</b>${esc(d.why)}<i class="go">Show me ›</i></span></button>` : ''}`;
 }
 export function missionPageHtml(s: State): string {
   mflags.opened = true; const ms = M.missionState(s), r = M.race(s), k = s.kingdoms[0];

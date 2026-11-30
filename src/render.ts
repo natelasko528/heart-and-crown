@@ -1,6 +1,8 @@
 // Canvas renderer. Art is static painted sprites; every bit of motion here is coded.
-import { State, Building, Company, Camp, getB, canPlace, yieldAt, unlockedB, hostile } from './sim/sim';
-import { T, B, U, BType, CATHEDRAL_STAGES, STYLES } from './sim/data';
+import { State, Building, Company, Camp, Site, getB, canPlace, yieldAt, unlockedB, hostile, canUpgradeNow } from './sim/sim';
+import { companiesOf, weigh, fortFire } from './sim/sim'; // battles: who is fighting where, and who is winning
+import { COMBAT } from './sim/data';
+import { T, B, U, BType, CATHEDRAL_STAGES, STYLES, TIERS } from './sim/data';
 import { app, img, assetUrl } from './app';
 import { sfx } from './audio';
 
@@ -100,10 +102,12 @@ function region(x: number, y: number, k: number) { // smooth, patchy value for p
 // ---- which painting stands for a building ----
 const FOUR = new Set(['farm', 'lumber', 'quarry', 'monastery', 'barracks', 'wall', 'tower']);
 const THREE = new Set(['mine', 'market', 'granary', 'infirmary']);
-export function buildingSprite(s: State, b: { type: BType; owner: number; stage?: number }, eraOverride?: number): string {
-  const k = s.kingdoms[b.owner]; const era = eraOverride ?? k.era; let id: string = b.type;
+export function buildingSprite(s: State, b: { type: BType; owner: number; stage?: number; tier?: number }, eraOverride?: number): string {
+  const k = s.kingdoms[b.owner]; const era = eraOverride ?? k.era; let id: string = b.type; const tier = b.tier ?? 1;
+  // buildings with upgrade tiers wear the art of their tier, not of the age: tier 2 the late art, tier 3 the Renaissance art
+  if (TIERS[b.type] && b.type !== 'cottage') { id = tier >= 3 ? b.type + '_e3' : tier === 2 ? b.type + '_late' : FOUR.has(b.type) && era >= 1 ? b.type + '_e1' : b.type; return frames[id] ? id : b.type; }
+  if (b.type === 'cottage') { id = `cottage_${tier >= 3 ? 3 : tier === 2 ? 2 : Math.min(1, era)}`; return frames[id] ? id : 'cottage_0'; }
   if (b.type === 'keep') { const st = STYLES.findIndex(x => x.color === k.color); id = st > 0 && !k.human ? `keepr${st}_${era < 2 ? 'a' : 'b'}` : `keep_${era}`; if (!frames[id]) id = `keep_${era}`; }
-  else if (b.type === 'cottage') id = `cottage_${era}`;
   else if (FOUR.has(b.type)) id = era === 0 ? b.type : era === 1 ? b.type + '_e1' : era === 2 ? b.type + '_late' : b.type + '_e3';
   else if (THREE.has(b.type)) id = era <= 1 ? b.type : era === 2 ? b.type + '_late' : b.type + '_e3';
   else if (b.type === 'university') id = era >= 3 ? 'university_e3' : 'university';
@@ -116,7 +120,8 @@ const SIZE: Record<string, number> = { keep: 1.75, cathedral: 1.95, wall: 1.08, 
 interface P { x: number; y: number; vx: number; vy: number; life: number; max: number; id: string; size: number; grow: number; rot: number; spin: number; a: number; g: number; }
 const parts: P[] = [];
 function emit(id: string, x: number, y: number, o: Partial<P> = {}) { if (parts.length > 260) return; parts.push({ x, y, vx: 0, vy: 0, life: 0, max: 1, id, size: 20, grow: 0, rot: 0, spin: 0, a: 1, g: 0, ...o }); }
-const cvis = new Map<number, { x: number; y: number; face: number; walk: number; shot: number }>();
+// per company on screen: drawn position and gait, plus what reading a fight needs (last hp seen, when it was last hurt, harm not yet shown as a "-N")
+const cvis = new Map<number, { x: number; y: number; face: number; walk: number; shot: number; hp?: number; hurt?: number; acc?: number; accT?: number }>();
 const bvis = new Map<number, { done: boolean; pop: number; hp: number; hit: number }>();
 let vis = new Uint8Array(0), terr = new Int8Array(0), visT = -1, lastN = -1;
 let placeCache: { key: string; list: { x: number; y: number; v: number; ok: boolean }[]; best: number } = { key: '', list: [], best: 0 };
@@ -353,6 +358,7 @@ export function draw(dt: number, now: number) {
   for (const b of s.buildings) if (b.y >= y0 && b.y <= y1 && b.x >= x0 - 1 && b.x <= x1 + 1 && ex(b.x, b.y)) (byRow[b.y] ??= []).push(b);
   for (const c of s.companies) { const ty = Math.floor(c.y), tx = Math.floor(c.x); if (ty < y0 || ty > y1 || tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) continue; if (c.owner !== 0 && !vis[ty * s.w + tx]) continue; (byRow[ty] ??= []).push(c); }
   if (s.camps) for (const cp of s.camps) if (cp.y >= y0 && cp.y <= y1 && ex(cp.x, cp.y)) (byRow[cp.y] ??= [] as any).push(cp as any);
+  if (s.sites) for (const st of s.sites) if (st.y >= y0 && st.y <= y1 && ex(st.x, st.y)) (byRow[st.y] ??= [] as any).push(st as any); // villages, ruins and caches in the fog (diplomacy)
   for (const r of s.rubble) if (ex(r.x, r.y) && !s.bAt[r.y * s.w + r.x]) { const age = s.time - r.t; if (age < 90) { if (age < 0.4 && r.x >= x0 && r.x <= x1 && r.y >= y0 && r.y <= y1) sfx.collapse(); spr('rubble', (r.x + 0.5) * TS, (r.y + 0.95) * TS, TS * 1.1, { alpha: Math.min(1, (90 - age) / 30) }); if (detail && age < 40 && Math.random() < dt * 1.5) emit('fx_smoke', (r.x + 0.5) * TS, (r.y + 0.5) * TS, { vy: -14, vx: 5, max: 2.2, size: 16, grow: 16, a: 0.6 }); } }
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
@@ -363,8 +369,9 @@ export function draw(dt: number, now: number) {
       else if (!s.bAt[i] && detail) drawDecor(s, x, y, t, r, now);
     }
     const row = byRow[y]; if (!row) continue; row.sort((a, b) => a.y - b.y);
-    for (const e of row) if ('gar' in e) drawCamp(s, e as unknown as Camp, now, dt, detail); else if ('type' in e && (e as Building).maxHp !== undefined && 'prog' in e) drawBuilding(s, e as Building, now, dt, detail); else drawCompany(s, e as Company, now, dt, detail);
+    for (const e of row) if ('sk' in e) drawSite(s, e as unknown as Site, now); else if ('gar' in e) drawCamp(s, e as unknown as Camp, now, dt, detail); else if ('type' in e && (e as Building).maxHp !== undefined && 'prog' in e) drawBuilding(s, e as Building, now, dt, detail); else drawCompany(s, e as Company, now, dt, detail);
   }
+  siteLabels(s, ex);
   if (app.place) drawPlacement(s, now, true); // yield numbers again, above the sprites, so trees and haystacks cannot hide them
   // 6. particles
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -380,6 +387,7 @@ export function draw(dt: number, now: number) {
   for (let i = 0; i < 5; i++) { const cw = 420 + i * 90, px = ((now * (9 + i * 2) + i * 700) % (s.w * TS + cw * 2)) - cw, py = (h2(i, 9) * s.h * TS + Math.sin(now * 0.05 + i) * 80); ctx.beginPath(); ctx.ellipse(px, py, cw / 2, cw / 4.2, 0, 0, 7); ctx.fill(); }
   // 9. selection & orders above everything
   drawOverlays(s, now);
+  drawBattleFx(s, dt, now); // fights: damage numbers, keep and tower arrows, who-is-winning bars, "Forming up"
   drawMissionFx(dt, now);
 }
 
@@ -403,6 +411,9 @@ function drawDecor(s: State, x: number, y: number, t: number, r: number, now: nu
   else if (q < 0.195) { spr('decor_12', cx, by, 34); if (Math.random() < 0.02) emit('fx_smoke', cx - 4, by - 26, { vy: -12, vx: 4, max: 2, size: 8, grow: 12, a: 0.5 }); }
 }
 
+// which of your buildings can be upgraded right now (worked out a few times a second, not every frame)
+let upTick = -1; const upCan = new Map<number, boolean>();
+function upMark(s: State, b: Building) { if (Math.abs(s.tick - upTick) >= 5) { upTick = s.tick; upCan.clear(); } let v = upCan.get(b.id); if (v === undefined) { v = canUpgradeNow(s, s.kingdoms[0], b); upCan.set(b.id, v); } return v; }
 function drawBuilding(s: State, b: Building, now: number, dt: number, detail: boolean) {
   const cx = (b.x + 0.5) * TS, by = (b.y + 0.98) * TS; const k = s.kingdoms[b.owner]; const w = TS * (SIZE[b.type] ?? 1.3);
   let v = bvis.get(b.id); const done = b.type === 'cathedral' ? true : b.prog >= 1;
@@ -432,6 +443,12 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
   const hurt = b.hp / b.maxHp;
   if (hurt < 0.6 && done) { const fl = 0.85 + Math.sin(now * 14 + b.id) * 0.15; spr('fire', cx - w * 0.14, by - w * 0.3, TS * 0.55 * fl, { sx: 1, sy: fl }); if (hurt < 0.3) spr('fire', cx + w * 0.18, by - w * 0.15, TS * 0.45 * fl); if (detail && Math.random() < dt * 3) { emit('fx_smoke', cx, by - w * 0.6, { vy: -22, vx: 8, max: 1.8, size: 14, grow: 22, a: 0.7 }); sfx.burn(); } }
   if (hurt < 0.999) bar(cx, by - w * 0.92, TS * 0.8, hurt, hurt > 0.5 ? '#4f9b46' : '#c8362f');
+  // economy marks: plague in a cottage, an upgrade under way, an upgrade that can be bought right now
+  if ((b.sick ?? 0) > 0) { ctx.save(); ctx.globalAlpha = 0.45 + Math.sin(now * 3 + b.id) * 0.12; ctx.fillStyle = '#7ccf3c'; ctx.beginPath(); ctx.ellipse(cx, by - w * 0.38, w * 0.44, w * 0.38, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1; ctx.strokeStyle = '#3f8f1c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(cx, by - 2, w * 0.4, w * 0.16, 0, 0, 7); ctx.stroke(); ctx.restore(); if (detail && Math.random() < dt * 1.5) emit('fx_smoke', cx, by - w * 0.6, { vy: -10, max: 1.4, size: 10, grow: 12, a: 0.45 }); }
+  if (b.up !== undefined && done) { spr('site', cx, by + 2, TS * 0.9, { alpha: 0.75 }); bar(cx, by + 4, TS * 0.8, b.up, '#6ab8ff'); if (detail && Math.random() < dt * 3) emit('fx_dust', cx + (Math.random() - 0.5) * w * 0.5, by - Math.random() * w * 0.5, { vy: -9, max: 0.6, size: 9, grow: 10, a: 0.6 }); }
+  else if (b.owner === 0 && done && TIERS[b.type] && (b.type !== 'cottage' || k.pop >= k.rates.popCap - 2) && upMark(s, b)) { /* cottages only when the homes are full: that is when a bigger house helps */ const ux = cx + w * 0.3, uy = by - w * 0.78 - Math.abs(Math.sin(now * 2.4 + b.id)) * 3, z = Math.max(1, 0.8 / Math.max(0.5, app.cam.z));
+    ctx.fillStyle = '#f3c95a'; ctx.strokeStyle = '#5b3d12'; ctx.lineWidth = 2 * z; ctx.beginPath(); ctx.arc(ux, uy, 9 * z, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#3b2708'; ctx.beginPath(); ctx.moveTo(ux, uy - 6 * z); ctx.lineTo(ux + 5 * z, uy); ctx.lineTo(ux + 2 * z, uy); ctx.lineTo(ux + 2 * z, uy + 5 * z); ctx.lineTo(ux - 2 * z, uy + 5 * z); ctx.lineTo(ux - 2 * z, uy); ctx.lineTo(ux - 5 * z, uy); ctx.closePath(); ctx.fill(); }
   // owner pip
   ctx.fillStyle = k.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx - TS * 0.36, by - TS * 0.12, b.type === 'keep' ? 7 : 4.5, 0, 7); ctx.fill(); ctx.stroke();
   if (b.type === 'keep' && (!k.human || app.cam.z < 0.6)) label(k.human ? 'Your keep' : k.name, cx, by + 14, k.color);
@@ -443,6 +460,7 @@ function drawCompany(s: State, c: Company, now: number, dt: number, detail: bool
   let v = cvis.get(c.id); const wx = c.x * TS, wy = c.y * TS; if (!v) { v = { x: wx, y: wy, face: 1, walk: 0, shot: 0 }; cvis.set(c.id, v); }
   const dx = wx - v.x, dy = wy - v.y, d = Math.hypot(dx, dy); const moving = d > 0.6;
   if (d > TS * 3) { v.x = wx; v.y = wy; } else { const f = Math.min(1, dt * 9); v.x += dx * f; v.y += dy * f; }
+  noteHurt(c, v, now); const hurt = v.hurt !== undefined && now - v.hurt < 0.16; // a blow lands: the company flinches and its ring flashes
   if (moving) { v.walk += d * 0.05 + dt * 2; if (Math.abs(dx) > 0.4) v.face = dx > 0 ? 1 : -1; if (detail && Math.random() < dt * 4) emit('fx_dust', v.x - v.face * 10, v.y + 6, { vy: -5, max: 0.5, size: 6, grow: 10, a: 0.45 }); }
   const out = c.owner < 0, k = out ? null : s.kingdoms[c.owner]; const fighting = s.time - c.fight < 0.6; const size = TS * (c.type === 'siege' ? 1.1 : c.type === 'knights' ? 1.08 : 0.98);
   const foeOfMine = c.owner !== 0 && hostile(s, 0, c.owner), sprite = c.type === 'bandits' ? 'militia' : c.type === 'brigands' ? 'archers' : c.type, ranged = c.type === 'archers' || c.type === 'brigands';
@@ -473,15 +491,62 @@ function drawCompany(s: State, c: Company, now: number, dt: number, detail: bool
   else if (foeOfMine) { ctx.fillStyle = out ? '#1a1414cc' : k!.color + 'aa'; ctx.fill(); ctx.strokeStyle = '#ff3b2e'; ctx.lineWidth = 3 * pz; ctx.stroke(); }
   else { ctx.fillStyle = k!.color + '55'; ctx.fill(); ctx.strokeStyle = '#f4f0e6'; ctx.lineWidth = 2 * pz; ctx.setLineDash([5 * pz, 4 * pz]); ctx.stroke(); ctx.setLineDash([]); }
   if (eyed) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([6, 5]); ctx.lineDashOffset = now * 18; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 7 * pz, ry + 5 * pz, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  if (hurt) { ctx.strokeStyle = c.owner === 0 ? '#ff5a4a' : '#fff2c0'; ctx.lineWidth = 4 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 3 * pz, ry + 2 * pz, 0, 0, 7); ctx.stroke(); lx += (Math.random() - 0.5) * 4; }
   if (out) sprDark(sprite, v.x + lx, v.y + 14 - bob + ly, size, v.face, sqy, rot); else spr(sprite, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot });
+  if (hurt) { ctx.save(); ctx.globalAlpha = 0.28; ctx.globalCompositeOperation = 'lighter'; if (out) sprDark(sprite, v.x + lx, v.y + 14 - bob + ly, size, v.face, sqy, rot); else spr(sprite, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot }); ctx.restore(); }
   // pennant over foreign troops: red = at war with you, white = at peace, black = outlaws
   if (c.owner !== 0) { const px = v.x + size * 0.3, py = v.y - size * 0.62 - bob, h = 20 * Math.max(1, pz * 0.8), w = 15 * Math.max(1, pz * 0.8), fl = Math.sin(now * 6 + c.id) * 2;
     ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, py + h * 0.55); ctx.lineTo(px, py - h * 0.6); ctx.stroke();
     ctx.fillStyle = out ? '#141010' : foeOfMine ? '#e2352a' : '#fbf8ee'; ctx.strokeStyle = out ? '#e8e0d0' : '#2a1c12'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py - h * 0.6); ctx.lineTo(px + w, py - h * 0.35 + fl); ctx.lineTo(px, py - h * 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();
     if (out) { ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.arc(px + w * 0.33, py - h * 0.35 + fl * 0.3, 2.2, 0, 7); ctx.fill(); } }
-  const hf = c.hp / c.maxHp; if (hf < 0.999 || sel) bar(v.x, v.y - size * 0.82, size * 0.7, hf, hf > 0.5 ? '#4f9b46' : '#c8362f');
+  // health: on every company in a fight (or hurt, or selected), thick enough to read on a phone; yours green to red, theirs gold to red
+  const hf = c.hp / c.maxHp; if (hf < 0.999 || sel || s.time - c.fight < 4) { const bw = size * 0.72, bh = 6 * Math.max(1, pz * 0.9), bx = v.x - bw / 2, byy = v.y - size * 0.86 - bob;
+    ctx.fillStyle = '#000c'; ctx.fillRect(bx - 1.5, byy - 1.5, bw + 3, bh + 3); ctx.fillStyle = c.owner === 0 ? (hf > 0.5 ? '#5fbf4f' : hf > 0.25 ? '#e0a92e' : '#e2352a') : (hf > 0.5 ? '#e0c04a' : '#e2352a'); ctx.fillRect(bx, byy, bw * Math.max(0, Math.min(1, hf)), bh);
+    if (hurt) { ctx.fillStyle = '#fff8'; ctx.fillRect(bx + bw * hf, byy, Math.min(bw * (1 - hf), 6), bh); } }
 }
 const def0 = (c: Company) => U[c.type];
+// ---- battles the human realm is in: clusters of its companies that fought in the last 3 s, the foes around them, and the odds (shared with the HUD chip in ui.ts)
+export interface Battle { x: number; y: number; mine: Company[]; foes: Company[]; share: number; key: number }
+let battles: Battle[] = [], battleT = -1;
+export function currentBattles(s: State): Battle[] {
+  if (battleT === s.tick) return battles; battleT = s.tick; const out: Battle[] = []; const all = companiesOf(s, 0);
+  for (const c of all) { if (s.time - c.fight >= 3) continue; let b = out.find(o => Math.hypot(o.x - c.x, o.y - c.y) < 4.5); if (!b) { b = { x: c.x, y: c.y, mine: [], foes: [], share: 0.5, key: 0 }; out.push(b); } b.mine.push(c); b.x = b.mine.reduce((a, m) => a + m.x, 0) / b.mine.length; b.y = b.mine.reduce((a, m) => a + m.y, 0) / b.mine.length; }
+  for (const b of out) {
+    for (const c of all) if (!b.mine.includes(c) && Math.hypot(c.x - b.x, c.y - b.y) < 3.5 && c.type !== 'siege') b.mine.push(c); // those standing with them count too
+    b.foes = s.companies.filter(e => e.owner !== 0 && hostile(s, 0, e.owner) && Math.hypot(e.x - b.x, e.y - b.y) < 5);
+    const near = { x: b.x, y: b.y, r: 4 }; const fo = b.foes.find(e => e.owner > 0)?.owner;
+    b.share = weigh(s, b.mine, b.foes, fortFire(s, 0, near), fo !== undefined ? fortFire(s, fo, near) : 0).share; b.key = Math.round(b.x / 6) * 100 + Math.round(b.y / 6);
+  }
+  battles = out.filter(b => b.foes.length); return battles;
+}
+// "-N": harm a company took over the last second, rising from it (summed, not per blow, so it can be read on a phone)
+const dmgF: { x: number; y: number; life: number; text: string; col: string }[] = [];
+function noteHurt(c: Company, v: NonNullable<ReturnType<typeof cvis.get>>, now: number) {
+  if (v.hp === undefined) { v.hp = c.hp; return; } const d = v.hp - c.hp; v.hp = c.hp; if (d <= 0.01) return;
+  if (v.hurt === undefined || now - v.hurt > 0.45) v.hurt = now; v.acc = (v.acc ?? 0) + d; // under steady harm it pulses a couple of times a second if (v.accT === undefined) v.accT = now;
+  if (now - (v.accT ?? now) >= 0.9) { if (v.acc >= 1 && dmgF.length < 24) dmgF.push({ x: v.x, y: v.y - TS * 0.9, life: 0, text: '-' + Math.round(v.acc), col: c.owner === 0 ? '#ff7a6a' : '#ffe08a' }); v.acc = 0; v.accT = now; }
+}
+function drawBattleFx(s: State, dt: number, now: number) {
+  const pz = 1 / Math.max(0.55, app.cam.z);
+  for (let i = dmgF.length - 1; i >= 0; i--) { const f = dmgF[i]; f.life += dt; if (f.life > 1.3) { dmgF.splice(i, 1); continue; } const k = f.life / 1.3; ctx.globalAlpha = k < 0.7 ? 1 : (1 - k) / 0.3; ctx.font = `800 ${Math.round(15 * pz)}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3.5 * pz; ctx.strokeStyle = '#000d'; const y = f.y - 26 * k * pz; ctx.strokeText(f.text, f.x, y); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, y); ctx.globalAlpha = 1; }
+  // keeps and towers loose arrows at what they shoot, so their fire can be seen
+  for (const b of s.buildings) if (b.shot !== undefined && s.time - b.shot < 0.25 && (b.type === 'keep' || b.type === 'tower') && isVisible(s, b.x, b.y) && Math.random() < dt * 2.2) {
+    let t: Company | null = null, bd = 4; for (const c of s.companies) if (hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < bd) { bd = d; t = c; } }
+    if (t) { const v = cvis.get(t.id); const x0 = (b.x + 0.5) * TS, y0 = (b.y + 0.1) * TS, x1 = v ? v.x : t.x * TS, y1 = (v ? v.y : t.y * TS) - 10, ax = x1 - x0, ay = y1 - y0, al = Math.hypot(ax, ay) || 1, sp = 340; emit('fx_arrows', x0, y0, { vx: ax / al * sp, vy: ay / al * sp, max: Math.min(0.9, al / sp), size: 20, rot: Math.atan2(ay, ax) + Math.PI / 4, a: 1 }); } }
+  // over each fight of yours: a tug-of-war bar, your blue against their red, weighed with counters, studies, keeps and towers
+  if (app.cam.z >= 0.45) for (const bt of currentBattles(s)) { if (!bt.mine.length) continue; let top = 1e9; for (const c of [...bt.mine, ...bt.foes]) { const v = cvis.get(c.id); if (v) top = Math.min(top, v.y); } if (top > 1e8) continue;
+    const cx = [...bt.mine, ...bt.foes].reduce((a, c) => a + (cvis.get(c.id)?.x ?? c.x * TS), 0) / (bt.mine.length + bt.foes.length), y = top - TS * 1.05, w = 92 * pz, h = 9 * pz;
+    ctx.fillStyle = '#000b'; roundRect(ctx, cx - w / 2 - 2 * pz, y - 2 * pz, w + 4 * pz, h + 4 * pz, 4 * pz); ctx.fill();
+    ctx.fillStyle = '#e2352a'; ctx.fillRect(cx - w / 2, y, w, h); ctx.fillStyle = '#4f8fff'; ctx.fillRect(cx - w / 2, y, w * bt.share, h);
+    ctx.fillStyle = '#fff'; ctx.fillRect(cx - w / 2 + w * bt.share - 1 * pz, y - 2 * pz, 2 * pz, h + 4 * pz);
+    ctx.font = `800 ${Math.round(12 * pz)}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3 * pz; ctx.strokeStyle = '#000d'; const txt = bt.share > 0.62 ? 'Winning' : bt.share > 0.53 ? 'Ahead' : bt.share >= 0.47 ? 'Even' : bt.share >= 0.38 ? 'Behind' : 'Losing';
+    ctx.strokeText('⚔ ' + txt, cx, y - 4 * pz); ctx.fillStyle = bt.share >= 0.47 ? '#fff3d3' : '#ffb0a6'; ctx.fillText('⚔ ' + txt, cx, y - 4 * pz); }
+  // your assault waiting for its trebuchets says so, and how many are in place
+  const waiting = s.companies.filter(c => c.owner === 0 && c.form !== undefined && s.time - c.form < 1);
+  if (waiting.length) { const k0 = waiting[0].order.k, tk = s.kingdoms[k0], keep = tk ? getB(s, tk.keepId) : undefined; const eng = s.companies.filter(c => c.owner === 0 && c.type === 'siege' && c.order.kind === 'assault' && c.order.k === k0);
+    const inPlace = keep ? eng.filter(e => Math.hypot(keep.x + 0.5 - e.x, keep.y + 0.5 - e.y) <= COMBAT.formUp + 1.5).length : 0; let top = 1e9, sx = 0; for (const c of waiting) { const v = cvis.get(c.id); sx += v ? v.x : c.x * TS; top = Math.min(top, v ? v.y : c.y * TS); }
+    label(`Forming up · trebuchets ${inPlace}/${eng.length}`, sx / waiting.length, top - TS * 1.15 - Math.abs(Math.sin(now * 2)) * 3, '#fff'); }
+}
 // outlaws wear the same gear as honest soldiers, darkened: the painting is tinted once and kept
 const darkC = new Map<string, HTMLCanvasElement>();
 function sprDark(id: string, cx: number, by: number, w: number, face: number, sy: number, rot: number) {
@@ -490,6 +555,21 @@ function sprDark(id: string, cx: number, by: number, w: number, face: number, sy
   ctx.save(); ctx.translate(cx, by); if (rot) ctx.rotate(rot); ctx.scale(face, sy); ctx.drawImage(c, -w / 2, -w, w, w); ctx.restore();
 }
 // outlaw lairs: a bandit camp (bedrolls, a fire, a black banner) or a ruined tower where brigands squat
+// places worth finding (sim/sites.ts): a free village with a pale banner (or its trading partner's colours), a ruined abbey,
+// a wayside shrine, a cache of goods. A gold ring marks what a company can walk onto.
+function drawSite(s: State, v: Site, now: number) {
+  const cx = (v.x + 0.5) * TS, by = (v.y + 0.98) * TS, pz = 1 / Math.max(0.55, app.cam.z);
+  const col = v.sk === 'village' && v.friend !== undefined ? s.kingdoms[v.friend].color : '#ffd24a';
+  ctx.strokeStyle = col; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([5, 4]); ctx.lineDashOffset = -now * 8; ctx.beginPath(); ctx.ellipse(cx, by - 8, TS * 0.62, TS * 0.3, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  if (v.sk === 'village') { spr('cottage_1', cx - TS * 0.22, by - 4, TS * 0.9); spr('cottage_0', cx + TS * 0.26, by + 2, TS * 0.82);
+    const px = cx - TS * 0.48, py = by - TS * 1.05, fl = Math.sin(now * 4 + v.id) * 3; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px, by - 6); ctx.lineTo(px, py); ctx.stroke();
+    ctx.fillStyle = v.friend !== undefined ? s.kingdoms[v.friend].color : '#f4ecd8'; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 24, py + 8 + fl); ctx.lineTo(px, py + 18); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if (v.sk === 'abbey') spr('decor_7', cx, by, TS * 1.35);
+  else if (v.sk === 'shrine') spr('decor_9', cx, by, TS * 1.05);
+  else spr(v.res === 'stone' ? 'quarry' : v.res === 'iron' ? 'mine' : v.res === 'gold' ? 'decor_13' : 'decor_10', cx, by, TS * (v.res === 'gold' ? 1.1 : 1));
+}
+// names of found places, drawn above everything standing so a neighbour's roofs cannot hide them
+function siteLabels(s: State, ex: (x: number, y: number) => boolean) { if (s.sites) for (const v of s.sites) if (ex(v.x, v.y) && (app.cam.z < 0.95 || v.sk === 'village')) label(v.name, (v.x + 0.5) * TS, (v.y + 0.98) * TS + 14, '#000'); }
 function drawCamp(s: State, cp: Camp, now: number, dt: number, detail: boolean) {
   const cx = (cp.x + 0.5) * TS, by = (cp.y + 0.98) * TS, eyed = app.selE === cp.id, pz = 1 / Math.max(0.55, app.cam.z);
   ctx.fillStyle = '#1a141488'; ctx.strokeStyle = '#ff3b2e'; ctx.lineWidth = 2.5 * pz; ctx.beginPath(); ctx.ellipse(cx, by - 8, TS * 0.62, TS * 0.3, 0, 0, 7); ctx.fill(); ctx.stroke();
@@ -501,6 +581,9 @@ function drawCamp(s: State, cp: Camp, now: number, dt: number, detail: boolean) 
   ctx.fillStyle = '#141010'; ctx.strokeStyle = '#e8e0d0'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 26, py + 9 + fl); ctx.lineTo(px, py + 20); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.arc(px + 9, py + 10 + fl * 0.3, 3, 0, 7); ctx.fill();
   if (cp.kind === 'camp' && cp.hp < cp.maxHp - 0.5) bar(cx, by - TS * 1.12, TS * 0.8, cp.hp / cp.maxHp, cp.hp / cp.maxHp > 0.5 ? '#4f9b46' : '#c8362f');
   if (app.cam.z < 0.75 || eyed) label(cp.kind === 'camp' ? 'Bandit camp' : 'Ruins', cx, by + 14, '#000');
+  // a price on its head: a gold badge over the camp while the bounty runs
+  if (s.bounty && s.bounty.camp === cp.id) { const bx = cx + TS * 0.32, byy = by - TS * 1.3 - Math.abs(Math.sin(now * 2.5)) * 4; ctx.fillStyle = '#f3c95a'; ctx.strokeStyle = '#5b3d12'; ctx.lineWidth = 2.5 * pz; ctx.beginPath(); ctx.arc(bx, byy, 13 * pz, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.font = `800 ${Math.round(11 * pz)}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#3b2708'; ctx.fillText(String(s.bounty.gold), bx, byy + 4 * pz); label('Bounty', bx, byy - 17 * pz, '#000'); }
 }
 
 function drawPlacement(s: State, now: number, labels = false) {
