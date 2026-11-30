@@ -12,7 +12,7 @@ export const app = {
   selE: 0, // a foreign company or an outlaw lair being looked at
   ask: null as null | { k: number; what: 'c' | 'b'; id: number; at: number }, // an attack that would start a war, waiting for a deliberate yes
   lasso: null as null | { x0: number; y0: number; x1: number; y1: number }, // drag-box after a long press, in canvas pixels
-  order: null as null | { kind: 'hold' | 'raid' | 'assault' | 'amove' | 'patrol' | 'rally'; x?: number; y?: number }, // a command waiting for a tap on the map
+  order: null as null | { kind: 'hold' | 'raid' | 'assault' | 'amove' | 'patrol' | 'rally' | 'volley'; x?: number; y?: number }, // a command waiting for a tap on the map
   breakdown: '',
   settings: { sound: true, music: 0.75, sfxVol: 0.75 },
   flags: { moved: 0, breakdown: false, realm: false } as { moved: number; breakdown: boolean; realm: boolean; marched?: boolean },

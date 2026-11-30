@@ -1,6 +1,6 @@
 // Reading the rival courts: who leads the race and how soon they could win, who would join a league against a leader and
 // why (or why not), how each ruler feels about you and what they are doing now. Pure state reads, no DOM, no changes.
-import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, projectOf, has, cathedralEta, cathedralStatus } from './sim';
+import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs } from './sim';
 import { B, CATHEDRAL_STAGES, ERA_NAMES } from './data';
 
 /** A league against a leader forms at this share of the way to victory (cathedral stages, or The Flowering begun). */
@@ -24,10 +24,20 @@ export function leagueWhy(s: State, k: Kingdom, o: Kingdom): string {
   if (s.time < s.truce[k.id][o.id]) return `Bound by truce for ${fmtTime(s.truce[k.id][o.id] - s.time)}`;
   const r = s.rel[k.id][o.id];
   // a pact holds a court back only from a league against the human (between rival courts, trade never outweighs the crown)
-  if (o.human && s.pact[k.id][o.id] && r >= 0) return `Keeps faith with your trade pact (relations ${Math.round(r)}${threat(s, o) >= 0.6 ? ', falling' : ''})`;
-  if (o.human && k.ai.wed && r >= 0) return `Bound to you by marriage (relations ${Math.round(r)}${threat(s, o) >= 0.6 ? ', falling' : ''})`;
+  if (o.human && s.pact[k.id][o.id] && r >= 0) return `Keeps faith with your trade pact while relations hold (${goodwill(s, k, o)})`;
+  if (o.human && k.ai.wed && r >= 0) return `Bound to you by marriage while relations hold (${goodwill(s, k, o)})`;
   if (s.time < 360) return 'Too early in the reign';
   return '';
+}
+/** Friends sour on a runaway leader: past this share of the way to victory, every court's goodwill toward the human falls. */
+export const SOUR_AT = 0.6;
+/** Goodwill lost per second once the human passes SOUR_AT: a married or trading partner cools more slowly (~5 a minute) than the rest (~12). */
+export const coolRate = (s: State, o: Kingdom) => (o.ai.wed || s.pact[o.id][0]) ? 0.08 : 0.2;
+/** "relations 45; they cool ~5/min once your Flowering is 20% done, about 9 min of goodwill" */
+export function goodwill(s: State, k: Kingdom, me: Kingdom): string {
+  const r = Math.max(0, s.rel[k.id][me.id]), rate = coolRate(s, k) * 60, left = Math.ceil(r / rate), th = threat(s, me);
+  const when = projectOf(s, me) === 'Flowering' ? 'your Flowering is 20% done' : 'your cathedral reaches stage 3';
+  return th >= SOUR_AT ? `relations ${Math.round(r)}, cooling ~${Math.round(rate)}/min: about ${left} min left; gifts in Realm buy time` : `relations ${Math.round(r)}; they cool ~${Math.round(rate)}/min once ${when}, about ${left} min of goodwill`;
 }
 const JOIN: Record<string, string> = { warlord: 'sees a chance to cut you down', merchant: 'fears for its trade if you win', expansionist: 'will not let you outgrow the valley' };
 export function joinWhy(k: Kingdom, o: Kingdom) { const r = k.ai.wed && o.human ? 'the marriage has soured' : ''; return r || JOIN[k.personality] || 'fears you'; }
@@ -47,7 +57,7 @@ export function leagueForecast(s: State): string {
   const list = leagueAgainstMe(s), join = list.filter(x => x.joins).map(x => x.k), stay = list.filter(x => !x.joins);
   if (!join.length && stay.every(x => s.war[x.k.id][0])) return ''; // everyone is at war with you already: nothing to forecast
   const what = c && c.stage >= 1 ? (c.stage >= 2 ? `funding cathedral stage ${c.stage + 1}` : 'raising your cathedral past stage 2') : 'beginning The Flowering';
-  const j = join.length ? `${names(join)} will turn on you (${join.map(o => joinWhy(o, me)).join('; ')})` : 'no court will turn on you';
+  const j = join.length ? `${names(join)} will turn on you (${join.map(o => joinWhy(o, me)).join('; ')})` : stay.some(x => !s.war[x.k.id][0] && (x.k.ai.wed || s.pact[x.k.id][0])) ? 'no court will turn on you yet' : 'no court will turn on you';
   const head = th >= CONTAIN ? `You lead the race: ${j}.` : `Once you lead the race (${what}), ${j}.`;
   const st = stay.length ? ` ${stay.map(x => `${x.k.name}: ${x.why.toLowerCase()}.`).join(' ')}` : '';
   return `${head}${st}`;
@@ -55,19 +65,41 @@ export function leagueForecast(s: State): string {
 export const names = (ks: Kingdom[]) => ks.length <= 1 ? (ks[0]?.name ?? '') : ks.slice(0, -1).map(k => k.name).join(', ') + ' and ' + ks[ks.length - 1].name;
 
 // ---------- how soon could a realm win? ----------
-export interface Eta { road: 'conquest' | 'cathedral' | 'learning'; secs: number; txt: string; real: boolean }
-/** Estimated seconds to victory on each road from the realm's real progress and income. real: far enough along to be a threat. */
-export function etas(s: State, k: Kingdom): Eta[] {
-  const out: Eta[] = [];
+export interface Eta { road: 'conquest' | 'cathedral' | 'learning'; secs: number; txt: string; real: boolean; lo: number; hi: number }
+/** Raw estimate of seconds to victory on each road from the realm's progress and income right now (it jumps with every
+ *  delivery and payday: use etas(), which smooths it). real: far enough along to be a threat. */
+function rawEtas(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
+  const out: Omit<Eta, 'lo' | 'hi'>[] = [];
   const c = s.buildings.find(b => b.owner === k.id && b.type === 'cathedral');
   // the cathedral's own estimate (economy code): stage time, or the bill less the stores over the income, whichever is longer
-  if (c) out.push({ road: 'cathedral', secs: cathedralEta(s, k), txt: `cathedral stage ${c.stage} of ${CATHEDRAL_STAGES}, ${cathedralStatus(s, k, c)}`, real: c.stage >= 1 });
+  if (c) { const last = c.stage >= CATHEDRAL_STAGES - 1 && c.stage < CATHEDRAL_STAGES ? `, could finish within ${Math.max(1, Math.ceil((1 - Math.max(0, c.prog)) * stageSecs(s, k) / 60))} min if funded` : '';
+    out.push({ road: 'cathedral', secs: Math.min(5400, cathedralEta(s, k)), txt: `cathedral stage ${c.stage} of ${CATHEDRAL_STAGES}, ${cathedralStatus(s, k, c)}${last}`, real: c.stage >= 1 }); }
   const lp = learningPath(s, k), rate = Math.max(0.01, k.rates?.learning ?? 0.01);
   const fl = k.researching === 'the_flowering';
-  out.push({ road: 'learning', secs: (lp.total - lp.done) / rate * (k.era >= 3 && k.res.gold <= 0 ? 2 : 1), txt: fl ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${ERA_NAMES[k.era]}, ${Math.round(lp.done / lp.total * 100)}% of the learning`, real: fl });
+  out.push({ road: 'learning', secs: Math.min(5400, (lp.total - lp.done) / rate * (k.era >= 3 && k.res.gold <= 0 ? 2 : 1)), txt: fl ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${ERA_NAMES[k.era]}, ${Math.round(lp.done / lp.total * 100)}% of the learning`, real: fl });
   const rivals = s.kingdoms.filter(o => o.alive && o.id !== k.id).length, taken = k.stats.keeps ?? 0;
   out.push({ road: 'conquest', secs: rivals * 480, txt: `${taken} ${taken === 1 ? 'keep' : 'keeps'} taken, ${rivals} left`, real: taken > 0 && rivals > 0 });
-  return out.sort((a, b) => a.secs - b.secs);
+  return out;
+}
+/** Once a second (from the site hook): a moving average of each estimate that counts down with the clock, and its typical
+ *  error, kept in state.eta so a reload shows the same thing. A setback (a razed stage, a stalled study) resets it. */
+export function trackEtas(s: State) {
+  const m = (s.eta ??= {}); const A = 1 / 40;
+  for (const k of s.kingdoms) { if (!k.alive) continue; for (const e of rawEtas(s, k)) { const key = k.id + ':' + e.road, v = m[key];
+    if (!v) { m[key] = [e.secs, Math.min(120, e.secs * 0.15)]; continue; }
+    const pred = Math.max(0, v[0] - 1), err = e.secs - pred;
+    if (err > Math.max(240, pred)) { m[key] = [e.secs, Math.min(120, e.secs * 0.15)]; continue; }
+    v[0] = Math.max(0, pred + A * err); v[1] = v[1] + A * (Math.abs(err) - v[1]); } }
+}
+/** Estimated seconds to victory on each road, smoothed, with a range (lo-hi) that reflects how much the estimate has wobbled. */
+export function etas(s: State, k: Kingdom): Eta[] {
+  return rawEtas(s, k).map(e => { const v = s.eta?.[k.id + ':' + e.road]; const secs = v ? v[0] : e.secs, spread = Math.max(30, (v ? v[1] : e.secs * 0.15) * 1.5);
+    return { ...e, secs, lo: Math.max(0, secs - spread), hi: secs + spread }; }).sort((a, b) => a.secs - b.secs);
+}
+/** "~4 min" or "3-7 min". */
+export function etaRange(e: { secs: number; lo: number; hi: number }) {
+  if (e.secs >= 5400) return '90+ min'; const lo = Math.max(1, Math.floor(e.lo / 60)), hi = Math.max(lo, Math.ceil(e.hi / 60));
+  return hi - lo <= 1 ? (e.secs < 90 ? '~1 min' : `~${Math.round(e.secs / 60)} min`) : `${lo}-${hi} min`;
 }
 export const fastest = (s: State, k: Kingdom) => etas(s, k)[0];
 export const mins = (secs: number) => secs >= 5400 ? 'over 90 min' : secs < 90 ? 'about a minute' : `about ${Math.round(secs / 60)} min`;
@@ -84,7 +116,7 @@ export function moodWhy(s: State, o: Kingdom): string[] {
   if (s.pact[o.id][0]) out.push('Trade pact: warms every minute');
   if (o.ai.wed) out.push(s.rel[o.id][0] >= 0 ? 'Married into your house' : 'Married to you, but soured');
   if (s.time < s.truce[o.id][0] && !s.war[o.id][0]) out.push(`Truce for ${fmtTime(s.truce[o.id][0] - s.time)}`);
-  const th = threat(s, me); if (th >= 0.3 && !s.war[o.id][0]) out.push(`Wary of your ${projectOf(s, me)} (${Math.round(th * 100)}% to victory)`);
+  const th = threat(s, me); if (th >= 0.3 && !s.war[o.id][0]) out.push(`Wary of your ${projectText(s, me)}`);
   for (const [why, v] of s.relLog?.[o.id] ?? []) out.push(v ? `${why} ${v > 0 ? '+' : '−'}${Math.abs(v)}` : why);
   if (!out.length) out.push(o.personality === 'warlord' ? 'A warlord distrusts every neighbour' : 'No dealings yet');
   return out.slice(0, 4);

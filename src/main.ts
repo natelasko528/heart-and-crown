@@ -7,7 +7,8 @@ import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive,
 import { initUI, refresh, resetUI, closeSheet, say, mapTap, noteMapTap, boxSelect } from './ui';
 import { sfx, music } from './audio';
 import './sim/missions';
-import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage } from './missionui';
+import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
+import { ownProgress } from './sim/missions';
 import { chooseRoad, skipObjective, Road } from './sim/missions';
 
 const SAVE = 'hc_save_v1'; const $ = (id: string) => document.getElementById(id)!;
@@ -54,7 +55,7 @@ function endScreen(s: State) {
   const o = s.over!, w = s.kingdoms[o.winner], won = o.winner === 0, k = s.kingdoms[0];
   const bg = !won ? 'screen_defeat' : o.type === 'conquest' ? 'screen_conquest' : o.type === 'learning' ? 'screen_learning' : o.type === 'prestige' ? 'screen_prestige' : 'screen_victory';
   const v = victoryInfo(s, k);
-  const lesson = won ? '' : o.type === 'cathedral' ? `You had ${Math.round(v.cathedral * 5)} of 5 stages. A raid on their building site, or a faster quarry and market economy, would have changed this.` : o.type === 'learning' ? 'Their monasteries and universities out-studied yours. Raiding them, or more monasteries of your own in quiet woods, would have slowed The Flowering.' : o.type === 'conquest' ? (k.alive ? 'They took every keep but yours had no answer. Walls, towers and the right counter-troops hold a keep.' : 'Your keep fell. Watchtowers, walls and a company holding at home buy time; spears stop knights, archers stop spears.') : `Your prestige was ${prestige(s, k)} to their ${prestige(s, w)}. People, buildings, studies and cathedral stages all count.`;
+  const lesson = won ? '' : o.type === 'cathedral' ? `${ownProgress(s)} A raid on their building site, or a faster quarry and market economy, would have changed this.` : o.type === 'learning' ? `${ownProgress(s)} Their monasteries and universities out-studied yours. Raiding them, or more monasteries of your own in quiet woods, would have slowed The Flowering.` : o.type === 'conquest' ? (k.alive ? 'They took every keep but yours had no answer. Walls, towers and the right counter-troops hold a keep.' : 'Your keep fell. Watchtowers, walls and a company holding at home buy time; spears stop knights, archers stop spears.') : `Your prestige was ${prestige(s, k)} to their ${prestige(s, w)}. People, buildings, studies and cathedral stages all count.`;
   const line = (e: { t: number; text: string; kind: string }) => `<div class="${e.kind}"><b>${fmtTime(e.t)}</b><span>${e.text.replace(/</g, '&lt;')}</span></div>`;
   show(`<h1>${won ? 'Victory' : 'Defeat'}<small>${o.why}</small></h1>
     <div class="panel parch">${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${won ? `Your reign lasted ${fmtTime(o.time)} and ended in the ${ERA_NAMES[k.era]}.` : lesson}</p>
@@ -78,7 +79,7 @@ screen.addEventListener('click', ev => {
   else if (a === 'brief') { if (app.s) briefing(app.s, false); }
   else if (a === 'mis-close') backToRealm();
   else if (a === 'mgo') { const s = app.s; if (s) { backToRealm(); missionGo(s, arg); refresh(); } }
-  else if (a === 'road') { const s = app.s; if (s) { chooseRoad(s, arg as Road); sfx.horn(); missionPage(); screen.scrollTop = 0; } }
+  else if (a === 'road') { const s = app.s; const t = performance.now(); if (s) { if (roadAsk.r !== arg || t - roadAsk.at > 6000) { roadAsk.r = arg; roadAsk.at = t; missionPage(); } else if (t - roadAsk.at > 450) { roadAsk.r = ''; chooseRoad(s, arg as Road); sfx.horn(); missionPage(); screen.scrollTop = 0; } } } // two taps: the first asks
   else if (a === 'mskip') { const s = app.s; if (s) { skipObjective(s, arg); missionPage(); } }
 });
 

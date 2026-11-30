@@ -165,6 +165,17 @@ button.toast{color:var(--ink);gap:8px;text-align:left;border-left:5px solid var(
 #cmd .bts.one #sel-add{flex:2 1 0}#cmd .bts.one #sel-add.on{background:linear-gradient(#f3c95a,#d39a22);color:#2b1d10}
 .cards.fit{overflow-x:visible;gap:5px;padding-bottom:4px}.cards.fit .card{flex:1 1 0;min-width:0;min-height:108px;padding:4px 3px 5px}.cards.fit .card img.sp{width:46px;height:46px}.cards.fit .card b{font-size:12px}.cards.fit .cost{gap:3px;font-size:11.5px}.cards.fit .card small{font-size:11.5px;line-height:1.1}
 .qbtn{flex:none;width:56px;border-radius:12px;border:1.5px solid #a58c58;background:#fff7e0cc;font:800 16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}.qbtn small{font:600 11.5px system-ui,sans-serif;margin-top:2px}.qbtn.on{background:var(--gold);border-color:#7b5a27}
+#cmd .inf.one{display:flex;align-items:center;gap:5px;padding:0 0 0 6px;font:600 12.5px system-ui,sans-serif;white-space:nowrap}#cmd .inf.one span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}#cmd .inf.one b.w{color:#ff8f80}
+#cmd .inf.one button{flex:none;min-width:48px;height:44px;border-radius:9px;border:1px solid #0008;color:#fff;font:700 13px system-ui,sans-serif;padding:0 10px;background:linear-gradient(#5a3d22,#3a2616)}#cmd .inf.one button.war{background:linear-gradient(#e2685c,#b3312a)}
+#selall{width:64px!important}#selall i{font-size:11.5px!important;white-space:nowrap;left:0;right:0;text-align:center}
+#screen .skipb{position:sticky;top:calc(var(--sat) + 8px);z-index:5;box-shadow:0 2px 10px #000b} /* Close stays in reach however far the page scrolls */
+#sheet>.list:last-child,#sheet>.note:last-child,#sheet>p:last-child{margin-bottom:16px} /* the last row (armoury, a queue button) never sits flush on the nav */
+.toast[data-a^="tx:"]{pointer-events:auto;min-height:40px;display:flex;align-items:center;gap:4px}.toast .tx{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.toast.open .tx{display:block;-webkit-line-clamp:unset}.toast>i{font-style:normal;flex:none}
+button.toast.more{pointer-events:auto;align-self:flex-end;min-height:36px;padding:3px 12px;font:700 12.5px system-ui,sans-serif;border-left-color:#7a6a45;opacity:.92}
+.toast.battle{flex-wrap:wrap}.toast.battle .why{flex:1 1 100%;font:italic 600 12px system-ui,sans-serif;color:#5a3a10;margin-top:-1px}.toast.battle.bad .why{color:#8e1f19}
+#cmd .bts.one button.ab{background:linear-gradient(#3e5a7a,#24384f)}#cmd .bts.one button.ab.on{background:linear-gradient(#f3c95a,#d39a22);color:#2b1d10}
+#cmd .inf.thin b.w{color:#ff8f80}#cmd .inf.thin{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:15px}
+#toasts .toast{animation:none}#toasts .toast.fresh{animation:slide .25s ease-out}
 .pips{font:700 12px system-ui,sans-serif;color:#7a4a00;letter-spacing:1px;display:inline!important}
 #cmd{margin:0 4px 4px;border-radius:12px;background:#2a1c12f2;border:1.5px solid #7b5a27;box-shadow:0 3px 12px #000a;color:#f6e7c3;padding:3px 4px 4px}
 #cmd .inf{font:600 12px system-ui,sans-serif;padding:1px 4px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cmd .inf b{color:#ffd24a}
@@ -218,7 +229,7 @@ button.toast{color:var(--ink);gap:8px;text-align:left;border-left:5px solid var(
 #rotate{display:none;position:fixed;inset:0;z-index:60;background:#1a120b;color:#f6e7c3;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:24px;font-size:16px}#rotate b{font-size:22px}#rotate i{font-style:normal;font-size:44px;line-height:1}
 @media (orientation:landscape) and (max-height:500px){#rotate{display:flex}}
 /* economy panels: upgrades, market exchange, feasts, cathedral stages, The Flowering's works */
-.upg{margin:0 0 8px;padding:6px 8px;border-radius:12px;background:#fff3cfcc;border:1.5px solid #b08a3a;font-size:13.5px;line-height:1.3}.upg .ln{display:block}.upg .ln b{white-space:nowrap}.upg .btn .cost{font-size:11.5px;gap:3px}
+.upg{margin:0 0 8px;padding:6px 8px;border-radius:12px;background:#fff3cfcc;border:1.5px solid #b08a3a;font-size:13.5px;line-height:1.3}.upg .ln{display:block}.uprow{margin-top:6px;align-items:stretch}.uprow .ln{font-size:12.5px;line-height:1.25}.uprow .btn{flex:0 0 92px;min-height:52px;flex-direction:column;gap:0;padding:3px}.uprow .btn.all{flex:0 0 58px;font-size:13px}.uprow .btn.all small{font-size:11.5px}.upg .ln b{white-space:nowrap}.upg .btn .cost{font-size:11.5px;gap:3px}
 .trade{margin:4px 0 6px}.trow{display:flex;gap:6px;align-items:center;margin:4px 0}.trow>img{width:24px;height:24px;flex:none}.trow .tn{flex:1;min-width:0;font:700 13px system-ui,sans-serif}.trow .tn i{display:block;font-style:normal;font-weight:600;font-size:11.5px}.trow .tn i.dn{color:#a3342a}.trow .tn i.up{color:#2f7a2a}
 .trow .btn{flex:0 0 31%;min-height:48px;padding:3px 4px;font-size:13px;flex-direction:column;gap:0}
 .works{display:flex;flex-direction:column;gap:2px;margin:0 0 8px;padding:6px 8px;border-radius:12px;background:#fff7e0cc;border:1.5px solid #a58c58;font-size:13px}.works .wk{opacity:.65}.works .wk.on{opacity:1;font-weight:600}
@@ -264,7 +275,7 @@ addEventListener('error',function(e){var t=e.target;if(t&&t.tagName==='SCRIPT')d
   <div id="toasts"></div>
   <div id="tut" class="parch"></div>
   <div id="bottom">
-    <div id="float"><div class="fl"><button id="home" data-a="home" aria-label="Centre on your keep"><img src="assets/img/ui_home.webp" alt=""></button><button id="selall" data-a="selall" aria-label="Select all companies in view" hidden><img src="assets/img/ui_army.webp" alt=""><i>All</i></button></div><div id="speed"></div></div>
+    <div id="float"><div class="fl"><button id="home" data-a="home" aria-label="Centre on your keep"><img src="assets/img/ui_home.webp" alt=""></button><button id="selall" data-a="selall" aria-label="Select all companies in view" hidden><img src="assets/img/ui_army.webp" alt=""><i>All in view</i></button></div><div id="speed"></div></div>
     <div id="cmd"></div>
     <div id="event" class="parch" style="display:none"></div>
     <div id="sheet" class="parch"></div>

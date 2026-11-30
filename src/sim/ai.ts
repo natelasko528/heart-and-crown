@@ -6,8 +6,9 @@ import { setEdict } from './sim';
 import { toast } from './sim';
 import { armsCost, armsWhy, buyArms } from './sim'; // military(): the armoury
 import { leader, leagueWhy, met, names, WARN_LEAD, LEAGUE_TRUCE } from './diplo';
-import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone, projectOf, leaguePrice } from './sim';
+import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone, projectOf, leaguePrice, racing, stallWhy, stallPrice, stallProject } from './sim';
 import './sites';
+import './projects'; // the roads' mid-game projects
 
 // Against a human ruler only: once at war, how long they raid before they may storm the keep (seconds), so a first siege is seen coming.
 const HUMAN_SIEGE_DELAY = [600, 360, 150];
@@ -177,6 +178,7 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   let sent = 0, onHuman = 0, launching = false;
   sorted.forEach((c, i) => {
     if (c.order.kind === 'recall') return;
+    if (c.proj !== undefined && !underAttack) return; // on a road project (projects.ts): that party keeps its own orders
     if (i < guards || !target || regrouping) {
       const idle = c.type !== 'siege' && c.hp > c.maxHp * 0.6;
       if (alarm && idle) { if (!(c.order.kind === 'amove' && Math.hypot(c.order.tx - alarm.x, c.order.ty - alarm.y) < 4) && Math.hypot(c.x - alarm.x, c.y - alarm.y) > 3) orderCompany(s, c, { kind: 'amove', tx: Math.floor(alarm.x), ty: Math.floor(alarm.y), k: -1 }); return; }
@@ -244,7 +246,7 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
   for (const o of others) if (s.war[k.id][o.id] && aiWantsPeace(s, k, o)) {
     if (o.human && !s.headless) { const key = warKey(s, k, o), at = k.ai.askAt?.[o.id] ?? -1e9;
       if (s.time - at < PEACE_GAP || k.ai.askKey?.[o.id] === key) continue;
-      if (offerEvent(s, 'peace_offer', { from: k.id, why: k.stats.lost > o.stats.lost ? 'Your raids have hurt them.' : strength(s, k.id) < strength(s, o.id) ? 'Your army is the stronger.' : 'The war has gone on long enough for them.' })) { (k.ai.askAt ??= {})[o.id] = s.time; (k.ai.askKey ??= {})[o.id] = key; } }
+      if (offerEvent(s, 'peace_offer', { from: k.id, gold: strength(s, k.id) < strength(s, o.id) && k.res.gold > 150 ? Math.round(Math.min(k.res.gold * 0.3, 60 + 40 * k.era + 0.1 * o.res.gold) / 5) * 5 : 0, why: k.stats.lost > o.stats.lost ? 'Your raids have hurt them.' : strength(s, k.id) < strength(s, o.id) ? 'Your army is the stronger.' : 'The war has gone on long enough for them.' })) { (k.ai.askAt ??= {})[o.id] = s.time; (k.ai.askKey ??= {})[o.id] = key; } }
     else if (s.time - k.ai.lastPeaceAsk > 60) { k.ai.lastPeaceAsk = s.time; if (aiWantsPeace(s, o, k)) makePeace(s, k.id, o.id); }
   }
   // unite against anyone about to win: a pact or a marriage in good standing holds, a truce is honoured to its last second,
@@ -257,6 +259,9 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
       else if (!s.event && s.leagueAt !== k.ai.wary.at) offerLeague(s, L, k.ai.wary.at);
     } else if (k.ai.wary && (!L || L.id !== k.ai.wary.k || leagueWhy(s, k, L))) k.ai.wary = undefined;
   }
+  // the same levers as the player: a court with gold to spare pays saboteurs to set back whoever leads the race (Knight and King)
+  if (s.difficulty > 0 && mins > 8 && s.time - (k.ai.sabAt ?? -1e9) > [0, 360, 240][s.difficulty]) { const L2 = leader(s);
+    if (L2 && L2.id !== k.id && threat(s, L2) > threat(s, k) + 0.1 && !(L2.human && (k.ai.wed || s.pact[k.id][L2.id]) && s.rel[k.id][L2.id] >= 0) && !stallWhy(s, k, L2) && k.res.gold - stallPrice(s, k, L2) > 250) { k.ai.sabAt = s.time; stallProject(s, k, L2); } }
   if (s.difficulty === 0 && !s.headless && squire(s, k)) return;
   if (s.war[k.id].some(v => v)) return;
   const army = companiesOf(s, k.id).length; const power = strength(s, k.id);
@@ -272,7 +277,7 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
         if (!k.ai.demand || paidLast || s.time - k.ai.demand > 420) { // the price climbs with every payment and with the size of the purse being squeezed; the truce it buys shrinks
           const paid = k.ai.paid ?? 0; const amount = Math.round(Math.max(60 + k.era * 40, 0.25 * o.res.gold) * (1 + 0.6 * paid) / 5) * 5;
           if (offerEvent(s, 'tribute', { from: k.id, amount, paid, truce: Math.max(150, 300 - 50 * paid) })) k.ai.demand = s.time; return; }
-        if (s.time - k.ai.demand < 50) return;
+        if (s.time - k.ai.demand < 50 || (s.event && s.event.id === 'tribute' && s.event.data?.from === k.id)) return; // refused only once the card has run its full time on screen (its clock stops while it waits as a pill)
         declareWar(s, k.id, o.id, 'Their envoy went home without an answer.'); k.ai.target = o.id; return;
       }
       declareWar(s, k.id, o.id); k.ai.target = o.id; return; }
@@ -293,9 +298,11 @@ function formLeague(s: State, L: Kingdom) {
 }
 function offerLeague(s: State, L: Kingdom, at: number) {
   const ks = s.kingdoms.filter(o => o.alive && o.ai.wary && o.ai.wary.k === L.id && o.ai.wary.at === at); if (!ks.length) return;
-  const amount = leaguePrice(s, ks, L); // dear, and dearer each time: a breathing space, not a way to win unopposed
+  // a member close to its own victory takes nothing (your gold must not fund a racer) and marches anyway
+  const pay = ks.filter(o => !racing(s, o)), skip = ks.filter(o => racing(s, o)).map(o => `${o.name} will get nothing: it is close to its ${projectOf(s, o)} and marches anyway.`);
+  const amount = pay.length ? leaguePrice(s, pay, L) : 0; // dear, and dearer each time: a breathing space, not a way to win unopposed
   const stay = s.kingdoms.filter(o => o.alive && !o.human && !ks.includes(o)).map(o => `${o.name}: ${leagueWhy(s, o, L).toLowerCase() || 'stays out'}.`).join(' ');
-  if (offerEvent(s, 'coalition', { ks: ks.map(o => o.id), at: at + WARN_LEAD[s.difficulty], secs: Math.max(0, Math.round(at + WARN_LEAD[s.difficulty] - s.time)), what: projectOf(s, L), amount, stone: Math.round(amount * 1.2 / 5) * 5, timber: Math.round(amount / 5) * 5, truce: LEAGUE_TRUCE, stay })) s.leagueAt = at;
+  if (offerEvent(s, 'coalition', { ks: ks.map(o => o.id), at: at + WARN_LEAD[s.difficulty], secs: Math.max(0, Math.round(at + WARN_LEAD[s.difficulty] - s.time)), what: projectOf(s, L), amount, pay: pay.map(o => o.id), skip, stone: Math.round(amount * 1.2 / 5) * 5, timber: Math.round(amount / 5) * 5, truce: LEAGUE_TRUCE, stay })) s.leagueAt = at;
 }
 /** Squire: the rivals are gentle, but the match still holds one tribute demand and a raid announced a minute ahead,
  *  and a raid on a cathedral that reaches stage 2. Returns true when it acted. */

@@ -3,6 +3,7 @@
 // Runs once a second for every game (see setSiteHook in sim.ts); the AI's scouts can claim sites too.
 import { State, Kingdom, Site, rnd, toast, chronicle, techCost, setSiteHook, offerEvent, findPath, threat } from './sim';
 import { T, TECH, PERSONALITY_BLURB, ResKey } from './data';
+import { trackEtas, SOUR_AT, coolRate } from './diplo';
 
 const COUNTS: Record<string, { village: number; abbey: number; shrine: number; cache: number }> = {
   small: { village: 1, abbey: 1, shrine: 1, cache: 2 }, medium: { village: 2, abbey: 1, shrine: 1, cache: 3 }, large: { village: 2, abbey: 2, shrine: 1, cache: 4 },
@@ -69,13 +70,16 @@ function claim(s: State, v: Site, k: Kingdom) {
 /** Friends sour on a runaway leader: once the human is well on the way to winning (60%+), even a trade partner or an in-law
  *  cools by 12 a minute, so a pact or a marriage buys time, not immunity. Shown in Realm as it happens. */
 function sour(s: State) {
-  const me = s.kingdoms[0]; const th = threat(s, me); if (th < 0.6) return;
-  for (const o of s.kingdoms) if (o.id && o.alive && !s.war[o.id][0] && s.rel[o.id][0] > -30) { s.rel[o.id][0] -= 0.2; s.rel[0][o.id] -= 0.2;
-    const l = (s.relLog ??= {})[o.id] ??= []; if (!l.length || l[0][0] !== 'Fears you are about to win') { l.unshift(['Fears you are about to win', -12, Math.round(s.time)]); if (l.length > 4) l.length = 4; } }
+  const me = s.kingdoms[0]; const th = threat(s, me); if (th < SOUR_AT) return;
+  for (const o of s.kingdoms) if (o.id && o.alive && !s.war[o.id][0] && s.rel[o.id][0] > -30) { const was = s.rel[o.id][0], d = coolRate(s, o), ally = !!(o.ai.wed || s.pact[o.id][0]); s.rel[o.id][0] -= d; s.rel[0][o.id] -= d;
+    const why = `Fears you are about to win (−${Math.round(d * 60)}/min)`; const l = (s.relLog ??= {})[o.id] ??= []; if (!l.length || l[0][0] !== why) { l.unshift([why, 0, Math.round(s.time)]); if (l.length > 4) l.length = 4; }
+    // a friend turning: say so the moment their goodwill runs out, while there is still time to act
+    if (ally && was >= 0 && s.rel[o.id][0] < 0) toast(s, 0, `${o.name} no longer trusts you: your ${o.ai.wed ? 'marriage' : 'trade pact'} will not keep them out of a league against you. Gifts in Realm can win them back.`, 'bad', o.hx, o.hy, undefined, `${o.name} turns cold`); }
 }
 function sitesStep(s: State) {
   if (!s.sites) genSites(s); const human = !s.headless && s.kingdoms[0].human && s.kingdoms[0].alive;
   if (human) { contact(s); sour(s); }
+  trackEtas(s);
   for (const v of s.sites!.slice()) {
     if (human && !v.seen && s.explored[v.y * s.w + v.x]) { v.seen = 1; toast(s, 0, `Your scouts found ${v.sk === 'village' ? `the village of ${v.name}` : `${/^[aeiou]/i.test(v.name) ? 'an' : 'a'} ${v.name.toLowerCase()}`}. ${SITE_TEXT[v.sk]}`, 'info', v.x, v.y); }
     const near = (r: number) => s.companies.filter(c => c.owner >= 0 && Math.hypot(c.x - v.x - 0.5, c.y - v.y - 0.5) < r);

@@ -4,6 +4,7 @@
 import { newGame, step, prestige, victoryInfo, aiHook, resolveEvent, EVENTS, canAfford, getB, companiesOf, trainCompany, orderCompany, strength, unlockedU } from '../src/sim/sim';
 import '../src/sim/ai';
 import * as SIM from '../src/sim/sim';
+import * as PJ0 from '../src/sim/projects'; const PJ: any = PJ0;
 import { B } from '../src/sim/data';
 // ---- economy probe: stockpiles every 5 minutes; from minute 12 on, whether the stand-in had a useful economic option (every 5 s),
 // and the gaps between its economic actions (placing a building, an upgrade, a trade, a feast, a cathedral stage begun, a work chosen).
@@ -26,7 +27,7 @@ function econOptions(s: any, h: any): string[] {
   if (S.pendingWork && S.pendingWork(h) >= 0) out.push('work');
   return out;
 }
-const econSig = (s: any, h: any) => { const c = s.buildings.find((b: any) => b.owner === 0 && b.type === 'cathedral'); return h.stats.built + (h.stats.ups ?? 0) + (h.stats.trades ?? 0) + (h.stats.feasts ?? 0) + (c ? c.stage * 2 + (c.prog >= 0 ? 1 : 0) : 0) + (h.works ?? []).filter((v: number) => v >= 0).length; };
+const econSig = (s: any, h: any) => { const c = s.buildings.find((b: any) => b.owner === 0 && b.type === 'cathedral'); return h.stats.built + (h.stats.ups ?? 0) + (h.stats.trades ?? 0) + (h.stats.feasts ?? 0) + (c ? c.stage * 2 + (c.prog >= 0 ? 1 : 0) : 0) + (h.works ?? []).filter((v: number) => v >= 0).length + (h.stats.proj ?? 0); };
 const games = +(process.argv[2] ?? 10), diff = +(process.argv[3] ?? 1), pace = (process.argv[4] || 'standard') as any, aim = process.argv[5] || '', verbose = !!process.argv[6];
 const avg = (a: number[]) => a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : 0;
 const agg: any = { types: {}, humanWins: 0, mins: [], firstKeepKill: [], siegeSecs: [], tributes: [], tributeGold: [], maxAmbSecs: [], ambDone: [], evRepeatsEarly: [], gold: { 10: [], 20: [], 30: [], 40: [], 50: [] }, stone: { 10: [], 20: [], 30: [], 40: [], 50: [] }, timber: { 10: [], 20: [], 30: [], 40: [], 50: [] }, food: { 30: [] }, iron: { 30: [] }, lead: { 30: [], 40: [], 50: [] }, humanLead: { 30: [], 40: [], 50: [] }, humanEra: { 10: [], 20: [], 30: [], 40: [] }, wars: [], humanDead: 0, winnerSeat: {}, warOn: [], warWhy: {}, demands: [], leagues: [], leagueLead: [], warnLead: [], envoys: [], envoysPerWarMin: [], winnerBy: {}, met: [], metMin: [], sites: [] };
@@ -41,7 +42,7 @@ for (let g = 0; g < games; g++) {
   let logN = 0, demands = 0, leagues = 0, envoys = 0, warOn = 0, warSecs = 0; const waryAt: Record<number, number> = {}, demandAt: Record<number, number> = {}, planAt: Record<number, number> = {}; let metAt = 0;
   while (!s.over && s.tick < 60000) {
     step(s);
-    if (h.alive && s.time >= h.ai.next) { aiHook(s, h); S.aiEconomy?.(s, h); // the stand-in also feasts, trades, upgrades and chooses works
+    if (h.alive && s.time >= h.ai.next) { aiHook(s, h); S.aiEconomy?.(s, h); PJ.aiProjects?.(s, h); // the stand-in also feasts, trades, upgrades and chooses works
       // scripted human conqueror: the AI brain runs the town; this runs the war the way a focused player would:
       // gather 3 trebuchets and escorts at home, then throw everything at the weakest keep, and never accept peace.
       if (scripted) { const mine = companiesOf(s, 0); const eng = mine.filter(c => c.type === 'siege').length + h.training.filter(q => q.type === 'siege').length;
@@ -67,7 +68,7 @@ for (let g = 0; g < games; g++) {
       if (e.id === 'peace_offer' && (scripted || h.ai.aim === 'conquest')) pick = 1;
       // a league: pay once if it leaves a reserve, otherwise let them come
       if (e.id === 'coalition') { const cost = d.choices[0].costFn!(e.data); pick = canAfford(h, cost) && h.res.gold - (cost.gold ?? 0) >= 150 && ((s as any).coalPaid ?? 0) < 1 ? 0 : 2; }
-      if (e.id === 'tribute') { const cost = d.choices[0].costFn!(e.data); if (canAfford(h, cost)) { pick = 0; tributes++; tribGold += cost.gold ?? 0; } else pick = 1; }
+      if (e.id === 'tribute') { const cost = d.choices[0].costFn!(e.data); if (canAfford(h, cost)) { pick = 0; tributes++; tribGold += cost.gold ?? 0; } else { const g = d.choices.length > 2 && d.choices[1].costFn ? d.choices[1].costFn(e.data) : null; pick = g && canAfford(h, g) ? 1 : d.choices.length - 1; if (pick === 1) tributes++; } }
       resolveEvent(s, pick); }
     if (h.alive && s.tick % 25 === 0) { const m5 = Math.floor(s.time / 60);
       if (ECON_AT.includes(m5) && !eSt.marks.has(m5)) { eSt.marks.add(m5); for (const r of ['food', 'timber', 'stone', 'iron', 'gold']) econAgg.stock[m5][r].push(Math.round((h.res as any)[r])); }
