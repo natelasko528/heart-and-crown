@@ -250,15 +250,16 @@ button.toast.more{pointer-events:auto;align-self:flex-end;min-height:36px;paddin
    The class is set by the script in <head>. Phones are untouched: nothing below applies without one of the two classes. ---- */
 html.tab #app,html.wide #app{max-width:none}
 html.tab #chips,html.tab #strip,html.tab #mis{width:100%;max-width:720px;margin-inline:auto}
-html.tab #event,html.tab #cmd{width:calc(100% - 12px);max-width:640px;margin-inline:auto}
+html.tab #event,html.tab #cmd,html.tab #app.selmode #cmd{width:calc(100% - 12px);max-width:640px;margin-inline:auto}
+html.tab #app.selmode #cmd{border-radius:12px}
 html.tab #tut,html.tab #toasts{left:max(8px,calc(50% - 320px));right:max(8px,calc(50% - 320px))}
-html.tab .cards,html.wide .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:8px;overflow:visible;scroll-snap-type:none}
+html.tab .cards,html.wide .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px;overflow:visible;scroll-snap-type:none}
 html.tab .card,html.wide .card,html.tab .cards.fit .card,html.wide .cards.fit .card{flex:none;min-width:0}
 html.tab #sheet{max-height:48vh}
 html.wide{--panelW:clamp(340px,30vw,420px)}
 html.wide h1,html.tab h1{max-width:100%}
 html.wide #top{flex-direction:row;align-items:center;gap:14px;padding:calc(var(--sat) + 4px) 12px 4px}
-html.wide #chips{flex:0 1 700px;min-width:0}
+html.wide #chips{flex:0 1 640px;min-width:0}
 html.wide #strip{flex:1 1 0;min-width:0;max-width:560px;padding:0}
 html.wide #strip .study{flex:1}
 html.wide #mis{position:absolute;left:8px;top:calc(100% + 6px);width:372px;padding:3px;border-radius:12px;background:#2a1c12ee;border:1.5px solid #7b5a27;box-shadow:0 3px 12px #000a}

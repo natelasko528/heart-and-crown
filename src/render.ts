@@ -65,10 +65,11 @@ export async function initRender(canvas: HTMLCanvasElement, onProgress?: (f: num
 // If frames run long the cap steps down by itself; after six seconds at full frame rate it tries one step back up. A step
 // up that does not hold (slow again within ten seconds) sets a ceiling for the rest of the realm, so it cannot oscillate.
 const SCALE_MAX = 2;
+const MAX_PX = 3.2e6; let pxD = 2; // backing-store pixel budget: a big window on a 2x screen paints at fewer than 2 pixels per point (a 1440x900 window at 1.5x), so desktops and iPads keep their frame rate. Phones are far below it.
 let lowFx = false; let scaleCap = SCALE_MAX, scaleCeil = SCALE_MAX, slowFor = 0, fastFor = 0, probeUntil = 0, frameMs = 16, autoScale = true;
 export function resetScale() { scaleCap = scaleCeil = SCALE_MAX; slowFor = fastFor = 0; probeUntil = 0; frameMs = 16; if (cv) resize(); }
 function resize() {
-  const r = cv.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; const d = Math.min(scaleCap, devicePixelRatio || 1);
+  const r = cv.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; pxD = Math.max(1, Math.sqrt(MAX_PX / (r.width * r.height))); const d = Math.min(scaleCap, devicePixelRatio || 1, pxD);
   const bw = Math.round(r.width * d), bh = Math.round(r.height * d); W = r.width; H = r.height; dpr = d;
   if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; } clampCam();
 }
@@ -89,7 +90,7 @@ function watchFrameTime(_dt: number) {
   else if (slowFor > 1.5 && scaleCap <= 1 && !lowFx) { lowFx = true; slowFor = -3; fastFor = 0; frameMs = 30; } /* at one pixel per point and still slow: fewer particles, no cloud shadows, a slower veil first */
   else if (slowFor > 3 && scaleCap === 1 && lowFx && frameMs > 50) { scaleCap = 0.75; slowFor = -4; fastFor = 0; frameMs = 30; resize(); } /* only then, and only when it stays under 20 fps, a last step below one pixel per point */
   else if (fastFor > 6 && lowFx && scaleCap >= 1) { lowFx = false; fastFor = 0; } // full effects back once frames are fast again
-  else if (fastFor > 6 && !farNow && scaleCap < scaleCeil && dpr < (devicePixelRatio || 1)) { /* no probing up while zoomed out: each step re-paints every chunk */ scaleCap = Math.min(scaleCeil, scaleCap + 0.5); fastFor = 0; slowFor = -2.5; probeUntil = now + 10000; resize(); }
+  else if (fastFor > 6 && !farNow && scaleCap < scaleCeil && dpr < Math.min(devicePixelRatio || 1, pxD)) { /* no probing up while zoomed out: each step re-paints every chunk */ scaleCap = Math.min(scaleCeil, scaleCap + 0.5); fastFor = 0; slowFor = -2.5; probeUntil = now + 10000; resize(); }
 }
 export const renderDebug = { /** QA: median ms of n synchronous frames (battle FPS checks) */ benchDraw(n: number, tick?: () => void) { const t: number[] = []; let now = performance.now() / 1000; for (let i = 0; i < n; i++) { if (tick && i % 8 === 0) tick(); const a = performance.now(); now += 1 / 60; draw(1 / 60, now); ctx.getImageData(0, 0, 1, 1); t.push(performance.now() - a); } t.sort((x, y) => x - y); return +t[Math.floor(n / 2)].toFixed(2); }, get scale() { return dpr; }, get frameMs() { return frameMs; }, get chunks() { return [gChunks.size, fChunks.size, Math.round(chunkBytes / 1048576)]; }, get cap() { return [scaleCap, scaleCeil]; }, setScale(cap: number, auto = false) { scaleCap = scaleCeil = cap; autoScale = auto; slowFor = fastFor = 0; resize(); } };
 export const viewSize = () => [W, H];
