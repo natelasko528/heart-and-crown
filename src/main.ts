@@ -4,18 +4,40 @@ import './sim/ai';
 import { DT, B, ERA_NAMES } from './sim/data';
 import { initRender, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { initUI, refresh, resetUI, closeSheet, say, mapTap, noteMapTap, boxSelect } from './ui';
-import { sfx, music } from './audio';
+import { initUI, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect } from './ui';
+import { sfx, music, audioAway } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
 import { ownProgress } from './sim/missions';
 import { chooseRoad, skipObjective, Road } from './sim/missions';
+import { registerServiceWorker, initLifecycle, haptic } from './platform';
+import { loadSettings, saveSettings, deleteAllData, settingsHtml, aboutHtml, privacyHtml, KEYS } from './settings';
 
-const SAVE = 'hc_save_v1'; const $ = (id: string) => document.getElementById(id)!;
+const SAVE = KEYS.save; const $ = (id: string) => document.getElementById(id)!;
 const screen = $('screen'); let endShown = false;
-try { Object.assign(app.settings, JSON.parse(localStorage.getItem('hc_settings') || '{}')); } catch { }
+loadSettings();
 function save() { const s = app.s; if (!s) return; try { if (s.over) localStorage.removeItem(SAVE); else localStorage.setItem(SAVE, JSON.stringify(s)); } catch { } }
-function loadSave(): State | null { try { const j = JSON.parse(localStorage.getItem(SAVE) || 'null'); return j && j.v === 1 && !j.over ? j : null; } catch { return null; } }
+// ---- saves: a damaged save, or one from another version of the game, never crashes the game. It is moved aside
+//      (hc_save_v1_unreadable, erased by "Delete all save data"), the title says so once, and a new realm can start.
+let saveNote = '';
+const SAVE_GONE = 'Your saved realm could not be read (it may be damaged, or from another version of the game), so it has been set aside. A new realm awaits.';
+function setAside(raw: string, why = SAVE_GONE) { try { localStorage.setItem(KEYS.unreadable, raw); localStorage.removeItem(SAVE); } catch { try { localStorage.removeItem(SAVE); } catch { } } saveNote = why; console.warn('save set aside:', why); }
+function looksLikeSave(j: any): boolean { const k = j?.kingdoms?.[0]; return !!k && typeof k.era === 'number' && Array.isArray(k.techs) && Array.isArray(j.buildings) && Array.isArray(j.companies) && typeof j.time === 'number' && typeof j.w === 'number' && typeof j.h === 'number' && j.w * j.h > 0; }
+function loadSave(): State | null {
+  let raw: string | null = null; try { raw = localStorage.getItem(SAVE); } catch { return null; } if (!raw) return null;
+  let j: any; try { j = JSON.parse(raw); } catch { setAside(raw); return null; }
+  if (!j || typeof j !== 'object') { setAside(raw); return null; }
+  if (j.over) return null;
+  if (j.v !== 1) { setAside(raw, typeof j.v === 'number' && j.v > 1 ? 'Your saved realm was made by a newer version of the game and cannot be continued here. It has been set aside.' : SAVE_GONE); return null; }
+  if (!looksLikeSave(j)) { setAside(raw); return null; }
+  return j;
+}
+/** Continue a saved realm, after a trial run on a copy: if the copy cannot even take a few steps the save is set aside. */
+function continueSave(sv: State) {
+  const raw = JSON.stringify(sv);
+  try { const probe = JSON.parse(raw) as State; for (let i = 0; i < 3; i++) step(probe); start(sv); }
+  catch (e) { console.error(e); app.s = null; setAside(raw); title(); }
+}
 function show(html: string, bg: string) { screen.style.backgroundImage = `url(${img(bg)})`; screen.innerHTML = `<div class="shade">${html}</div>`; screen.classList.add('on'); screen.scrollTop = 0; }
 function hide() { screen.classList.remove('on'); screen.innerHTML = ''; }
 // ---- missions: the briefing before the map appears, and the mission page (both pause the realm while they are open) ----
@@ -33,11 +55,13 @@ function musicState(s: State) {
   return { screen: 'game' as const, era: k.era, war: s.war[0].some(v => v), danger, calamity: s.time < k.famineUntil || s.time < k.plagueUntil || k.loyalty < 25 };
 }
 function title() {
-  app.s = null; const sv = loadSave(); music.setState({ screen: 'title' });
+  app.s = null; const sv = loadSave(); music.setState({ screen: 'title' }); const note = saveNote; saveNote = '';
   show(`<h1>Hearth &amp; Crown<small>Raise a hamlet into a kingdom. Outbuild, outthink or outfight your rivals.</small></h1>
+    ${note ? `<div class="panel parch" id="save-note"><p style="margin:0">${note}</p></div>` : ''}
     <div class="stack">${sv ? `<button class="btn go" data-s="continue">Continue your reign<small>&nbsp;· ${ERA_NAMES[sv.kingdoms[0].era]}, ${fmtTime(sv.time)}</small></button>` : ''}
     <button class="btn ${sv ? '' : 'go'}" data-s="new">New realm</button>
-    <div class="row"><button class="btn grow" data-s="sound">Sound: ${app.settings.sound ? 'on' : 'off'}</button><button class="btn grow" data-s="music">Music: ${app.settings.music > 0 ? 'on' : 'off'}</button></div></div>`, 'screen_title');
+    <div class="row"><button class="btn grow" data-s="sound">Sound: ${app.settings.sound ? 'on' : 'off'}</button><button class="btn grow" data-s="music">Music: ${app.settings.music > 0 ? 'on' : 'off'}</button></div>
+    <div class="row"><button class="btn grow" data-s="settings" id="title-settings">Settings</button><button class="btn grow" data-s="about" id="title-about">About &amp; privacy</button></div></div>`, 'screen_title');
 }
 const opts = { pace: 'standard' as 'short' | 'standard' | 'long', difficulty: 1, size: 'small' as 'small' | 'medium' | 'large', seed: Math.floor(Math.random() * 99999) + 1, tutorial: (() => { try { return !localStorage.getItem('hc_tut_done'); } catch { return true; } })() };
 function newScreen() {
@@ -51,6 +75,14 @@ function newScreen() {
     <label class="f">Tutorial</label><div class="seg"><button data-s="tut:1" class="${opts.tutorial ? 'on' : ''}" style="min-height:52px"><span>On</span><small>Three minutes, learn by doing</small></button><button data-s="tut:0" class="${opts.tutorial ? '' : 'on'}" style="min-height:52px"><span>Off</span><small>I know my way</small></button></div>
     </div><div class="stack"><button class="btn go" data-s="start">Raise the banner</button><button class="btn" data-s="title">Back</button></div>`, 'screen_newgame');
 }
+// ---- settings, about, privacy: full-screen pages over the title or the realm (the realm waits while they are open) ----
+let pageFrom: 'title' | 'game' = 'title', delAsk = 0, setNote = '';
+function settingsPage(keepScroll = false) { const y = keepScroll ? screen.scrollTop : 0; show(settingsHtml({ confirming: delAsk > 0, inGame: !!app.s, note: setNote }), app.s ? 'screen_chronicle' : 'screen_title'); screen.scrollTop = y; }
+function aboutPage() { show(aboutHtml(!!app.s), app.s ? 'screen_chronicle' : 'screen_title'); }
+function privacyPage() { screen.style.backgroundImage = 'none'; screen.innerHTML = privacyHtml(); screen.classList.add('on'); screen.scrollTop = 0; }
+function openSettings() { pageFrom = app.s ? 'game' : 'title'; delAsk = 0; setNote = ''; settingsPage(); }
+function openAbout() { pageFrom = app.s ? 'game' : 'title'; aboutPage(); }
+function leavePage() { if (pageFrom === 'game' && app.s) backToRealm(); else title(); }
 function endScreen(s: State) {
   const o = s.over!, w = s.kingdoms[o.winner], won = o.winner === 0, k = s.kingdoms[0];
   const bg = !won ? 'screen_defeat' : o.type === 'conquest' ? 'screen_conquest' : o.type === 'learning' ? 'screen_learning' : o.type === 'prestige' ? 'screen_prestige' : 'screen_victory';
@@ -67,11 +99,21 @@ function endScreen(s: State) {
 screen.addEventListener('click', ev => {
   const el = (ev.target as HTMLElement).closest('[data-s]') as HTMLElement | null; if (!el) return; const [a, arg] = el.dataset.s!.split(':'); sfx.tap();
   const readSeed = () => { const i = document.getElementById('seed') as HTMLInputElement | null; if (i) opts.seed = Math.max(1, parseInt(i.value.replace(/\D/g, '')) || 1) % 1000000; };
-  if (a === 'continue') { const sv = loadSave(); if (sv) whenReady(() => start(sv)); }
+  if (a === 'continue') { const sv = loadSave(); if (sv) whenReady(() => continueSave(sv)); else title(); }
   else if (a === 'new' || a === 'again') { opts.seed = Math.floor(Math.random() * 99999) + 1; if (a === 'again') opts.tutorial = false; newScreen(); }
   else if (a === 'title') title();
-  else if (a === 'sound') { app.settings.sound = !app.settings.sound; try { localStorage.setItem('hc_settings', JSON.stringify(app.settings)); } catch { } title(); }
-  else if (a === 'music') { const st = app.settings as typeof app.settings & { musicWas?: number }; if (st.music > 0) { st.musicWas = st.music; st.music = 0; } else st.music = st.musicWas || 0.75; /* switching back on restores the volume chosen in the menu */ try { localStorage.setItem('hc_settings', JSON.stringify(app.settings)); } catch { } title(); }
+  else if (a === 'sound') { app.settings.sound = !app.settings.sound; saveSettings(); title(); }
+  else if (a === 'settings') openSettings();
+  else if (a === 'set') { const st = app.settings; if (arg === 'sound') st.sound = !st.sound; else if (arg === 'haptics') { st.haptics = st.haptics === false; if (st.haptics) haptic(30); } else if (arg === 'shake') st.shake = st.shake === false; saveSettings(); settingsPage(true); }
+  else if (a === 'vol') { const [, which, v] = el.dataset.s!.split(':'); if (which === 'music') app.settings.music = +v; else { app.settings.sfxVol = +v; sfx.done(); } saveSettings(); settingsPage(true); }
+  else if (a === 'del-ask') { delAsk = performance.now(); setNote = ''; settingsPage(true); }
+  else if (a === 'del-no') { delAsk = 0; settingsPage(true); }
+  else if (a === 'del-yes') { if (delAsk > 0 && performance.now() - delAsk > 300) { delAsk = 0; const inGame = !!app.s; app.s = null; pending = null; deleteAllData(); opts.tutorial = true; setNote = inGame ? 'All saved data has been deleted, including the realm you were playing.' : 'All saved data has been deleted from this device.'; pageFrom = 'title'; settingsPage(); } }
+  else if (a === 'set-close' || a === 'about-close') { if (a === 'about-close' && screen.dataset.back === 'settings') { screen.dataset.back = ''; settingsPage(); } else leavePage(); }
+  else if (a === 'about') { if (screen.querySelector('[data-s="set-close"]')) screen.dataset.back = 'settings'; else { screen.dataset.back = ''; pageFrom = app.s ? 'game' : 'title'; } aboutPage(); }
+  else if (a === 'privacy') privacyPage();
+  else if (a === 'privacy-close') aboutPage();
+  else if (a === 'music') { const st = app.settings as typeof app.settings & { musicWas?: number }; if (st.music > 0) { st.musicWas = st.music; st.music = 0; } else st.music = st.musicWas || 0.75; /* switching back on restores the volume chosen in the menu */ saveSettings(); title(); }
   else if (a === 'diff') { readSeed(); opts.difficulty = +arg; newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as any; newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; newScreen(); }
   else if (a === 'reseed') { opts.seed = Math.floor(Math.random() * 99999) + 1; newScreen(); }
   else if (a === 'start') { readSeed(); try { localStorage.setItem('hc_tut_done', '1'); } catch { } pending = newGame({ pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial }); briefing(pending, true); }
@@ -86,7 +128,7 @@ screen.addEventListener('click', ev => {
 // ---- touch: one finger pans, two pinch, a tap selects ----
 const cv = $('c') as HTMLCanvasElement; const ptr = new Map<number, { x: number; y: number }>(); let moved = 0, downAt = 0, pinch = 0, multi = false, lastWhy = 0, lpT = 0, lasso = false; // a long press starts a drag-box that selects companies
 cv.addEventListener('pointerdown', e => { if (e.isPrimary) ptr.clear(); /* a lost pointerup must not turn the next touch into a pinch */ try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); clearTimeout(lpT); lasso = false; app.lasso = null;
-  if (ptr.size === 1) { moved = 0; downAt = performance.now(); multi = false; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; lpT = window.setTimeout(() => { if (ptr.size === 1 && moved < 12 && app.s && !app.place && !app.order && !screen.classList.contains('on')) { lasso = true; app.lasso = { x0: x, y0: y, x1: x, y1: y }; try { navigator.vibrate?.(12); } catch { } sfx.tap(); } }, 420); } else { multi = true; const [a, b] = [...ptr.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+  if (ptr.size === 1) { moved = 0; downAt = performance.now(); multi = false; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; lpT = window.setTimeout(() => { if (ptr.size === 1 && moved < 12 && app.s && !app.place && !app.order && !screen.classList.contains('on')) { lasso = true; app.lasso = { x0: x, y0: y, x1: x, y1: y }; haptic(12); sfx.tap(); } }, 420); } else { multi = true; const [a, b] = [...ptr.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
 cv.addEventListener('pointermove', e => {
   const p = ptr.get(e.pointerId); if (!p || !app.s) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
   if (lasso && app.lasso && ptr.size === 1) { const r = cv.getBoundingClientRect(); app.lasso.x1 = e.clientX - r.left; app.lasso.y1 = e.clientY - r.top; p.x = e.clientX; p.y = e.clientY; return; } // the box grows; the map stays put
@@ -120,17 +162,50 @@ function frameBody(t: number) {
   if (s) { uiT += dt; if (uiT > 0.25 || lastUi !== app.ui) { uiT = 0; lastUi = app.ui; refresh(); } saveT += dt; if (saveT > 5) { saveT = 0; save(); } musT += dt; if (musT > 1 && !s.over) { musT = 0; music.setState(musicState(s)); }
     if (s.over && !endShown) { endShown = true; setTimeout(() => endScreen(s), 900); } }
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); }); addEventListener('pagehide', save);
+// ---- the app in the background: save at once, pause the realm and the sound. Back within a few seconds, it carries on;
+//      after longer it stays paused until the player resumes it, so no raid lands unseen.
+let awayAt = 0, speedAway = -1;
+initLifecycle({
+  background() { save(); audioAway(true); awayAt = performance.now(); if (app.s && !app.s.over && app.speed > 0) { speedAway = app.speed; app.speed = 0; app.ui++; } },
+  foreground() { audioAway(false); const s = app.s; if (s && speedAway > 0 && app.speed === 0) { if (performance.now() - awayAt < 5000) app.speed = speedAway; else say('Paused while you were away. Tap 1× to carry on.', 'info'); app.ui++; } speedAway = -1; lastT = 0; },
+  back: androidBack,
+});
+/** Android back: close whatever is open, step back through pages, open the menu on the bare map. Never leaves a realm. */
+function androidBack(): boolean {
+  const s = app.s, on = screen.classList.contains('on'), sv = (sel: string) => !!screen.querySelector(sel);
+  if (on) {
+    if (sv('[data-s="privacy-close"]')) aboutPage();
+    else if (sv('[data-s="about-close"]')) { if (screen.dataset.back === 'settings') { screen.dataset.back = ''; settingsPage(); } else leavePage(); }
+    else if (sv('[data-s="set-close"]')) { if (delAsk) { delAsk = 0; settingsPage(true); } else leavePage(); }
+    else if (sv('[data-s="mis-close"]')) backToRealm();
+    else if (sv('[data-s="brief-go"]')) { if (pending) { pending = null; newScreen(); } else backToRealm(); }
+    else if (sv('[data-s="start"]')) title();
+    else if (sv('[data-s="again"]')) title();        // the end-of-reign report: the reign is over
+    else if (s) return true;
+    else return false;                              // the title screen: let the app go to the background
+    sfx.tap(); return true;
+  }
+  if (!s) return false;
+  if (app.place || app.order || app.selB || app.breakdown || app.tab || app.sel.length || app.selE || app.ask) {
+    if (app.tab && !app.place && !app.order && !app.selB && !app.breakdown) closeSheet();
+    else { app.place = null; app.order = null; app.selB = 0; app.breakdown = ''; app.ask = null; if (!app.tab) { app.sel = []; app.selC = 0; app.selE = 0; } }
+    app.ui++; refresh(); sfx.tap(); return true;
+  }
+  openTab('menu'); app.ui++; refresh(); sfx.tap(); return true;
+}
 for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, e => e.preventDefault());
 // phones: no long-press menu on the map, no page rubber-banding from drags that start outside a scrolling panel (iOS before 16 ignores overscroll-behavior)
 cv.addEventListener('contextmenu', e => e.preventDefault());
 const scrolls = (el: Element | null): boolean => { for (; el && el !== document.body; el = el.parentElement) { if (el.tagName === 'INPUT') return true; const o = getComputedStyle(el); if ((/auto|scroll/.test(o.overflowY) && el.scrollHeight > el.clientHeight + 1) || (/auto|scroll/.test(o.overflowX) && el.scrollWidth > el.clientWidth + 1)) return true; } return false; };
 document.addEventListener('touchmove', e => { if (e.cancelable && !scrolls(e.target as Element | null)) e.preventDefault(); }, { passive: false });
 addEventListener('blur', () => ptr.clear());
-initUI({ quit: title, save, missions: missionPage, briefing: () => { if (app.s) briefing(app.s, false); } });
+initUI({ quit: title, save, missions: missionPage, briefing: () => { if (app.s) briefing(app.s, false); }, settings: openSettings, about: openAbout });
 // the title appears as soon as this script runs; the map art (most of the download) loads behind it
 title(); bootAlive(); bootTitleUp(); requestAnimationFrame(frame); preloadArt();
 const loadMap = () => { initRender(cv, bootProgress, bootSlow).then(bootReady, e => { console.warn('map art failed', e); bootFailed(loadMap); }); };
 loadMap();
+// offline play; an update that arrived last time is applied now, but only before the player has touched anything
+let touched = false; addEventListener('pointerdown', () => { touched = true; }, { capture: true, once: true });
+registerServiceWorker(() => !app.s && !pending && !touched);
 import * as simApi from './sim/sim';
-(window as any).__hc = { app, step, newGame, sim: simApi, center: centerOn, render: renderDebug };
+(window as any).__hc = { app, step, newGame, sim: simApi, center: centerOn, render: renderDebug, back: androidBack };

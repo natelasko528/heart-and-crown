@@ -14,7 +14,7 @@ export const app = {
   lasso: null as null | { x0: number; y0: number; x1: number; y1: number }, // drag-box after a long press, in canvas pixels
   order: null as null | { kind: 'hold' | 'raid' | 'assault' | 'amove' | 'patrol' | 'rally' | 'volley'; x?: number; y?: number }, // a command waiting for a tap on the map
   breakdown: '',
-  settings: { sound: true, music: 0.75, sfxVol: 0.75 },
+  settings: { sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: true }, // saved as hc_settings (src/settings.ts)
   flags: { moved: 0, breakdown: false, realm: false } as { moved: number; breakdown: boolean; realm: boolean; marched?: boolean },
   ui: 0, // bump to force a UI refresh
 };
