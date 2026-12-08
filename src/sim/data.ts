@@ -314,3 +314,5 @@ export const BRIBE = { gold: 160, perEra: 70, rise: 0.35, decay: 300, gap: 150, 
 export const ALLY = { minLead: 0.6, gap: 600 } as const;
 // round 7: the steward's row (full homes, or stores that fill with nothing to use them) rides behind the chapter's own next objective, and leads once the stall has lasted this long (s)
 export const STEWARD_AFTER = 150;
+// round 8: the road's own bottleneck (masons short of a resource, patrons unpaid) shows after this many seconds, and outranks a 'stall a rival' row unless that rival is at RIVAL_CLOSE of winning
+export const BOTTLENECK = { after: 40, pace: 0.8, rivalClose: 0.8 } as const;
