@@ -3,7 +3,7 @@
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
 import { State, Kingdom, Building, countOf, companiesOf, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
 import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES } from './data';
-import { setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef } from './sim';
+import { setRoad, ROAD_PERK_TEXT, plagueCover, cathedralGate, cathedralStatus, tierMul, tierDef } from './sim';
 import { etas, etaRange, leagueForecast, names, leagueAgainstMe, WARN_LEAD } from './diplo';
 import { meetNearest } from './sites';
 import { projectView } from './projects';
@@ -225,8 +225,8 @@ function view(d: ObjDef, c: Ctx): ObjView {
 }
 export function chapterObjectives(s: State, ch?: number): ObjView[] { const ms = ensure(s), c = { s, k: s.kingdoms[0], ms }; const i = ch ?? ms.ch; return i < CHAPTERS.length ? CHAPTERS[i].objs(c).map(d => view(d, c)) : []; }
 /** The objectives to show right now: an urgent one from the race first, then the first unfinished ones of the chapter. */
-export function activeObjectives(s: State, max: number): ObjView[] {
-  const out: ObjView[] = []; const r = race(s);
+export function activeObjectives(s: State, max: number, alertAsChip = false): ObjView[] {
+  const out: ObjView[] = []; const r0 = race(s), r = alertAsChip ? { ...r0, alert: null } : r0; // compact tracker: the race alert is a chip in the header, the row is your own
   if (r.alert) out.push({ id: 'alert', label: r.alert.goal, why: r.alert.why, cur: 0, target: 1, frac: r.alert.frac, txt: r.alert.note, done: false, skipped: false, urgent: true, canSkip: false });
   // then danger at home and a league on the march, the more pressing first
   const dg: ObjView | null = r.danger ? { id: 'danger', label: r.danger.goal, why: r.danger.why, cur: 0, target: 1, frac: r.danger.frac, txt: r.danger.note, done: false, skipped: false, urgent: r.danger.level >= 2, canSkip: false } : null;
@@ -250,7 +250,10 @@ const PREP_WHY = { famine: 'A hard winter spoils stored food, starves the fields
 /** The warned-of calamity as a short-lived objective, with how long is left to prepare. */
 function prepRow(s: State): ObjView | null {
   const k = s.kingdoms[0]; if (!k.calWarned || s.over || s.time > k.nextCalamity) return null; const left = fmtTime(Math.max(0, k.nextCalamity - s.time));
-  if (k.calamity === 'plague') { const inf = countOf(s, 0, 'infirmary', true) > 0; return { id: 'prep', label: inf ? `Plague in ${left}: your infirmary is ready` : `Plague in ${left}: ${has(k, 'herbalism') ? 'build an infirmary near your cottages' : 'study Herbalism, then build an infirmary'}`, why: PREP_WHY.plague, cur: inf ? 1 : 0, target: 1, frac: inf ? 1 : 0, txt: '', done: false, skipped: false, urgent: !inf, canSkip: false }; }
+  if (k.calamity === 'plague') { // coverage-aware: never steer toward an infirmary the homes do not need (one being built, or most homes already within reach)
+    const pc = plagueCover(s, k), inf = countOf(s, 0, 'infirmary', true) > 0, ok = inf && pc.enough, cov = pc.cots ? ` (${pc.covered} of ${pc.cots} homes)` : '';
+    const label = pc.building ? `Plague in ${left}: your infirmary is being built` : ok ? `Plague in ${left}: your homes are covered${cov}` : inf ? `Plague in ${left}: ${pc.bare} homes lie beyond your infirmary` : `Plague in ${left}: ${has(k, 'herbalism') ? 'build an infirmary near your cottages' : 'study Herbalism, then build an infirmary'}`;
+    const fine = ok || pc.building > 0; return { id: 'prep', label, why: PREP_WHY.plague, cur: fine ? 1 : 0, target: 1, frac: fine ? 1 : pc.cots ? pc.covered / pc.cots : 0, txt: '', done: false, skipped: false, urgent: !fine && !inf, canSkip: false }; }
   const gran = countOf(s, 0, 'granary', true) > 0, want = k.calFood ?? CALAMITY.winter.readyFood, have = Math.floor(k.res.food);
   return { id: 'prep', label: gran ? `Winter in ${left}: your granary is ready` : `Winter in ${left}: fill the larder to ${want} or build a granary`, why: PREP_WHY.famine, cur: Math.min(have, want), target: want, frac: gran ? 1 : Math.min(1, have / want), txt: gran ? '' : have >= want ? 'ready' : `${have}/${want}`, done: false, skipped: false, urgent: !gran && have < want, canSkip: false };
 }
@@ -269,7 +272,7 @@ export function objectiveStep(s: State, id: string): { label: string; why: strin
   if (id === 'idle') { const next = chapterObjectives(s).find(o => !o.done && !o.skipped); const want = next ? CHAPTERS[ms.ch].objs(c).find(d => d.id === next.id) : undefined; const st = want ? want.step(c) : null; const useful = st && st.where.tab === 'learn' && st.where.sel ? st : null;
     return { label: 'Choose a new study', why: IDLE_WHY, hint: useful ? useful.hint : 'Open Learn and choose a study.', where: useful ? useful.where : { tab: 'learn', sel: '#sheet .item:not([disabled])' } }; }
   if (id === 'proj') { const pv = projectView(s); if (!pv) return null; const mine = s.companies.some(c => c.owner === 0); return { label: pv.label, why: pv.why, hint: mine ? `Here it is. Select companies (Army, then Select all companies), close the sheet and tap ${pv.road === 'learning' ? 'the brigands, then the manuscript itself' : 'inside the ring: the stronger side standing in it for 15 seconds takes it. Set them to Defend (the stance button) so they do not chase foes out of it'}.` : 'You need companies: raise some in Army first.', where: pv.tile ? { tile: pv.tile, sel: '#selall' } : { tab: 'army' } }; }
-  if (id === 'prep') { const k = s.kingdoms[0], c = { s, k, ms }; const st = k.calamity === 'plague' ? buildStep(c, 'infirmary') : countOf(s, 0, 'granary', true) > 0 ? { where: { chip: 'food' }, hint: 'Your granary is ready: it keeps most of the larder safe. Keep the farms working and the people will come through.' } : k.res.food >= (k.calFood ?? CALAMITY.winter.readyFood) ? { where: { chip: 'food' }, hint: 'Your larder is full enough: the people will come through, and they will trust your stores. A granary would keep even more of it safe.' } : k.rates.net.food > 0.1 ? { where: { chip: 'food' }, hint: 'Your farms are filling the larder. A granary keeps more of it safe through the frost.' } : buildStep(c, 'granary');
+  if (id === 'prep') { const k = s.kingdoms[0], c = { s, k, ms }; const pc = plagueCover(s, k); const st = k.calamity === 'plague' ? (pc.building ? { where: { tab: 'build' as const }, hint: 'Your infirmary is being built. One is enough for the homes within four tiles of it: no need for another.' } : countOf(s, 0, 'infirmary', true) && pc.enough ? { where: { chip: 'loyalty' }, hint: `${pc.covered} of your ${pc.cots} homes lie within four tiles of an infirmary or hospice: that is enough. Another infirmary would only cost workers.` } : pc.at && countOf(s, 0, 'infirmary', true) ? { where: { tab: 'build' as const, sel: '#card-infirmary', aim: pc.at }, hint: `${pc.bare} of your homes lie beyond your infirmary's reach (four tiles). One more, placed among them, covers them: the placement starts there.` } : buildStep(c, 'infirmary')) : countOf(s, 0, 'granary', true) > 0 ? { where: { chip: 'food' }, hint: 'Your granary is ready: it keeps most of the larder safe. Keep the farms working and the people will come through.' } : k.res.food >= (k.calFood ?? CALAMITY.winter.readyFood) ? { where: { chip: 'food' }, hint: 'Your larder is full enough: the people will come through, and they will trust your stores. A granary would keep even more of it safe.' } : k.rates.net.food > 0.1 ? { where: { chip: 'food' }, hint: 'Your farms are filling the larder. A granary keeps more of it safe through the frost.' } : buildStep(c, 'granary');
     return { label: k.calamity === 'plague' ? 'Prepare for the plague' : 'Prepare for the winter', why: k.calamity === 'plague' ? PREP_WHY.plague : PREP_WHY.famine, hint: st.hint, where: st.where }; }
   if (id === 'homes') return { label: 'Build cottages', why: HOMES_WHY, hint: 'Open Build, choose Cottage, and place it beside a market or monastery if you can.', where: { tab: 'build', sel: '#card-cottage' } };
   if (id === 'alert' || id === 'danger') { const a = id === 'alert' ? race(s).alert : race(s).danger; return a ? { label: a.goal, why: a.why, hint: a.hint, where: a.where } : null; }
@@ -288,7 +291,9 @@ export interface Threat { k: number; road: Road; secs: number; lo: number; hi: n
 export interface Race { roads: RoadRace[]; verdict: 'ahead' | 'even' | 'behind' | 'danger'; headline: string; alert: Alert | null; danger: Alert | null; clock: string; threats: Threat[]; mine: Threat | null; league: string; }
 export function roadText(s: State, k: Kingdom, road: Road): string {
   if (road === 'conquest') { const total = s.kingdoms.length - 1, dead = s.kingdoms.filter(o => !o.alive && o.id !== k.id).length, mine = k.stats.keeps ?? 0; return `${mine} of ${total} rival keeps taken${dead > mine ? `, ${dead - mine} fell to others` : ''}`; }
-  if (road === 'cathedral') { const c = cathedral(s, k.id); return c ? `stage ${c.stage} of ${CATHEDRAL_STAGES}${c.stage < CATHEDRAL_STAGES ? ', ' + cathedralStatus(s, k, c) : ''}` : 'not begun'; }
+  if (road === 'cathedral') { const c = cathedral(s, k.id), best = k.stats.cathBest ?? 0; // the best stage ever reached counts, even if the cathedral was razed since
+    if (!c) return best ? `razed after stage ${best} of ${CATHEDRAL_STAGES}` : 'not begun';
+    return `stage ${c.stage} of ${CATHEDRAL_STAGES}${best > c.stage ? ` (best ${best}, razed once)` : ''}${c.stage < CATHEDRAL_STAGES ? ', ' + cathedralStatus(s, k, c) : ''}`; }
   return has(k, 'the_flowering') ? 'The Flowering complete' : k.researching === 'the_flowering' ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${Math.round(victoryInfo(s, k).learning * 100)}% of the learning`;
 }
 function shortTxt(s: State, k: Kingdom, road: Road) { if (road === 'cathedral') { const c = cathedral(s, k.id); return c ? `cathedral ${c.stage}/${CATHEDRAL_STAGES}` : 'no cathedral'; } if (road === 'learning') return k.researching === 'the_flowering' ? `Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${Math.round(victoryInfo(s, k).learning * 100)}% learning`; return `${k.stats.keeps ?? 0} keeps taken`; }
@@ -392,14 +397,14 @@ export function buildingNow(s: State, k: Kingdom, b: Building): string {
 /** One sentence on how far the human got along their own road (the chosen one, or the one they were furthest along). */
 export function ownProgress(s: State): string {
   const me = s.kingdoms[0], v = victoryInfo(s, me); const road: Road = (s.mis?.road || ROAD_ORDER.slice().sort((a, b) => v[b] - v[a])[0]) as Road;
-  if (road === 'cathedral') { const c = cathedral(s); return c ? `Your cathedral reached stage ${c.stage} of ${CATHEDRAL_STAGES}.` : 'You had not laid the first stone of your cathedral.'; }
+  if (road === 'cathedral') { const c = cathedral(s), best = Math.max(c?.stage ?? 0, me.stats.cathBest ?? 0); return best > (c?.stage ?? 0) ? `Your cathedral reached stage ${best} of ${CATHEDRAL_STAGES} before it was razed${c ? ` (rebuilt to stage ${c.stage})` : ''}.` : c ? `Your cathedral reached stage ${c.stage} of ${CATHEDRAL_STAGES}.` : 'You had not laid the first stone of your cathedral.'; }
   if (road === 'learning') return has(me, 'the_flowering') ? 'You completed The Flowering.' : me.researching === 'the_flowering' ? `Your Flowering was ${Math.floor(me.rprog / techCost(s, 'the_flowering') * 100)}% done.` : `You were ${Math.round(v.learning * 100)}% of the way through the learning to The Flowering.`;
   return `You took ${me.stats.keeps ?? 0} of ${s.kingdoms.length - 1} rival keeps.`;
 }
 export function endReport(s: State) {
   const ms = ensure(s), o = s.over!, me = s.kingdoms[0], won = o.winner === 0, w = s.kingdoms[o.winner];
   const road: Road | 'prestige' = o.type === 'conquest' || o.type === 'cathedral' || o.type === 'learning' ? o.type : 'prestige';
-  const rows = s.kingdoms.map(k => ({ name: k.human ? 'You' : k.name, alive: k.alive, winner: k.id === o.winner, v: victoryInfo(s, k), txt: ROAD_ORDER.map(r => roadText(s, k, r)), prestige: prestige(s, k) }));
+  const rows = s.kingdoms.map(k => ({ name: k.human ? 'You' : k.name, alive: k.alive, winner: k.id === o.winner, v: (v => ({ ...v, cathedral: Math.max(v.cathedral, (k.stats.cathBest ?? 0) / CATHEDRAL_STAGES) }))(victoryInfo(s, k)), txt: ROAD_ORDER.map(r => roadText(s, k, r)), prestige: prestige(s, k) }));
   const chapters = CHAPTERS.map((ch, i) => { const objs = chapterObjectives(s, i); return { title: ch.title, done: ms.chDone.includes(i), current: i === ms.ch, n: objs.filter(x => x.done && !x.opt).length, total: objs.filter(x => !x.opt).length }; });
   const cur = ms.ch < CHAPTERS.length ? CHAPTERS[ms.ch] : null; const next = chapterObjectives(s).find(x => !x.done && !x.skipped);
   const mins = Math.round(o.time / 60); let tip: string;

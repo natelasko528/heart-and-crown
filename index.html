@@ -28,6 +28,8 @@ img{pointer-events:none}
 .chip i{position:absolute;top:1px;right:3px;font-style:normal;font-size:10px;font-family:system-ui,sans-serif;font-weight:700}
 .chip i.up{color:#9fe08a}.chip i.dn{color:#ff8f80}
 .chip.bad{background:#b3312a99;animation:pulse 1s infinite}
+#sheet .pinfo.cst{max-height:32vh}.pinfo.cst ol{margin:2px 0 0;padding-left:0;list-style:none}#sheet .pinfo.cst li{font-size:12px;line-height:1.28;margin:1px 0}#sheet .pinfo.cst p{font-size:12px;line-height:1.28;margin:0}
+.chip.full{background:#a8741acc;border-color:#ffd24a}.chip i.fl{color:#2a1c12;background:#ffd24a;border-radius:4px;padding:0 2px;font-size:11.5px;line-height:13px;top:-1px;right:-1px}
 #strip{display:flex;align-items:center;gap:8px;font-size:13px;padding:0 4px 1px;color:#f3dfb0}
 #strip .era{font-weight:700;letter-spacing:.3px}#strip .clock{margin-left:auto;font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums}
 #strip .study{flex:1;min-width:0;height:22px;border-radius:11px;background:#0006;position:relative;overflow:hidden;font-size:12px;display:flex;align-items:center;padding:0 8px;white-space:nowrap}
@@ -208,6 +210,10 @@ button.toast.more{pointer-events:auto;align-self:flex-end;min-height:36px;paddin
 .mobj b{flex:none;font:700 12.5px system-ui,sans-serif;color:#7a4a00}.mobj i{flex:none;font-style:normal;font:700 13px system-ui,sans-serif;color:#2b5fb8}
 .mobj>u{position:absolute;left:0;bottom:0;height:4px;background:var(--green)}
 .mobj.urgent{background:#ffe1d6;border-color:var(--red)}.mobj.urgent .mk{color:var(--red);font-weight:700;font-size:17px}.mobj.urgent>u{background:var(--red)}
+.mrow{display:flex;gap:3px;align-items:stretch}.mrow .mhead{flex:1;min-width:0}
+.malert{flex:none;display:flex;align-items:center;gap:3px;min-height:48px;min-width:44px;max-width:96px;padding:2px 5px;border-radius:9px;background:#b3312acc;border:1px solid #ff5240;color:#fff3d3;text-align:left}
+.malert img{width:18px;height:18px;flex:none}.malert span{display:flex;flex-direction:column;min-width:0;font:700 12px system-ui,sans-serif;line-height:1.15}.malert b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.malert.hot{animation:pulse 1.2s infinite}
 .mobj.tick,.mhead.tick{box-shadow:0 0 0 2px #9fe08a,0 0 12px #9fe08a}
 .mline{display:flex;align-items:center;gap:6px;font-size:12.5px;color:#f3dfb0;padding:0 4px 3px}.mline img{width:18px;height:18px}.mline span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mline b{font:700 12px system-ui,sans-serif;color:#ffd24a}.mline i{font-style:normal;font:700 12px system-ui,sans-serif;color:#e6bd4f;white-space:nowrap}.mline.v-ahead i{color:#9fe08a}.mline.v-behind i{color:#ffb070}.mline.v-danger i{color:#ff8f80}
 .chip.gain,#strip .study.gain div{box-shadow:0 0 0 2px #9fe08a,0 0 10px #9fe08a;background:#3f7d3acc}#strip .study.gain{position:relative}
