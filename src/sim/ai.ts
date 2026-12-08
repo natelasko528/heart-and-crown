@@ -310,7 +310,7 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
   if (s.war[k.id].some(v => v)) return;
   const army = companiesOf(s, k.id).length; const power = strength(s, k.id);
   // never a realm under truce (tribute paid, peace made), a trade partner, or (for the human) a house joined by marriage in good standing
-  const cand = others.filter(o => !protectedK(o) && !s.pact[k.id][o.id] && s.time > s.truce[k.id][o.id] && !(o.human && k.ai.wed && s.rel[k.id][o.id] >= 0)).sort((a, b) => (strength(s, a.id) + Math.hypot(a.hx - k.hx, a.hy - k.hy) * 0.6) - (strength(s, b.id) + Math.hypot(b.hx - k.hx, b.hy - k.hy) * 0.6));
+  const cand = others.filter(o => !protectedK(o) && !s.pact[k.id][o.id] && s.time > s.truce[k.id][o.id] && !(o.human && k.ai.wed && s.rel[k.id][o.id] >= 0) && !(k.ai.wary && k.ai.wary.k === o.id)) /* round 5: a court whose league march is already announced keeps to that warning instead of declaring at once */.sort((a, b) => (strength(s, a.id) + Math.hypot(a.hx - k.hx, a.hy - k.hy) * 0.6) - (strength(s, b.id) + Math.hypot(b.hx - k.hx, b.hy - k.hy) * 0.6));
   const wl = k.personality === 'warlord' || (k.ai.aim === 'conquest' && mins > 11);
   if (cand.length) {
     const o = cand[0], theirs = strength(s, o.id);
