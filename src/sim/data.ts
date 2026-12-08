@@ -211,6 +211,9 @@ export const VOLLEY = { radius: 1.6, dmg: 14, mor: 10, reach: 4.4, supp: 10, sup
 // round 5: the human's companies may use their abilities on their own (sim.ts aiAbility with auto): on by default for Squire and Knight, off for King;
 // they react after foes have been near this many seconds, and a volley wants at least volleyN foes under it
 export const AUTO_AB = { byDiff: [true, true, false], react: 1.0, volleyN: 2 } as const;
+// round 5: the assault forecast counts the defender's companies away from home: within backReach tiles (or already on their way home) fully, further ones
+// at backAway of their worth (they may be busy elsewhere), each for the share of the fight it would arrive in time for
+export const ODDS = { backReach: 22, backAway: 0.6 } as const;
 export const CHARGE = { speed: 1.7, dmg: 18, mor: 26, splash: 8, reach: 6 } as const;
 export const POTS = 1.35; // fire pots: harm to buildings while they burn (siege bench: keeps with two towers still hold against seven companies)
 // ---- the armoury: realm-wide upgrades for every company, bought with gold and iron (the army's sink for a full purse). Each line has three tiers, one per age from the Feudal Age.

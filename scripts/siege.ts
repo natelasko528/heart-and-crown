@@ -3,12 +3,14 @@
 import { newGame, step, placeBuilding, declareWar, orderCompany, getB, canPlace, assaultOdds } from '../src/sim/sim';
 import '../src/sim/ai';
 import { U, UType } from '../src/sim/data';
-function run(label: string, army: UType[], o: { towers?: number; garrison?: UType[]; fort?: boolean; era?: number; gun?: boolean; walls?: number; mail?: number } = {}) {
+function run(label: string, army: UType[], o: { towers?: number; garrison?: UType[]; fort?: boolean; era?: number; gun?: boolean; walls?: number; mail?: number; away?: UType[] } = {}) {
   const s = newGame({ seed: 4242, size: 'small', difficulty: 1, tutorial: false, headless: true }); const d = s.kingdoms[0], a = s.kingdoms[1]; for (const k of s.kingdoms) k.ai.next = 1e9;
   a.era = o.era ?? 2; if (o.gun) { d.era = 3; d.techs.push('gunnery'); } if (o.walls) (d.arms ??= {}).walls = o.walls; if (o.mail) (a.arms ??= {}).mail = o.mail; if (o.fort) { d.techs.push('fortification'); const kb = getB(s, d.keepId)!; kb.hp *= 1.6; kb.maxHp *= 1.6; }
   let t = o.towers ?? 0; for (let r = 1; r <= 2 && t > 0; r++) for (let dy = -r; dy <= r && t > 0; dy++) for (let dx = -r; dx <= r && t > 0; dx++) if (!canPlace(s, d, 'tower', d.hx + dx, d.hy + dy)) { placeBuilding(s, d, 'tower', d.hx + dx, d.hy + dy, true); t--; }
   const mk = (owner: number, type: UType, x: number, y: number) => { const c = { id: s.nextId++, owner, type, x, y, hp: U[type].hp, maxHp: U[type].hp, order: { kind: 'hold' as const, tx: d.hx, ty: d.hy + 1, k: -1 }, path: [], repath: 0, fight: 0 }; s.companies.push(c); return c; };
   (o.garrison ?? []).forEach((ty, i) => mk(0, ty, d.hx + 0.5 + i * 0.3, d.hy + 1.5));
+  // round 5: the defender's army away from home, called back when the attackers march (the forecast should count it)
+  (o.away ?? []).forEach((ty, i) => { const x = Math.max(1, Math.min(s.w - 2, d.hx - 12)), y = Math.max(1, Math.min(s.h - 2, d.hy - 8 + i * 0.3)); orderCompany(s, mk(0, ty, x + 0.5, y + 0.5), { kind: 'recall', tx: d.hx, ty: d.hy + 1, k: -1 }); });
   declareWar(s, 1, 0); army.forEach((ty, i) => orderCompany(s, mk(1, ty, d.hx + 5 + (i % 3) * 0.4, d.hy + 4 + (i % 9) * 0.2) /* past nine they stand in a second rank (the 12th used to start on a tile it could not leave) */, { kind: 'assault', tx: d.hx, ty: d.hy, k: 0 }));
   const fc = assaultOdds(s, s.companies.filter(c => c.owner === 1), 0); // the forecast the player is shown before sending them
   let first = 0; const kb = getB(s, d.keepId)!; const max = kb.maxHp;
@@ -35,3 +37,4 @@ run('Late: 12 (4 treb, 4 kn, 2 ar, 2 sp) vs fortified keep, 2 towers, 3 garrison
 run('Late: same vs fortified + gunners + slits 2, 3 towers, 4 garrison', late, { era: 3, fort: true, gun: true, walls: 2, towers: 3, garrison: ['militia', 'militia', 'archers', 'knights'], mail: 2 });
 run('Late: 6 treb + 6 escort vs the same', ['siege', 'siege', 'siege', 'siege', 'siege', 'siege', 'knights', 'knights', 'knights', 'archers', 'archers', 'militia'], { era: 3, fort: true, gun: true, walls: 2, towers: 3, garrison: ['militia', 'militia', 'archers', 'knights'], mail: 2 });
 run('Late: 2 treb + 6 escort vs the same (too few engines)', ['siege', 'siege', 'knights', 'knights', 'knights', 'archers', 'archers', 'militia'], { era: 3, fort: true, gun: true, walls: 2, towers: 3, garrison: ['militia', 'militia', 'archers', 'knights'], mail: 2 });
+run('7 companies vs bare keep, 4 of its companies 14 tiles away coming home', full, { away: ['militia', 'archers', 'militia', 'knights'] });

@@ -1,5 +1,5 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
-import { TACT, ABIL, VOLLEY, CHARGE, POTS, WARS, AUTO_AB } from './data'; // tactics; rivals at war (round 5)
+import { TACT, ABIL, VOLLEY, CHARGE, POTS, WARS, AUTO_AB, ODDS } from './data'; // tactics; rivals at war (round 5)
 import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY } from './data';
 import { genMap } from './mapgen';
 
@@ -140,18 +140,22 @@ export function fortFire(s: State, k: number, near?: { x: number; y: number; r: 
 /** A rough forecast of an assault on a realm's keep by these companies, before they are sent: how long the keep stands against the engines
  *  set against how long the attackers last under its fire and its garrison. ratio >= 1.5 likely, 0.85-1.5 close, under 0.85 likely to fail.
  *  more: trebuchets that would make it likely; towers: keep-side towers that could be broken first. Calibrated on scripts/siege.ts. */
-export function assaultOdds(s: State, cs: Company[], tkId: number): { ratio: number; more: number; towers: number } {
-  const tk = s.kingdoms[tkId], kb = tk ? getB(s, tk.keepId) : undefined; if (!kb || !cs.length) return { ratio: 0, more: 0, towers: 0 };
+export function assaultOdds(s: State, cs: Company[], tkId: number): { ratio: number; more: number; towers: number; back: number } {
+  const tk = s.kingdoms[tkId], kb = tk ? getB(s, tk.keepId) : undefined; if (!kb || !cs.length) return { ratio: 0, more: 0, towers: 0, back: 0 };
   const k = cs[0].owner >= 0 ? s.kingdoms[cs[0].owner] : null, am = k ? atkMul(k) : 1, era = k && k.era >= 3 ? 1.25 : 1;
   const engine = U.siege.bld * am * era * 1.08, other = (c: Company) => U[c.type].bld * am * FORT_MUL * 0.5; // engines with fire pots part of the time; others spend half their time fighting
   const nE = cs.filter(c => c.type === 'siege').length; let hit = 0, hp = 0; for (const c of cs) { hit += c.type === 'siege' ? engine * vigor(c) : other(c); hp += c.hp; }
   const at = { x: kb.x + 0.5, y: kb.y + 0.5, r: 4.6 }; let fire = fortFire(s, tkId, at) * armsMail(k), def = 0, defHp = 0;
   for (const c of s.companies) if (c.owner === tkId && Math.hypot(c.x - at.x, c.y - at.y) < 7) { def += U[c.type].atk * COMBAT.dmg * vigor(c); defHp += c.hp; }
   const levy = kb.hp > kb.maxHp * 0.6 && !tk.levied ? 2 * U.militia.hp : 0; // the levy the keep calls at 60%
+  // round 5: its army away from home comes back to defend it: a company on its way home, or near enough to be back while the keep stands, counts for the share of the fight it is there for
+  let back = 0; { const bt = kb.hp / Math.max(0.1, hit), meT = cs.reduce((m, c) => Math.max(m, Math.hypot(c.x - at.x, c.y - at.y) / U[c.type].speed), 0);
+    for (const c of s.companies) { if (c.owner !== tkId || c.type === 'siege') continue; const d = Math.hypot(c.x - at.x, c.y - at.y); if (d < 7) continue; const eta = d / U[c.type].speed - meT; // it starts home when the attackers are sighted; they must march too
+      const share = Math.max(0, Math.min(1, (bt - Math.max(0, eta)) / bt)) * (c.order.kind === 'recall' || d < ODDS.backReach ? 1 : ODDS.backAway); if (share < 0.15) continue; back++; def += U[c.type].atk * COMBAT.dmg * vigor(c) * share; defHp += c.hp * share; } }
   const breakT = kb.hp / Math.max(0.1, hit), lastT = (hp * 1.1) / Math.max(1, fire * 1.15 + def + (levy ? 6 : 0)) * (1 + 0.4 * Math.min(1, hp / Math.max(1, defHp + levy) / 3));
   const ratio = lastT / breakT; let more = 0; if (ratio < 1.5) { const need = kb.hp / (lastT / 1.5) - hit; more = Math.max(1, Math.ceil(need / engine)); if (nE + more > 12) more = 0; }
   const towers = s.buildings.filter(b => b.owner === tkId && b.type === 'tower' && isDone(b) && Math.hypot(b.x + 0.5 - at.x, b.y + 0.5 - at.y) < 4.6).length;
-  return { ratio, more, towers };
+  return { ratio, more, towers, back };
 }
 const fireMul = (k: Kingdom) => (has(k, 'fortification') ? 1.25 : 1) * (has(k, 'gunnery') ? 1.3 : 1) * (1 + ARMS.walls.per * armsTier(k, 'walls')) * COMBAT.fire;
 export const companiesOf = (s: State, k: number) => s.companies.filter(c => c.owner === k);
