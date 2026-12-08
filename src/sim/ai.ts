@@ -1,6 +1,6 @@
 // Rival rulers. They play by exactly the same rules and prices as the player.
 // Difficulty changes how they think (cadence, placement care, countering, ganging up on a leader), never their income.
-import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, WARS, SELLSWORDS, GOLD_AI, ALLY, LEAGUE_AI_AT } from './data';
+import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, WARS, SELLSWORDS, GOLD_AI, ALLY, LEAGUE_AI_AT, PEACE } from './data';
 import { hostile, formationSlots, Company } from './sim';
 import { setEdict } from './sim';
 import { toast } from './sim';
@@ -300,8 +300,7 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   });
 }
 
-// envoys: at most one peace offer to the human per rival in this many seconds, and only when the war has changed since the last
-const PEACE_GAP = 240;
+// envoys: a peace offer to the human per rival at most every PEACE.gap s (longer after each refused one), and only when the war has changed since the last
 const warKey = (s: State, k: Kingdom, o: Kingdom) => `${Math.round(Math.min(3, (strength(s, k.id) + 1) / (strength(s, o.id) + 1)) * 2)}|${k.stats.lost}|${o.stats.lost}|${k.stats.losses}|${o.stats.losses}`;
 function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
   const others = s.kingdoms.filter(o => o.alive && o.id !== k.id); const mins = s.time / 60;
@@ -309,8 +308,10 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
   // sue for peace when a war is going nowhere
   for (const o of others) if (s.war[k.id][o.id] && aiWantsPeace(s, k, o)) {
     if (o.human && !s.headless) { const key = warKey(s, k, o), at = k.ai.askAt?.[o.id] ?? -1e9;
-      if (s.time - at < PEACE_GAP || k.ai.askKey?.[o.id] === key) continue;
-      if (offerEvent(s, 'peace_offer', { from: k.id, gold: strength(s, k.id) < strength(s, o.id) && k.res.gold > 150 ? Math.round(Math.min(k.res.gold * 0.3, 60 + 40 * k.era + 0.1 * o.res.gold) / 5) * 5 : 0, why: k.stats.lost > o.stats.lost ? 'Your raids have hurt them.' : strength(s, k.id) < strength(s, o.id) ? 'Your army is the stronger.' : 'The war has gone on long enough for them.' })) { (k.ai.askAt ??= {})[o.id] = s.time; (k.ai.askKey ??= {})[o.id] = key; } }
+      // round 6: the envoys come less often the more of them were sent away in this war (PEACE in data.ts), and never two courts' envoys close together
+      const war0 = s.warSince[k.id][o.id], n = k.ai.askWar?.[o.id] === war0 ? k.ai.askN?.[o.id] ?? 0 : 0, gap = Math.min(PEACE.max, PEACE.gap * Math.pow(PEACE.mul, n));
+      if (s.time - at < gap || k.ai.askKey?.[o.id] === key || s.time - (s.peaceAt ?? -1e9) < PEACE.anyGap) continue;
+      if (offerEvent(s, 'peace_offer', { from: k.id, gold: strength(s, k.id) < strength(s, o.id) && k.res.gold > 150 ? Math.round(Math.min(k.res.gold * 0.3, 60 + 40 * k.era + 0.1 * o.res.gold) / 5) * 5 : 0, why: k.stats.lost > o.stats.lost ? 'Your raids have hurt them.' : strength(s, k.id) < strength(s, o.id) ? 'Your army is the stronger.' : 'The war has gone on long enough for them.' })) { (k.ai.askAt ??= {})[o.id] = s.time; (k.ai.askKey ??= {})[o.id] = key; (k.ai.askN ??= {})[o.id] = n + 1; (k.ai.askWar ??= {})[o.id] = war0; s.peaceAt = s.time; } }
     else if (s.time - k.ai.lastPeaceAsk > 60) { k.ai.lastPeaceAsk = s.time; if (aiWantsPeace(s, o, k)) makePeace(s, k.id, o.id); }
   }
   // unite against anyone about to win: a pact or a marriage in good standing holds, a truce is honoured to its last second,

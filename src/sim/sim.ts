@@ -33,7 +33,7 @@ export interface Kingdom {
   ai: { next: number; aim: string; target: number; lastPeaceAsk: number; demand: number; paid?: number; fallUntil?: number; campAt?: number; push?: number /* when its final push was declared */; muster?: { x: number; y: number; t: number; k: number; go?: number };
     // diplomacy memory, all optional so older saves load: when the last tribute was paid; a marriage with the human house;
     // a league forming against a leader (who, since when); envoys sent to each realm and the war situation they saw; peace sold
-    paidAt?: number; wed?: number; wary?: { k: number; at: number }; askAt?: Record<number, number>; askKey?: Record<number, string>; sold?: number;
+    paidAt?: number; wed?: number; wary?: { k: number; at: number }; askAt?: Record<number, number>; askKey?: Record<number, string>; askN?: Record<number, number>; askWar?: Record<number, number>; sold?: number;
     gifts?: number[]; stalled?: number; stallAt?: number; sabAt?: number;
     // round 5: when the human last refused this ruler's tribute; a deal it has announced it will break (whom, when it marches, which deal; done once it has);
     // the first wave of a war forced by the clock on King marches smaller
@@ -55,7 +55,7 @@ export interface GameEvent { id: string; until: number; data: any; }
 export interface State {
   v: number; seed: number; rng: number; tick: number; time: number; w: number; h: number; size: string;
   terrain: number[]; bAt: number[]; buildings: Building[]; companies: Company[]; kingdoms: Kingdom[];
-  war: number[][]; pact: number[][]; rel: number[][]; warSince: number[][]; truce: number[][];
+  war: number[][]; pact: number[][]; rel: number[][]; warSince: number[][]; truce: number[][]; peaceAt?: number; // round 6: when the last peace envoy came to the human
   explored: number[]; log: { t: number; text: string; kind: string }[];
   toasts: { n: number; t: number; text: string; kind: string; x?: number; y?: number; pic?: string; title?: string }[]; toastN: number;
   event: GameEvent | null; nextEventAt: number;

@@ -322,3 +322,5 @@ export const GOLDUSE = { scholars: { gold: 120, secs: 75, min: 40 }, stone: { go
 export const SIEGE = { works: 0.2 } as const;
 // round 6: a tap on the map between your company and a foe's picks yours with nothing selected; with companies selected, yours unless the foe is ownBias tiles nearer the finger
 export const PICK = { ownBias: 0.45 } as const;
+// round 6: peace envoys to the human: from one court at most every gap s, x mul for each one already sent in this war (at most max s), and anyGap s after any court's envoy
+export const PEACE = { gap: 240, mul: 1.6, max: 900, anyGap: 150 } as const;
