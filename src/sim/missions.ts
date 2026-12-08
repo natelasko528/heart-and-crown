@@ -2,7 +2,7 @@
 // ("who is winning, and what should I do about it"). Pure state logic, no DOM. Progress lives in state.mis as plain data,
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
 import { State, Kingdom, Building, countOf, companiesOf, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
-import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES } from './data';
+import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, ROAD_OPEN } from './data';
 import { setRoad, ROAD_PERK_TEXT, plagueCover, cathedralGate, cathedralStatus, tierMul, tierDef } from './sim';
 import { etas, etaRange, leagueForecast, names, leagueAgainstMe, WARN_LEAD } from './diplo';
 import { meetNearest } from './sites';
@@ -128,6 +128,7 @@ const CHAPTERS: ChapterDef[] = [
     build('market', 'market', 1, 'Build a market', 'A market earns gold from every cottage touching it.'),
     { id: 'ring', label: 'Ring a market with 3 cottages', why: 'Each cottage touching a market adds gold, and cottages beside a market are happier.', cur: c => bestMarketRing(c.s), target: 3, step: c => { const m = c.s.buildings.find(b => b.owner === 0 && b.type === 'market'); if (!m) return buildStep(c, 'market'); const r = buildStep(c, 'cottage'); return { where: r.where, hint: `Place cottages on the tiles touching your market. ${r.hint}` }; } },
     { id: 'pop26', label: 'Grow to 26 people', why: 'More people means more workers, more taxes and a bigger army.', cur: c => c.k.pop, target: 26, step: c => c.k.pop >= c.k.rates.popCap ? buildStep(c, 'cottage') : c.k.rates.net.food < 0.05 ? buildStep(c, 'farm') : { where: { chip: 'pop' }, hint: `Settlers are arriving: ${c.k.pop} of ${c.k.rates.popCap} beds are filled.` } },
+    { id: 'road_early', opt: true, label: 'Bonus: choose your road now', why: 'Sword, spire or book: the road\'s perk starts at once (the Sword\'s cheaper companies before you build your army), and chapter 4 lists its milestones.', cur: x => x.ms.road ? 1 : 0, target: 1, step: () => ({ where: { panel: true }, hint: 'Open your mission and choose a road: tap it twice.' }) }
   ] },
   { title: 'Choose your road', intro: 'There are three ways to win. Pick one and commit to it: a realm that dithers is overtaken.', reward: { gold: 150 }, loy: 8, objs: c => {
     const list: ObjDef[] = [{ id: 'choose', label: 'Choose your road to victory', why: 'Sword, spire or book: each road needs different buildings and studies, and none can be finished by accident.', cur: x => x.ms.road ? 1 : 0, target: 1, step: () => ({ where: { panel: true }, hint: 'Open your mission and choose a road.' }) }];
@@ -136,7 +137,7 @@ const CHAPTERS: ChapterDef[] = [
       build('c_mine', 'mine', 1, 'Build an iron mine', 'Trebuchets and knights are bought with iron.'),
       { id: 'c_siege', label: 'Train a trebuchet', why: 'Only trebuchets hurt a keep at full strength. Other troops do barely a quarter of their damage to it.', cur: x => companiesOf(x.s, 0).filter(q => q.type === 'siege').length + x.k.training.filter(q => q.type === 'siege').length, target: 1, step: x => unitStep(x, 'siege') },
       { id: 'c_army', label: 'Field 5 companies at once', why: 'A wounded keep calls up two companies of levies. Bring more than they have.', cur: x => companiesOf(x.s, 0).length, target: 5, step: x => unitStep(x, has(x.k, 'fletching') && countOf(x.s, 0, 'barracks', true) ? 'archers' : 'militia') },
-      { id: 'c_raze', label: 'Raze 2 enemy buildings', why: 'Raids pay plunder and cut the food and gold that feed their army.', cur: x => x.k.stats.razed - base(x, 'raze', () => x.k.stats.razed), target: 2, step: x => razeStep(x) });
+      { id: 'c_raze', label: 'Raze 2 enemy buildings', why: 'Raids pay plunder and cut the food and gold that feed their army. Storming a keep counts too.', cur: x => x.k.stats.razed - base(x, 'raze', () => x.k.stats.razed) + 2 * (x.k.stats.keeps ?? 0) /* round 6: a keep stormed counts, so the chapter never waits on raids a conqueror skipped */, target: 2, step: x => razeStep(x) });
     else if (c.ms.road === 'cathedral') list.push(
       build('h_quarries', 'quarry', 2, 'Run 2 quarries', 'Every stage of the cathedral eats hundreds of stone.'),
       build('h_mine', 'mine', 1, 'Build an iron mine', 'Each stage needs iron for its clamps and tools.'),
@@ -209,6 +210,8 @@ function advance(c: Ctx, silent: boolean) {
     return; // one chapter at a time, so each is announced
   }
 }
+/** Round 6: the road can be chosen from chapter 3 on, or once ROAD_OPEN seconds have passed. */
+export const roadOpen = (s: State) => { const ms = ensure(s); return !!ms.road || ms.ch >= 2 || s.time >= ROAD_OPEN; };
 export function chooseRoad(s: State, road: Road) { const ms = ensure(s); if (ms.road === road) return; const first = !ms.road; ms.road = road; setRoad(s, s.kingdoms[0], road); /* the road's perk; a change of road costs loyalty */ toast(s, 0, `${first ? 'You have chosen' : 'You turn to'} the ${ROADS[road].name}. ${ROADS[road].win} Perk: ${ROAD_PERK_TEXT[road]}`, 'good'); chronicle(s, `You ${first ? 'chose' : 'turned to'} the ${ROADS[road].name}.`, 'note'); }
 /** The player may set aside an objective that has been waiting a long time; a blocked one is set aside automatically. */
 export function skipObjective(s: State, id: string) { const ms = ensure(s); if (id === 'choose' || ms.done.includes(id) || ms.skipped.includes(id)) return; ms.skipped.push(id); toast(s, 0, 'Objective set aside. The chapter carries on without it.', 'info'); }
@@ -236,14 +239,17 @@ export function activeObjectives(s: State, max: number, alertAsChip = false): Ob
   // a calamity announced ahead: what to do before it strikes
   const prep = prepRow(s); if (prep) out.push(prep);
   // the chosen road's project on the map (projects.ts)
-  { const pv = projectView(s); if (pv && !s.over) out.push({ id: 'proj', label: pv.label, why: pv.why, cur: 0, target: 1, frac: pv.frac, txt: pv.txt, done: false, skipped: false, urgent: pv.urgent, canSkip: false }); }
+  // round 6: a bonus, never ahead of the chapter's own next objective unless it is contested or lost
+  let projRow: ObjView | null = null; { const pv = projectView(s); if (pv && !s.over) projRow = { id: 'proj', label: pv.urgent ? pv.label : `Bonus: ${pv.label[0].toLowerCase()}${pv.label.slice(1)}`, why: pv.why, cur: 0, target: 1, frac: pv.frac, txt: pv.txt, done: false, skipped: false, urgent: pv.urgent, opt: !pv.urgent, canSkip: false }; }
+  if (projRow && projRow.urgent) { out.push(projRow); projRow = null; }
   // idle scholars are the one thing a chapter cannot see: remind before anything else
   if (!k.researching && ms.done.includes('study1') && availableTechs(k).length && !s.over) out.push({ id: 'idle', label: 'Choose a new study: your scholars are idle', why: IDLE_WHY, cur: 0, target: 1, frac: 0, txt: '', done: false, skipped: false, canSkip: false });
   // full homes stall everything (no settlers, unstaffed jobs): say so before the chapter goes on
   // only when more homes would help: few idle hands, food rising, no enemy near the keep (a besieged or starving realm has other work)
   const foeNear = s.companies.some(c => c.owner !== 0 && (c.owner < 0 || s.war[0][c.owner]) && Math.hypot(c.x - k.hx, c.y - k.hy) < 10);
   if (ms.done.includes('study1') && k.rates && k.pop >= k.rates.popCap - 1 && k.pop <= k.rates.popCap && Math.max(0, k.pop - k.rates.need) < 5 && k.rates.net.food > 0 && !k.starving && !foeNear && k.rates.popCap < 120 && !s.over && !s.buildings.some(b => b.owner === 0 && b.type === 'cottage' && b.prog < 1)) out.push({ id: 'homes', label: 'Build cottages: your homes are full', why: HOMES_WHY, cur: k.pop, target: k.rates.popCap, frac: 1, txt: `${k.pop}/${k.rates.popCap}`, done: false, skipped: false, canSkip: false });
-  for (const o of chapterObjectives(s)) { if (out.length >= Math.max(max, r.alert || r.danger ? 2 : 1)) break; if (!o.done && !o.skipped) out.push(o); }
+  { const cap = Math.max(max, r.alert || r.danger ? 2 : 1), pend = chapterObjectives(s).filter(o => !o.done && !o.skipped), first = pend.filter(o => !o.opt).slice(0, 1);
+    for (const o of first) if (out.length < cap) out.push(o); if (projRow && out.length < cap) out.push(projRow); for (const o of pend) { if (out.length >= cap) break; if (!out.includes(o)) out.push(o); } }
   return out.slice(0, Math.max(max, r.alert || r.danger ? 2 : 1));
 }
 const PREP_WHY = { famine: 'A hard winter spoils stored food, starves the fields and makes everyone eat more. A granary keeps most of the larder safe; a full larder carries the people through and they trust you for it.', plague: 'Plague moves from cottage to cottage. Houses within four tiles of an infirmary rarely catch it and mend twice as fast; tightly packed rows of cottages carry it furthest.' };

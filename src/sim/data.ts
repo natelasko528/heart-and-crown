@@ -326,3 +326,6 @@ export const STALL = { floor: 150, floorEra: 60, incomeMins: 4 } as const;
 // below `floorHp`; it mends as any building does). Price (`gold` + `perEra` × its age) × pace, `rise` dearer for each bribe of yours in the last
 // `decay` seconds; one court can be bribed again after `gap` seconds.
 export const BRIBE = { gold: 160, perEra: 70, rise: 0.35, decay: 300, gap: 150, desert: 1, home: 6, hp: 0.15, floorHp: 0.35 } as const;
+// round 6: the road may be chosen from the mission page once the realm reaches chapter 3 (Prosper) or this many seconds have passed,
+// so the Sword perk (cheaper companies) comes before the army is built
+export const ROAD_OPEN = 240;
