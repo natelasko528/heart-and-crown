@@ -14,12 +14,15 @@ export const met = (s: State, id: number) => (s.met ?? []).includes(id);
 /** The realm leading the race, if it is far enough along for the others to unite against it. */
 export function leader(s: State): Kingdom | null {
   let best: Kingdom | null = null, bv = CONTAIN - 1e-9;
-  for (const k of s.kingdoms) if (k.alive) { const v = threat(s, k); if (v > bv) { bv = v; best = k; } }
+  for (const k of s.kingdoms) if (k.alive) { const v = raceLead(s, k); if (v > bv) { bv = v; best = k; } }
   return best;
 }
+/** How far a realm is along its road, for the courts deciding whom to stop: its cathedral or Flowering (threat), and for a rival court
+ *  its conquest too (keeps it took itself), so a runaway warlord is ganged up on as a scholar is. */
+export function raceLead(s: State, k: Kingdom): number { const t = threat(s, k); if (k.human) return t; const total = s.kingdoms.length - 1; return Math.max(t, total ? (k.stats.keeps ?? 0) / total : 0); }
 /** '' if ruler k would join a league against `o`; otherwise why not. */
 export function leagueWhy(s: State, k: Kingdom, o: Kingdom): string {
-  if (!CONTAINS[s.difficulty]) return 'On Squire, the courts do not unite against a leader';
+  if (!CONTAINS[s.difficulty] && o.human) return 'On Squire, the courts do not unite against you'; // (they still unite against a runaway rival court)
   if (s.war[k.id][o.id]) return 'Already at war with you';
   if (s.time < s.truce[k.id][o.id]) return `Bound by truce for ${fmtTime(s.truce[k.id][o.id] - s.time)}`;
   const r = s.rel[k.id][o.id];
@@ -95,7 +98,11 @@ export function conquestSecs(s: State, k: Kingdom): { secs: number; stalled: boo
   for (const o of foes) { const keep = s.buildings.find(b => b.id === o.keepId); if (!keep) continue;
     const towers = s.buildings.filter(b => b.owner === o.id && b.type === 'tower' && Math.hypot(b.x - keep.x, b.y - keep.y) < 4.5).reduce((a, b) => a + b.hp, 0);
     const def = strength(s, o.id) + 16; if (power < def * 0.9) return { secs: 5400, stalled: true, why: `${o.name}'s defenders outmatch the army` };
-    t += Math.hypot(keep.x - x, keep.y - y) / U.siege.speed + (keep.hp + towers * 0.5) / Math.max(1, dps) + 90; power -= def * 0.5; x = keep.x; y = keep.y; }
+    // a realm it may not attack: a tributary paying by the minute or a trade partner holds it off for as long as that lasts; a truce until it ends
+    if (o.tributary === k.id || k.tributary === o.id) return { secs: 5400, stalled: true, why: `bound by ${o.tributary === k.id ? `${o.name}'s` : 'its own'} tribute` };
+    if (s.pact[k.id][o.id] && !s.war[k.id][o.id]) return { secs: 5400, stalled: true, why: `bound by a trade pact with ${o.name}` };
+    const walk = Math.hypot(keep.x - x, keep.y - y) / U.siege.speed, truce = s.war[k.id][o.id] ? 0 : Math.max(0, s.truce[k.id][o.id] - s.time);
+    t = Math.max(t + walk, truce) + (keep.hp + towers * 0.5) / Math.max(1, dps) + 90; power -= def * 0.5; x = keep.x; y = keep.y; }
   return { secs: Math.min(5400, t), stalled: false, why: '' };
 }
 /** Once a second (from the site hook): a moving average of each estimate that counts down with the clock, and its typical

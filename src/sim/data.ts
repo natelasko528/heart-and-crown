@@ -93,9 +93,9 @@ export const LEVY = { companies: 2, people: 4, cost: { food: 60, timber: 20 } as
 // sellswords hired for gold alone at a market or the keep
 export const SELLSWORDS = { gold: 110, gap: 90, over: 2 } as const; // may go this many companies over the army limit
 // storage: timber, stone and iron stop piling up at a cap that grows with the age and with every granary (its yard stores goods too)
-export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300 } as const;
+export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300, toastGap: 240 /* at most one "stores full" toast in this many seconds, and only when another good fills up */ } as const;
 // tribute: the warlord's price stops climbing after this many payments; a tributary pays a fixed sum a minute instead; walls and towers make him think twice
-export const TRIBUTE = { capPaid: 3, tributary: { gold: 8, perEra: 4, loy: 6 }, tower: 3, wall: 0.4, wallMax: 12 } as const;
+export const TRIBUTE = { capPaid: 3, tributary: { gold: 8, perEra: 4, loy: 6, share: 0.15 /* or this share of the tributary's gross gold income, whichever is more */ }, tower: 3, wall: 0.4, wallMax: 12 } as const;
 // great works: a late sink for stone, timber and iron. Costs rise ×1.35 with each one built (and with the pace). road '' is open to all
 export interface CivicDef { name: string; road: string; cost: Cost; max: number; desc: string; }
 export const CIVIC: Record<string, CivicDef> = {
@@ -129,7 +129,7 @@ export const WORKS: WorkDef[] = [
 // Road perks: what committing to a road buys. Switching drops the perk and costs loyalty for a while.
 export const ROAD_PERK = { book: { uni: 0.75, learn: 0.1 }, spire: { stage: 0.85, arch: 0.7 }, sword: { unit: 0.85, perBarracks: 1, maxExtra: 2 }, switchLoy: 12 } as const;
 // Calamities are announced this long ahead, with an objective to prepare.
-export const CALAMITY = { warn: 100, winter: { len: 45, spoil: 0.25, spoilGranary: 0.1, eat: 1.5, eatGranary: 1.25, readyFood: 200 }, plague: { spread: 0.3, spreadNear: 0.07, sick: 30, sickNear: 15, deathEvery: 12, maxLen: 120, near: 4, first: 0.5 /* the first plague of a realm spreads and kills at half this rate */ } } as const;
+export const CALAMITY = { warn: 100, winter: { len: 45, spoil: 0.25, spoilGranary: 0.1, eat: 1.5, eatGranary: 1.25, readyFood: 200 }, plague: { spread: 0.3, spreadNear: 0.07, sick: 30, sickNear: 15, deathEvery: 12, maxLen: 120, near: 4, first: 0.5 /* the first plague of a realm spreads and kills at half this rate */, coverOk: 0.75, bareOk: 2 /* advice: an infirmary is enough once this share of the homes, or all but this many, lie within its reach */ } } as const;
 // Keeps, walls and towers are fortified: troops other than trebuchets do only this share of their building damage to them.
 export const FORT_MUL = 0.28;
 export const isFort = (t: BType) => t === 'keep' || t === 'wall' || t === 'tower';
@@ -279,3 +279,23 @@ export const PERSONALITY_BLURB: Record<Personality, string> = {
   expansionist: 'An expansionist. Grows wide, studies hard, strikes when far ahead.',
   merchant: 'A merchant prince. Loves pacts and gold, and builds toward a cathedral.',
 };
+
+// ---- economy round 5: the victory race, the masons' stone, gold on every road ----
+// The Flowering is fragile: burning a school of a realm at work on it destroys this share of the whole study (books and scholars lost),
+// every war it wages slows it (scholars called to the walls), and saboteurs paid against it cost it `stall` times their usual effect.
+export const FLOWER = { burn: { university: 0.05, monastery: 0.025 } as Partial<Record<BType, number>>, war: 0.12, warMax: 0.25, stall: 1.5 } as const;
+// The masons' lodge: while a cathedral is unfinished, stone above the yard's cap goes into the lodge instead of to waste, and while a stage
+// waits on its requirement the masons hold back `gate` of the stone income there, until it holds `max` of one stage's stone. The masons draw on it first.
+export const LODGE = { max: 1, gate: 0.5 } as const;
+// Gold on every road: fund scholars (gold buys `secs` seconds of the realm's own learning on its current study, at least `min`), buy stone for the
+// masons' lodge, hire sellswords (SELLSWORDS). Each purchase within `decay` seconds of the last raises the next price by `rise`.
+// `idle`: gold above this (plus the masons' and tribute's keep) counts as piling up, and the treasury says where it could go.
+// prestige (who wins when the chroniclers close their books): the whole cathedral and the whole Flowering are worth the same; each company destroyed `kill`
+export const PRESTIGE = { cathedral: 150, flower: 150, kill: 2 } as const;
+// the alliance card: when the courts go to war on a rival court leading the race, they ask the human to join (at most every `gap` seconds per leader).
+// Joining brings `subsidy` + `perEra` gold from each ally (at most half its purse), +`rel` relations with each and a truce of `truce` seconds with them;
+// paying instead costs `fund` + `fundEra` per age of the leader and sends saboteurs against it.
+export const ALLY = { gap: 420, subsidy: 60, perEra: 30, rel: 15, truce: 300, fund: 150, fundEra: 60 } as const;
+// rivals spend on their road only what lies above this purse (more while at war)
+export const GOLD_AI = { keep: 420, war: 150 } as const;
+export const GOLDUSE = { scholars: { gold: 120, secs: 75, min: 40 }, stone: { gold: 110, stone: 150 }, rise: 0.35, decay: 240, idle: 600, nag: 420 /* at most one 'gold lies idle' toast in this many seconds */ } as const;

@@ -1,13 +1,14 @@
 // Rival rulers. They play by exactly the same rules and prices as the player.
 // Difficulty changes how they think (cadence, placement care, countering, ganging up on a leader), never their income.
-import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT } from './data';
+import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, SELLSWORDS, GOLD_AI, ALLY } from './data';
 import { hostile, formationSlots, Company } from './sim';
 import { setEdict } from './sim';
 import { toast } from './sim';
 import { armsCost, armsWhy, buyArms, fortFire } from './sim';
-import { tributeDemand, deterrence } from './sim'; // economy: the warlord's price and what gives him pause // military(): the armoury
-import { leader, leagueWhy, met, names, WARN_LEAD, LEAGUE_TRUCE } from './diplo';
-import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone, projectOf, leaguePrice, racing, stallWhy, stallPrice, stallProject } from './sim';
+import { tributeDemand, deterrence } from './sim';
+import { fundScholars, scholarsWhy, goldBuyPrice, buyLodgeStone, stoneWhy, lodgeMax, hireSellswords, swordsWhy } from './sim'; // economy round 5: gold on every road // economy: the warlord's price and what gives him pause // military(): the armoury
+import { leader, leagueWhy, met, names, WARN_LEAD, LEAGUE_TRUCE, raceLead } from './diplo';
+import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone, projectOf, leaguePrice, racing, stallWhy, stallPrice, stallProject, projectText } from './sim';
 import './sites';
 import './projects'; // the roads' mid-game projects
 
@@ -41,12 +42,22 @@ const TECH_W: Record<string, Record<string, number>> = {
 function think(s: State, k: Kingdom) {
   const d = D[s.difficulty]; k.ai.next = s.time + d.interval * (0.85 + rnd(s) * 0.3);
   if (!k.ai.aim) { let r = rnd(s); for (const [a, p] of AIMS[k.personality]) { r -= p; if (r <= 0) { k.ai.aim = a; break; } } if (!k.ai.aim) k.ai.aim = 'learning'; }
-  research(s, k); for (let i = 0; i < d.builds; i++) build(s, k, d); military(s, k, d); diplomacy(s, k, d);
+  research(s, k); for (let i = 0; i < d.builds; i++) build(s, k, d); military(s, k, d); diplomacy(s, k, d); spendGold(s, k);
   const atWar = s.war[k.id].some(v => v);
   setEdict(s, k, k.rates.net.food < 0.05 ? 'harvest' : atWar && (k.personality === 'warlord' || k.ai.aim === 'conquest') && k.loyalty > 45 ? 'war' : k.ai.aim === 'learning' && !atWar ? 'scholars' : k.ai.aim === 'cathedral' && k.era >= 2 ? 'works' : k.personality === 'merchant' ? 'fairs' : 'none');
   if (k.tax !== 1 && k.loyalty < 45) k.tax = 1; else if (k.loyalty > 78 && k.tax < 2 && k.ai.aim !== 'learning') k.tax = k.tax + 1; else if (k.loyalty < 38) k.tax = 0;
 }
 setAiHook(think);
+
+// gold on every road, as the player has it: a court with gold to spare funds scholars, buys stone for its masons, or hires sellswords for its war
+function spendGold(s: State, k: Kingdom) {
+  const atWar = s.war[k.id].some(v => v), keep = GOLD_AI.keep + (atWar ? GOLD_AI.war : 0);
+  if (k.ai.aim === 'learning' && k.researching && (k.researching === 'the_flowering' || k.era >= 2) && !scholarsWhy(s, k) && k.res.gold - goldBuyPrice(s, k, 'scholars') > keep) { fundScholars(s, k); return; }
+  if (k.ai.aim === 'cathedral' && !stoneWhy(s, k) && k.cathShort === 'stone' && k.res.gold - goldBuyPrice(s, k, 'stone') > keep) { buyLodgeStone(s, k); return; }
+  // sellswords only to save the keep (a rival's war chest must not snowball into conquest)
+  const besieged = s.companies.some(c => c.owner >= 0 && s.war[k.id][c.owner] && Math.hypot(c.x - k.hx, c.y - k.hy) < 6);
+  if (besieged && !swordsWhy(s, k) && k.res.gold - SELLSWORDS.gold > GOLD_AI.war) hireSellswords(s, k);
+}
 
 function research(s: State, k: Kingdom) {
   if (k.researching) return; const av = availableTechs(k); if (!av.length) return;
@@ -273,17 +284,18 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
   }
   // unite against anyone about to win: a pact or a marriage in good standing holds, a truce is honoured to its last second,
   // and a human leader is told who is coming and why, and given time to answer, before anyone marches
-  if (d.contain && mins > 6) { const L = leader(s);
-    if (L && L.id !== k.id && !s.war[k.id][L.id] && !leagueWhy(s, k, L)) {
-      if (!L.human || s.headless) { declareWar(s, k.id, L.id); k.ai.target = L.id; return; }
+  if (mins > 6) { const L = leader(s); // on Squire only against a runaway rival court, never the human
+    if (L && (d.contain || !L.human) && L.id !== k.id && !s.war[k.id][L.id] && !leagueWhy(s, k, L)) {
+      if (!L.human || s.headless) { declareWar(s, k.id, L.id); k.ai.target = L.id; allianceCall(s, L); return; }
       if (!k.ai.wary || k.ai.wary.k !== L.id) formLeague(s, L);
       else if (s.time - k.ai.wary.at >= WARN_LEAD[s.difficulty]) { declareWar(s, k.id, L.id, `They swore to stop your ${projectOf(s, L)} before it is finished.`); k.ai.target = L.id; return; }
       else if (!s.event && s.leagueAt !== k.ai.wary.at) offerLeague(s, L, k.ai.wary.at);
     } else if (k.ai.wary && (!L || L.id !== k.ai.wary.k || leagueWhy(s, k, L))) k.ai.wary = undefined;
+    if (L && !L.human && L.id !== k.id && s.war[k.id][L.id]) allianceCall(s, L); // a card blocked by another one is asked again later
   }
   // the same levers as the player: a court with gold to spare pays saboteurs to set back whoever leads the race (Knight and King)
   if (s.difficulty > 0 && mins > 8 && s.time - (k.ai.sabAt ?? -1e9) > [0, 360, 240][s.difficulty]) { const L2 = leader(s);
-    if (L2 && L2.id !== k.id && threat(s, L2) > threat(s, k) + 0.1 && !(L2.human && (k.ai.wed || s.pact[k.id][L2.id]) && s.rel[k.id][L2.id] >= 0) && !stallWhy(s, k, L2) && k.res.gold - stallPrice(s, k, L2) > 250) { k.ai.sabAt = s.time; stallProject(s, k, L2); } }
+    if (L2 && L2.id !== k.id && raceLead(s, L2) > raceLead(s, k) + 0.1 && !(L2.human && (k.ai.wed || s.pact[k.id][L2.id]) && s.rel[k.id][L2.id] >= 0) && !stallWhy(s, k, L2) && k.res.gold - stallPrice(s, k, L2) > 250) { k.ai.sabAt = s.time; stallProject(s, k, L2); } }
   if (s.difficulty === 0 && !s.headless && squire(s, k)) return;
   if (s.war[k.id].some(v => v)) return;
   const army = companiesOf(s, k.id).length; const power = strength(s, k.id);
@@ -313,6 +325,14 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
     const o = others.find(o => !s.pact[k.id][o.id] && !s.war[k.id][o.id] && s.rel[k.id][o.id] > -30 && countOf(s, o.id, 'market', true) > 0 && (!o.human || met(s, k.id)));
     if (o) { if (o.human && !s.headless) { if (s.time - k.ai.lastPeaceAsk > 150) { k.ai.lastPeaceAsk = s.time; offerEvent(s, 'pact_offer', { from: k.id }); } } else if (o.personality !== 'warlord') signPact(s, k.id, o.id); }
   }
+}
+/** A rival court leads the race and the others are at war with it: its envoys ask the human to join them (the alliance card). */
+function allianceCall(s: State, L: Kingdom) {
+  const h = s.kingdoms[0]; if (s.headless || L.human || !L.alive || !h.alive || !h.human || s.tut >= 0 || s.war[0][L.id] || s.event) return;
+  const at = (s.allyAt ??= {})[L.id]; if (at !== undefined && s.time - at < ALLY.gap) return;
+  const ks = s.kingdoms.filter(o => o.alive && !o.human && o.id !== L.id && s.war[o.id][L.id]); if (!ks.length) return;
+  const total = s.kingdoms.length - 1, what = threat(s, L) >= raceLead(s, L) - 1e-9 ? `its ${projectText(s, L)} is close to victory` : `it has stormed ${L.stats.keeps ?? 0} of ${total} keeps`;
+  if (offerEvent(s, 'alliance', { k: L.id, ks: ks.map(o => o.id), what, fund: Math.round((ALLY.fund + ALLY.fundEra * L.era) / 5) * 5 })) s.allyAt[L.id] = s.time;
 }
 /** A human leader: every court that would join marks it now, so they march together, and the human is told at once. */
 function formLeague(s: State, L: Kingdom) {
