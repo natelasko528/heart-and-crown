@@ -1,5 +1,5 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
-import { TACT, ABIL, VOLLEY, CHARGE, POTS } from './data'; // tactics
+import { TACT, ABIL, VOLLEY, CHARGE, POTS, WARS } from './data'; // tactics; rivals at war (round 5)
 import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY } from './data';
 import { genMap } from './mapgen';
 
@@ -31,7 +31,10 @@ export interface Kingdom {
     // diplomacy memory, all optional so older saves load: when the last tribute was paid; a marriage with the human house;
     // a league forming against a leader (who, since when); envoys sent to each realm and the war situation they saw; peace sold
     paidAt?: number; wed?: number; wary?: { k: number; at: number }; askAt?: Record<number, number>; askKey?: Record<number, string>; sold?: number;
-    gifts?: number[]; stalled?: number; stallAt?: number; sabAt?: number };
+    gifts?: number[]; stalled?: number; stallAt?: number; sabAt?: number;
+    // round 5: when the human last refused this ruler's tribute; a deal it has announced it will break (whom, when it marches, which deal; done once it has);
+    // the first wave of a war forced by the clock on King marches smaller
+    refused?: number; oath?: { k: number; at: number; what: string; asked?: number; warned?: number; done?: number }; firstWave?: number };
   alarm?: { x: number; y: number; t: number }; rally?: { x: number; y: number };
   edict: string; edictAt: number; levied: boolean;
   stats: { built: number; razed: number; lost: number; kills: number; losses: number; keeps?: number; ups?: number; trades?: number; feasts?: number; proj?: number };
@@ -64,6 +67,7 @@ export interface State {
   met?: number[]; relLog?: Record<number, [string, number, number][]>; sites?: Site[]; coalPaid?: number; leagueAt?: number;
   eta?: Record<string, [number, number]>; // smoothed time-to-victory per realm and road: [average seconds, typical error]
   sq?: { trib?: number; raid?: number; cath?: number; plan?: { k: number; at: number; b: number } };
+  warOnHuman?: number; // round 5: when a rival first declared war on the human realm (King's war clock, WARS.warBy)
 }
 /** Things in the fog worth the trip: a free village (trade, recruit or sack), an abandoned abbey (its books finish a study),
  *  a shrine with a relic (loyalty and gold), a cache (stone, iron, timber or gold). Claimed by walking a company onto it. */
@@ -343,6 +347,16 @@ export function nextTribute(s: State): number { const h = s.kingdoms[0]; let m =
 export const tributaryRate = (k: Kingdom) => (TRIBUTE.tributary.gold + TRIBUTE.tributary.perEra * k.era) / 60;
 /** How much walls and towers around the keep count against a warlord weighing whether to threaten you. */
 export function deterrence(s: State, k: Kingdom): number { let t = 0, w = 0; for (const b of s.buildings) if (b.owner === k.id && isDone(b) && Math.max(Math.abs(b.x - k.hx), Math.abs(b.y - k.hy)) <= 5) { if (b.type === 'tower') t++; else if (b.type === 'wall') w++; } return t * TRIBUTE.tower + Math.min(TRIBUTE.wallMax, w) * TRIBUTE.wall; }
+/** The deal that keeps ruler k from marching on o, in words ('' = none): a truce running, a trade pact, a tributary paying k, a marriage in
+ *  good standing, or tribute paid to k and not refused since (the human only for the last three). */
+export function dealWith(s: State, k: Kingdom, o: Kingdom): string {
+  if (o.human && o.tributary === k.id) return 'tributary deal'; if (s.time < s.truce[k.id][o.id]) return 'truce'; if (s.pact[k.id][o.id]) return 'trade pact';
+  if (o.human && k.ai.wed && s.rel[k.id][o.id] >= 0) return 'marriage'; if (o.human && (k.ai.paid ?? 0) > 0 && !((k.ai.refused ?? -1) > (k.ai.paidAt ?? 0))) return 'tribute you paid'; return '';
+}
+/** A friendly court that would take the field against k for the human (relations >= WARS.push.allyRel, or a pact or marriage), or undefined. */
+export function allyAgainst(s: State, k: Kingdom): Kingdom | undefined { return s.kingdoms.filter(o => o.alive && !o.human && o.id !== k.id && !s.war[o.id][0] && !s.war[o.id][k.id] && (s.rel[o.id][0] >= WARS.push.allyRel || s.pact[o.id][0] || (o.ai.wed && s.rel[o.id][0] >= 0))).sort((a, b) => s.rel[b.id][0] - s.rel[a.id][0])[0]; }
+/** The price of renewing a deal a ruler has said it will break. */
+export const renewPrice = (s: State, k: Kingdom) => Math.round(tributeDemand(s, k, s.kingdoms[0]) * WARS.push.renewMul / 5) * 5;
 export function masonKeep(s: State, k: Kingdom, r: ResKey): number {
   if (r !== 'gold') return MASON_KEEP[r] ?? 0; let g = MASON_KEEP.gold ?? 0;
   if (k.human && !s.headless) { g += nextTribute(s); if (s.event?.id === 'tribute') g = Math.max(g, (s.event.data?.amount ?? 0) + 10); } // a purse for the next warlord's price, as he will name it
@@ -1156,6 +1170,7 @@ export function declareWar(s: State, a: number, b: number, why = '') {
   // breaking a truce is remembered by every court
   if (a === 0 && inTruce) for (const o of s.kingdoms) if (o.id !== 0 && o.id !== b && o.alive) noteRel(s, o.id, -15, `You broke your truce with ${Bk.name}`);
   if (a === 0 && hadPact) for (const o of s.kingdoms) if (o.id !== 0 && o.id !== b && o.alive) noteRel(s, o.id, 0, `You tore up your pact with ${Bk.name}`);
+  if (b === 0 && a !== 0) s.warOnHuman ??= s.time;
   s.war[a][b] = s.war[b][a] = 1; s.warSince[a][b] = s.warSince[b][a] = s.time; s.rel[a][b] = s.rel[b][a] = -60; s.truce[a][b] = s.truce[b][a] = 0;
   if (a === 0) noteRel(s, b, 0, inTruce ? 'You broke the truce and declared war' : 'You declared war'); else if (b === 0) noteRel(s, a, 0, why ? `War: ${why.replace(/\.$/, '')}` : 'They declared war');
   if (A.ai.wary && A.ai.wary.k === b) A.ai.wary = undefined;
@@ -1337,7 +1352,12 @@ export const EVENTS: Record<string, EventDef> = {
     { label: 'Pay the tribute', costFn: d => ({ gold: d.amount }), hint: 'A truce for the time paid; relations +12', run: (s, _k, d) => { const f = s.kingdoms[d.from]; f.res.gold += d.amount; f.ai.paid = (f.ai.paid ?? 0) + 1; f.ai.paidAt = s.time; s.truce[0][d.from] = s.truce[d.from][0] = s.time + (d.truce ?? 300); noteRel(s, d.from, 12, `You paid ${d.amount} gold in tribute`); chronicle(s, `You paid tribute to ${f.name}.`, 'peace'); return `They take the chest and ride off. They will not attack you for ${Math.round((d.truce ?? 300) / 60)} minutes; then they will be back for more.`; } },
     { label: 'Pay in stone and timber', costFn: d => ({ stone: Math.round(d.amount * 1.2 / 5) * 5, timber: Math.round(d.amount * 0.6 / 5) * 5 }), hint: 'The same truce: stone worth 1.2× the gold and timber 0.6×', run: (s, k, d) => EVENTS.tribute.choices[0].run(s, k, d).replace('the chest', 'the carts') },
     { label: 'Become their tributary', hint: 'A fixed sum every minute instead, no more demands; −6 loyalty while it lasts', run: (s, k, d) => { const f = s.kingdoms[d.from]; k.tributary = f.id; s.truce[0][f.id] = s.truce[f.id][0] = s.time + 120; noteRel(s, f.id, 10, 'You became their tributary'); chronicle(s, `You became a tributary of ${f.name}.`, 'peace'); return `You will send ${f.name} ${Math.round(tributaryRate(k) * 60)} gold a minute. They will make no more demands while it comes. The keep can end it.`; } },
-    { label: 'Not one coin', hint: 'It means war', run: (s, _k, d) => { declareWar(s, d.from, 0, 'You would not pay their tribute.'); return 'The envoy smiles thinly. "So be it."'; } }] },
+    { label: 'Not one coin', hint: 'It means war', run: (s, _k, d) => { const f = s.kingdoms[d.from]; f.ai.refused = s.time; declareWar(s, d.from, 0, 'You would not pay their tribute.'); if (s.war[d.from][0]) { f.ai.target = 0; if (d.clock) f.ai.firstWave = 1; } return 'The envoy smiles thinly. "So be it."'; } }] },
+  // round 5: a ruler bound to you by a deal says, minutes ahead, that it will break it (the late conquest push against a leading realm)
+  oathbreak: { title: 'An oath about to break', text: (s, d) => { const f = s.kingdoms[d.from]; return `${f.ruler} of ${f.name} sends word that your ${d.what} no longer binds them: you are too close to winning. Their whole host and its engines march on your keep in about ${Math.max(1, Math.round((d.at - s.time) / 60))} minutes. Renew the deal for ${d.renew} gold${d.ally !== undefined ? `, ask ${s.kingdoms[d.ally].name} to take the field against them,` : ''} or make ready: towers, walls and hired guards near the keep may give them pause.`; }, choices: [
+    { label: 'Renew the deal', costFn: d => ({ gold: d.renew }), hint: 'They stand down; a truce for 6 minutes', run: (s, _k, d) => { const f = s.kingdoms[d.from]; f.res.gold += d.renew; f.ai.oath = undefined; f.ai.push = s.time; s.truce[0][d.from] = s.truce[d.from][0] = Math.max(s.truce[0][d.from], s.time + WARS.push.renewTruce); noteRel(s, d.from, 5, 'You renewed your deal with gold'); chronicle(s, `You paid ${f.name} to keep its word.`, 'peace'); return `${f.ruler} takes the gold and swears again. They will not march for ${Math.round(WARS.push.renewTruce / 60)} minutes.`; } },
+    { label: 'Call on an ally', costFn: d => (d.ally !== undefined ? { gold: WARS.push.allyGold } : { gold: 999999 }), hint: 'A friendly court takes the field against them', run: (s, _k, d) => { const a = s.kingdoms[d.ally], f = s.kingdoms[d.from]; if (!a || !a.alive) return 'No court answers.'; a.res.gold += WARS.push.allyGold; declareWar(s, a.id, f.id); a.ai.target = f.id; noteRel(s, a.id, 5, 'You paid them to stand by you'); return `${a.name} takes your gold and marches on ${f.name}. With a war on its own doorstep, ${f.ruler} must look to it first.`; } },
+    { label: 'Make ready', hint: 'Call your companies home; towers, walls and hired guards near the keep may make them hold off', run: (s, _k, d) => `Make ready: call your companies home, raise towers by the keep, hire sellswords. ${s.kingdoms[d.from].name} marches in about ${Math.max(1, Math.round((d.at - s.time) / 60))} minutes.` }] },
   peace_offer: { title: 'An envoy under a white flag', text: (s, d) => `${s.kingdoms[d.from].ruler} of ${s.kingdoms[d.from].name} offers peace and a truce of three minutes${d.gold ? `, and ${d.gold} gold to seal it` : ''}. ${d.why ?? ''}`, choices: [
     { label: 'Accept peace', hint: 'The war ends; a 3-minute truce', run: (s, k, d) => { makePeace(s, 0, d.from); noteRel(s, d.from, 5, 'You accepted their peace'); const g = Math.min(d.gold ?? 0, Math.floor(s.kingdoms[d.from].res.gold)); if (g > 0) { s.kingdoms[d.from].res.gold -= g; k.res.gold += g; return `The banners are furled, and their envoy leaves ${g} gold.`; } return 'The banners are furled.'; } },
     { label: 'Refuse', hint: 'The war goes on; relations −8', run: (s, _k, d) => { noteRel(s, d.from, -8, 'You turned their envoy away'); return 'The envoy rides home with your answer. They will not ask again until the war has changed.'; } }] },

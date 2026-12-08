@@ -96,6 +96,12 @@ export const SELLSWORDS = { gold: 110, gap: 90, over: 2 } as const; // may go th
 export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300 } as const;
 // tribute: the warlord's price stops climbing after this many payments; a tributary pays a fixed sum a minute instead; walls and towers make him think twice
 export const TRIBUTE = { capPaid: 3, tributary: { gold: 8, perEra: 4, loy: 6 }, tower: 3, wall: 0.4, wallMax: 12 } as const;
+// rivals at war (ai.ts). warBy: on King a rival declares war on a human nobody has fought yet by this minute (0 = never forced), and that first wave
+// marches with firstWave companies at least. push: the late conquest push (from min minutes, with engines trebuchets and army companies, gap s apart);
+// it never marches on a realm bound to it by a deal (truce, tributary, marriage, paid tribute, pact). If the race leader is the human and so bound,
+// it may break the deal, but announces it oathWarn s ahead: renewing costs renewMul x the next tribute and buys renewTruce s; a friendly court
+// (relations >= allyRel, or pact/marriage) joins in for allyGold. It holds off a realm whose army x ratio + deterrence x deter outweighs its own.
+export const WARS = { warBy: [0, 0, 16], firstWave: 4, push: { min: 35, engines: 2, army: 5, gap: 240, leader: 0.45, ratio: 0.8, deter: 4, oathWarn: 150, renewMul: 1.5, renewTruce: 360, allyRel: 25, allyGold: 120 } } as const;
 // great works: a late sink for stone, timber and iron. Costs rise ×1.35 with each one built (and with the pace). road '' is open to all
 export interface CivicDef { name: string; road: string; cost: Cost; max: number; desc: string; }
 export const CIVIC: Record<string, CivicDef> = {
@@ -200,7 +206,7 @@ export const ABIL: Partial<Record<UType, AbilityDef>> = {
   knights: { id: 'charge', name: 'Charge', short: 'Charge', desc: 'For 6 s they ride much faster; the first blow lands hard and can break the foe. Never into a shield wall.', cd: 45, dur: 6 },
   siege: { id: 'pots', name: 'Fire pots', short: 'Fire', desc: 'For 12 s the trebuchet hurls burning pots: a third more harm to buildings.', cd: 50, dur: 12 },
 };
-export const VOLLEY = { radius: 1.6, dmg: 14, mor: 10, reach: 4.4, supp: 10, suppFire: 0.4 } // supp: a volley on a keep's or tower's wall-walk halves its fire for this many seconds as const;
+export const VOLLEY = { radius: 1.6, dmg: 14, mor: 10, reach: 4.4, supp: 10, suppFire: 0.4 } as const; // supp: a volley on a keep's or tower's wall-walk halves its fire for this many seconds
 export const CHARGE = { speed: 1.7, dmg: 18, mor: 26, splash: 8, reach: 6 } as const;
 export const POTS = 1.35; // fire pots: harm to buildings while they burn (siege bench: keeps with two towers still hold against seven companies)
 // ---- the armoury: realm-wide upgrades for every company, bought with gold and iron (the army's sink for a full purse). Each line has three tiers, one per age from the Feudal Age.
