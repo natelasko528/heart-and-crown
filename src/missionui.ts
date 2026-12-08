@@ -51,7 +51,7 @@ export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
   const p = M.chapterProgress(s), r = M.race(s), now = performance.now(); const rows = innerHeight >= 780 ? 2 : 1;
   const objs = M.activeObjectives(s, mode === 'full' ? rows : 1); const o = objs[0];
   const chap = p.ch < M.CHAPTER_COUNT ? `${p.ch + 1} · ${esc(p.title)}` : esc(p.title);
-  if (mode === 'line') return `<div class="mline v-${r.verdict}"><img src="${img('ui_goal')}" alt=""><span>${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap}</span><i>${VERDICT[r.verdict]}</i></div>`;
+  if (mode === 'line') return `<button class="mline v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span>${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap}</span><i>${VERDICT[r.verdict]}</i></button>`; // round 5: folded to one line it still opens the mission page
   if (mode === 'mini') return `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${race3(r)}<span class="chev">☰</span></button>`;
   return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc"><u class="dot"></u>${esc(r.headline)}</span></span>${race3(r)}<span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
 }

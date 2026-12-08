@@ -504,7 +504,8 @@ export function refresh() {
   if (!holdSheet && set('sheet', sheet(s, k))) { const r2 = sh.querySelector('.cards') as HTMLElement | null; if (r2 && r2.id && rowX[r2.id]) r2.scrollLeft = rowX[r2.id]; }
   if (kind !== sheetKind) { sheetKind = kind; sh.scrollTop = 0; }
   const threat = s.companies.some(c => c.owner !== 0 && hostile(s, 0, c.owner) && !(c.owner < 0 && c.order.kind === 'hold') /* outlaws guarding their lair or a road project do not come for you */ && Math.hypot(c.x - k.hx, c.y - k.hy) < 9) || Object.keys(k.warn).some(key => key.startsWith('atk') && s.time - k.warn[key] < 20);
-  missionRefresh(s, k, { busy: busy || commanding || threat, mapMode, card: !cardBusy && !!(s.event || notice) }); // while you command, fight or are threatened, the tracker folds to one row
+  const nearFight = companiesOf(s, 0).some(c => s.time - c.fight < 5 && Math.hypot(c.x - k.hx, c.y - k.hy) < 12); // round 5: a skirmish far from home does not fold the tracker
+  missionRefresh(s, k, { busy: busy || app.sel.length > 0 || (!!app.order && app.order.kind !== 'rally') || nearFight || threat, mapMode, card: !cardBusy && !!(s.event || notice) }); // while you command, fight or are threatened, the tracker folds to one row
   tutorial(s, k);
   // tell the CSS how tall the top bar and the steward card are, so toasts and the card never sit under them
   const tutEl = $('tut'); const lk = $('top').offsetHeight + ':' + (tutEl.classList.contains('on') ? tutEl.offsetHeight + 6 : 0) + ':' + $('bottom').offsetHeight;
@@ -614,7 +615,10 @@ function upBlock(s: State, k: Kingdom, b: Building): string {
 }
 /** Ruins left by raids, riots or war: one tap rebuilds them where they stood. */
 function ruinsRow(s: State, k: Kingdom): string { const r = ruinsInfo(s, k); if (!r.list.length) return ''; const ok = canAfford(k, r.cost);
-  return `<div class="row" style="margin:0 0 6px"><button class="btn${ok ? ' go' : ''} wide" style="flex-direction:column;gap:0" data-a="rebuild" id="rebuild">Rebuild the ruins: ${r.list.length} ${r.list.length === 1 ? 'building' : 'buildings'}${costHtml(k, r.cost)}<small>${ok ? 'each where it stood' : 'as many as you can pay for, in the order they fell'}</small></button></div>`; }
+  // round 5: it is never shown as out of reach while some can be paid for (raiders nearby used to leave it looking greyed out after they took the stores): count what can be begun now, and warn of raiders still at a ruin
+  let now = 0; { const left: Record<string, number> = { ...k.res } as any, n: Record<string, number> = {}; for (const x of r.list) { const c = B[x.type].cost, m = 1 + 0.15 * (countOf(s, 0, x.type) + (n[x.type] ?? 0)); const bill = RES.map(q => [q, Math.round((c[q] ?? 0) * m / 5) * 5] as const); if (!bill.every(([q, v]) => left[q] >= v)) break; for (const [q, v] of bill) left[q] -= v; n[x.type] = (n[x.type] ?? 0) + 1; now++; } }
+  const raid = r.list.some(x => s.companies.some(c => c.owner !== 0 && hostile(s, 0, c.owner) && Math.hypot(c.x - x.x - 0.5, c.y - x.y - 0.5) < 4));
+  return `<div class="row" style="margin:0 0 6px"><button class="btn${now ? ' go' : ''} wide" style="flex-direction:column;gap:0" data-a="rebuild" id="rebuild">Rebuild the ruins: ${r.list.length} ${r.list.length === 1 ? 'building' : 'buildings'}${costHtml(k, r.cost)}<small>${ok ? 'each where it stood' : now ? `${now} of ${r.list.length} now, the rest as stores come in` : 'not enough in the stores for the first yet'}${raid ? ' · raiders are still close: post troops or they burn again' : ''}</small></button></div>`; }
 /** A tributary's payments, and the way out of them. */
 function tributaryRow(s: State, k: Kingdom): string { if (k.tributary === undefined || !s.kingdoms[k.tributary]) return ''; const f = s.kingdoms[k.tributary];
   return `<p class="note" style="margin:2px 0">You are a tributary of ${esc(f.name)}: ${Math.round(tributaryRate(k) * 60)} gold a minute, −6 loyalty, and no demands.</p><div class="row" style="margin:0 0 6px"><button class="btn wide" data-a="endtrib" id="endtrib">Stop paying ${esc(f.name)}<small>they will demand again</small></button></div>`; }
