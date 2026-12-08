@@ -16,7 +16,8 @@ import { loadSettings, saveSettings, deleteAllData, settingsHtml, aboutHtml, pri
 const SAVE = KEYS.save; const $ = (id: string) => document.getElementById(id)!;
 const screen = $('screen'); let endShown = false;
 loadSettings();
-function save() { const s = app.s; if (!s) return; try { if (s.over) localStorage.removeItem(SAVE); else localStorage.setItem(SAVE, JSON.stringify(s)); } catch { } }
+function save() { const s = app.s; if (!s) return; try { if (s.over) localStorage.removeItem(SAVE); else { localStorage.setItem(SAVE, JSON.stringify(s)); localStorage.setItem(SPEED, String(app.speed > 0 ? app.speed : speedAway > 0 ? speedAway : 1)); } } catch { } } // round 8: the speed you were playing at comes back with the save
+const SPEED = 'hc_speed'; const savedSpeed = () => { try { const v = +(localStorage.getItem(SPEED) || 1); return v === 2 || v === 3 ? v : 1; } catch { return 1; } };
 // ---- saves: a damaged save, or one from another version of the game, never crashes the game. It is moved aside
 //      (hc_save_v1_unreadable, erased by "Delete all save data"), the title says so once, and a new realm can start.
 let saveNote = '';
@@ -35,10 +36,14 @@ function loadSave(): State | null {
 /** Continue a saved realm, after a trial run on a copy: if the copy cannot even take a few steps the save is set aside. */
 function continueSave(sv: State) {
   const raw = JSON.stringify(sv);
-  try { const probe = JSON.parse(raw) as State; for (let i = 0; i < 3; i++) step(probe); start(sv); }
+  try { const probe = JSON.parse(raw) as State; for (let i = 0; i < 3; i++) step(probe); start(sv); app.speed = savedSpeed(); }
   catch (e) { console.error(e); app.s = null; setAside(raw); title(); }
 }
-function show(html: string, bg: string) { screen.style.backgroundImage = `url(${img(bg)})`; screen.innerHTML = `<div class="shade">${html}</div>`; screen.classList.add('on'); screen.scrollTop = 0; }
+function show(html: string, bg: string) { screen.style.backgroundImage = `url(${img(bg)})`; screen.innerHTML = `<div class="shade">${html}</div>`; screen.classList.add('on'); screen.scrollTop = 0; requestAnimationFrame(scrollCue); }
+/** Round 8: a page taller than the screen says so: a fade with 'More below' that goes once the end is reached. */
+function scrollCue() { const sh = screen.querySelector('.shade'); if (!sh || !screen.classList.contains('on') || screen.scrollHeight <= screen.clientHeight + 6) return; sh.insertAdjacentHTML('beforeend', '<div class="scrollcue" id="scrollcue" aria-hidden="true"><span>▾ More below</span></div>'); cueUpdate(); }
+function cueUpdate() { const c = document.getElementById('scrollcue'); if (c) c.classList.toggle('off', screen.scrollTop + screen.clientHeight >= screen.scrollHeight - 12); }
+screen.addEventListener('scroll', cueUpdate, { passive: true });
 function hide() { screen.classList.remove('on'); screen.innerHTML = ''; }
 // ---- missions: the briefing before the map appears, and the mission page (both pause the realm while they are open) ----
 let pending: State | null = null; // a new realm waiting behind its briefing
@@ -58,7 +63,7 @@ function title() {
   app.s = null; const sv = loadSave(); music.setState({ screen: 'title' }); const note = saveNote; saveNote = '';
   show(`<h1>Hearth &amp; Crown<small>Raise a hamlet into a kingdom. Outbuild, outthink or outfight your rivals.</small></h1>
     ${note ? `<div class="panel parch" id="save-note"><p style="margin:0">${note}</p></div>` : ''}
-    <div class="stack">${sv ? `<button class="btn go" data-s="continue">Continue your reign<small>&nbsp;· ${ERA_NAMES[sv.kingdoms[0].era]}, ${fmtTime(sv.time)}</small></button>` : ''}
+    <div class="stack">${sv ? `<button class="btn go" data-s="continue">Continue your reign<small>${sv.kingdoms[0].name} · ${ERA_NAMES[sv.kingdoms[0].era]}, ${fmtTime(sv.time)}${savedSpeed() > 1 ? ` · ${savedSpeed()}×` : ''}</small></button>` : ''}
     <button class="btn ${sv ? '' : 'go'}" data-s="new">New realm</button>
     <div class="row"><button class="btn grow" data-s="sound">Sound: ${app.settings.sound ? 'on' : 'off'}</button><button class="btn grow" data-s="music">Music: ${app.settings.music > 0 ? 'on' : 'off'}</button></div>
     <div class="row"><button class="btn grow" data-s="settings" id="title-settings">Settings</button><button class="btn grow" data-s="about" id="title-about">About &amp; privacy</button></div></div>`, 'screen_title');
