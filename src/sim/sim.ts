@@ -29,7 +29,7 @@ export interface Kingdom {
   techs: string[]; researching: string | null; rprog: number; keepId: number; hx: number; hy: number;
   weariness: number; loyBuff: number; famineUntil: number; plagueUntil: number; nextCalamity: number; calamity: string; calWarned: boolean;
   revoltT: number; starving: boolean; training: { type: UType; t: number }[]; rates: Rates;
-  autoAb?: boolean; // round 5: the human's companies use their abilities on their own (undefined = on for Squire and Knight, off for King)
+  autoAb?: boolean; // round 5: the human's companies use their abilities on their own (undefined = on; round 6: on for every difficulty)
   ai: { next: number; aim: string; target: number; lastPeaceAsk: number; demand: number; paid?: number; fallUntil?: number; campAt?: number; push?: number /* when its final push was declared */; muster?: { x: number; y: number; t: number; k: number; go?: number };
     // diplomacy memory, all optional so older saves load: when the last tribute was paid; a marriage with the human house;
     // a league forming against a leader (who, since when); envoys sent to each realm and the war situation they saw; peace sold
@@ -944,7 +944,8 @@ export const rangeOf = (s: State, c: Company) => U[c.type].range + (onHillRanged
 export const abilityOn = (s: State, c: Company) => c.abOn !== undefined && s.time < c.abOn;
 export const walled = (s: State, c: Company) => c.type === 'militia' && abilityOn(s, c);
 /** Bowmen in the Defend stance, posted somewhere, shoot what comes into range and do not leave their ground (so a hill can be held). */
-export const standsGround = (c: Company) => U[c.type].range > 1.5 && c.type !== 'siege' && c.stance === 1 && (c.order.kind === 'hold' || c.order.kind === 'guard');
+// round 6: bowmen posted on a hill hold it in any stance (they used to walk off it to chase or give ground, and the hill did nothing)
+export const standsGround = (c: Company, s?: State) => U[c.type].range > 1.5 && c.type !== 'siege' && (c.stance === 1 || (!!s && TACT.hillHold && terrainOf(s, c) === T.HILL)) && (c.order.kind === 'hold' || c.order.kind === 'guard');
 function cev(s: State, k: CombatEvent['k'], c: Company) { if (s.headless) return; const l = s.cev ??= []; l.push({ t: s.time, k, o: c.owner, ty: c.type, x: c.x, y: c.y }); if (l.length > 80) l.splice(0, l.length - 80); }
 /** Struck from behind while it fights someone else, or from two sides at once. */
 function isFlanked(s: State, c: Company, src: Company) {
@@ -1032,7 +1033,7 @@ function aiAbility(s: State, c: Company, auto = false) {
 // close with a foe and fight; archers give ground before melee troops instead of standing toe to toe
 function engage(s: State, c: Company, foe: Company) {
   const def = U[c.type], fd = Math.hypot(foe.x - c.x, foe.y - c.y); c.tgt = foe.id;
-  if (fd > rangeOf(s, c)) { if (!walled(s, c) && !standsGround(c)) moveToward(s, c, foe.x, foe.y); return; } // a shield wall does not step out of line; bowmen told to defend keep their ground (a hill)
+  if (fd > rangeOf(s, c)) { if (!walled(s, c) && !standsGround(c, s)) moveToward(s, c, foe.x, foe.y); return; } // a shield wall does not step out of line; bowmen told to defend keep their ground (a hill)
   strike(s, c, foe);
   if (def.range > 1.5 && U[foe.type].range < 1.5 && fd < COMBAT.kiteAt && c.type !== 'siege') { const l = fd || 1, d = def.speed * COMBAT.kiteSpeed * DT, nx = c.x + (c.x - foe.x) / l * d, ny = c.y + (c.y - foe.y) / l * d; if (walkable(s, nx, ny) && !s.bAt[Math.floor(ny) * s.w + Math.floor(nx)]) { c.x = nx; c.y = ny; c.path = []; } }
 }
@@ -1113,11 +1114,11 @@ function tickCompany(s: State, c: Company) {
   }
   if (st === 2 || c.route !== undefined) R = 0; // a routing company only runs
   const al = R > 0 && (o.kind === 'hold' || o.kind === 'guard') && k.alarm && s.time - k.alarm.t < COMBAT.alarmFor && Math.hypot(k.alarm.x - ax, k.alarm.y - ay) <= (agg ? COMBAT.alarmAgg : COMBAT.alarmDef) ? k.alarm : null;
-  const foe = R > 0 ? acquire(s, c, walled(s, c) || standsGround(c) ? rangeOf(s, c) + 0.4 : R, ax, ay, L, al) : null;
+  const foe = R > 0 ? acquire(s, c, walled(s, c) || standsGround(c, s) ? rangeOf(s, c) + 0.4 : R, ax, ay, L, al) : null;
   if (foe) { engage(s, c, foe); return; }
   if (walled(s, c)) return; // a shield wall holds its ground until it is lowered
   c.tgt = undefined;
-  if (al && !standsGround(c) && Math.hypot(c.x - al.x, c.y - al.y) > 1.5) { moveToward(s, c, al.x, al.y); return; } // bowmen holding a hill do not leave it for a cry for help
+  if (al && !standsGround(c, s) && Math.hypot(c.x - al.x, c.y - al.y) > 1.5) { moveToward(s, c, al.x, al.y); return; } // bowmen holding a hill do not leave it for a cry for help
   if (o.kind === 'attack') { // an outlaw lair
     const cp = s.camps ? s.camps.find(x => x.id === o.id) : undefined; if (!cp) { holdHere(c); return; }
     const d = Math.hypot(cp.x + 0.5 - c.x, cp.y + 0.5 - c.y);

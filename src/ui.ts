@@ -3,7 +3,7 @@ import { app, img, Tab } from './app';
 import { B, BType, BUILD_ORDER, U, UNIT_ORDER, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, STANCES, STANCE_DESC, OUTLAW } from './sim/data';
 import { Company, Camp, Building, hostile, orderGroup, formationSlots, canReach, spawnTutorialBandit } from './sim/sim';
 import { weigh, fortFire, keepTogether, queueStudy, RQ_MAX, buyArms, armsWhy, armsTier, armsCost } from './sim/sim'; // combat: battle odds, group pace, study queue, armoury
-import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T } from './sim/data';
+import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T, TACT } from './sim/data';
 import { useAbility, abilityWhy, onHillRanged, terrainOf, walled, bestVolleySpot, assaultOdds, autoAbOn } from './sim/sim'; // tactics
 import { isVisible, orderMark, ping } from './render';
 import { currentBattles } from './render';
@@ -335,7 +335,7 @@ function selLine(s: State, sel: Company[]): string {
   const hp = Math.round(sel.reduce((a, c) => a + c.hp, 0) / sel.reduce((a, c) => a + c.maxHp, 0) * 100);
   const waiting = sel.some(c => c.form !== undefined && s.time - c.form < 1) ? ' · forming up for the trebuchets' : '';
   // ground under them, nerve, and what the leading kind beats and fears (tactics made readable)
-  const ground = sel.some(c => onHillRanged(s, c)) ? ' · ▲ hill: further, harder shots' : sel.some(c => terrainOf(s, c) === T.FOREST) ? ' · ♣ forest: cover from arrows, slow' : sel.some(c => terrainOf(s, c) === T.FORD) ? ' · ≈ in the ford: slow and exposed' : '';
+  const ground = sel.some(c => onHillRanged(s, c)) ? ` · ▲ hill: +${Math.round((TACT.hillDmg - 1) * 100)}% harm, +${TACT.hillRange} tile reach` : sel.some(c => terrainOf(s, c) === T.FOREST) ? ' · ♣ forest: cover from arrows, slow' : sel.some(c => terrainOf(s, c) === T.FORD) ? ' · ≈ in the ford: slow and exposed' : '';
   const routed = sel.filter(c => c.route !== undefined).length, low = sel.some(c => c.route === undefined && (c.mor ?? 100) < 50);
   const lead = (Object.keys(cnt) as UType[]).filter(t => t !== 'siege').sort((a, b) => cnt[b] - cnt[a])[0]; const vs = lead ? counterLine(lead) : '';
   return `<b>${esc(what)}</b> · ${doing}${waiting} · ${hp}%${routed ? ` · <b class="w">${routed} routing</b>` : low ? ' · <b class="w">shaken</b>' : ''}${ground}${vs ? ' · ' + vs : ''}${addMode ? ' · <b>tap companies to add them</b>' : ''}`;

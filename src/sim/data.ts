@@ -188,10 +188,10 @@ export const COMBAT = {
 } as const;
 // ---- tactics: ground, flanks, morale and one ability per kind of company. Numbers here; the rules in sim.ts (section "tactics").
 export const TACT = {
-  hillRange: 0.7, hillDmg: 1.2,          // bowmen and engines on a hill shoot further and harder
+  hillRange: 1.0, hillDmg: 1.4,          // bowmen and engines on a hill shoot further and harder (round 6: was 0.7 and 1.2, too little to see or to matter)
   forestCover: 0.6, forestSlow: 0.6,      // in a forest arrows find less of you; everyone moves slower
   fordSlow: 0.5, fordExposed: 1.3,        // wading a ford or crossing is slow, and a company standing in it takes more harm
-  hillSlow: 0.75,
+  hillSlow: 0.75, hillHold: true,         // round 6: bowmen posted on a hill hold it in any stance (no chasing, no giving ground)
   flankAngle: 100, flankDmg: 1.3, flankMor: 1.5, // struck from behind or from two sides (degrees apart): more harm, and nerve goes faster
   morLoss: 0.8,                           // nerve lost for each 1% of strength lost (100 = steady)
   morRegen: 4, morRest: 10,               // nerve regained a second out of the fight; resting at a rally or the keep
@@ -210,9 +210,9 @@ export const ABIL: Partial<Record<UType, AbilityDef>> = {
   siege: { id: 'pots', name: 'Fire pots', short: 'Fire', desc: 'For 12 s the trebuchet hurls burning pots: a third more harm to buildings.', cd: 50, dur: 12 },
 };
 export const VOLLEY = { radius: 1.6, dmg: 14, mor: 10, reach: 4.4, supp: 10, suppFire: 0.4 } as const; // supp: a volley on a keep's or tower's wall-walk halves its fire for this many seconds
-// round 5: the human's companies may use their abilities on their own (sim.ts aiAbility with auto): on by default for Squire and Knight, off for King;
+// round 5: the human's companies may use their abilities on their own (sim.ts aiAbility with auto): on by default on every difficulty (round 6);
 // they react after foes have been near this many seconds, and a volley wants at least volleyN foes under it
-export const AUTO_AB = { byDiff: [true, true, false], react: 1.0, volleyN: 2 } as const;
+export const AUTO_AB = { byDiff: [true, true, true], react: 1.0, volleyN: 2 } as const; // round 6: on for King too (5 of 5 even fights were lost without); the Army tab still turns it off
 // round 5: the assault forecast counts the defender's companies away from home: within backReach tiles (or already on their way home) fully, further ones
 // at backAway of their worth (they may be busy elsewhere), each for the share of the fight it would arrive in time for
 // round 6: the escort fights the sally under fireShare of the keep's and towers' fire; the defence also raises up to train more companies while the keep stands;

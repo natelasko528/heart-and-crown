@@ -561,7 +561,7 @@ function drawCompany(s: State, c: Company, now: number, dt: number, detail: bool
 // ---- tactics on the map: the ground under a company (a small mark at its ring), a shield wall, a charge, "Flanked!", a rout, a volley's target
 function tacticsMarks(s: State, c: Company, v: { x: number; y: number }, size: number, rx: number, ry: number, pz: number, bob: number, now: number) {
   if (app.cam.z < 0.45) return; const t = terrainOf(s, c), ranged = U[c.type].range > 1.5;
-  const mark = t === T.HILL && ranged ? ['▲', '#ffd24a'] : t === T.FOREST ? ['♣', '#9fe08a'] : t === T.FORD ? ['≈', '#8fd0ff'] : null;
+  const mark = t === T.HILL && ranged ? [`▲+${Math.round((TACT.hillDmg - 1) * 100)}%`, '#ffd24a'] /* round 6: the hill's worth, in plain sight */ : t === T.FOREST ? ['♣', '#9fe08a'] : t === T.FORD ? ['≈', '#8fd0ff'] : null;
   if (mark) drawTxt(mark[0], v.x + rx + 4 * pz, v.y + 8, 15, mark[1], pz);
   if (walled(s, c)) { ctx.strokeStyle = '#cfd8e6'; ctx.lineWidth = 5 * pz; ctx.setLineDash([9 * pz, 4 * pz]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 6, rx + 6 * pz, ry + 5 * pz, 0, Math.PI * 0.05, Math.PI * 0.95); ctx.stroke(); ctx.setLineDash([]); tag(c, 2, 'Shield wall', v.x, v.y - size * 1.08 - bob, 11, '#e6efff', pz); }
   if (c.type === 'knights' && abilityOn(s, c)) { if (Math.random() < 0.5) emit('fx_dust', v.x + (Math.random() - 0.5) * 30, v.y + 8, { vy: -8, vx: (Math.random() - 0.5) * 30, max: 0.6, size: 12, grow: 16, a: 0.6 }); tag(c, 3, 'Charge!', v.x, v.y - size * 1.08 - bob, 12, '#ffd24a', pz); }
