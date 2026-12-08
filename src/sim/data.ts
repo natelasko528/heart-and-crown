@@ -293,7 +293,7 @@ export const PERSONALITY_BLURB: Record<Personality, string> = {
 
 // round 7, wars: a new war on the human gathers its first wave `first` s after the declaration; a wave `late` s past its time marches with whatever is ready (2+);
 // a warning that came to nothing for `stale` s is given again; a wave beaten back regroups and comes again within `regroup` s
-export const WARS = { wave: { first: 20, late: 75, stale: 240, regroup: 150 } } as const;
+export const WARS = { wave: { first: 20, late: 75, stale: 240, regroup: 150, run: 240, spent: 30 } } as const;
 // round 7: what makes a planned conquest achievable. works: each Siege works (great work, Sword road) adds this much to every blow on a keep.
 // reach: trebuchets throw this far, beyond the fire of a keep (3.3 tiles) or a tower (3.6)
 export const SIEGE = { works: 0.2, reach: 5 } as const;

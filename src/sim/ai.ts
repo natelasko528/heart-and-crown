@@ -220,6 +220,11 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
       if (target && target.human) toast(s, 0, `${k.name}'s companies are breaking off and falling back.`, 'good', Math.floor(cx), Math.floor(cy)); return; }
   }
   const regrouping = s.time < (k.ai.fallUntil ?? 0);
+  // round 8: a wave on the march stays one body: companies that reach the muster point are not sent home by the launch gate; when none is left on the march it has ended, and the next one regroups
+  const wg = k.ai.waveGo; const onMarch = (m: Company) => !!target && ((m.order.kind === 'raid' || m.order.kind === 'assault') && m.order.k === target.id || ((m.order.kind === 'amove' || m.order.kind === 'hold') && !!k.ai.muster && k.ai.muster.k === target.id && (m.order.kind === 'amove' || Math.hypot(m.x - k.ai.muster.x, m.y - k.ai.muster.y) < 4.5)));
+  if (wg && (!target || wg.k !== target.id || s.time - wg.t > WARS.wave.run * 2)) k.ai.waveGo = undefined;
+  else if (wg && waves && s.time - wg.t > WARS.wave.spent && !mine.some(onMarch) && !underAttack) { k.ai.waveGo = undefined; k.ai.muster = undefined; k.waveAt = Math.min(k.waveAt ?? 0, s.time + WARS.wave.regroup); }
+  const running = !!k.ai.waveGo && !!target && k.ai.waveGo.k === target.id && s.time - k.ai.waveGo.t < WARS.wave.run && !regrouping;
   // a cry for help from an outlying building: the home companies march out to it (those posted close by go of their own accord)
   const alarm = !underAttack && k.alarm && s.time - k.alarm.t < 6 && s.buildings.some(b => b.owner === k.id && Math.hypot(b.x - k.alarm!.x, b.y - k.alarm!.y) < 5) ? k.alarm : null;
   // peacetime: burn out a bandit camp that sits too close
@@ -248,12 +253,12 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
     if (attackers < need && c.order.kind === 'hold') return;
     if (c.order.k === target.id && (c.order.kind === 'raid' || c.order.kind === 'assault')) { onHuman++; return; }
     // against a human realm the war comes in waves: the army gathers at home and marches together (on King six or more, with trebuchets), every four to five minutes
-    if (waves && !launching && !(c.order.kind === 'amove' && k.ai.muster && k.ai.muster.k === target.id)) {
+    if (waves && !launching && !running && !(c.order.kind === 'amove' && k.ai.muster && k.ai.muster.k === target.id)) {
       const inWave = mine.some(m => m.order.k === target.id && (m.order.kind === 'raid' || m.order.kind === 'assault')) || mine.some(m => m.order.kind === 'amove' && !!k.ai.muster && k.ai.muster.k === target.id);
       const waitEngines = !late && s.difficulty === 2 && unlockedU(k, 'siege') && !ready.some(m => m.type === 'siege') && s.time < (k.waveAt ?? 0) + 120;
       const warned = (k.waveWarn ?? -1) === (k.waveAt ?? 0); // what the scouts announced marches: as many as are ready, the announced number or fewer if some fell
       if (inWave || s.time < (k.waveAt ?? 0) || !warned || ready.length < Math.max(need, Math.min(want, k.waveN ?? want)) || waitEngines || s.time - (k.waveWarnT ?? -1e9) < 25) { home(c, i); return; } // it marches some 25 s after the scouts' warning
-      launching = true; k.waveAt = s.time + WAVE_GAP[s.difficulty] + rnd(s) * 60; // this wave marches now; the next one gathers
+      launching = true; k.waveAt = s.time + WAVE_GAP[s.difficulty] + rnd(s) * 60; k.ai.waveGo = { t: s.time, k: target.id }; // this wave marches now; the next one gathers
       const cnt: Partial<Record<UType, number>> = {}; for (const m of ready) cnt[m.type] = (cnt[m.type] ?? 0) + 1;
       const dx = k.hx - target.hx, dy = k.hy - target.hy, dir = Math.abs(dx) > Math.abs(dy) * 2 ? (dx > 0 ? 'east' : 'west') : Math.abs(dy) > Math.abs(dx) * 2 ? (dy > 0 ? 'south' : 'north') : (dy > 0 ? 'south' : 'north') + (dx > 0 ? '-east' : '-west');
       toast(s, 0, `${k.name} marches on you from the ${dir}: ${(Object.keys(cnt) as UType[]).map(t => `${cnt[t]} ${cnt[t]! > 1 ? (t === 'siege' ? 'trebuchets' : U[t].name.toLowerCase()) : ({ militia: 'spearman', archers: 'archer', knights: 'knight', siege: 'trebuchet' } as Record<string, string>)[t] ?? U[t].name.toLowerCase()}`).join(', ')}.`, 'bad', k.hx, k.hy);
