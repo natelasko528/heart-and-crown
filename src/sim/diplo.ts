@@ -1,6 +1,6 @@
 // Reading the rival courts: who leads the race and how soon they could win, who would join a league against a leader and
 // why (or why not), how each ruler feels about you and what they are doing now. Pure state reads, no DOM, no changes.
-import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs } from './sim';
+import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs, cathStall } from './sim';
 import { B, U, FORT_MUL, CATHEDRAL_STAGES, ERA_NAMES } from './data';
 
 /** A league against a leader forms at this share of the way to victory (cathedral stages, or The Flowering begun). */
@@ -39,7 +39,11 @@ export const coolRate = (s: State, o: Kingdom) => (o.ai.wed || s.pact[o.id][0]) 
 /** "relations 45; they cool ~5/min once your Flowering is 20% done, about 9 min of goodwill" */
 export function goodwill(s: State, k: Kingdom, me: Kingdom): string {
   const r = Math.max(0, s.rel[k.id][me.id]), rate = coolRate(s, k) * 60, left = Math.ceil(r / rate), th = threat(s, me);
-  const when = projectOf(s, me) === 'Flowering' ? 'your Flowering is 20% done' : 'your cathedral reaches stage 3';
+  // round 6: what would sour them, from what the player is really building (or the road chosen); on the Sword road with neither, nothing does
+  const cath = s.buildings.some(b => b.owner === me.id && b.type === 'cathedral'), flow = me.researching === 'the_flowering' || me.techs.includes('printing_press') || me.researching === 'printing_press';
+  const proj = cath && flow ? projectOf(s, me) : cath ? 'cathedral' : flow ? 'Flowering' : me.road === 'learning' ? 'Flowering' : me.road === 'cathedral' ? 'cathedral' : '';
+  if (!proj && th < SOUR_AT) return `relations ${Math.round(r)}, steady: they cool (~${Math.round(rate)}/min) only once a cathedral of yours reaches stage 3 or your Flowering is 20% done`;
+  const when = proj === 'Flowering' ? 'your Flowering is 20% done' : 'your cathedral reaches stage 3';
   return th >= SOUR_AT ? `relations ${Math.round(r)}, cooling ~${Math.round(rate)}/min: about ${left} min left; gifts in Realm buy time` : `relations ${Math.round(r)}; they cool ~${Math.round(rate)}/min once ${when}, about ${left} min of goodwill`;
 }
 const JOIN: Record<string, string> = { warlord: 'sees a chance to cut you down', merchant: 'fears for its trade if you win', expansionist: 'will not let you outgrow the valley' };
@@ -62,7 +66,7 @@ export function leagueForecast(s: State): string {
   const what = c && c.stage >= 1 ? (c.stage >= 2 ? `funding cathedral stage ${c.stage + 1}` : 'raising your cathedral past stage 2') : 'beginning The Flowering';
   const j = join.length ? `${names(join)} will turn on you (${join.map(o => joinWhy(o, me)).join('; ')})` : stay.some(x => !s.war[x.k.id][0] && (x.k.ai.wed || s.pact[x.k.id][0])) ? 'no court will turn on you yet' : 'no court will turn on you';
   const head = th >= CONTAIN ? `You lead the race: ${j}.` : `Once you lead the race (${what}), ${j}.`;
-  const st = stay.length ? ` ${stay.map(x => `${x.k.name}: ${x.why.toLowerCase()}.`).join(' ')}` : '';
+  const st = stay.length ? ` ${stay.map(x => `${x.k.name}: ${x.why[0].toLowerCase() + x.why.slice(1)}.`).join(' ')}` : '';
   return `${head}${st}`;
 }
 export const names = (ks: Kingdom[]) => ks.length <= 1 ? (ks[0]?.name ?? '') : ks.slice(0, -1).map(k => k.name).join(', ') + ' and ' + ks[ks.length - 1].name;
@@ -77,7 +81,7 @@ function rawEtas(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
   // the cathedral's own estimate (economy code): stage time, or the bill less the stores over the income, whichever is longer
   if (c) { const last = c.stage >= CATHEDRAL_STAGES - 1 && c.stage < CATHEDRAL_STAGES ? `, could finish within ${Math.max(1, Math.ceil((1 - Math.max(0, c.prog)) * stageSecs(s, k) / 60))} min if funded` : '';
     const ce = cathedralEta(s, k), stuck = !(ce < 5400); // an income that cannot pay for the stages left: say stalled, never a four-figure clock
-    out.push({ road: 'cathedral', secs: Math.min(5400, ce), stalled: stuck, txt: `cathedral stage ${c.stage} of ${CATHEDRAL_STAGES}, ${stuck ? `stalled: ${cathedralStatus(s, k, c)}` : cathedralStatus(s, k, c)}${stuck ? '' : last}`, real: c.stage >= 1 }); }
+    out.push({ road: 'cathedral', secs: Math.min(5400, ce), stalled: stuck, txt: `cathedral stage ${c.stage} of ${CATHEDRAL_STAGES}, ${stuck ? `stalled: ${(() => { const cs = cathStall(s, k); return cs ? `no ${cs.res} coming in` : cathedralStatus(s, k, c); })()}` : cathedralStatus(s, k, c)}${stuck ? '' : last}`, real: c.stage >= 1 }); }
   const lp = learningPath(s, k), rate = Math.max(0.01, k.rates?.learning ?? 0.01);
   const fl = k.researching === 'the_flowering';
   const ls = (lp.total - lp.done) / rate * (k.era >= 3 && k.res.gold <= 0 ? 2 : 1);

@@ -24,6 +24,7 @@ Missions: `[data-s="start"]` now opens a one-screen briefing; tap `[data-s="brie
 Economy round 5: race alert chip in the tracker header `#mis-alert` (only below 780 px of height); fund scholars `#scholars` (Learn); buy stone for the masons' lodge `#lodgestone` (cathedral sheet); a full store is `.chip.full` (badge `.chip i.fl`); the cathedral's stage list while placing it `.pinfo.cst`; the alliance card is the event `alliance` (`window.__hc.app.s.event.id`), its choices `[data-a="ev:0|1|2"]`.
 
 War round 6: kind chips `#cmd .kchips` (one row, scrolls sideways: test with `scrollTest('#cmd .kchips','x')`), each `#selkind-<type>` (e.g. `#selkind-archers`); the chips live in `#cmdk` and the rest of the command bar in `#cmdr`, both inside `#cmd`. `#selall` is labelled "Select all" (tap = companies on screen, long press = every company). In a fight a decision card shows as the slim pill `#evpill.slim`. Event cards ignore taps for 600 ms after they appear: wait about 700 ms before tapping one.
+Round 6: bribe an enemy garrison `#bribe-<id>` (Realm, at war); the road buttons `#road-conquest|cathedral|learning` are live on the mission page from chapter 3 or 4:00; the bonus objective to choose early is `#mo-road_early` / `#mp-road_early`; the learning gain badge is `#strip .study .gainb` (inside the study bar). Headless: `npx tsx scripts/courts.ts <games> <difficulty> standin|passive|idle` (wins by court name, seat and road).
 
 ## Working alongside others
 Build into your own folder and serve that, so you never test someone else's half-finished build:

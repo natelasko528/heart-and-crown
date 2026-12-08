@@ -300,7 +300,7 @@ export const PERSONALITY_BLURB: Record<Personality, string> = {
 // ---- economy round 5: the victory race, the masons' stone, gold on every road ----
 // The Flowering is fragile: burning a school of a realm at work on it destroys this share of the whole study (books and scholars lost),
 // every war it wages slows it (scholars called to the walls), and saboteurs paid against it cost it `stall` times their usual effect.
-export const FLOWER = { burn: { university: 0.04, monastery: 0.02 } as Partial<Record<BType, number>>, war: 0.12, warMax: 0.25, stall: 1.5 } as const;
+export const FLOWER = { burn: { university: 0.04, monastery: 0.02 } as Partial<Record<BType, number>>, war: 0.12, warMax: 0.25, stall: 1.5, wars: [0, 0.12, 0.3, 0.4] /* round 6: share of learning lost by the number of wars at once: a valley united against it costs far more than one war */ } as const;
 // The masons' lodge: while a cathedral is unfinished, stone above the yard's cap goes into the lodge instead of to waste, and while a stage
 // waits on its requirement the masons hold back `gate` of the stone income there, until it holds `max` of one stage's stone. The masons draw on it first.
 export const LODGE = { max: 1, gate: 0.5 } as const;
@@ -308,13 +308,13 @@ export const LODGE = { max: 1, gate: 0.5 } as const;
 // masons' lodge, hire sellswords (SELLSWORDS). Each purchase within `decay` seconds of the last raises the next price by `rise`.
 // `idle`: gold above this (plus the masons' and tribute's keep) counts as piling up, and the treasury says where it could go.
 // prestige (who wins when the chroniclers close their books): the whole cathedral and the whole Flowering are worth the same; each company destroyed `kill`
-export const PRESTIGE = { cathedral: 150, flower: 150, kill: 2 } as const;
+export const PRESTIGE = { cathedral: 220, flower: 220, kill: 2, manuscript: 20, marble: 40, work: 15 } as const; // round 6: the great works 150 → 220 each; the Book's and Spire's projects count as the Sword's holds do (20 a hold), and each of the Flowering's works 15
 // rival courts unite against a rival court once it is this far along its road (raceLead in diplo.ts), by difficulty: Squire's courts wait longer
 export const LEAGUE_AI_AT = [0.6, 0.45, 0.45];
 // the alliance card: when the courts go to war on a rival court leading the race, they ask the human to join (at most every `gap` seconds per leader).
 // Joining brings `subsidy` + `perEra` gold from each ally (at most half its purse), +`rel` relations with each and a truce of `truce` seconds with them;
 // paying instead costs `fund` + `fundEra` per age of the leader and sends saboteurs against it.
-export const ALLY = { gap: 420, subsidy: 60, perEra: 30, rel: 15, truce: 300, fund: 150, fundEra: 60 } as const;
+export const ALLY = { gap: 420, subsidy: 60, perEra: 30, rel: 15, truce: 300, fund: 150, fundEra: 60, minLead: 0.6 /* round 6: the card comes only once the leader is this far (a keep stormed, cathedral stage 3, Flowering 20%) */, close: 0.8 /* and calls it close to victory only from here */ } as const;
 // rivals spend on their road only what lies above this purse (more while at war)
 export const GOLD_AI = { keep: 420, war: 150 } as const;
 export const GOLDUSE = { scholars: { gold: 120, secs: 75, min: 40 }, stone: { gold: 110, stone: 150 }, rise: 0.35, decay: 240, idle: 600, nag: 420 /* at most one 'gold lies idle' toast in this many seconds */ } as const;
@@ -324,3 +324,18 @@ export const SIEGE = { works: 0.2 } as const;
 export const PICK = { ownBias: 0.45 } as const;
 // round 6: peace envoys to the human: from one court at most every gap s, x mul for each one already sent in this war (at most max s), and anyGap s after any court's envoy
 export const PEACE = { gap: 240, mul: 1.6, max: 900, anyGap: 150 } as const;
+// ---- round 6: war against a racer costs it. While companies of a realm at war with it stand on its land (within `raidR` tiles of one of
+// its buildings), its scholars (of the last two studies) and masons are slowed by `learn` and `masons` (raided land); its wars slow its
+// cathedral's masons as they slow a Flowering (`cathWars` by the number of wars at once): masons called to the walls.
+export const WARCOST = { raidR: 2.5, learn: 0.3, masons: 0.25, cathWars: [0, 0, 0.2, 0.3] } as const;
+// round 6: saboteurs' price never outruns the buyer's purse for long: at most `incomeMins` minutes of the buyer's gross gold income,
+// but never below `floor` + `floorEra` per age of the court struck (stallPrice in sim.ts)
+export const STALL = { floor: 150, floorEra: 60, incomeMins: 3 } as const;
+// round 6: a gold sink for the Sword road (any realm at war): bribe the garrison of a court you are at war with. Its keep's levy will not answer,
+// up to `desert` companies within `home` tiles of its keep desert, and the gate is left unbarred: the keep loses `hp` of its full strength (never
+// below `floorHp`; it mends as any building does). Price (`gold` + `perEra` × its age) × pace, `rise` dearer for each bribe of yours in the last
+// `decay` seconds; one court can be bribed again after `gap` seconds.
+export const BRIBE = { gold: 160, perEra: 70, rise: 0.35, decay: 300, gap: 150, desert: 1, home: 6, hp: 0.15, floorHp: 0.35 } as const;
+// round 6: the road may be chosen from the mission page once the realm reaches chapter 3 (Prosper) or this many seconds have passed,
+// so the Sword perk (cheaper companies) comes before the army is built
+export const ROAD_OPEN = 240;
