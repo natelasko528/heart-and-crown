@@ -10,6 +10,7 @@ import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
 import { ownProgress } from './sim/missions';
 import { chooseRoad, skipObjective, Road } from './sim/missions';
+import { registerServiceWorker } from './platform';
 
 const SAVE = 'hc_save_v1'; const $ = (id: string) => document.getElementById(id)!;
 const screen = $('screen'); let endShown = false;
@@ -132,5 +133,8 @@ initUI({ quit: title, save, missions: missionPage, briefing: () => { if (app.s) 
 title(); bootAlive(); bootTitleUp(); requestAnimationFrame(frame); preloadArt();
 const loadMap = () => { initRender(cv, bootProgress, bootSlow).then(bootReady, e => { console.warn('map art failed', e); bootFailed(loadMap); }); };
 loadMap();
+// offline play; an update that arrived last time is applied now, but only before the player has touched anything
+let touched = false; addEventListener('pointerdown', () => { touched = true; }, { capture: true, once: true });
+registerServiceWorker(() => !app.s && !pending && !touched);
 import * as simApi from './sim/sim';
 (window as any).__hc = { app, step, newGame, sim: simApi, center: centerOn, render: renderDebug };
