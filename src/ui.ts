@@ -7,7 +7,7 @@ import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T } from './si
 import { useAbility, abilityWhy, onHillRanged, terrainOf, walled, bestVolleySpot, assaultOdds, autoSkills } from './sim/sim'; // tactics
 import { isVisible, orderMark, ping } from './render';
 import { currentBattles } from './render';
-import { State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU, canAfford, canPlace, yieldAt, placeBuilding, demolish, fundCathedral, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, declareWar, proposePeace, proposePact, EVENTS, resolveEvent, victoryInfo, prestige, strength, fmtTime, countOf, toast, isDone, has, techCost, setEdict, AMB, ambReward } from './sim/sim';
+import { EventDef, State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU, canAfford, canPlace, yieldAt, placeBuilding, demolish, fundCathedral, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, declareWar, proposePeace, proposePact, EVENTS, resolveEvent, victoryInfo, prestige, strength, fmtTime, countOf, toast, isDone, has, techCost, setEdict, AMB, ambReward } from './sim/sim';
 import { buildingSprite, centerOn, placeTiles, clampCam, TS } from './render';
 import { sfx } from './audio';
 import { missionRefresh, missionGo, resetMissionUI, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
@@ -16,7 +16,7 @@ import { buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, sto
 import { CIVIC } from './sim/data';
 import { masonKeep, UpOpt, upgradeAll, upgradeAllInfo, levyWhy, callLevy, swordsWhy, swordsType, hireSellswords } from './sim/sim';
 import { LEVY, SELLSWORDS, LABOUR } from './sim/data';
-import { gateReserve, siegeHireWhy, hireSiege, hireOver, goldIdle, endowFloor, CATH_RULES, siteTask, computeRates, tradeLot } from './sim/sim'; // idle gold, the cathedral's gates
+import { gateReserve, siegeHireWhy, hireSiege, hireOver, goldIdle, endowFloor, CATH_RULES, siteTask, computeRates, tradeLot, sinkKeep, demandCardUp, ruinShare, ruinPrice, woodless } from './sim/sim'; // idle gold, the cathedral's gates
 import { ENDOW } from './sim/data';
 import { upgradeInfo, startUpgrade, tradeQuote, trade, canFeast, holdFeast, cathedralGate, cathedralStatus, cathedralEta, stageBill, stageSecs, pendingWork, chooseWork, workCost, cottageLoyDelta, sickCottages, tierDef } from './sim/sim';
 import { TIERS, TRADE_RES, FEAST, WORKS, CATH_STAGE_NAMES } from './sim/data';
@@ -33,6 +33,12 @@ const num = (v: number) => v >= 10000 ? (v / 1000).toFixed(0) + 'k' : Math.floor
 const rate = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v * 60).toFixed(0);
 const ICON: Record<string, string> = { food: 'ico_food', timber: 'ico_timber', stone: 'ico_stone', iron: 'ico_iron', gold: 'ico_gold', pop: 'ico_pop', loyalty: 'ico_loyalty', learning: 'ico_learning' };
 const NAME: Record<string, string> = { food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron', gold: 'Gold', pop: 'People', loyalty: 'Loyalty', learning: 'Learning' };
+/** A decision card's button: its price (what you are short of, if anything) and, when it cannot be taken, why. */
+function evChoice(s: State, k: Kingdom, c: EventDef['choices'][number], i: number, data: any): string {
+  const cost = c.costFn ? c.costFn(data) : c.cost; const short = cost ? RES.filter(r => (cost[r] ?? 0) > k.res[r]).map(r => `${Math.ceil(cost[r]! - k.res[r])} ${r}`) : [];
+  const why = c.why ? c.why(s, k, data) : ''; const off = !!why || short.length > 0;
+  return `<button class="btn" data-a="ev:${i}" ${off ? 'disabled' : ''}>${esc(c.label)}${cost && RES.some(r => cost[r]) ? costHtml(k, cost) : ''}<small>${esc(why || (short.length ? `You are short of ${short.join(' and ')}.` : c.hint))}</small></button>`;
+}
 function costHtml(k: Kingdom, c: Cost) { const p = RES.filter(r => c[r]).map(r => `<span class="${k.res[r] < c[r]! ? 'no' : ''}"><img src="${img(ICON[r])}" alt="${r}">${c[r]}</span>`).join(''); return `<div class="cost">${p || '<span>Free</span>'}</div>`; }
 export function say(text: string, kind = 'info', x?: number, y?: number) { const s = app.s; if (s) toast(s, 0, text, kind, x, y); }
 const rulerIdx = (k: Kingdom) => Math.max(1, STYLES.findIndex(x => x.color === k.color));
@@ -84,6 +90,8 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
   document.addEventListener('touchstart', e => { const t = e.touches[0]; tx0 = t.clientX; ty0 = t.clientY; trow = (e.target as HTMLElement).closest?.('.cards') as HTMLElement | null; }, { passive: true });
   document.addEventListener('touchmove', e => { if (!e.cancelable || e.touches.length !== 1) return; const t = e.touches[0], dx = t.clientX - tx0, dy = t.clientY - ty0; if (Math.abs(dx) <= Math.abs(dy)) return;
     if (!trow || (dx > 0 ? trow.scrollLeft <= 0 : trow.scrollLeft >= trow.scrollWidth - trow.clientWidth - 1)) e.preventDefault(); }, { passive: false });
+  // the tracker's folded line is re-drawn several times a second in a war: a tap that lands as it is replaced lost its click, so it also opens on the finger lifting
+  document.getElementById('mis')?.addEventListener('pointerup', ev => { const tg = ev.target as HTMLElement; if (!tg.closest('#mis-line') || tg.closest('[data-a^="mgo"]')) return; misUpAt = performance.now(); actions.missions?.(); });
   document.getElementById('app')!.addEventListener('click', ev => {
     const el = (ev.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || el.hasAttribute('disabled')) return;
     if (performance.now() - mapTapAt < 350 && Math.hypot(ev.clientX - mapTapX, ev.clientY - mapTapY) < 56) return; // only the tap-through of the same finger, never a quick press elsewhere
@@ -154,7 +162,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'mus': case 'sfxv': app.settings[a === 'mus' ? 'music' : 'sfxVol'] = +arg; try { localStorage.setItem('hc_settings', JSON.stringify(app.settings)); } catch { } if (a === 'sfxv') sfx.done(); break;
       case 'quit': actions.save(); actions.quit(); break;
       case 'noticeok': notice = noticeQ.shift() ?? null; if (notice) notice.at = performance.now(); break;
-      case 'mis': actions.missions?.(); break;
+      case 'mis': if (performance.now() - misUpAt > 600) actions.missions?.(); break;
       case 'brief': actions.briefing?.(); break;
       case 'mgo': missionGo(s, arg); break;
       case 'tutnext': s.tut++; if (s.tut === STEPS.length - 1) closeSheet(); if (s.tut >= STEPS.length - 1) setSel([]); /* the mission tracker opens fully once nobody is under command */ break;
@@ -198,7 +206,7 @@ function attackCamp(s: State, sel: Company[], cp: Camp) {
 let siegeAsk: { id: number; at: number; text: string } | null = null;
 function attackBuilding(s: State, sel: Company[], b: Building, force = false) {
   const keep = b.type === 'keep'; let odds = '';
-  if (keep) { const f = assaultOdds(s, sel, b.owner); const help = [f.more ? `bring ${f.more} more trebuchet${f.more > 1 ? 's' : ''}` : '', f.towers ? `break the ${f.towers > 1 ? 'towers' : 'tower'} first` : ''].filter(Boolean).join(' or '); const awayTxt = f.away ? ` Their army is away and will be back about ${f.away} s after you arrive.` : '';
+  if (keep) { const f = assaultOdds(s, sel, b.owner); const help = [f.more ? `bring ${f.more} more trebuchet${f.more > 1 ? 's' : ''}` : '', f.towers ? `break the ${f.towers > 1 ? 'towers' : 'tower'} first` : ''].filter(Boolean).join(' or '); const awayTxt = (f.away ? ` Their army is away and will be back about ${f.away} s after you arrive.` : '') + (f.third ? ` ${f.third[0].toUpperCase()}${f.third.slice(1)}.` : '');
     if (f.ratio < 0.85 && !force) { if (!app.sel.length) setSel(sel.map(c => c.id)); app.selB = 0; app.tab = ''; siegeAsk = { id: b.id, at: performance.now(), text: `<b>This assault will likely fail</b>${help ? `: ${help}` : ''}.${awayTxt}` }; sfx.warn(); return; }
     odds = (f.ratio >= 1.5 ? ' The odds look good.' : f.ratio >= 0.85 ? ` It will be close${help ? `: ${help} to make sure` : ''}.` : ' Against the odds.') + awayTxt.replace(/<[^>]+>/g, ''); }
   siegeAsk = null; for (const c of sel) orderCompany(s, c, { kind: keep ? 'assault' : 'raid', tx: b.x, ty: b.y, k: b.owner, ...(keep ? {} : { id: b.id }) }); keepTogether(sel, b.x + 0.5, b.y + 0.5); // they march as one body, at the pace of the slowest
@@ -266,7 +274,7 @@ function pickAt(s: State, fx: number, fy: number) {
   if (other && b && b.owner === 0 && dOther > 0.4) other = undefined;
   return { own, other, camp, b, seen };
 }
-let lastOwnTap = { id: 0, at: 0 };
+let lastOwnTap = { id: 0, at: 0 }; let misUpAt = -1e9;
 /** Every tap on the map that is not placing a building comes here. */
 export function mapTap(s: State, fx: number, fy: number) {
   const tx = Math.floor(fx), ty = Math.floor(fy); const sel = selected(s); if (sel.length !== app.sel.length) setSel(sel.map(c => c.id)); // the fallen leave the selection
@@ -327,11 +335,11 @@ function selLine(s: State, sel: Company[]): string {
   const cnt: Record<string, number> = {}; for (const c of sel) cnt[c.type] = (cnt[c.type] ?? 0) + 1;
   const what = Object.keys(cnt).map(t => `${cnt[t] > 1 ? cnt[t] + ' ' : ''}${U[t as UType].name}`).join(', '); const doing = sel.every(c => c.order.kind === sel[0].order.kind) ? ORDER_NOW[sel[0].order.kind] : `${sel.length} companies`;
   const hp = Math.round(sel.reduce((a, c) => a + c.hp, 0) / sel.reduce((a, c) => a + c.maxHp, 0) * 100);
-  const waiting = sel.some(c => c.form !== undefined && s.time - c.form < 1) ? ' · forming up for the trebuchets' : '';
+  const waiting = sel.some(c => c.form !== undefined && s.time - c.form < 1) ? ' · forming up' : '';
   // ground under them, nerve, and what the leading kind beats and fears (tactics made readable)
-  const ground = sel.some(c => onHillRanged(s, c)) ? ' · ▲ hill: further, harder shots' : sel.some(c => terrainOf(s, c) === T.FOREST) ? ' · ♣ forest: cover from arrows, slow' : sel.some(c => terrainOf(s, c) === T.FORD) ? ' · ≈ in the ford: slow and exposed' : '';
+  const ground = sel.some(c => onHillRanged(s, c)) ? ' · ▲ hill' : sel.some(c => terrainOf(s, c) === T.FOREST) ? ' · ♣ forest' : sel.some(c => terrainOf(s, c) === T.FORD) ? ' · ≈ ford' : ''; /* one row: the ground in a word (its meaning is on the battle chip and in the Army sheet) */
   const routed = sel.filter(c => c.route !== undefined).length, low = sel.some(c => c.route === undefined && (c.mor ?? 100) < 50);
-  const lead = (Object.keys(cnt) as UType[]).filter(t => t !== 'siege').sort((a, b) => cnt[b] - cnt[a])[0]; const vs = lead ? counterLine(lead) : '';
+  const lead = (Object.keys(cnt) as UType[]).filter(t => t !== 'siege').sort((a, b) => cnt[b] - cnt[a])[0]; const vs = lead ? counterShort(lead) : '';
   return `<b>${esc(what)}</b> · ${doing}${waiting} · ${hp}%${routed ? ` · <b class="w">${routed} routing</b>` : low ? ' · <b class="w">shaken</b>' : ''}${ground}${vs ? ' · ' + vs : ''}${addMode ? ' · <b>tap companies to add them</b>' : ''}`;
 }
 /** One tap to take every company of one kind (all archers, all spearmen...): a row of chips over the command bar. */
@@ -340,6 +348,8 @@ function kindChips(s: State, sel: Company[]): string {
   const kinds = (Object.keys(all) as UType[]).filter(t => !(cnt[t] === all[t] && sel.length === all[t]));
   return Object.keys(all).length > 1 && kinds.length ? `<div class="kchips">${kinds.map(t => `<button data-a="selkind:${t}" id="selkind-${t}" class="kchip">All ${esc(U[t].name.toLowerCase())} <i>${all[t]}</i></button>`).join('')}</div>` : '';
 }
+/** "beats Knights, fears Archers": the short form for the one-row selection line. */
+function counterShort(t: UType) { const l = counterLine(t).match(/strong vs (\w+) \/ weak vs (\w+)/); return l ? `beats ${l[1]}, fears ${l[2]}` : ''; }
 /** "strong vs Knights / weak vs Archers" from the counter table. */
 export function counterLine(t: UType) { const others = (['militia', 'archers', 'knights'] as UType[]).filter(o => o !== t); const best = others.sort((a, b) => COUNTER[t][b] - COUNTER[t][a])[0], worst = others.sort((a, b) => COUNTER[a][t] - COUNTER[b][t])[others.length - 1];
   return `strong vs ${U[best].name} / weak vs ${U[worst].name}`; }
@@ -487,7 +497,7 @@ export function refresh() {
   // old toasts expire; when there are too many, only ordinary news is dropped. Bad news (an attack, a fire) waits in line until it has been shown.
   for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) ? 10000 : 6500)) liveToasts.splice(i, 1);
   // never more than two on screen: bad news waits its turn, ordinary news is folded into a "+N" (tap it to see what is waiting)
-  { void maxT; void lastFold; const room = currentBattles(s).length ? 0 : 2; /* in a fight only the chip shows: other news waits behind "+N" */
+  { void maxT; void lastFold; const room = currentBattles(s).length ? 0 : s.event || notice ? (raidLog.some(r => s.time - r.t <= 25) ? 0 : 1) : 2; /* one toast at most while a decision card or notice is up */ /* in a fight only the chip shows: other news waits behind "+N" */
     while (liveToasts.length > room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); }
     while (room && badQ.length && liveToasts.length >= room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); } // bad news (yards full, a fire) takes the place of ordinary news rather than waiting behind it until it goes stale
     while (liveToasts.length < room && badQ.length) { const b = badQ.shift()!; b.at = now; liveToasts.push(b); }
@@ -500,9 +510,9 @@ export function refresh() {
   if (!notice && noticeQ.length) { notice = noticeQ.shift()!; notice.at = now; }
   if (notice) { if (cardFrozen || ev || (cardForced && notice === forcedNotice)) notice.at = now; else if (now - notice.at > (cardBusy ? 15000 : 9000)) { notice = noticeQ.shift() ?? null; if (notice) notice.at = now; } } // the time runs only while it can be read (as a card, or as a pill on a short screen); one tapped open waits for its OK; then the next in line
   evEl.className = 'parch';
-  if (ev && cardBusy) { evEl.style.display = 'none'; last.event = ''; pill = `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img('ev_' + ev.id)}" alt="" onerror="this.remove()"><span><b>${esc(EVENTS[ev.id].title)}</b> · ${cardFrozen ? '⏸ ' : ''}${Math.max(0, Math.ceil(ev.until - s.time))}s · <u>tap to decide</u> ›</span></button>`; }
+  if (ev && cardBusy) { evEl.style.display = 'none'; last.event = ''; pill = `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)}" alt="" onerror="this.remove()"><span><b>${esc(EVENTS[ev.id].title)}</b> · ${cardFrozen ? '⏸ ' : ''}${Math.max(0, Math.ceil(ev.until - s.time))}s · <u>tap to decide</u> ›</span></button>`; }
   else if (ev) { const d = EVENTS[ev.id]; evEl.style.display = ''; const pct = Math.min(100, Math.max(0, (ev.until - s.time) / 45 * 100));
-    if (set('event', `<div class="pic" style="background-image:url(${img('ev_' + ev.id)})"><h3>${esc(d.title)}</h3></div><div class="timer"><u id="evt"></u></div><p>${esc(d.text(s, ev.data))}</p><div class="ch">${d.choices.map((c, i) => `<button class="btn" data-a="ev:${i}" ${(c.costFn ? !canAfford(k, c.costFn(ev.data)) : c.cost && !canAfford(k, c.cost)) ? 'disabled' : ''}>${esc(c.label)}<small>${esc(c.hint)}</small></button>`).join('')}</div>`)) sfx.card(ev.id + ev.until);
+    if (set('event', `<div class="pic" style="background-image:url(${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)})"><h3>${esc(d.title)}</h3></div><div class="timer"><u id="evt"></u></div><p>${esc(d.text(s, ev.data))}</p><div class="ch">${d.choices.map((c, i) => evChoice(s, k, c, i, ev.data)).join('')}</div>`)) sfx.card(ev.id + ev.until);
     const u = document.getElementById('evt'); if (u) u.style.width = pct + '%';
   }
   else if (notice && !notice.urgent && !(cardForced && notice === forcedNotice) && currentBattles(s).length) { notice.at = now; evEl.style.display = 'none'; last.event = ''; } // ordinary news waits while the battle chip is up
@@ -578,7 +588,7 @@ function breakdown(s: State, k: Kingdom, key: string): string {
 function buildSheet(s: State, k: Kingdom): string {
   const cards = BUILD_ORDER.map(t => { const un = unlockedB(k, t), c = costOfB(s, k, t), d = B[t]; const uniqueDone = d.unique && countOf(s, 0, t) > 0;
     const why = k.era < d.era ? ERA_NAMES[d.era] : d.tech && !has(k, d.tech) ? 'Needs ' + TECH[d.tech].name : '';
-    return `<button class="card${!un || uniqueDone ? ' lock' : ''}${un && !canAfford(k, c) ? ' poor' : ''}" data-a="build:${t}" ${!un || uniqueDone ? 'disabled' : ''} id="card-${t}"><img class="sp" src="${img(buildingSprite(s, { type: t, owner: 0 }))}" alt=""><b>${d.name}</b>${un ? (uniqueDone ? '<small>Built</small>' : costHtml(k, c)) : `<small>${why}</small>`}</button>`; }).join('');
+    return `<button class="card${!un || uniqueDone ? ' lock' : ''}${un && !canAfford(k, c) ? ' poor' : ''}" data-a="build:${t}" ${!un || uniqueDone ? 'disabled' : ''} id="card-${t}"><img class="sp" src="${img(buildingSprite(s, { type: t, owner: 0 }))}" alt=""><b>${d.name}</b>${un ? (uniqueDone ? '<small>Built</small>' : costHtml(k, c)) : `<small>${why}</small>`}${un && t === 'lumber' && woodless(s, k) ? '<small>No woodcutters left: paid in stone</small>' : ''}</button>`; }).join('');
   return head('Build', 'ui_build') + `<div class="cards" id="cards">${cards}</div><p class="note" style="margin:0">Pick a building, then choose its place on the map. Each one of a kind costs a little more.</p>`;
 }
 // While a building is being placed the sheet shrinks to this bar, so the map is free. The card list comes back with Back / Done.
@@ -635,8 +645,8 @@ function upBlock(s: State, k: Kingdom, b: Building): string {
   return `<div class="upg"><span class="ln"><b>Specialise it</b>, once and for good:</span>${u.opts.map(row).join('')}</div>`;
 }
 /** Ruins left by raids, riots or war: one tap rebuilds them where they stood. */
-function ruinsRow(s: State, k: Kingdom): string { const r = ruinsInfo(s, k); if (!r.list.length) return ''; const why = ruinsWhy(s, k), ok = !why && canAfford(k, r.cost);
-  return `<div class="row" style="margin:0 0 6px"><button class="btn${ok ? ' go' : ''} wide" style="flex-direction:column;gap:0" data-a="rebuild" id="rebuild" ${why ? 'disabled' : ''}>Rebuild the ruins: ${r.list.length} ${r.list.length === 1 ? 'building' : 'buildings'}${costHtml(k, r.cost)}<small>${why ? esc(why) : ok ? 'each where it stood' : 'as many as you can pay for, in the order they fell'}</small></button></div>`; }
+function ruinsRow(s: State, k: Kingdom): string { const r = ruinsInfo(s, k); if (!r.list.length) return ''; const why = ruinsWhy(s, k), ok = !why && !!ruinPrice(k, r.cost); /* payable, if need be with stone or gold for the timber */
+  return `<div class="row" style="margin:0 0 6px"><button class="btn${ok ? ' go' : ''} wide" style="flex-direction:column;gap:0" data-a="rebuild" id="rebuild" ${why ? 'disabled' : ''}>Rebuild the ruins: ${r.list.length} ${r.list.length === 1 ? 'building' : 'buildings'}${costHtml(k, r.cost)}<small>${why ? esc(why) : `${ok ? 'each where it stood' : 'as many as you can pay for'}, producers first; timber that is short is paid in stone (1½ each) or gold`}</small></button></div>${ruinShare(s, k) < 1 ? `<p class="note" style="margin:-2px 0 6px;color:#2f6b2a"><b>The people rally to rebuild:</b> the ruins cost half for ${fmtTime((k.aidUntil ?? 0) - s.time)} more${(k.rallyUntil ?? 0) > s.time ? `, and loyalty stays at 35 or more for ${fmtTime((k.rallyUntil ?? 0) - s.time)}` : ''}.</p>` : ''}`; }
 /** A tributary's payments, and the way out of them. */
 function tributaryRow(s: State, k: Kingdom): string { if (k.tributary === undefined || !s.kingdoms[k.tributary]) return ''; const f = s.kingdoms[k.tributary];
   return `<p class="note" style="margin:2px 0">You are a tributary of ${esc(f.name)}: ${Math.round(tributaryRate(k) * 60)} gold a minute, −6 loyalty, and no demands.</p><div class="row" style="margin:0 0 6px"><button class="btn wide" data-a="endtrib" id="endtrib">Stop paying ${esc(f.name)}<small>they will demand again</small></button></div>`; }
@@ -658,12 +668,12 @@ function defenceRow(s: State, k: Kingdom, levy: boolean, swords: boolean, siege 
 /** "Buy stone when short": the masons' standing order at the market. */
 function buyStoneRow(s: State, k: Kingdom): string {
   const mk = s.buildings.some(b => b.owner === 0 && b.type === 'market' && isDone(b)), q = tradeQuote(s, k, 'stone', true);
-  return `<button class="item${k.buyStone ? ' sel' : ''}" data-a="buystone" id="buystone" style="min-height:48px;margin:4px 0"><span class="t"><b>Buy stone when short: ${k.buyStone ? 'on' : 'off'}</b>${mk ? `The masons buy ${tradeLot(k)} stone for ${q.gold} gold whenever stone holds them back, and stop when the price doubles or gold falls to ${masonKeep(s, k, 'gold')}.` : 'Needs a finished market.'}</span></button>`;
+  return `<button class="item${k.buyStone ? ' sel' : ''}" data-a="buystone" id="buystone" style="min-height:48px;margin:4px 0"><span class="t"><b>Buy stone when short: ${k.buyStone ? 'on' : 'off'}</b>${mk ? `The masons buy ${tradeLot(k)} stone for ${q.gold} gold whenever stone holds them back, and stop when the price doubles or gold falls to ${sinkKeep(s, k, 'gold')} (wages and the next demand)${demandCardUp(s) ? '. Paused while a demand waits for your answer' : ''}.` : 'Needs a finished market.'}</span></button>`;
 }
 /** Endowed scholars: gold a minute for more learning. */
 function endowRow(s: State, k: Kingdom): string {
-  const g = Math.round((k.rates.endow ?? 0) * 60), add = Math.round((k.rates.endow ?? 0) / ENDOW.price * 60), paused = k.endow && k.res.gold <= endowFloor(s, k);
-  return `<button class="item${k.endow ? ' sel' : ''}" data-a="endow" id="endow" style="min-height:48px;margin:4px 0"><span class="t"><b>Endow the scholars: ${k.endow ? paused ? 'paused, gold is low' : 'on' : 'off'}</b>+${Math.round(ENDOW.share * 100)}% learning (+${add} a minute) for ${g} gold a minute, paid only while the treasury holds over ${endowFloor(s, k)}.</span></button>`;
+  const g = Math.round((k.rates.endow ?? 0) * 60), add = Math.round((k.rates.endow ?? 0) / ENDOW.price * 60), paused = k.endow && (k.res.gold <= endowFloor(s, k) || demandCardUp(s));
+  return `<button class="item${k.endow ? ' sel' : ''}" data-a="endow" id="endow" style="min-height:48px;margin:4px 0"><span class="t"><b>Endow the scholars: ${k.endow ? paused ? demandCardUp(s) ? 'paused, a demand waits' : 'paused, gold is low' : 'on' : 'off'}</b>+${Math.round(ENDOW.share * 100)}% learning (+${add} a minute) for ${g} gold a minute, paid only while the treasury holds over ${endowFloor(s, k)}: wages and the price of the next demand are kept back.</span></button>`;
 }
 /** Where gold can go, your road's use first: shown in the gold breakdown, with a word when it is piling up. */
 function goldUses(s: State, k: Kingdom): string {
@@ -695,6 +705,8 @@ function cathedralBlock(s: State, k: Kingdom, b: Building): string {
   const bill = stageBill(s, k), secs = stageSecs(s, k), st = cathedralStatus(s, k, b), pace = Math.round(Math.min(1, k.cathPace ?? 1) * 100);
   const draw = RES.filter(r => bill[r]).map(r => `${RES_NAME[r]} ${Math.round(bill[r]! / secs * 60)}`).join(' · ');
   h += `<div class="bar y"><u style="width:${Math.max(0, b.prog) * 100}%"></u></div><p class="note" style="margin:2px 0 4px">${b.rest ? 'The masons are resting: nothing is drawn from your stores.' : st.startsWith('masons short') ? `<b style="color:#8a2a20">Working at ${pace}%: ${st}.</b> Another ${k.cathShort === 'gold' ? 'market' : k.cathShort === 'iron' ? 'mine' : k.cathShort === 'timber' ? 'lumber camp' : 'quarry'}${k.cathShort === 'gold' ? ', or selling surplus at a market,' : `, or buying ${k.cathShort} at a market${k.cathShort === 'stone' && !k.buyStone ? ' (turn on Buy stone when short)' : ''},`} speeds them.` : 'Working at full pace.'} At full pace they draw a minute: ${draw}.${isFinite(eta) && eta < 5400 ? ` Finished in about ${fmtTime(eta)} at this pace.` : ` Finish: stalled: ${st.startsWith('masons short') ? st : 'the income cannot pay for the stages left'}.`}</p>`;
+  { const left = (k.siteUntil ?? 0) - s.time, m = k.siteMul ?? 1; if (left > 0 && m !== 1) h += `<p class="note" style="margin:0 0 4px;color:${m > 1 ? '#2f6b2a' : '#8a2a20'}"><b>${m === 0 ? 'The masons are on strike' : m > 1 ? `The masons work ${Math.round((m - 1) * 100)}% faster` : `The masons work ${Math.round((1 - m) * 100)}% slower`}</b> for ${fmtTime(left)} more.</p>`; }
+  if (k.debt) h += `<p class="note" style="margin:0 0 4px;color:#8a2a20">A patron's loan: ${k.debt} gold falls due in ${fmtTime(Math.max(0, (k.debtAt ?? 0) - s.time))}.</p>`;
   const rv = gateReserve(s, k), rvTxt = rv ? ` While they build, they put aside ${RES.filter(r => rv.cost[r]).map(r => `${rv.cost[r]} ${r}`).join(' and ')} for the next stage (${rv.label}), so it can be paid the moment this one is done.` : '';
   return h + `<p class="note" style="margin:0 0 4px">They always leave ${masonKeep(s, k, 'gold')} gold in the strongroom for wages and a tribute.${esc(rvTxt)}</p>${buyStoneRow(s, k)}<div class="row" style="margin-bottom:4px;align-items:stretch"><button class="btn wide" data-a="masons" id="masons">${b.rest ? 'Back to work' : 'Rest the masons'}<small>${b.rest ? 'they draw from your stores again' : 'keep your stone and gold'}</small></button>${defenceRow(s, k, true, false).replace(/^<div class="row"[^>]*>|<\/div>$/g, '')}</div>`;
 }

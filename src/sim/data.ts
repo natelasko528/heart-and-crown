@@ -96,6 +96,12 @@ export const SELLSWORDS = { gold: 110, gap: 90, over: 2, roadOver: 2, siege: 260
 // the treasury counts as idle past `at` (by age) for `secs` seconds, and the masons may buy stone a lot at a time every `buyGap` seconds until its price passes `buyMul`
 export const ENDOW = { share: 0.2, price: 1.2, floor: 150 } as const;
 export const IDLE_GOLD = { at: [600, 900, 1200, 1500], secs: 45, buyGap: 8, buyMul: 2 } as const;
+// a way back after a razing: ruins are rebuilt producers first, and timber that is short is paid in stone (`stone` a timber) or gold (`gold` a timber, or a stone).
+// Peace after a bad razing (at least `ruins` ruins, `share` of what stood) brings aid: rebuilding at `aid` of the price for `aidSecs`, loyalty held at `floor` for `floorSecs`, and no demands or hosts for `grace` seconds
+export const RAZE = { stone: 1.5, gold: 1.2, ruins: 6, share: 0.25, aid: 0.5, aidSecs: 300, floor: 35, floorSecs: 240, grace: 300 } as const;
+export const RUIN_FIRST: Partial<Record<string, number>> = { lumber: 0, farm: 1, cottage: 2, quarry: 3, mine: 3, granary: 3, market: 4 }; // the order ruins are rebuilt in (the rest after)
+// the Spire's late stages: from stage `from` + 1 on, a decision at the site every `gap` seconds while the masons work (rivals answer by themselves); `card`: seconds to answer before the default comes to pass
+export const SITE_EV = { from: 2, gap: [60, 90], card: 50 } as const;
 // storage: timber, stone and iron stop piling up at a cap that grows with the age and with every granary (its yard stores goods too)
 export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300 } as const;
 // tribute: the warlord's price stops climbing after this many payments; a tributary pays a fixed sum a minute instead; walls and towers make him think twice

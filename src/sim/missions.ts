@@ -114,7 +114,7 @@ const CHAPTERS: ChapterDef[] = [
       study('masonry', 'masonry', 'Masonry unlocks watchtowers and walls, and quarries cut a quarter more.'),
       build('quarry', 'quarry', 1, 'Build a quarry on a hill', 'Stone raises towers, monasteries and markets, and one day a cathedral.'),
       { id: 'scout', label: 'Find a rival court', why: 'Until you meet a rival you cannot trade, marry or bargain with them, nor see them coming. On the way your scouts find villages, ruins and caches worth the trip.', cur: x => (x.s.met ?? []).length ? 1 : 0, target: 1, blocked: x => !x.s.kingdoms.some(o => o.id !== 0 && o.alive),
-        step: x => { const mine = companiesOf(x.s, 0); if (!mine.length) { const r = unitStep(x, 'militia'); return { where: r.where, hint: `You need a company to scout. ${r.hint}` }; } return { where: scoutWhere(x.s), hint: `Here are your men. Tap them (or the All button at the lower left) to select them, then tap Scout in the bar that appears, or tap the fog ${rivalDir(x.s)} to send them there. Rival courts lie ${rivalDir(x.s)}.` }; } },
+        step: x => { const mine = companiesOf(x.s, 0); if (!mine.length) { const r = unitStep(x, 'militia'); return { where: r.where, hint: `You need a company to scout. ${r.hint}` }; } return { where: scoutWhere(x.s), hint: `Here are your men. Tap them (or the "All in view" button at the lower left) to select them, then tap Scout in the bar that appears, or tap the fog ${rivalDir(x.s)} to send them there. Rival courts lie ${rivalDir(x.s)}.` }; } },
     ];
     list.push(build('tower', 'tower', 1, 'Build a watchtower', 'A watchtower sees six tiles and shoots raiders within three: it guards while your army is away.'));
     if (c.ms.base.bandits !== undefined || banditSpot(c.s)) { base(c, 'bandits', () => c.k.stats.razed + c.k.stats.kills);
@@ -170,13 +170,13 @@ function razeStep(c: Ctx): Step {
   const { s, k } = c; const mine = companiesOf(s, 0); if (!mine.length) { const r = unitStep(c, 'militia'); return { where: r.where, hint: `You need soldiers first. ${r.hint}` }; }
   const b = nearest(s, k, x => x.owner !== 0 && x.type !== 'keep' && x.type !== 'wall' && x.type !== 'tower');
   if (!b) return { where: scoutWhere(s), hint: 'No rival building is known yet. Send scouts to find their lands.' };
-  return { where: { tile: [b.x, b.y] }, hint: `This ${B[b.type].name} belongs to ${s.kingdoms[b.owner].name}. Select your companies (the All button), then tap this building to attack it${s.war[0][b.owner] ? '' : ' (that declares war)'}. Farms and markets far from their keep are the safest targets.` };
+  return { where: { tile: [b.x, b.y] }, hint: `This ${B[b.type].name} belongs to ${s.kingdoms[b.owner].name}. Select your companies (Army, then Select all), then tap this building to attack it${s.war[0][b.owner] ? '' : ' (that declares war)'}. Farms and markets far from their keep are the safest targets.` };
 }
 function keepStep(c: Ctx): Step {
   const { s, k } = c; const sieges = companiesOf(s, 0).filter(q => q.type === 'siege').length; if (!sieges) { const r = unitStep(c, 'siege'); return { where: r.where, hint: `Without trebuchets a keep barely notices your army. ${r.hint}` }; }
   const mine = strength(s, 0); const foes = s.kingdoms.filter(o => o.id !== 0 && o.alive).sort((a, b) => strength(s, a.id) - strength(s, b.id)); const o = foes[0]; if (!o) return { where: {}, hint: '' };
   const seen = s.explored[o.hy * s.w + o.hx]; const weak = strength(s, o.id) < mine;
-  return { where: seen ? { tile: [o.hx, o.hy] } : scoutWhere(s), hint: seen ? `${o.name} has the weakest army${weak ? ', weaker than yours' : ', but it is still stronger than yours: train more first'}. Select every company (the All button), then tap their keep to assault it. Bring at least two trebuchets.` : `${o.name} has the weakest army, but their keep is hidden in the fog. Scout to find it.` };
+  return { where: seen ? { tile: [o.hx, o.hy] } : scoutWhere(s), hint: seen ? `${o.name} has the weakest army${weak ? ', weaker than yours' : ', but it is still stronger than yours: train more first'}. Select every company (Army, then Select all), then tap their keep to assault it. Bring at least two trebuchets.` : `${o.name} has the weakest army, but their keep is hidden in the fog. Scout to find it.` };
 }
 
 // ---------- state ----------
@@ -235,25 +235,41 @@ export function activeObjectives(s: State, max: number, noRace = false): ObjView
   for (const x of [dg && dg.urgent ? dg : null, lg && lg.urgent ? lg : null, dg && !dg.urgent ? dg : null, lg && !lg.urgent ? lg : null]) if (x) out.push(x);
   const k = s.kingdoms[0], ms = ensure(s);
   // a calamity announced ahead: what to do before it strikes
-  const prep = prepRow(s); if (prep) out.push(prep);
+  const prep = noRace ? null : prepRow(s); if (prep) out.push(prep);
   // the chosen road's project on the map (projects.ts)
-  { const pv = projectView(s); if (pv && !s.over) out.push({ id: 'proj', label: pv.label, why: pv.why, cur: 0, target: 1, frac: pv.frac, txt: pv.txt, done: false, skipped: false, urgent: pv.urgent, canSkip: false }); }
+  { const pv = noRace ? null : projectView(s); if (pv && !s.over) out.push({ id: 'proj', label: pv.label, why: pv.why, cur: 0, target: 1, frac: pv.frac, txt: pv.txt, done: false, skipped: false, urgent: pv.urgent, canSkip: false }); }
   // idle scholars are the one thing a chapter cannot see: remind before anything else
   if (!k.researching && ms.done.includes('study1') && availableTechs(k).length && !s.over) out.push({ id: 'idle', label: 'Choose a new study: your scholars are idle', why: IDLE_WHY, cur: 0, target: 1, frac: 0, txt: '', done: false, skipped: false, canSkip: false });
   // full homes stall everything (no settlers, unstaffed jobs): say so before the chapter goes on
   // only when more homes would help: few idle hands, food rising, no enemy near the keep (a besieged or starving realm has other work)
   const foeNear = s.companies.some(c => c.owner !== 0 && (c.owner < 0 || s.war[0][c.owner]) && Math.hypot(c.x - k.hx, c.y - k.hy) < 10);
   if (ms.done.includes('study1') && k.rates && k.pop >= k.rates.popCap - 1 && k.pop <= k.rates.popCap && Math.max(0, k.pop - k.rates.need) < 5 && k.rates.net.food > 0 && !k.starving && !foeNear && k.rates.popCap < 120 && !s.over && !s.buildings.some(b => b.owner === 0 && b.type === 'cottage' && b.prog < 1)) out.push({ id: 'homes', label: 'Build cottages: your homes are full', why: HOMES_WHY, cur: k.pop, target: k.rates.popCap, frac: 1, txt: `${k.pop}/${k.rates.popCap}`, done: false, skipped: false, canSkip: false });
+  /* a short screen (noRace): the chapter or road objective leads; the race, a calamity and the project ride in the header (headerNote) */
+  if (noRace) { const first = chapterObjectives(s).find(o => !o.done && !o.skipped); if (first) out.unshift(first); return out.slice(0, Math.max(max, 1)); }
   for (const o of chapterObjectives(s)) { if (out.length >= Math.max(max, r.alert || r.danger ? 2 : 1)) break; if (!o.done && !o.skipped) out.push(o); }
   return out.slice(0, Math.max(max, r.alert || r.danger ? 2 : 1));
+}
+/** The one line the short tracker's header carries instead of the headline: the race alert or danger, a league on the march,
+ *  a calamity in its last minute (red), else the road's project status, else nothing (the headline stays). */
+export function headerNote(s: State): { text: string; urgent: boolean; id: string } | null {
+  const r = race(s); const a = r.alert ?? r.danger; if (a && (a === r.alert || a.level >= 2)) return { text: `${a.goal}${a.note ? ` · ${a.note}` : ''}`, urgent: true, id: a === r.alert ? 'alert' : 'danger' };
+  const lg = leagueRow(s); if (lg && lg.urgent) return { text: `${lg.label} · ${lg.txt}`, urgent: true, id: 'league' };
+  const p = prepRow(s); if (p) return { text: p.label, urgent: !!p.urgent, id: 'prep' };
+  if (r.danger) return { text: `${r.danger.goal} · ${r.danger.note}`, urgent: false, id: 'danger' };
+  const pv = projectView(s); if (pv && !s.over) return { text: `${pv.label}${pv.txt ? ` · ${pv.txt}` : ''}`, urgent: !!pv.urgent, id: 'proj' };
+  return null;
 }
 /** How many of your cottages lie within an infirmary's reach (4 tiles), and one that does not. */
 function infirmaryCover(s: State): { all: number; out: number; far: [number, number] | null } { const inf = s.buildings.filter(b => b.owner === 0 && b.type === 'infirmary' && isDone(b)); let all = 0, out = 0, far: [number, number] | null = null;
   for (const b of s.buildings) if (b.owner === 0 && b.type === 'cottage') { all++; if (!inf.some(i => Math.max(Math.abs(i.x - b.x), Math.abs(i.y - b.y)) <= CALAMITY.plague.near)) { out++; far ??= [b.x, b.y]; } } return { all, out, far }; }
 const PREP_WHY = { famine: 'A hard winter spoils stored food, starves the fields and makes everyone eat more. A granary keeps most of the larder safe; a full larder carries the people through and they trust you for it.', plague: 'Plague moves from cottage to cottage. Houses within four tiles of an infirmary rarely catch it and mend twice as fast; tightly packed rows of cottages carry it furthest.' };
 /** The warned-of calamity as a short-lived objective, with how long is left to prepare. */
+/** A calamity's row shows only in its last minute, and only while the realm is not yet ready for it (the warning toast came earlier). */
+const PREP_SHOW = 60;
 function prepRow(s: State): ObjView | null {
-  const k = s.kingdoms[0]; if (!k.calWarned || s.over || s.time > k.nextCalamity) return null; const left = fmtTime(Math.max(0, k.nextCalamity - s.time));
+  const k = s.kingdoms[0]; if (!k.calWarned || s.over || s.time > k.nextCalamity || k.nextCalamity - s.time > PREP_SHOW) return null; const left = fmtTime(Math.max(0, k.nextCalamity - s.time));
+  /* only while something is still to be done: a covered realm needs no row */
+  if (k.calamity === 'plague' ? countOf(s, 0, 'infirmary', true) > 0 && !infirmaryCover(s).out : countOf(s, 0, 'granary', true) > 0 || Math.floor(k.res.food) >= (k.calFood ?? CALAMITY.winter.readyFood)) return null;
   if (k.calamity === 'plague') { const inf = countOf(s, 0, 'infirmary', true) > 0, cov = infirmaryCover(s); return { id: 'prep', label: inf ? (cov.out ? `Plague in ${left}: ${cov.out} of ${cov.all} cottages lie beyond your infirmaries' reach` : `Plague in ${left}: your infirmary covers every cottage`) : `Plague in ${left}: ${has(k, 'herbalism') ? 'build an infirmary near your cottages' : 'study Herbalism, then build an infirmary'}`, why: PREP_WHY.plague, cur: inf ? 1 : 0, target: 1, frac: inf ? 1 : 0, txt: '', done: false, skipped: false, urgent: !inf, canSkip: false }; }
   const gran = countOf(s, 0, 'granary', true) > 0, want = k.calFood ?? CALAMITY.winter.readyFood, have = Math.floor(k.res.food);
   return { id: 'prep', label: gran ? `Winter in ${left}: your granary is ready` : `Winter in ${left}: fill the larder to ${want} or build a granary`, why: PREP_WHY.famine, cur: Math.min(have, want), target: want, frac: gran ? 1 : Math.min(1, have / want), txt: gran ? '' : have >= want ? 'ready' : `${have}/${want}`, done: false, skipped: false, urgent: !gran && have < want, canSkip: false };
@@ -314,10 +330,10 @@ function raceNow(s: State): Race {
   for (const t of threats) { const o = s.kingdoms[t.k];
     if (t.road === 'cathedral') { const c = cathedral(s, o.id)!; if (c.stage < 2 && t.secs >= 600) continue; /* from stage 2, or sooner if it could be finished within ten minutes */ const seen = !!s.explored[c.y * s.w + c.x];
       alert = { k: o.id, road: 'cathedral', level: t.secs < 480 || c.stage >= 4 ? 2 : 1, frac: victoryInfo(s, o).cathedral, goal: `Raze ${o.name}'s cathedral before stage ${CATHEDRAL_STAGES}`, note: `stage ${c.stage}/${CATHEDRAL_STAGES}, ${eta(t)}`,
-        why: `${o.name} could finish it in ${eta(t)} and win at once. A razed site sends them back to the first stone.`, hint: seen ? 'Here is the site. Select every company (the All button), then tap the site to attack it. A trebuchet makes short work of it; spearmen and archers will do.' : 'The site is hidden in the fog. Send scouts toward their lands to find it, then raid it.', where: seen ? { tile: [c.x, c.y] } : s.explored[o.hy * s.w + o.hx] ? { tile: [o.hx, o.hy] } : scoutWhere(s) }; break; }
+        why: `${o.name} could finish it in ${eta(t)} and win at once. A razed site sends them back to the first stone.`, hint: seen ? 'Here is the site. Select every company (Army, then Select all), then tap the site to attack it. A trebuchet makes short work of it; spearmen and archers will do.' : 'The site is hidden in the fog. Send scouts toward their lands to find it, then raid it.', where: seen ? { tile: [c.x, c.y] } : s.explored[o.hy * s.w + o.hx] ? { tile: [o.hx, o.hy] } : scoutWhere(s) }; break; }
     if (t.road === 'learning') { const f = o.rprog / techCost(s, 'the_flowering'); const b = nearest(s, me, x => x.owner === o.id && (x.type === 'university' || x.type === 'monastery')); const seen = !!s.explored[o.hy * s.w + o.hx];
       alert = { k: o.id, road: 'learning', level: f >= 0.5 || t.secs < 480 ? 2 : 1, frac: victoryInfo(s, o).learning, goal: `Slow ${o.name}'s Flowering: burn their schools`, note: `${Math.floor(f * 100)}%, ${eta(t)}`,
-        why: `${o.name} could complete The Flowering in ${eta(t)} and win at once. Every university and monastery you burn slows it; taking their keep ends it.`, hint: b ? `This ${B[b.type].name} feeds their studies. Select your companies (the All button), then tap it to attack.` : 'Their schools are hidden in the fog. Scout their lands, then raid every monastery and university you find.', where: b ? { tile: [b.x, b.y] } : seen ? { tile: [o.hx, o.hy] } : scoutWhere(s) }; break; }
+        why: `${o.name} could complete The Flowering in ${eta(t)} and win at once. Every university and monastery you burn slows it; taking their keep ends it.`, hint: b ? `This ${B[b.type].name} feeds their studies. Select your companies (Army, then Select all), then tap it to attack.` : 'Their schools are hidden in the fog. Scout their lands, then raid every monastery and university you find.', where: b ? { tile: [b.x, b.y] } : seen ? { tile: [o.hx, o.hy] } : scoutWhere(s) }; break; }
     if (t.road === 'conquest') { if (t.stalled) continue; const tg = o.ai.target >= 0 && o.ai.target !== 0 && s.kingdoms[o.ai.target]?.alive ? s.kingdoms[o.ai.target] : null;
       // one lever at a time, each read from the realm, so the objective completes and moves on: a tower by the keep, a home guard, an ally in its target, then its siege train
       const tower = s.buildings.some(b => b.owner === 0 && b.type === 'tower' && isDone(b) && Math.hypot(b.x - me.hx, b.y - me.hy) < 3.6);
@@ -338,7 +354,7 @@ function raceNow(s: State): Race {
   // danger at home, apart from the race: enemies near the keep, or a war against a stronger army
   let danger: Alert | null = null;
   for (const o of rivals) { if (!s.war[0][o.id]) continue; const n = s.companies.filter(q => q.owner === o.id && Math.hypot(q.x - me.hx, q.y - me.hy) < 9).length;
-    if (n) { danger = { k: o.id, road: 'conquest', level: 2, frac: 0.9, goal: `Defend your keep from ${o.name}`, note: `${n} near`, why: 'If your keep falls, your reign ends. Call your companies home: they heal beside the keep, which shoots too.', hint: 'Select your companies (the All button) and tap Recall. Spears stop knights, archers stop spears, and a watchtower beside the keep shoots attackers.', where: { tile: [me.hx, me.hy] } }; break; }
+    if (n) { danger = { k: o.id, road: 'conquest', level: 2, frac: 0.9, goal: `Defend your keep from ${o.name}`, note: `${n} near`, why: 'If your keep falls, your reign ends. Call your companies home: they heal beside the keep, which shoots too.', hint: 'Select your companies (Army, then Select all) and tap Recall. Spears stop knights, archers stop spears, and a watchtower beside the keep shoots attackers.', where: { tile: [me.hx, me.hy] } }; break; }
     if (!danger && strength(s, o.id) > strength(s, 0) * 1.3 + 3) danger = { k: o.id, road: 'conquest', level: 1, frac: 0.5, goal: `Ready your defences against ${o.name}`, note: 'at war', why: `${o.name} is at war with you and fields a stronger army.`, hint: 'Build a watchtower beside your keep, keep two companies holding at home, and offer or buy peace in Realm.', where: { tab: 'realm' } }; }
   const top = threats[0]; const rv = roads.slice().sort((a, b) => b.rival - a.rival)[0], best = roads.slice().sort((a, b) => b.me - a.me)[0];
   let verdict: Race['verdict'], headline: string;

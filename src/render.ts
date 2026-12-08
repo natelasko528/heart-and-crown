@@ -65,7 +65,7 @@ export async function initRender(canvas: HTMLCanvasElement, onProgress?: (f: num
 // If frames run long the cap steps down by itself; after six seconds at full frame rate it tries one step back up. A step
 // up that does not hold (slow again within ten seconds) sets a ceiling for the rest of the realm, so it cannot oscillate.
 const SCALE_MAX = 2;
-let scaleCap = SCALE_MAX, scaleCeil = SCALE_MAX, slowFor = 0, fastFor = 0, probeUntil = 0, frameMs = 16, autoScale = true;
+let lowFx = false; let scaleCap = SCALE_MAX, scaleCeil = SCALE_MAX, slowFor = 0, fastFor = 0, probeUntil = 0, frameMs = 16, autoScale = true;
 export function resetScale() { scaleCap = scaleCeil = SCALE_MAX; slowFor = fastFor = 0; probeUntil = 0; frameMs = 16; if (cv) resize(); }
 function resize() {
   const r = cv.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; const d = Math.min(scaleCap, devicePixelRatio || 1);
@@ -86,7 +86,9 @@ function watchFrameTime(_dt: number) {
   slowFor = frameMs > 36 ? slowFor + dt : Math.min(0, slowFor + dt); // under about 28 frames a second (30 is normal in low-power mode); heavy late-game views sat at 25-29 fps at full scale
   fastFor = frameMs < 18 ? fastFor + dt : 0;                          // at the display's full rate
   if (slowFor > (farNow ? 1 : 1.5) && scaleCap > 1) { if (now < probeUntil) scaleCeil = scaleCap - 0.5; scaleCap = Math.max(1, scaleCap - (farNow ? 1 : 0.5)); /* zoomed out and slow: straight down a whole step */ slowFor = -2.5; fastFor = 0; frameMs = 20; resize(); }
-  else if (slowFor > 2 && scaleCap === 1 && frameMs > 45) { scaleCap = 0.75; slowFor = -4; fastFor = 0; frameMs = 30; resize(); } // a last step below one pixel per point, only when frames stay very slow (under ~22 fps) at 1x
+  else if (slowFor > 1.5 && scaleCap <= 1 && !lowFx) { lowFx = true; slowFor = -3; fastFor = 0; frameMs = 30; } /* at one pixel per point and still slow: fewer particles, no cloud shadows, a slower veil first */
+  else if (slowFor > 3 && scaleCap === 1 && lowFx && frameMs > 50) { scaleCap = 0.75; slowFor = -4; fastFor = 0; frameMs = 30; resize(); } /* only then, and only when it stays under 20 fps, a last step below one pixel per point */
+  else if (fastFor > 6 && lowFx && scaleCap >= 1) { lowFx = false; fastFor = 0; } // full effects back once frames are fast again
   else if (fastFor > 6 && !farNow && scaleCap < scaleCeil && dpr < (devicePixelRatio || 1)) { /* no probing up while zoomed out: each step re-paints every chunk */ scaleCap = Math.min(scaleCeil, scaleCap + 0.5); fastFor = 0; slowFor = -2.5; probeUntil = now + 10000; resize(); }
 }
 export const renderDebug = { /** QA: median ms of n synchronous frames (battle FPS checks) */ benchDraw(n: number, tick?: () => void) { const t: number[] = []; let now = performance.now() / 1000; for (let i = 0; i < n; i++) { if (tick && i % 8 === 0) tick(); const a = performance.now(); now += 1 / 60; draw(1 / 60, now); ctx.getImageData(0, 0, 1, 1); t.push(performance.now() - a); } t.sort((x, y) => x - y); return +t[Math.floor(n / 2)].toFixed(2); }, get scale() { return dpr; }, get frameMs() { return frameMs; }, get chunks() { return [gChunks.size, fChunks.size, Math.round(chunkBytes / 1048576)]; }, get cap() { return [scaleCap, scaleCeil]; }, setScale(cap: number, auto = false) { scaleCap = scaleCeil = cap; autoScale = auto; slowFor = fastFor = 0; resize(); } };
@@ -124,7 +126,7 @@ const SIZE: Record<string, number> = { keep: 1.75, cathedral: 1.95, wall: 1.08, 
 // ---- particles & transient visuals (never saved) ----
 interface P { x: number; y: number; vx: number; vy: number; life: number; max: number; id: string; size: number; grow: number; rot: number; spin: number; a: number; g: number; }
 const parts: P[] = [];
-function emit(id: string, x: number, y: number, o: Partial<P> = {}) { if (parts.length > 160) return; /* 160 is plenty on a phone; more only cost frames in big fights */ parts.push({ x, y, vx: 0, vy: 0, life: 0, max: 1, id, size: 20, grow: 0, rot: 0, spin: 0, a: 1, g: 0, ...o }); }
+function emit(id: string, x: number, y: number, o: Partial<P> = {}) { if (parts.length > (lowFx ? 60 : 160) || (lowFx && Math.random() < 0.5)) return; /* thinned first when frames run slow, before the picture loses sharpness */ /* 160 is plenty on a phone; more only cost frames in big fights */ parts.push({ x, y, vx: 0, vy: 0, life: 0, max: 1, id, size: 20, grow: 0, rot: 0, spin: 0, a: 1, g: 0, ...o }); }
 // per company on screen: drawn position and gait, plus what reading a fight needs (last hp seen, when it was last hurt, harm not yet shown as a "-N")
 const cvis = new Map<number, { x: number; y: number; face: number; walk: number; shot: number; hp?: number; hurt?: number; acc?: number; accT?: number }>();
 const bvis = new Map<number, { done: boolean; pop: number; hp: number; hit: number }>();
@@ -300,7 +302,7 @@ function drawLayer(L: Layer, s: State, fog: boolean, camX: number, camY: number)
   // while chunks are still being painted (after a load or a jump) the partial picture is re-composed every 150 ms, not every frame;
   // the veil (fog and the dimming of unwatched land) changes with every step a company takes, so it is re-composed at most every 0.4 s while the view fits
   const waitPending = same && !L.ok && tnow - (L.at ?? 0) < 150;
-  if (!waitPending && (!fits || ((!fog || tnow - (L.at ?? 0) > 400) && regionSig(s, fog, k, L.ox + LM, L.oy + LM, w, h) !== L.sig))) { L.at = tnow;
+  if (!waitPending && (!fits || ((!fog || tnow - (L.at ?? 0) > (farNow || lowFx ? 1200 : 400)) && regionSig(s, fog, k, L.ox + LM, L.oy + LM, w, h) !== L.sig))) { L.at = tnow;
     const g = L.c.getContext('2d')!; L.ox = rx; L.oy = ry; L.k = k; L.sig = regionSig(s, fog, k, rx + LM, ry + LM, w, h); const dim = sigDim;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
     if (fog && dim && dimC) { g.setTransform(k, 0, 0, k, rx + LM, ry + LM); g.imageSmoothingEnabled = true; g.drawImage(dimC, 0, 0, s.w * TS, s.h * TS); }
@@ -428,7 +430,7 @@ export function draw(dt: number, now: number) {
   drawLayer(veilL, s, true, camX, camY);
   // 8. drifting cloud shadows
   ctx.fillStyle = 'rgba(20,20,40,0.07)';
-  for (let i = 0; i < 5; i++) { const cw = 420 + i * 90, px = ((now * (9 + i * 2) + i * 700) % (s.w * TS + cw * 2)) - cw, py = (h2(i, 9) * s.h * TS + Math.sin(now * 0.05 + i) * 80); ctx.beginPath(); ctx.ellipse(px, py, cw / 2, cw / 4.2, 0, 0, 7); ctx.fill(); }
+  if (!lowFx) for (let i = 0; i < 5; i++) { const cw = 420 + i * 90, px = ((now * (9 + i * 2) + i * 700) % (s.w * TS + cw * 2)) - cw, py = (h2(i, 9) * s.h * TS + Math.sin(now * 0.05 + i) * 80); ctx.beginPath(); ctx.ellipse(px, py, cw / 2, cw / 4.2, 0, 0, 7); ctx.fill(); }
   // 9. selection & orders above everything
   drawOverlays(s, now);
   combatFx(s); drawBattleFx(s, dt, now); // fights: damage numbers, keep and tower arrows, who-is-winning bars, "Forming up"
@@ -560,6 +562,13 @@ function drawCompany(s: State, c: Company, now: number, dt: number, detail: bool
   tacticsMarks(s, c, v, size, rx, ry, pz, bob, now);
 }
 // ---- tactics on the map: the ground under a company (a small mark at its ring), a shield wall, a charge, "Flanked!", a rout, a volley's target
+// labels over companies this frame: one that would overlap another is moved up until it is clear
+let labelBoxes: [number, number, number, number][] = [], labelFrame = -1;
+function labelSpot(x: number, y: number, w: number, h: number): number {
+  if (labelFrame !== frameNo) { labelFrame = frameNo; labelBoxes = []; }
+  for (let i = 0; i < 4; i++) { const hit = labelBoxes.find(b => Math.abs(b[0] - x) < (b[2] + w) / 2 && Math.abs(b[1] - y) < (b[3] + h) / 2); if (!hit) break; y = hit[1] - (hit[3] + h) / 2 - 1; }
+  labelBoxes.push([x, y, w, h]); return y;
+}
 function tacticsMarks(s: State, c: Company, v: { x: number; y: number }, size: number, rx: number, ry: number, pz: number, bob: number, now: number) {
   if (app.cam.z < 0.45) return; const t = terrainOf(s, c), ranged = U[c.type].range > 1.5;
   const mark = t === T.HILL && ranged ? ['▲', '#ffd24a'] : t === T.FOREST ? ['♣', '#9fe08a'] : t === T.FORD ? ['≈', '#8fd0ff'] : null;
@@ -569,7 +578,9 @@ function tacticsMarks(s: State, c: Company, v: { x: number; y: number }, size: n
   if (c.type === 'siege' && abilityOn(s, c)) { const tk = c.order.kind === 'assault' ? s.kingdoms[c.order.k] : null, kb = tk ? getB(s, tk.keepId) : undefined; if (kb && Math.hypot(kb.x + 0.5 - c.x, kb.y + 0.5 - c.y) < U.siege.range + 0.5) { spr('fire', (kb.x + 0.3 + (c.id % 3) * 0.2) * TS, (kb.y + 0.75) * TS, TS * (0.45 + Math.sin(now * 13 + c.id) * 0.05)); if (Math.random() < 0.3) emit('fx_smoke', (kb.x + 0.5) * TS, (kb.y + 0.3) * TS, { vy: -20, vx: 6, max: 1.6, size: 12, grow: 18, a: 0.5 }); } }
   if (c.route !== undefined) { const fx = v.x - size * 0.3, fy = v.y - size * 0.7 - bob; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, fy + 18); ctx.lineTo(fx, fy - 10); ctx.stroke(); ctx.fillStyle = '#fbf8ee'; ctx.fillRect(fx, fy - 10, 13, 9); }
   // one word over a company, the most urgent: Routing, then Flanked, then its ability (Shield wall, Charge, Fire pots)
-  const ly = v.y - size * 1.08 - bob;
+  const ly0 = v.y - size * 1.08 - bob;
+  const lab: [string, number, string] | null = c.route !== undefined ? ['Routing', 12, '#ffb0a6'] : c.flank !== undefined && s.time - c.flank < 1.4 ? ['Flanked!', 13, '#ff6a5a'] : walled(s, c) ? [s.time - (c.fortHit ?? -9) < 2 ? `Shield wall · −${Math.round((1 - TACT.wallFort) * 100)}% arrows` : `Shield wall · −${Math.round((1 - TACT.wallTaken) * 100)}% harm`, 11, '#e6efff'] : c.type === 'knights' && abilityOn(s, c) ? ['Charge!', 12, '#ffd24a'] : c.type === 'siege' && abilityOn(s, c) ? ['Fire pots', 11, '#ffb070'] : null;
+  const ly = lab ? labelSpot(v.x, ly0, lab[0].length * lab[1] * 0.55 * pz, lab[1] * 1.25 * pz) : ly0; // a label that would overlap a neighbour's is lifted above it
   if (c.route !== undefined) drawTxt('Routing', v.x, ly, 12, '#ffb0a6', pz);
   else if (c.flank !== undefined && s.time - c.flank < 1.4) drawTxt('Flanked!', v.x, ly - Math.abs(Math.sin(now * 8)) * 3, 13, '#ff6a5a', pz);
   else if (walled(s, c)) drawTxt(s.time - (c.fortHit ?? -9) < 2 ? `Shield wall · −${Math.round((1 - TACT.wallFort) * 100)}% arrows` : `Shield wall · −${Math.round((1 - TACT.wallTaken) * 100)}% harm`, v.x, ly, 11, '#e6efff', pz); // what the wall is doing, in numbers

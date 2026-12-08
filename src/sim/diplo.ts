@@ -11,7 +11,8 @@ export const LEAGUE_TRUCE = 180;
 /** When a court arming against the human may actually march: the warning's lead time, and no sooner than three minutes after
  *  another court declared on the human (declareWar spaces declarations on the human realm that way). */
 export function marchAt(s: State, o: Kingdom): number {
-  const w = o.ai.wary; if (!w) return Infinity; let t = w.at + WARN_LEAD[s.difficulty];
+  const w = o.ai.wary; if (!w) return Infinity; if (o.ai.pushAsk === w.k && o.ai.pushWhen !== undefined) return o.ai.pushWhen; /* its host's countdown already runs: the league keeps it */
+  let t = w.at + WARN_LEAD[s.difficulty];
   if (w.k === 0) for (const x of s.kingdoms) if (x.id !== 0 && x.id !== o.id && s.war[x.id][0] && s.time - s.warSince[x.id][0] < 180) t = Math.max(t, s.warSince[x.id][0] + 180);
   return t;
 }
