@@ -39,7 +39,11 @@ export const coolRate = (s: State, o: Kingdom) => (o.ai.wed || s.pact[o.id][0]) 
 /** "relations 45; they cool ~5/min once your Flowering is 20% done, about 9 min of goodwill" */
 export function goodwill(s: State, k: Kingdom, me: Kingdom): string {
   const r = Math.max(0, s.rel[k.id][me.id]), rate = coolRate(s, k) * 60, left = Math.ceil(r / rate), th = threat(s, me);
-  const when = projectOf(s, me) === 'Flowering' ? 'your Flowering is 20% done' : 'your cathedral reaches stage 3';
+  // round 6: what would sour them, from what the player is really building (or the road chosen); on the Sword road with neither, nothing does
+  const cath = s.buildings.some(b => b.owner === me.id && b.type === 'cathedral'), flow = me.researching === 'the_flowering' || me.techs.includes('printing_press') || me.researching === 'printing_press';
+  const proj = cath && flow ? projectOf(s, me) : cath ? 'cathedral' : flow ? 'Flowering' : me.road === 'learning' ? 'Flowering' : me.road === 'cathedral' ? 'cathedral' : '';
+  if (!proj && th < SOUR_AT) return `relations ${Math.round(r)}, steady: they cool (~${Math.round(rate)}/min) only once a cathedral of yours reaches stage 3 or your Flowering is 20% done`;
+  const when = proj === 'Flowering' ? 'your Flowering is 20% done' : 'your cathedral reaches stage 3';
   return th >= SOUR_AT ? `relations ${Math.round(r)}, cooling ~${Math.round(rate)}/min: about ${left} min left; gifts in Realm buy time` : `relations ${Math.round(r)}; they cool ~${Math.round(rate)}/min once ${when}, about ${left} min of goodwill`;
 }
 const JOIN: Record<string, string> = { warlord: 'sees a chance to cut you down', merchant: 'fears for its trade if you win', expansionist: 'will not let you outgrow the valley' };
