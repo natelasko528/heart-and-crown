@@ -1,5 +1,5 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
-import { TACT, ABIL, VOLLEY, CHARGE, POTS, WARS } from './data'; // tactics; rivals at war (round 5)
+import { TACT, ABIL, VOLLEY, CHARGE, POTS, WARS, AUTO_AB } from './data'; // tactics; rivals at war (round 5)
 import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY } from './data';
 import { genMap } from './mapgen';
 
@@ -19,7 +19,8 @@ export interface Company { id: number; owner: number; type: UType; x: number; y:
   pace?: number; form?: number; paid?: number; rest?: number /* battered, healing at a field rally before resuming its order */;
   // tactics (see the section of that name): nerve 0..100, when it broke and ran, when it was last flanked and by whom it was struck before; its ability: ready at, active until, a volley in the air, the charge that already struck
   mor?: number; route?: number; flank?: number; prevAtk?: { id: number; a: number; t: number }; ab?: number; abOn?: number; abT?: { x: number; y: number; t: number }; chgHit?: number; seen?: number; fortHit?: number /* last struck by a keep or tower */; then?: Order /* the order a charge interrupted: taken up again once its target is down */ /* rivals: since when foes have been near (their abilities wait a moment) */;
-  proj?: number /* sent to a mid-game project (src/sim/projects.ts): the rulers' own orders leave it be */; }
+  proj?: number /* sent to a mid-game project (src/sim/projects.ts): the rulers' own orders leave it be */;
+  abSav?: number; abFort?: number; abBrk?: number; /* round 5: what a shield wall turned aside (all harm, of it from walls), charges broken on it, for the readout when it is lowered */ }
 export interface Rates { net: Record<ResKey, number>; learning: number; popCap: number; need: number; staff: number; loyTarget: number; foodCap: number; capCompanies: number; parts: Record<string, [string, number][]>; idle?: number; labour?: number; }
 export interface Kingdom {
   id: number; name: string; ruler: string; color: string; personality: Personality; human: boolean; alive: boolean;
@@ -27,6 +28,7 @@ export interface Kingdom {
   techs: string[]; researching: string | null; rprog: number; keepId: number; hx: number; hy: number;
   weariness: number; loyBuff: number; famineUntil: number; plagueUntil: number; nextCalamity: number; calamity: string; calWarned: boolean;
   revoltT: number; starving: boolean; training: { type: UType; t: number }[]; rates: Rates;
+  autoAb?: boolean; // round 5: the human's companies use their abilities on their own (undefined = on for Squire and Knight, off for King)
   ai: { next: number; aim: string; target: number; lastPeaceAsk: number; demand: number; paid?: number; fallUntil?: number; campAt?: number; push?: number /* when its final push was declared */; muster?: { x: number; y: number; t: number; k: number; go?: number };
     // diplomacy memory, all optional so older saves load: when the last tribute was paid; a marriage with the human house;
     // a league forming against a leader (who, since when); envoys sent to each realm and the war situation they saw; peace sold
@@ -772,7 +774,7 @@ function hurtCompany(s: State, c: Company, dmg: number, by: number, src?: Compan
   const k = c.owner >= 0 ? s.kingdoms[c.owner] : null; let flanked = false;
   if (src) { // the ground, the shield wall, a rout and the angle of the blow all change what lands
     const t = s.terrain[Math.floor(c.y) * s.w + Math.floor(c.x)], ranged = U[src.type].range > 1.5;
-    if (ranged && t === T.FOREST) dmg *= TACT.forestCover; if (t === T.FORD) dmg *= TACT.fordExposed; if (walled(s, c)) dmg *= TACT.wallTaken; if (c.route !== undefined) dmg *= TACT.routeTaken;
+    if (ranged && t === T.FOREST) dmg *= TACT.forestCover; if (t === T.FORD) dmg *= TACT.fordExposed; if (walled(s, c)) { c.abSav = (c.abSav ?? 0) + dmg * (1 - TACT.wallTaken); dmg *= TACT.wallTaken; } if (c.route !== undefined) dmg *= TACT.routeTaken;
     flanked = isFlanked(s, c, src); if (flanked) { dmg *= TACT.flankDmg; if (s.time - (c.flank ?? -9) > 2) cev(s, 'flank', c); c.flank = s.time; }
     c.prevAtk = { id: src.id, a: Math.atan2(src.y - c.y, src.x - c.x), t: s.time };
   }
@@ -900,18 +902,22 @@ export function useAbility(s: State, c: Company, tx?: number, ty?: number): stri
   if (a.id === 'volley') { if (tx === undefined || ty === undefined) return 'Pick a spot'; if (Math.hypot(tx - c.x, ty - c.y) > VOLLEY.reach + (onHillRanged(s, c) ? TACT.hillRange : 0)) return 'Too far'; c.abT = { x: tx, y: ty, t: s.time + a.dur }; }
   if (a.id === 'charge') { let t = s.companies.find(e => e.id === c.tgt && hostile(s, c.owner, e.owner)); if (!t) { let bd: number = CHARGE.reach; for (const e of s.companies) if (hostile(s, c.owner, e.owner)) { const d = Math.hypot(e.x - c.x, e.y - c.y); if (d < bd) { bd = d; t = e; } } }
     if (!t) return 'No foe within reach'; const prev = c.order.kind === 'attack' && c.order.tt === 'c' ? c.then : c.order.kind === 'hold' ? undefined : { ...c.order }; orderCompany(s, c, { kind: 'attack', tx: Math.floor(t.x), ty: Math.floor(t.y), k: t.owner, id: t.id, tt: 'c' }); c.then = prev; c.tgt = t.id; }
-  c.ab = s.time + a.cd; c.abOn = s.time + a.dur; c.chgHit = undefined; cev(s, a.id, c); return '';
+  c.ab = s.time + a.cd; c.abOn = s.time + a.dur; c.chgHit = undefined; c.abSav = c.abFort = c.abBrk = undefined; cev(s, a.id, c); return '';
 }
 function chargeHit(s: State, c: Company, foe: Company) {
-  c.chgHit = c.ab; if (walled(s, foe)) { cev(s, 'shock', c); loseNerve(s, c, CHARGE.mor); hurtCompany(s, c, 12, foe.owner, foe); return; } // a charge breaks on a shield wall
+  c.chgHit = c.ab; if (walled(s, foe)) { foe.abBrk = (foe.abBrk ?? 0) + 1; cev(s, 'shock', c); loseNerve(s, c, CHARGE.mor); hurtCompany(s, c, 12, foe.owner, foe); return; } // a charge breaks on a shield wall
   hurtCompany(s, foe, CHARGE.dmg * COUNTER.knights[foe.type] * vigor(c), c.owner, c); if (s.companies.includes(foe)) { cev(s, 'shock', foe); loseNerve(s, foe, CHARGE.mor); }
   for (const e of s.companies) if (e !== foe && e.owner === foe.owner && Math.hypot(e.x - foe.x, e.y - foe.y) < 1.3) loseNerve(s, e, CHARGE.splash);
 }
 /** A volley in the air lands; abilities run out. Called each tick before the company acts. */
 function abilities(s: State, c: Company) {
-  const v = c.abT; if (v && s.time >= v.t) { c.abT = undefined; c.fight = s.time; for (const e of s.companies.slice()) if (hostile(s, c.owner, e.owner) && Math.hypot(e.x - v.x, e.y - v.y) <= VOLLEY.radius) { hurtCompany(s, e, VOLLEY.dmg * COUNTER.archers[e.type] * (onHillRanged(s, c) ? TACT.hillDmg : 1), c.owner, c); if (s.companies.includes(e)) loseNerve(s, e, VOLLEY.mor); }
-    for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && hostile(s, c.owner, b.owner) && Math.hypot(b.x + 0.5 - v.x, b.y + 0.5 - v.y) <= VOLLEY.radius + 0.6) { b.supp = s.time + VOLLEY.supp; } }
-  if (c.abOn !== undefined && s.time >= c.abOn) c.abOn = undefined;
+  const v = c.abT; if (v && s.time >= v.t) { c.abT = undefined; c.fight = s.time; let hit = 0, harm = 0, broke = 0, walls = 0; for (const e of s.companies.slice()) if (hostile(s, c.owner, e.owner) && Math.hypot(e.x - v.x, e.y - v.y) <= VOLLEY.radius) { const hp0 = e.hp, rt = e.route; hurtCompany(s, e, VOLLEY.dmg * COUNTER.archers[e.type] * (onHillRanged(s, c) ? TACT.hillDmg : 1), c.owner, c); hit++; harm += hp0 - Math.max(0, e.hp); if (s.companies.includes(e)) loseNerve(s, e, VOLLEY.mor); if (rt === undefined && e.route !== undefined) broke++; }
+    for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && hostile(s, c.owner, b.owner) && Math.hypot(b.x + 0.5 - v.x, b.y + 0.5 - v.y) <= VOLLEY.radius + 0.6) { b.supp = s.time + VOLLEY.supp; walls++; }
+    // round 5: say what it did, in one short line (your volleys only)
+    if (c.owner === 0 && s.kingdoms[0].human && throttled(s, s.kingdoms[0], 'rdvol', 3)) toast(s, 0, hit || walls ? `Volley: ${hit ? `${hit} ${hit > 1 ? 'companies' : 'company'} hit for ${Math.round(harm)} harm${broke ? `, ${broke} broke and ran` : ''}` : 'no one under it'}${walls ? `${hit ? '; ' : ', but '}the ${walls > 1 ? 'walls\' archers' : 'archers on the wall'} keep their heads down for ${VOLLEY.supp} s (fire ${Math.round((1 - VOLLEY.suppFire) * 100)}% less)` : ''}.` : 'Volley: it fell on empty ground.', hit || walls ? 'good' : 'info', Math.floor(v.x), Math.floor(v.y)); }
+  if (c.abOn !== undefined && s.time >= c.abOn) { c.abOn = undefined;
+    if (c.type === 'militia') { const sv = Math.round(c.abSav ?? 0), fo = Math.round(c.abFort ?? 0), br = c.abBrk ?? 0; c.abSav = c.abFort = c.abBrk = undefined; // round 5: the shield wall is lowered: what it turned aside
+      if (c.owner === 0 && s.kingdoms[0].human && (sv >= 1 || br) && throttled(s, s.kingdoms[0], 'rdwall', 3)) toast(s, 0, `Shield wall turned aside ${sv} harm${fo ? ` (${fo} of it arrows from the walls)` : ''}${br ? `${sv ? ' and' : ''} broke ${br > 1 ? br + ' charges' : 'a charge'}` : ''}.`, 'good', Math.floor(c.x), Math.floor(c.y)); } }
 }
 /** The spot within this bowman company's reach where a volley would catch the most foes (at least minN), or null. */
 export function bestVolleySpot(s: State, c: Company, minN = 1): [number, number] | null {
@@ -922,20 +928,24 @@ export function bestVolleySpot(s: State, c: Company, minN = 1): [number, number]
   return best;
 }
 /** Rivals use abilities as a sensible player would: a wall against a coming charge, a volley into a clump, a charge at a target in reach, fire pots at a keep. */
-function aiAbility(s: State, c: Company) {
+/** Round 5: do the human's companies use their abilities on their own? (Army tab toggle; on by default for Squire and Knight.) */
+export const autoAbOn = (s: State, k: Kingdom) => k.autoAb ?? AUTO_AB.byDiff[s.difficulty];
+function aiAbility(s: State, c: Company, auto = false) {
   if ((s.tick + c.id) % 5 || !ABIL[c.type]) return;
+  // your companies on their own: never while marching, called home, scouting, holding fire or binding wounds (an ability would stop or turn them)
+  if (auto && (c.stance === 2 || c.rest !== undefined || ['move', 'recall', 'scout'].includes(c.order.kind))) return;
   // a rival needs a moment to see what is happening: abilities only after foes have been near for 2.5 s (Squire), 1.2 s (Knight), 0.5 s (King), so a phone player can answer the opening
   // under fire from the walls in an assault: spearmen lock shields, bowmen sweep the nearest wall-walk (King and Knight only)
-  if (s.difficulty > 0 && s.time - (c.fortHit ?? -9) < 1.5 && (c.order.kind === 'assault' || c.order.kind === 'raid') && !abilityWhy(s, c)) { const id = ABIL[c.type]!.id;
+  if ((auto || s.difficulty > 0) && s.time - (c.fortHit ?? -9) < 1.5 && (c.order.kind === 'assault' || c.order.kind === 'raid' || (auto && c.order.kind === 'attack')) && !abilityWhy(s, c)) { const id = ABIL[c.type]!.id;
     if (id === 'wall') { useAbility(s, c); return; }
     if (id === 'volley') { const reach = VOLLEY.reach + (onHillRanged(s, c) ? TACT.hillRange : 0); let fb: Building | undefined, bd = reach; for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && hostile(s, c.owner, b.owner) && !(b.supp !== undefined && b.supp > s.time)) { const d = Math.hypot(b.x + 0.5 - c.x, b.y + 0.5 - c.y); if (d < bd) { bd = d; fb = b; } }
       if (fb && !bestVolleySpot(s, c, 2)) { useAbility(s, c, fb.x + 0.5, fb.y + 0.5); return; } } }
   let near = false; for (const e of s.companies) if (Math.abs(e.x - c.x) < 6 && Math.abs(e.y - c.y) < 6 && hostile(s, c.owner, e.owner)) { near = true; break; }
-  if (!near) { c.seen = undefined; return; } if (c.seen === undefined) c.seen = s.time; if (s.time - c.seen < [2.5, 1.2, 0.5][s.difficulty] || abilityWhy(s, c)) return;
+  if (!near) { c.seen = undefined; return; } if (c.seen === undefined) c.seen = s.time; if (s.time - c.seen < (auto ? AUTO_AB.react : [2.5, 1.2, 0.5][s.difficulty]) || abilityWhy(s, c)) return;
   const id = ABIL[c.type]!.id;
   if (id === 'wall') { for (const e of s.companies) if (e.type === 'knights' && hostile(s, c.owner, e.owner) && Math.hypot(e.x - c.x, e.y - c.y) < (abilityOn(s, e) ? 3.5 : 1.8)) { useAbility(s, c); return; } return; }
-  if (id === 'volley') { const best = bestVolleySpot(s, c, s.difficulty === 2 ? 2 : 3); if (best) useAbility(s, c, best[0], best[1]); return; }
-  if (id === 'charge') { const t = s.companies.find(e => e.id === c.tgt); if (t && hostile(s, c.owner, t.owner) && !walled(s, t)) { const d = Math.hypot(t.x - c.x, t.y - c.y); if (d > 1.6 && d < 5.5) useAbility(s, c); } return; }
+  if (id === 'volley') { const best = bestVolleySpot(s, c, auto ? AUTO_AB.volleyN : s.difficulty === 2 ? 2 : 3); if (best) useAbility(s, c, best[0], best[1]); return; }
+  if (id === 'charge') { if (auto && (c.stance ?? 0) !== 0) return; /* yours charge only in the Charge stance */ const t = s.companies.find(e => e.id === c.tgt); if (t && hostile(s, c.owner, t.owner) && !walled(s, t)) { const d = Math.hypot(t.x - c.x, t.y - c.y); if (d > 1.6 && d < 5.5) useAbility(s, c); } return; }
   if (id === 'pots' && c.order.kind === 'assault') { const tk = s.kingdoms[c.order.k], kp = tk ? getB(s, tk.keepId) : undefined; if (kp && Math.hypot(kp.x + 0.5 - c.x, kp.y + 0.5 - c.y) <= U.siege.range + 0.3) useAbility(s, c); }
 }
 // close with a foe and fight; archers give ground before melee troops instead of standing toe to toe
@@ -989,7 +999,7 @@ export function homeSlot(s: State, k: Kingdom, c: Company): [number, number] { c
 function tickCompany(s: State, c: Company) {
   abilities(s, c); nerve(s, c, c.owner >= 0 ? s.kingdoms[c.owner] : null); // tactics: a volley lands, abilities run out, nerve returns
   if (c.owner < 0) { tickOutlaw(s, c); return; }
-  if (!s.kingdoms[c.owner].human || s.headless) aiAbility(s, c);
+  if (!s.kingdoms[c.owner].human || s.headless) aiAbility(s, c); else if (autoAbOn(s, s.kingdoms[c.owner])) aiAbility(s, c, true);
   const k = s.kingdoms[c.owner], def = U[c.type], o = c.order; const st = c.type === 'siege' ? 2 : c.stance ?? 0, agg = st === 0;
   if (Math.hypot(c.x - k.hx - 0.5, c.y - k.hy - 0.5) < 3.2 && s.time - c.fight > 4) c.hp = Math.min(c.maxHp, c.hp + 2.5 * DT);
   // a battered company resting at its field rally binds its wounds, then goes back to the raid or assault it left
@@ -1490,7 +1500,7 @@ export function step(s: State) {
   // keeps and towers shoot
   for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && isDone(b)) {
     let foe: Company | null = null, fd = b.type === 'keep' ? 3.3 : 3.6; for (const c of s.companies) if (Math.abs(c.x - b.x - 0.5) < 3.6 && Math.abs(c.y - b.y - 0.5) < 3.6 && hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < fd) { fd = d; foe = c; } }
-    if (foe) { hurtCompany(s, foe, (b.type === 'keep' ? 6 : 4) * fireMul(s.kingdoms[b.owner]) * (foe.type === 'siege' ? 0.5 : 1) * armsMail(foe.owner >= 0 ? s.kingdoms[foe.owner] : null) * (walled(s, foe) ? TACT.wallFort : 1) * (b.supp !== undefined && b.supp > s.time ? VOLLEY.suppFire : 1) * DT, b.owner); b.shot = s.time; foe.fortHit = s.time; } // locked shields turn arrows from the walls too; a volley on the wall-walk keeps heads down
+    if (foe) { const raw = (b.type === 'keep' ? 6 : 4) * fireMul(s.kingdoms[b.owner]) * (foe.type === 'siege' ? 0.5 : 1) * armsMail(foe.owner >= 0 ? s.kingdoms[foe.owner] : null) * (b.supp !== undefined && b.supp > s.time ? VOLLEY.suppFire : 1) * DT; const wl = walled(s, foe); if (wl) { const sv = raw * (1 - TACT.wallFort); foe.abSav = (foe.abSav ?? 0) + sv; foe.abFort = (foe.abFort ?? 0) + sv; } hurtCompany(s, foe, raw * (wl ? TACT.wallFort : 1), b.owner); b.shot = s.time; foe.fortHit = s.time; } // locked shields turn arrows from the walls too; a volley on the wall-walk keeps heads down
   }
   if (s.tick % 5 === 0) {
     if (!s.headless) { reveal(s);
