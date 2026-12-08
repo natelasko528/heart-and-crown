@@ -71,7 +71,7 @@ export function closeSheet() { app.tab = ''; app.place = null; app.selB = 0; app
 
 export function initUI(actions: { quit: () => void; save: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
   $('nav').innerHTML = ([['build', 'Build'], ['army', 'Army'], ['learn', 'Learn'], ['realm', 'Realm'], ['menu', 'Menu']] as [Tab, string][]).map(([t, l]) => `<button data-a="tab:${t}" id="nav-${t}"><img src="${img('ui_' + t)}" alt="">${l}</button>`).join('');
-  // "All in view" (a tap); a long press on it takes every company, wherever it is
+  // "Select all" (a tap: the companies on screen); a long press on it takes every company, wherever it is
   { const sa = $('selall'); let lp = 0, fired = false; sa.addEventListener('pointerdown', () => { fired = false; clearTimeout(lp); lp = window.setTimeout(() => { const s = app.s; if (!s) return; const mine = companiesOf(s, 0); if (!mine.length) return; fired = true; setSel(mine.map(c => c.id)); sfx.muster(); say(`All ${mine.length} companies are under your command.`, 'info'); app.tab = ''; app.ui++; refresh(); }, 450); });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) sa.addEventListener(ev, () => clearTimeout(lp)); sa.addEventListener('click', e => { if (fired) { e.stopPropagation(); fired = false; } }, true); }
   // the sheet is not rebuilt under a finger that is scrolling it: a rebuild would cut the scroll short
@@ -81,7 +81,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
   // A tap on the map can open a sheet under the same finger. The click that belongs to that touch must not press a button on it.
   // A sideways swipe that nothing can scroll is the browser's "back" gesture, which would leave the game. Swallow it.
   let tx0 = 0, ty0 = 0, trow: HTMLElement | null = null;
-  document.addEventListener('touchstart', e => { const t = e.touches[0]; tx0 = t.clientX; ty0 = t.clientY; trow = (e.target as HTMLElement).closest?.('.cards') as HTMLElement | null; }, { passive: true });
+  document.addEventListener('touchstart', e => { const t = e.touches[0]; tx0 = t.clientX; ty0 = t.clientY; trow = (e.target as HTMLElement).closest?.('.cards,.kchips') as HTMLElement | null; }, { passive: true });
   document.addEventListener('touchmove', e => { if (!e.cancelable || e.touches.length !== 1) return; const t = e.touches[0], dx = t.clientX - tx0, dy = t.clientY - ty0; if (Math.abs(dx) <= Math.abs(dy)) return;
     if (!trow || (dx > 0 ? trow.scrollLeft <= 0 : trow.scrollLeft >= trow.scrollWidth - trow.clientWidth - 1)) e.preventDefault(); }, { passive: false });
   document.getElementById('app')!.addEventListener('click', ev => {
@@ -176,9 +176,10 @@ let selAt = 0;
 export function setSel(ids: number[]) { selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
 const scr = (c: { x: number; y: number }) => [(c.x * TS - app.cam.x) * app.cam.z, (c.y * TS - app.cam.y) * app.cam.z];
 function inView(s: State) { const f = freeWindow(); return companiesOf(s, 0).filter(c => { const [x, y] = scr(c); return x > 0 && x < f.w && y > f.top - 6 && y < f.bottom + 6; }); }
+let selAllTold = false; // round 6: the button reads "Select all" (it read "All in view"); the first time it leaves some out, it says how to take every company
 function selectInView(s: State) {
   const mine = companiesOf(s, 0); if (!mine.length) { sfx.deny(); say('You have no companies yet. Raise some in the Army tab.', 'warn'); return; }
-  const v = inView(s); if (v.length) { setSel(v.map(c => c.id)); sfx.muster(); } else { setSel(mine.map(c => c.id)); sfx.muster(); say(`None of your companies are in view, so all ${mine.length} are selected.`, 'info'); } app.tab = ''; app.selB = 0;
+  const v = inView(s); if (v.length) { setSel(v.map(c => c.id)); sfx.muster(); if (v.length < mine.length && !selAllTold) { selAllTold = true; say(`The ${v.length} on screen are selected. Hold Select all to take all ${mine.length}.`, 'info'); } } else { setSel(mine.map(c => c.id)); sfx.muster(); say(`None of your companies are in view, so all ${mine.length} are selected.`, 'info'); } app.tab = ''; app.selB = 0;
 }
 /** Drag-box from a long press: every company of yours inside it. */
 export function boxSelect(s: State, x0: number, y0: number, x1: number, y1: number) {
@@ -339,15 +340,28 @@ function selLine(s: State, sel: Company[]): string {
   // ground under them, nerve, and what the leading kind beats and fears (tactics made readable)
   const ground = sel.some(c => onHillRanged(s, c)) ? ` · ▲ hill: +${Math.round((TACT.hillDmg - 1) * 100)}% harm, +${TACT.hillRange} tile reach` : sel.some(c => terrainOf(s, c) === T.FOREST) ? ' · ♣ forest: cover from arrows, slow' : sel.some(c => terrainOf(s, c) === T.FORD) ? ' · ≈ in the ford: slow and exposed' : '';
   const routed = sel.filter(c => c.route !== undefined).length, low = sel.some(c => c.route === undefined && (c.mor ?? 100) < 50);
-  const lead = (Object.keys(cnt) as UType[]).filter(t => t !== 'siege').sort((a, b) => cnt[b] - cnt[a])[0]; const vs = lead ? counterLine(lead) : '';
-  return `<b>${esc(what)}</b> · ${doing}${waiting} · ${hp}%${routed ? ` · <b class="w">${routed} routing</b>` : low ? ' · <b class="w">shaken</b>' : ''}${ground}${vs ? ' · ' + vs : ''}${addMode ? ' · <b>tap companies to add them</b>' : ''}`;
+  const kinds = (Object.keys(cnt) as UType[]).filter(t => t !== 'siege'), lead = kinds.sort((a, b) => cnt[b] - cnt[a])[0];
+  // round 6: a mixed selection is summed up as a group (which foes nothing in it beats), not by the matchup of its largest kind
+  const vs = kinds.length > 1 ? groupLine(kinds) : lead ? counterLine(lead) : '';
+  return `<b>${esc(what)}</b> · ${hp}%${routed ? ` · <b class="w">${routed} routing</b>` : low ? ' · <b class="w">shaken</b>' : ''}${vs ? ' · ' + vs : ''} · ${doing}${waiting}${ground}${addMode ? ' · <b>tap companies to add them</b>' : ''}`; // round 6: strength and the matchup first: two lines show at 360 px
 }
 /** One tap to take every company of one kind (all archers, all spearmen...): a row of chips over the command bar. */
+/** Round 6: the kind chips live in their own box inside #cmd and are only rebuilt when they change,
+ *  so a finger scrolling them sideways is not cut off by the selection line's frequent refresh. */
+function setCmd(html: string) {
+  if (!html) { set('cmd', ''); return; }
+  const k = html.startsWith('<div class="kchips">') ? html.indexOf('</div>') + 6 : 0;
+  const cmd = $('cmd'); if (!(cmd.firstElementChild?.id === 'cmdk' && cmd.children.length === 2)) { cmd.innerHTML = '<div id="cmdk"></div><div id="cmdr"></div>'; last['cmd'] = '\u0000split'; delete last['cmdk']; delete last['cmdr']; }
+  set('cmdk', html.slice(0, k)); set('cmdr', html.slice(k));
+}
 function kindChips(s: State, sel: Company[]): string {
   const all: Record<string, number> = {}; for (const c of companiesOf(s, 0)) all[c.type] = (all[c.type] ?? 0) + 1; const cnt: Record<string, number> = {}; for (const c of sel) cnt[c.type] = (cnt[c.type] ?? 0) + 1;
   const kinds = (Object.keys(all) as UType[]).filter(t => !(cnt[t] === all[t] && sel.length === all[t]));
   return Object.keys(all).length > 1 && kinds.length ? `<div class="kchips">${kinds.map(t => `<button data-a="selkind:${t}" id="selkind-${t}" class="kchip">All ${esc(U[t].name.toLowerCase())} <i>${all[t]}</i></button>`).join('')}</div>` : '';
 }
+/** A mixed group: which of the three kinds of foe something in it beats, and which nothing does. */
+function groupLine(kinds: UType[]) { const foes = ['militia', 'archers', 'knights'] as UType[]; const open = foes.filter(e => !kinds.some(t => COUNTER[t][e] > 1.2));
+  return open.length ? `nothing here beats ${open.map(e => U[e].name.toLowerCase()).join(' or ')}` : 'mixed: answers every foe'; }
 /** "strong vs Knights / weak vs Archers" from the counter table. */
 export function counterLine(t: UType) { const others = (['militia', 'archers', 'knights'] as UType[]).filter(o => o !== t); const best = others.sort((a, b) => COUNTER[t][b] - COUNTER[t][a])[0], worst = others.sort((a, b) => COUNTER[a][t] - COUNTER[b][t])[others.length - 1];
   return `strong vs ${U[best].name} / weak vs ${U[worst].name}`; }
@@ -422,6 +436,16 @@ function fightOver(s: State, m: FightMem) {
   const head = won ? 'Won' : lost ? 'Lost' : 'The fight broke off'; const tail = why.length ? why.join(', ') : won ? `${fl} of theirs fell, ${ml} of yours` : lost ? `outnumbered: ${ml} of yours fell, ${fl} of theirs` : `${ml} of yours and ${fl} of theirs fell`;
   toast(s, 0, `${head}: ${tail}.`, won ? 'good' : lost ? 'bad' : 'info', Math.floor(m.x), Math.floor(m.y));
 }
+/** round 6: the line under the battle pill agrees with it. Ahead or winning, it names what is going for you; behind or losing, what is against you;
+ *  even, the two that hold each other ("They far outnumber you, but your spearmen counter them"), never a lone "They far outnumber you" under "Even". */
+function whyLine(fs: Side[], share: number): { why: string; whyGood: boolean } {
+  const good = fs.find(f => GOOD.has(f.kind)), bad = fs.find(f => !GOOD.has(f.kind)), txt = (f: Side) => NOW_TXT[f.kind](f), low = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
+  if (share > 0.53) return { why: good ? txt(good) : '', whyGood: true };
+  if (share < 0.47) return { why: bad ? txt(bad) : '', whyGood: false };
+  const top = fs[0]; if (!top) return { why: '', whyGood: true };
+  const other = GOOD.has(top.kind) ? bad : good; if (other) return { why: `${txt(top)}, but ${low(txt(other))}`, whyGood: share >= 0.5 };
+  return { why: `${txt(top)}, yet it is even so far`, whyGood: share >= 0.5 };
+}
 function battleChip(s: State): string {
   const bs = currentBattles(s); rememberFights(s, bs); if (!bs.length) return ''; const now = performance.now();
   const b = bs.slice().sort((a, c) => c.mine.length + c.foes.length - a.mine.length - a.foes.length)[0];
@@ -431,7 +455,7 @@ function battleChip(s: State): string {
   const lead = b.mine.slice().sort((a, c) => c.hp - a.hp)[0], tag = lead ? U[lead.type].name : 'companies';
   while (hitLog.length && s.time - hitLog[0].t > 25) hitLog.shift(); const hits = hitLog.filter(h => !h.lost).length, lost = hitLog.filter(h => h.lost).length;
   const what = (off ? `${esc(tag)} attacked` : `${b.mine.length} vs ${b.foes.length}`) + (hits ? ` · ${hits} hit` : '') + (lost ? ` · ${lost} lost` : '');
-  const pc = Math.round(b.share * 100), odds = ODDS(b.share); const fac = factors(s, b)[0]; const why = fac ? NOW_TXT[fac.kind](fac) : ''; const whyGood = !!fac && GOOD.has(fac.kind);
+  const pc = Math.round(b.share * 100), odds = ODDS(b.share); const { why, whyGood } = whyLine(factors(s, b), b.share);
   // the share race for a keep two realms are breaking: whoever did more of the damage takes it (sim shares())
   let race = ''; { const kb = s.buildings.filter(x => x.type === 'keep' && x.dmgBy && x.hp < x.maxHp - 0.5 && Math.hypot(x.x + 0.5 - b.x, x.y + 0.5 - b.y) < 7).sort((x, y) => Math.hypot(x.x - b.x, x.y - b.y) - Math.hypot(y.x - b.x, y.y - b.y))[0];
     const by = kb ? Object.entries(kb.dmgBy!).filter(([o, v]) => +o !== kb.owner && v > 0) : []; const tot = by.reduce((a, [, v]) => a + v, 0);
@@ -471,7 +495,7 @@ export function refresh() {
   const fighting = companiesOf(s, 0).some(c => s.time - c.fight < 5), commanding = app.sel.length > 0 || (!!app.order && app.order.kind !== 'rally') || fighting;
   // a card tapped open from its pill is shown in full (the game pauses until it is answered); one that is only a pill keeps its time
   if (cardForced && (forcedNotice ? notice !== forcedNotice : !s.event)) { cardForced = false; forcedNotice = null; if (app.speed === 0 && speedBeforeCard) app.speed = speedBeforeCard; speedBeforeCard = 0; }
-  const cardBusy = !cardForced && (busy || commanding || shortScreen()); // shown as a pill
+  const cardBusy = busy || (!cardForced && (commanding || shortScreen())); // shown as a pill (round 6: an open sheet always wins, even over a card opened from its pill: the Realm sheet you open to weigh an envoy's offer is not covered by it)
   const cardFrozen = !cardForced && (busy || commanding); // its clock stops only while a sheet is open or you command or fight, not because the screen is short
   if (volleySpeed && app.order?.kind !== 'volley') { if (app.speed === 1) app.speed = volleySpeed; volleySpeed = 0; } // back to the speed you had before aiming
   if (s.event && cardFrozen && lastSimT >= 0 && s.time > lastSimT) s.event.until += s.time - lastSimT; lastSimT = s.time;
@@ -492,19 +516,20 @@ export function refresh() {
   if (!notice && noticeQ.length) { notice = noticeQ.shift()!; notice.at = now; }
   if (notice) { if (cardFrozen || ev || (cardForced && notice === forcedNotice)) notice.at = now; else if (now - notice.at > (cardBusy ? 15000 : 9000)) { notice = noticeQ.shift() ?? null; if (notice) notice.at = now; } } // the time runs only while it can be read (as a card, or as a pill on a short screen); one tapped open waits for its OK; then the next in line
   evEl.className = 'parch';
-  if (ev && cardBusy) { evEl.style.display = 'none'; last.event = ''; pill = `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(EVENTS[ev.id]?.pic ?? 'ev_' + (EV_PIC[ev.id] ?? ev.id))}" alt="" onerror="this.remove()"><span><b>${esc(EVENTS[ev.id].title)}</b> · ${cardFrozen ? '⏸ ' : ''}${Math.max(0, Math.ceil(ev.until - s.time))}s · <u>tap to decide</u> ›</span></button>`; }
+  const inFight = currentBattles(s).length > 0; // round 6: in a fight the overlays shrink to the battle chip and one short decision pill; the rest waits
+  if (ev && cardBusy) { evEl.style.display = 'none'; last.event = ''; pill = inFight ? `<button class="toast warn slim" data-a="evopen" id="evpill"><span><b>${esc(EVENTS[ev.id].title)}</b> · ${cardFrozen ? '⏸ ' : ''}${Math.max(0, Math.ceil(ev.until - s.time))}s ›</span></button>` : `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(EVENTS[ev.id]?.pic ?? 'ev_' + (EV_PIC[ev.id] ?? ev.id))}" alt="" onerror="this.remove()"><span><b>${esc(EVENTS[ev.id].title)}</b> · ${cardFrozen ? '⏸ ' : ''}${Math.max(0, Math.ceil(ev.until - s.time))}s · <u>tap to decide</u> ›</span></button>`; }
   else if (ev) { const d = EVENTS[ev.id]; evEl.style.display = ''; const pct = Math.min(100, Math.max(0, (ev.until - s.time) / 45 * 100));
     if (set('event', `<div class="pic" style="background-image:url(${img(EVENTS[ev.id]?.pic ?? 'ev_' + (EV_PIC[ev.id] ?? ev.id))})"><h3>${esc(d.title)}</h3></div><div class="timer"><u id="evt"></u></div><p>${esc(d.text(s, ev.data))}</p><div class="ch">${d.choices.map((c, i) => `<button class="btn" data-a="ev:${i}" ${(c.costFn ? !canAfford(k, c.costFn(ev.data)) : c.cost && !canAfford(k, c.cost)) ? 'disabled' : ''}>${esc(c.label)}<small>${esc(c.hint)}</small></button>`).join('')}</div>`)) sfx.card(ev.id + ev.until);
     const u = document.getElementById('evt'); if (u) u.style.width = pct + '%';
   }
-  else if (notice && now - floatTapAt >= 900 && cardBusy) { evEl.style.display = 'none'; last.event = ''; pill = `<button class="toast bad" data-a="evopen" id="evpill"><span><b>${esc(notice.title)}</b> · tap to read ›</span></button>`; }
+  else if (notice && now - floatTapAt >= 900 && cardBusy) { evEl.style.display = 'none'; last.event = ''; if (!inFight) pill = `<button class="toast bad" data-a="evopen" id="evpill"><span><b>${esc(notice.title)}</b> · tap to read ›</span></button>`; }
   else if (notice && now - floatTapAt >= 900) { evEl.style.display = ''; set('event', notice.html); }
   else { evEl.style.display = 'none'; last.event = ''; }
   { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
   if (toastMk.size > 150) for (const key of [...toastMk.keys()]) if (key < shownToast - 60) { toastMk.delete(key); toastAt.delete(key); openToast.delete(key); }
-  const more = badQ.length + folded; set('toasts', battleChip(s) + raidChip(s) + selChip(s) + pill + liveToasts.map(x => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore">+${more} more</button>` : ''));
+  const more = badQ.length + folded; set('toasts', battleChip(s) + raidChip(s) + selChip(s) + pill + liveToasts.map(x => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more && !inFight ? `<button class="toast more" data-a="tmore" id="tmore">+${more} more</button>` : ''));
   // direct command: the bar, and the select-all / deselect buttons beside the map
-  set('cmd', app.place ? '' : cmdBar(s));
+  setCmd(app.place ? '' : cmdBar(s));
   { const sk = app.sel.join(','); if (sk !== selKey && performance.now() - selAt > 520) { // after a pause, so a double tap is not spoilt by the camera moving under it
     selKey = sk; const cs = selected(s); if (cs.length) keepTileVisible(Math.floor(cs.reduce((a, c) => a + c.x, 0) / cs.length), Math.floor(cs.reduce((a, c) => a + c.y, 0) / cs.length)); } } // the bar that just appeared must not hide the troops it commands
   { const show = companiesOf(s, 0).length > 0 && !app.sel.length, sa = $('selall'); if (sa.hidden === show) sa.hidden = !show; }

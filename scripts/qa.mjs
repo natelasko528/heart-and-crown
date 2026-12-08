@@ -37,7 +37,7 @@ const api = {
   audit: () => page.evaluate(() => { const out = []; const vw = innerWidth, vh = innerHeight;
     for (const el of document.querySelectorAll('[data-a],[data-s],input')) { const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue; const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none') continue;
       const id = (el.dataset.a || el.dataset.s || el.id || el.tagName) + ' "' + (el.textContent || '').trim().slice(0, 24) + '"'; const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      const scroller = el.closest('#sheet,.cards,#screen,.timeline'); const inView = cx >= 0 && cx <= vw && cy >= 0 && cy <= vh;
+      const scroller = el.closest('#sheet,.cards,#screen,.timeline,.kchips'); const inView = cx >= 0 && cx <= vw && cy >= 0 && cy <= vh;
       if (r.width < 44 || r.height < 44) out.push({ id, issue: 'small', w: Math.round(r.width), h: Math.round(r.height) });
       if (!inView) { if (!scroller) out.push({ id, issue: 'offscreen-not-scrollable', x: Math.round(cx), y: Math.round(cy) }); continue; }
       const top = document.elementFromPoint(cx, cy); if (top && top !== el && !el.contains(top) && !top.contains(el)) out.push({ id, issue: 'covered-by', by: (top.id || top.className || top.tagName).toString().slice(0, 30) }); }

@@ -411,7 +411,9 @@ export function draw(dt: number, now: number) {
   }
   siteLabels(s, ex);
   if (s.proj) for (const p of s.proj) if (p.x >= x0 - 1 && p.x <= x1 + 1 && p.y >= y0 - 1 && p.y <= y1 + 1 && ex(p.x, p.y)) drawProject(s, p, now, true); // the sprite above trees and roofs, so it is never hidden
-  if (s.proj) for (const p of s.proj) if (ex(p.x, p.y) && p.y >= y0 - 1 && p.y <= y1 + 1) { const t = projLabel(s, p); if (t) label(t, (p.x + 0.5) * TS, (p.y + 0.98) * TS + (p.kind === 'manuscript' ? 16 : ZONE * TS * 0.55 + 14), '#000'); }
+  if (s.proj) for (const p of s.proj) if (ex(p.x, p.y) && p.y >= y0 - 1 && p.y <= y1 + 1) { const t = projLabel(s, p); if (!t) continue; let ly = (p.y + 0.98) * TS + (p.kind === 'manuscript' ? 16 : ZONE * TS * 0.55 + 14);
+    if ((ly - app.cam.y) * app.cam.z > freeBottom() - 8) ly = (p.y + 0.5) * TS - (p.kind === 'manuscript' ? TS * 0.9 : ZONE * TS * 0.62 + 10); // round 6: under the command bar or a card, it goes above the hill or hold instead
+    label(t, (p.x + 0.5) * TS, ly, '#000'); }
   if (winter && detail) { ctx.fillStyle = 'rgba(255,255,255,0.85)'; const vw = (x1 - x0 + 1) * TS, vh = (y1 - y0 + 1) * TS; ctx.beginPath(); for (let i = 0; i < 46; i++) { const fx = x0 * TS + ((h2(i, 7, 3) * vw + Math.sin(now * 0.7 + i) * 18) % vw), fy = y0 * TS + ((h2(i, 9, 5) * vh + now * (22 + 14 * h2(i, 3, 1))) % vh), rr = 1.6 + 1.6 * h2(i, 1, 2); ctx.moveTo(fx + rr, fy); ctx.arc(fx, fy, rr, 0, 6.3); } ctx.fill(); }
   if (app.place) drawPlacement(s, now, true); // yield numbers again, above the sprites, so trees and haystacks cannot hide them
   // 6. particles
@@ -505,6 +507,8 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
   if (b.type === 'keep' && (!k.human || app.cam.z < 0.6)) label(k.human ? 'Your keep' : k.name, cx, by + 14, k.color);
 }
 function bar(cx: number, y: number, w: number, f: number, col: string) { ctx.fillStyle = '#000a'; ctx.fillRect(cx - w / 2 - 1, y - 1, w + 2, 7); ctx.fillStyle = col; ctx.fillRect(cx - w / 2, y, w * Math.max(0, Math.min(1, f)), 5); }
+// the top of whatever covers the bottom of the map (command bar, cards, nav), in canvas CSS pixels; read at most every 300 ms
+let botY = 1e9, botAt = -1e9; function freeBottom() { const n = performance.now(); if (n - botAt > 300) { botAt = n; const el = document.getElementById('bottom'); botY = el ? el.getBoundingClientRect().top - cv.getBoundingClientRect().top : H; } return botY; }
 function label(t: string, x: number, y: number, col: string) { const z = app.cam.z; ctx.font = `700 ${Math.round(13 / Math.max(0.6, z))}px Georgia,serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000c'; ctx.strokeText(t, x, y); ctx.fillStyle = '#fff'; ctx.fillText(t, x, y); void col; }
 
 function drawCompany(s: State, c: Company, now: number, dt: number, detail: boolean) {
@@ -575,11 +579,12 @@ function tacticsMarks(s: State, c: Company, v: { x: number; y: number }, size: n
 const tagQ = new Map<number, { p: number; t: string; x: number; y: number; px: number; col: string; z: number }>();
 function tag(c: Company, p: number, t: string, x: number, y: number, px: number, col: string, z: number) { const o = tagQ.get(c.id); if (!o || p > o.p) tagQ.set(c.id, { p, t, x, y, px, col, z }); }
 function flushTags() {
-  const placed: { x0: number; y0: number; x1: number; y1: number }[] = []; const all = [...tagQ.values()].sort((a, b) => b.p - a.p); tagQ.clear();
-  for (const g of all) { const w = g.t.length * g.px * 0.58 * g.z, h = g.px * 1.25 * g.z; let y = g.y;
+  const placed: { x0: number; y0: number; x1: number; y1: number; t: string; x: number; y: number }[] = []; const all = [...tagQ.values()].sort((a, b) => b.p - a.p); tagQ.clear();
+  for (const g of all) { const w = g.t.length * g.px * 0.64 * g.z + 6, h = g.px * 1.3 * g.z; let y = g.y;
+    if (placed.some(r => r.t === g.t && Math.abs(r.x - g.x) < TS * 2.2 && Math.abs(r.y - g.y) < TS * 1.6)) continue; // round 6: one "Fire pots" (or "Shield wall") for a group side by side, not a pile of them
     const hits = (yy: number) => placed.some(r => g.x - w / 2 < r.x1 && g.x + w / 2 > r.x0 && yy - h / 2 < r.y1 && yy + h / 2 > r.y0);
     if (hits(y)) { y -= h; if (hits(y)) continue; }
-    placed.push({ x0: g.x - w / 2, y0: y - h / 2, x1: g.x + w / 2, y1: y + h / 2 }); drawTxt(g.t, g.x, y, g.px, g.col, g.z); }
+    placed.push({ x0: g.x - w / 2, y0: y - h / 2, x1: g.x + w / 2, y1: y + h / 2, t: g.t, x: g.x, y: g.y }); drawTxt(g.t, g.x, y, g.px, g.col, g.z); }
 }
 // a volley lands, a charge strikes: effects from the sim's combat events, each shown once
 let cevSeen = 0;
