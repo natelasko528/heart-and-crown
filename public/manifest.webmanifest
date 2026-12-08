@@ -1,1 +1,27 @@
-{ "name": "Hearth & Crown", "short_name": "Hearth&Crown", "start_url": ".", "display": "standalone", "orientation": "portrait", "background_color": "#1a120b", "theme_color": "#2a1c12", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }, { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }, { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }] }
+{
+  "id": "./",
+  "name": "Hearth & Crown",
+  "short_name": "Hearth&Crown",
+  "description": "A medieval strategy game for phones: build a town where layout matters, study through four ages, and outbuild, outthink or outfight rival courts. Plays offline.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1a120b",
+  "theme_color": "#2a1c12",
+  "categories": ["games", "entertainment"],
+  "prefer_related_applications": false,
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "assets/screens/title.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Title screen: raise a hamlet into a kingdom" },
+    { "src": "assets/screens/town.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "A thriving town in the High Middle Ages" },
+    { "src": "assets/screens/build.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Choose what to build, then where" },
+    { "src": "assets/screens/realm.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Deal with rival courts: pacts, gifts or war" }
+  ]
+}

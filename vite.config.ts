@@ -47,7 +47,7 @@ function serviceWorker(): Plugin {
     configResolved(c) { outDir = path.resolve(c.root, c.build.outDir); },
     buildStart() { table = artTable(); },
     closeBundle() {
-      const skip = /(^|\/)(sw\.js|.*\.map|\.DS_Store)$/;
+      const skip = /(^|\/)(sw\.js|.*\.map|\.DS_Store)$|^assets\/screens\//; // screens: install-prompt pictures, not needed to play
       const files = walk(outDir).map(f => path.relative(outDir, f).split(path.sep).join('/')).filter(f => !skip.test(f)).sort();
       const h = crypto.createHash('sha1'); for (const f of files) { h.update(f); h.update(fs.readFileSync(path.join(outDir, f))); }
       const urls = files.map(f => table[f] ? `${f}?v=${table[f]}` : f);
