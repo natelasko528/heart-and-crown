@@ -733,20 +733,26 @@ function tileCost(s: State, owner: number, i: number): number {
   const id = s.bAt[i]; if (id) { const b = getB(s, id)!; if (b.owner === owner) return c; if (b.type === 'wall') return hostile(s, owner, b.owner) ? 30 : Infinity; c += 2; }
   return c;
 }
+// pathfinding scratch, reused between calls (a fresh full-map array per call was a large share of each tick): seen[i] === stamp marks this search's tiles
+let PF = { n: 0, g: new Float32Array(0), f: new Float32Array(0), prev: new Int32Array(0), seen: new Int32Array(0), heap: new Int32Array(0), hk: new Float32Array(0), stamp: 0 };
+/** A* over 8 neighbours (octile distance is a lower bound: every step costs at least 1, a diagonal at least 1.41), same costs as before. */
 export function findPath(s: State, owner: number, sx: number, sy: number, tx: number, ty: number): number[] {
   const w = s.w, n = w * s.h, start = sy * w + sx, goal = ty * w + tx; if (start === goal) return [];
-  const dist = new Float32Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1); dist[start] = 0;
-  const heap: number[] = [start];
-  const push = (i: number) => { heap.push(i); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (dist[heap[p]] <= dist[heap[c]]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
-  const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let p = 0; for (;;) { let m = p; const l = 2 * p + 1, r = l + 1; if (l < heap.length && dist[heap[l]] < dist[heap[m]]) m = l; if (r < heap.length && dist[heap[r]] < dist[heap[m]]) m = r; if (m === p) break; [heap[p], heap[m]] = [heap[m], heap[p]]; p = m; } } return top; };
-  while (heap.length) {
-    const i = pop(); if (i === goal) break; const x = i % w, y = (i / w) | 0;
+  if (PF.n !== n) PF = { n, g: new Float32Array(n), f: new Float32Array(n), prev: new Int32Array(n), seen: new Int32Array(n), heap: new Int32Array(n * 8 + 8), hk: new Float32Array(n * 8 + 8), stamp: 0 };
+  const { g, f, prev, seen, heap, hk } = PF; const st = ++PF.stamp; let hn = 0;
+  const hh = (i: number) => { const dx = Math.abs(i % w - tx), dy = Math.abs(((i / w) | 0) - ty); return dx + dy - 0.59 * Math.min(dx, dy); };
+  const push = (i: number) => { let c = hn++; heap[c] = i; hk[c] = f[i]; while (c > 0) { const p = (c - 1) >> 1; if (hk[p] <= hk[c]) break; const t = heap[p]; heap[p] = heap[c]; heap[c] = t; const tk = hk[p]; hk[p] = hk[c]; hk[c] = tk; c = p; } };
+  let topK = 0; const pop = () => { const top = heap[0]; topK = hk[0]; --hn; if (hn) { heap[0] = heap[hn]; hk[0] = hk[hn]; let p = 0; for (;;) { let m = p; const l = 2 * p + 1, r = l + 1; if (l < hn && hk[l] < hk[m]) m = l; if (r < hn && hk[r] < hk[m]) m = r; if (m === p) break; const t = heap[p]; heap[p] = heap[m]; heap[m] = t; const tk = hk[p]; hk[p] = hk[m]; hk[m] = tk; p = m; } } return top; };
+  seen[start] = st; g[start] = 0; f[start] = hh(start); prev[start] = -1; push(start); let found = false;
+  while (hn) {
+    const i = pop(); if (i === goal) { found = true; break; } const x = i % w, y = (i / w) | 0, gi = g[i];
+    if (topK > f[i] + 1e-4) continue; // a stale heap entry (the tile was reached more cheaply since)
     for (let d = 0; d < 8; d++) { const nx = x + N8[d][0], ny = y + N8[d][1]; if (nx < 0 || ny < 0 || nx >= w || ny >= s.h) continue; const j = ny * w + nx;
       let c = j === goal ? 1 : tileCost(s, owner, j); if (c === Infinity) continue;
       if (d >= 4) { if (s.terrain[y * w + nx] === T.WATER || s.terrain[ny * w + x] === T.WATER) continue; c *= 1.41; }
-      const nd = dist[i] + c; if (nd < dist[j]) { dist[j] = nd; prev[j] = i; push(j); } }
+      const nd = gi + c; if (seen[j] !== st || nd < g[j]) { seen[j] = st; g[j] = nd; f[j] = nd + hh(j); prev[j] = i; if (hn >= heap.length) { const h2 = new Int32Array(heap.length * 2), k2 = new Float32Array(heap.length * 2); h2.set(heap); k2.set(hk); PF.heap = h2; PF.hk = k2; return findPath(s, owner, sx, sy, tx, ty); } push(j); } }
   }
-  if (prev[goal] < 0) return []; const path: number[] = []; for (let i = goal; i !== start; i = prev[i]) path.push(i); return path.reverse();
+  if (!found) return []; const path: number[] = []; for (let i = goal; i !== start; i = prev[i]) path.push(i); return path.reverse();
 }
 function hurtCompany(s: State, c: Company, dmg: number, by: number, src?: Company) {
   const k = c.owner >= 0 ? s.kingdoms[c.owner] : null; let flanked = false;
@@ -928,7 +934,7 @@ function engage(s: State, c: Company, foe: Company) {
 // the best foe within R of the company (and within L of its post, or beside a cry for help): nearest, but reaching further for the troops it counters
 function acquire(s: State, c: Company, R: number, ax: number, ay: number, L: number, al: { x: number; y: number } | null): Company | null {
   let best: Company | null = null, bs = 1e9;
-  for (const e of s.companies) { if (!hostile(s, c.owner, e.owner)) continue; const d = Math.hypot(e.x - c.x, e.y - c.y); if (d > R + (e.id === c.tgt ? 1.5 : 0)) continue;
+  const RR = R + 1.5; for (const e of s.companies) { if (Math.abs(e.x - c.x) > RR || Math.abs(e.y - c.y) > RR || !hostile(s, c.owner, e.owner)) continue; const d = Math.hypot(e.x - c.x, e.y - c.y); if (d > R + (e.id === c.tgt ? 1.5 : 0)) continue; // a cheap box test first: most companies are far away
     if (Math.hypot(e.x - ax, e.y - ay) > L && !(al && Math.hypot(e.x - al.x, e.y - al.y) <= 4)) continue;
     const sc = d - COMBAT.counterPull * (COUNTER[c.type][e.type] - 1) - (e.id === c.tgt ? COMBAT.stick : 0); if (sc < bs) { bs = sc; best = e; } }
   return best;
@@ -951,7 +957,7 @@ function tickOutlaw(s: State, c: Company) {
   const def = U[c.type], o = c.order; const cp = s.camps ? s.camps.find(x => x.id === c.camp) : undefined; const hx = cp ? cp.x + 0.5 : (o.px ?? o.tx) + 0.5, hy = cp ? cp.y + 0.5 : (o.py ?? o.ty) + 0.5; // a band without a lair rides back where it came from
   if (o.kind === 'raid' && c.hp < c.maxHp * OUTLAW.flee) { c.order = { kind: 'recall', tx: Math.floor(hx), ty: Math.floor(hy), k: -1 }; c.path = []; }
   if (c.order.kind !== 'recall') { let foe: Company | null = null, fd = c.tut ? 1.6 : OUTLAW.sight;
-    for (const e of s.companies) if (e.owner >= 0) { const d = Math.hypot(e.x - c.x, e.y - c.y); if (d < fd + (e.id === c.tgt ? 1 : 0) && (o.kind !== 'hold' || Math.hypot(e.x - hx, e.y - hy) <= OUTLAW.leash)) { fd = d; foe = e; } }
+    for (const e of s.companies) if (e.owner >= 0 && Math.abs(e.x - c.x) < fd + 1 && Math.abs(e.y - c.y) < fd + 1) { const d = Math.hypot(e.x - c.x, e.y - c.y); if (d < fd + (e.id === c.tgt ? 1 : 0) && (o.kind !== 'hold' || Math.hypot(e.x - hx, e.y - hy) <= OUTLAW.leash)) { fd = d; foe = e; } }
     if (foe) { engage(s, c, foe); return; } }
   c.tgt = undefined;
   if (c.order.kind === 'hold') { if (Math.hypot(c.x - o.tx - 0.5, c.y - o.ty - 0.5) > 0.3) moveToward(s, c, o.tx + 0.5, o.ty + 0.5); return; }
@@ -964,7 +970,8 @@ function tickOutlaw(s: State, c: Company) {
     c.order = { kind: 'recall', tx: Math.floor(hx), ty: Math.floor(hy), k: -1 }; c.path = []; }
 }
 /** Each company called home gets its own tile beside the keep (by its id), so a recalled army does not stack into one untappable pile. */
-export function homeSlot(s: State, k: Kingdom, c: Company): [number, number] { return formationSlots(s, k.hx, k.hy + 1, 10)[c.id % 10]; }
+const homeSlots = new WeakMap<Kingdom, { key: number; slots: [number, number][] }>(); // the ten home tiles, worked out again only when buildings come or go (it ran per recalled company per tick)
+export function homeSlot(s: State, k: Kingdom, c: Company): [number, number] { const key = s.buildings.length * 100003 + k.hx * 997 + k.hy + (s.camps?.length ?? 0) * 7; let h = homeSlots.get(k); if (!h || h.key !== key) { h = { key, slots: formationSlots(s, k.hx, k.hy + 1, 10) }; homeSlots.set(k, h); } return h.slots[c.id % 10]; }
 function tickCompany(s: State, c: Company) {
   abilities(s, c); nerve(s, c, c.owner >= 0 ? s.kingdoms[c.owner] : null); // tactics: a volley lands, abilities run out, nerve returns
   if (c.owner < 0) { tickOutlaw(s, c); return; }
@@ -1044,7 +1051,7 @@ function tickCompany(s: State, c: Company) {
   if (o.kind === 'assault') target = getB(s, tk.keepId);
   else {
     let bd = 1e9; const pick = o.id !== undefined ? getB(s, o.id) : undefined; if (pick && pick.owner === o.k) { target = pick; bd = -1; } // the building you pointed at stays the target while it stands
-    if (!target) for (const b of s.buildings) if (b.owner === o.k && b.type !== 'keep') { const dt = Math.hypot(b.x - o.tx, b.y - o.ty); if (dt > 3.6) continue; const d = Math.hypot(b.x + 0.5 - c.x, b.y + 0.5 - c.y) + (b.type === 'wall' ? 6 : 0); if (d < bd) { bd = d; target = b; } }
+    if (!target) for (const b of s.buildings) if (b.owner === o.k && b.type !== 'keep' && Math.abs(b.x - o.tx) <= 3.6 && Math.abs(b.y - o.ty) <= 3.6) { const dt = Math.hypot(b.x - o.tx, b.y - o.ty); if (dt > 3.6) continue; const d = Math.hypot(b.x + 0.5 - c.x, b.y + 0.5 - c.y) + (b.type === 'wall' ? 6 : 0); if (d < bd) { bd = d; target = b; } }
     if (!target) { for (const b of s.buildings) if (b.owner === o.k && b.type !== 'keep' && b.type !== 'wall') { const d = Math.hypot(b.x + 0.5 - c.x, b.y + 0.5 - c.y); if (d < 8 && d < bd) { bd = d; target = b; } } if (target) { o.tx = target.x; o.ty = target.y; } }
     if (!target) { c.order = { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 }; c.path = []; return; }
   }
@@ -1462,7 +1469,7 @@ export function step(s: State) {
   if (s.tick % 5 === 3) projectHook(s);
   // keeps and towers shoot
   for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && isDone(b)) {
-    let foe: Company | null = null, fd = b.type === 'keep' ? 3.3 : 3.6; for (const c of s.companies) if (hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < fd) { fd = d; foe = c; } }
+    let foe: Company | null = null, fd = b.type === 'keep' ? 3.3 : 3.6; for (const c of s.companies) if (Math.abs(c.x - b.x - 0.5) < 3.6 && Math.abs(c.y - b.y - 0.5) < 3.6 && hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < fd) { fd = d; foe = c; } }
     if (foe) { hurtCompany(s, foe, (b.type === 'keep' ? 6 : 4) * fireMul(s.kingdoms[b.owner]) * (foe.type === 'siege' ? 0.5 : 1) * armsMail(foe.owner >= 0 ? s.kingdoms[foe.owner] : null) * (walled(s, foe) ? TACT.wallFort : 1) * (b.supp !== undefined && b.supp > s.time ? VOLLEY.suppFire : 1) * DT, b.owner); b.shot = s.time; foe.fortHit = s.time; } // locked shields turn arrows from the walls too; a volley on the wall-walk keeps heads down
   }
   if (s.tick % 5 === 0) {
