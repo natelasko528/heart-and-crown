@@ -263,7 +263,7 @@ export function headerNote(s: State): { text: string; urgent: boolean; id: strin
   const lg = leagueRow(s); if (lg && lg.urgent) return { text: `${lg.label} · ${lg.txt}`, urgent: true, id: 'league' };
   const p = prepRow(s); if (p) return { text: p.label, urgent: !!p.urgent, id: 'prep' };
   if (r.danger) return { text: `${r.danger.goal} · ${r.danger.note}`, urgent: false, id: 'danger' };
-  const pv = projectView(s); if (pv && !s.over) return { text: `${pv.label}${pv.txt ? ` · ${pv.txt}` : ''}`, urgent: !!pv.urgent, id: 'proj' };
+  const pv = projectView(s); if (pv && !s.over) return { text: pv.urgent ? `${pv.label}${pv.txt ? ` · ${pv.txt}` : ''}` : `Bonus: ${pv.label[0].toLowerCase()}${pv.label.slice(1)}` /* round 8: a calm project is a bonus beside the chapter count (no n/m of its own, which read as the chapter's missing step) */, urgent: !!pv.urgent, id: 'proj' };
   return null;
 }
 /** How many of your cottages lie within an infirmary's reach (4 tiles), and one that does not. */
