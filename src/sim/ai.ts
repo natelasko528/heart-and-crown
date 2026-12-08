@@ -195,6 +195,8 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   if (!tk || !tk.alive || !s.war[k.id][tk.id]) {
     k.ai.target = -1; const enemy = s.kingdoms.find(o => o.alive && s.war[k.id][o.id]); if (enemy) k.ai.target = enemy.id;
   }
+  // round 6: a war declared on the human is followed through: it comes before another war, unless a storm on that other keep is under way
+  { const h = s.kingdoms[0]; if (h.human && h.alive && !s.headless && s.war[k.id][0] && k.ai.target > 0 && !mine.some(m => m.order.kind === 'assault' && m.order.k === k.ai.target)) k.ai.target = 0; }
   const target = k.ai.target >= 0 ? s.kingdoms[k.ai.target] : null;
   // the home guard stands spread in a ring around the keep, each on its own tile, not stacked on the gate
   const post = (i: number): [number, number] => { for (let j = 0; j < RING.length; j++) { const [dx, dy] = RING[(i + j) % RING.length], x = k.hx + dx, y = k.hy + dy; if (x >= 0 && y >= 0 && x < s.w && y < s.h && s.terrain[y * s.w + x] !== T.WATER && !s.bAt[y * s.w + x]) return [x, y]; } return [k.hx, k.hy + 1]; };
@@ -205,10 +207,16 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   const homeFirst: UType = waves ? 'militia' : 'archers'; // the home guard is drawn first: bowmen, or spearmen when a wave must take every kind with it
   const sorted = mine.slice().sort((a, b) => (a.type === homeFirst ? -1 : 0) - (b.type === homeFirst ? -1 : 0));
   const need = s.difficulty === 0 ? 3 : 2;
-  const ready = sorted.filter((m, j) => j >= guards && m.order.kind !== 'recall' && m.proj === undefined && m.hp > m.maxHp * 0.55); const want = Math.min(WAVE[s.difficulty], Math.max(need, cap - guards), k.ai.firstWave ? WARS.firstWave : 99); // a war forced by the clock opens with a smaller wave, so it comes soon
+  const ready = sorted.filter((m, j) => j >= guards && m.order.kind !== 'recall' && m.proj === undefined && m.hp > m.maxHp * 0.55); let want = Math.min(WAVE[s.difficulty], Math.max(need, cap - guards), k.ai.firstWave ? WARS.firstWave : 99); // a war forced by the clock opens with a smaller wave, so it comes soon
+  // round 6: a new war on the human brings its first wave soon (WARS.wave.first), and a wave that has waited WARS.wave.late past its time marches with what it has:
+  // a declared war never stalls in silence for want of a full host
+  if (waves && target && k.ai.warOn !== s.warSince[k.id][target.id]) { k.ai.warOn = s.warSince[k.id][target.id]; if ((k.waveAt ?? 0) > s.time + WARS.wave.first || (k.waveAt ?? 0) < s.time) k.waveAt = s.time + WARS.wave.first; k.waveWarn = -1; }
+  const late = s.time > (k.waveAt ?? 0) + WARS.wave.late; if (late) want = need;
+  const inWaveNow = !!target && mine.some(m => m.order.k === target.id && (m.order.kind === 'raid' || m.order.kind === 'assault'));
+  if (waves && (k.waveWarn ?? -1) === (k.waveAt ?? 0) && s.time - (k.waveWarnT ?? 0) > WARS.wave.stale && !inWaveNow) k.waveWarn = -1; // a gathering that came to nothing is announced again when it is ready
   // the wave is telegraphed: a warning while it gathers, then what marches and from where
-  if (waves && target && !underAttack && ready.length >= want - 1 && s.time > (k.waveAt ?? 0) - 40 && (k.waveWarn ?? -1) !== (k.waveAt ?? 0) && !mine.some(m => m.order.k === target.id && (m.order.kind === 'raid' || m.order.kind === 'assault'))) {
-    k.waveWarn = k.waveAt ?? 0; k.waveWarnT = s.time; toast(s, 0, `Scouts: ${k.name} is gathering ${ready.length} companies at their keep to march on you.`, 'warn', k.hx, k.hy); }
+  if (waves && target && !underAttack && ready.length >= Math.max(need, want - 1) && s.time > (k.waveAt ?? 0) - 40 && (k.waveWarn ?? -1) !== (k.waveAt ?? 0) && !inWaveNow) {
+    k.waveWarn = k.waveAt ?? 0; k.waveWarnT = s.time; k.waveN = ready.length; toast(s, 0, `Scouts: ${k.name} is gathering ${ready.length} companies at their keep to march on you.`, 'warn', k.hx, k.hy); }
   // losing at the front: break off and fall back together rather than die one company at a time
   const away = mine.filter(c => (c.order.kind === 'raid' || c.order.kind === 'assault' || c.order.kind === 'amove') && Math.hypot(c.x - k.hx, c.y - k.hy) > 6);
   const front = away.filter(c => s.time - c.fight < 3);
@@ -216,6 +224,7 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
     const cx = front.reduce((a, c) => a + c.x, 0) / front.length, cy = front.reduce((a, c) => a + c.y, 0) / front.length; let own = 0, foe = 0;
     for (const c of s.companies) { if (Math.hypot(c.x - cx, c.y - cy) > 7) continue; const v = c.hp * U[c.type].atk / 100; if (c.owner === k.id) own += v; else if (hostile(s, k.id, c.owner)) foe += v; }
     if (foe > 0 && own < foe * w.nerve) { for (const c of away) orderCompany(s, c, { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 }); k.ai.fallUntil = s.time + 45; k.ai.muster = undefined;
+      if (waves) k.waveAt = Math.min(k.waveAt ?? 0, s.time + WARS.wave.regroup); // round 6: beaten back, it regroups and returns (it does not leave the war to sleep)
       if (target && target.human) toast(s, 0, `${k.name}'s companies are breaking off and falling back.`, 'good', Math.floor(cx), Math.floor(cy)); return; }
   }
   const regrouping = s.time < (k.ai.fallUntil ?? 0);
@@ -249,8 +258,9 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
     // against a human realm the war comes in waves: the army gathers at home and marches together (on King six or more, with trebuchets), every four to five minutes
     if (waves && !launching && !(c.order.kind === 'amove' && k.ai.muster && k.ai.muster.k === target.id)) {
       const inWave = mine.some(m => m.order.k === target.id && (m.order.kind === 'raid' || m.order.kind === 'assault')) || mine.some(m => m.order.kind === 'amove' && !!k.ai.muster && k.ai.muster.k === target.id);
-      const waitEngines = !k.ai.firstWave && s.difficulty === 2 && unlockedU(k, 'siege') && !ready.some(m => m.type === 'siege') && s.time < (k.waveAt ?? 0) + 120;
-      if (inWave || s.time < (k.waveAt ?? 0) || ready.length < want || waitEngines || s.time - (k.waveWarnT ?? -1e9) < 25 || s.time - (k.waveWarnT ?? -1e9) > 400) { home(c, i); return; } // it marches some 25 s after the scouts' warning
+      const waitEngines = !k.ai.firstWave && !late && s.difficulty === 2 && unlockedU(k, 'siege') && !ready.some(m => m.type === 'siege') && s.time < (k.waveAt ?? 0) + 120;
+      const warned = (k.waveWarn ?? -1) === (k.waveAt ?? 0); // what the scouts announced marches: as many as are ready, the announced number or fewer if some fell
+      if (inWave || s.time < (k.waveAt ?? 0) || !warned || ready.length < Math.max(need, Math.min(want, k.waveN ?? want)) || waitEngines || s.time - (k.waveWarnT ?? -1e9) < 25) { home(c, i); return; } // it marches some 25 s after the scouts' warning
       launching = true; k.ai.firstWave = undefined; k.waveAt = s.time + WAVE_GAP[s.difficulty] + rnd(s) * 60; // this wave marches now; the next one gathers
       const cnt: Partial<Record<UType, number>> = {}; for (const m of ready) cnt[m.type] = (cnt[m.type] ?? 0) + 1;
       const dx = k.hx - target.hx, dy = k.hy - target.hy, dir = Math.abs(dx) > Math.abs(dy) * 2 ? (dx > 0 ? 'east' : 'west') : Math.abs(dy) > Math.abs(dx) * 2 ? (dy > 0 ? 'south' : 'north') : (dy > 0 ? 'south' : 'north') + (dx > 0 ? '-east' : '-west');

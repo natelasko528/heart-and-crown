@@ -37,12 +37,12 @@ export interface Kingdom {
     gifts?: number[]; stalled?: number; stallAt?: number; sabAt?: number;
     // round 5: when the human last refused this ruler's tribute; a deal it has announced it will break (whom, when it marches, which deal; done once it has);
     // the first wave of a war forced by the clock on King marches smaller
-    refused?: number; oath?: { k: number; at: number; what: string; asked?: number; warned?: number; done?: number }; firstWave?: number };
+    refused?: number; oath?: { k: number; at: number; what: string; asked?: number; warned?: number; done?: number }; firstWave?: number; warOn?: number };
   alarm?: { x: number; y: number; t: number }; rally?: { x: number; y: number };
   edict: string; edictAt: number; levied: boolean;
   stats: { built: number; razed: number; lost: number; kills: number; losses: number; keeps?: number; cathBest?: number /* highest cathedral stage ever finished, even if razed since */; ups?: number; trades?: number; feasts?: number; proj?: number };
   warn: Record<string, number>;
-  arms?: Record<string, number>; waveAt?: number; waveWarn?: number; waveWarnT?: number; // armoury tiers bought (see ARMS in data.ts); a rival's next wave against the human realm
+  arms?: Record<string, number>; waveAt?: number; waveWarn?: number; waveWarnT?: number; waveN?: number; // armoury tiers bought (see ARMS in data.ts); a rival's next wave against the human realm
   // the late-game economy (all optional, so older saves load): market price pressure per good (lots, + bought / − sold); when the last feast was held;
   // the road this ruler has committed to (its perk) and the loyalty lost by changing it; The Flowering's works (−1 reached, 0/1 the choice made);
   // what the cathedral's masons are short of; the food a winter warning asked for; plague deaths owed

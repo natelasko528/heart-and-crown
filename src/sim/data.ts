@@ -101,7 +101,9 @@ export const TRIBUTE = { capPaid: 3, tributary: { gold: 8, perEra: 4, loy: 6, sh
 // it never marches on a realm bound to it by a deal (truce, tributary, marriage, paid tribute, pact). If the race leader is the human and so bound,
 // it may break the deal, but announces it oathWarn s ahead: renewing costs renewMul x the next tribute and buys renewTruce s; a friendly court
 // (relations >= allyRel, or pact/marriage) joins in for allyGold. It holds off a realm whose army x ratio + deterrence x deter outweighs its own.
-export const WARS = { warBy: [0, 0, 16], firstWave: 4, push: { min: 35, engines: 2, army: 5, gap: 240, leader: 0.45, ratio: 0.8, deter: 4, oathWarn: 150, renewMul: 1.5, renewTruce: 360, allyRel: 25, allyGold: 120 } } as const;
+// round 6, wave: a new war on the human gathers its first wave first s after the declaration; a wave late s past its time marches with whatever is ready (2+);
+// a warning that came to nothing for stale s is given again; a wave beaten back regroups and comes again within regroup s
+export const WARS = { warBy: [0, 0, 16], firstWave: 4, wave: { first: 20, late: 75, stale: 240, regroup: 150 }, push: { min: 35, engines: 2, army: 5, gap: 240, leader: 0.45, ratio: 0.8, deter: 4, oathWarn: 150, renewMul: 1.5, renewTruce: 360, allyRel: 25, allyGold: 120 } } as const;
 // great works: a late sink for stone, timber and iron. Costs rise ×1.35 with each one built (and with the pace). road '' is open to all
 export interface CivicDef { name: string; road: string; cost: Cost; max: number; desc: string; }
 export const CIVIC: Record<string, CivicDef> = {
