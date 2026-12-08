@@ -527,14 +527,16 @@ SFX.victory = SFX.fanfare; SFX.defeat = SFX.dirge;
 let actx: AudioContext | null = null, live: Engine | null = null, unlocked = false, wanted: MusicState | null = null, dead = false;
 const hasWin = typeof window !== 'undefined';
 const settings = () => { const s = app.settings as { sound: boolean; music?: number; sfxVol?: number }; return { on: !!s.sound, music: typeof s.music === 'number' ? s.music : 0.75, sfx: typeof s.sfxVol === 'number' ? s.sfxVol : 0.75 }; };
-let offAt = 0;
+let offAt = 0, away = false; // away: the app is in the background (native pause, or the tab hidden)
+const hidden = () => away || (hasWin && document.hidden);
 function pump() {
   if (!live || !actx) return;
   try {
     const s = settings();
     // master switch off: fade out, then put the context to sleep so a silent game costs nothing
     if (!s.on) { if (actx.state === 'running') { live.setVol(false, s.music, s.sfx); live.tick(actx.currentTime); if (!offAt) offAt = actx.currentTime; else if (actx.currentTime - offAt > 0.4) actx.suspend(); } return; }
-    offAt = 0; if (actx.state !== 'running') { if (unlocked && !document.hidden) actx.resume(); return; }
+    offAt = 0; if (actx.state !== 'running') { if (unlocked && !hidden()) actx.resume(); return; }
+    if (hidden()) { actx.suspend(); return; }
     live.setVol(true, s.music, s.sfx); live.tick(actx.currentTime);
   } catch { /* never let audio break the game */ }
 }
@@ -542,12 +544,12 @@ function unlock() {
   if (dead) return; unlocked = true;
   try {
     if (!actx) { const AC: typeof AudioContext | undefined = window.AudioContext || (window as any).webkitAudioContext; if (!AC) { dead = true; return; } actx = new AC({ latencyHint: 'interactive' }); live = new Engine(actx); if (wanted) live.setState(wanted); setInterval(pump, 80); }
-    if (actx.state !== 'running' && !document.hidden && settings().on) { const p = actx.resume(); if (p && p.then) p.then(pump, () => { }); }
+    if (actx.state !== 'running' && !hidden() && settings().on) { const p = actx.resume(); if (p && p.then) p.then(pump, () => { }); }
   } catch { dead = true; actx = null; live = null; }
 }
 if (hasWin) {
   for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, unlock, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => { if (!actx || !unlocked) return; try { if (document.hidden) actx.suspend(); else if (settings().on) actx.resume(); } catch { } });
+  document.addEventListener('visibilitychange', () => { if (!actx || !unlocked) return; try { if (hidden()) actx.suspend(); else if (settings().on) actx.resume(); } catch { } });
 }
 // Effects that can fire many times a second share budgets: a minimum gap per effect (with some scatter so
 // repeats do not tick like a clock) and a ceiling on battle sounds per second.
@@ -584,6 +586,8 @@ export const sfx = {
     fire(ts.kind === 'bad' ? 'bad' : ts.kind === 'warn' ? 'warn' : ts.kind === 'good' ? 'done' : 'tap');
   },
 };
+/** The app went to the background (true) or came back (false): silence everything at once, resume on return. */
+export function audioAway(on: boolean) { away = on; try { if (!actx || !unlocked) return; if (on) actx.suspend(); else if (settings().on && !hidden()) actx.resume(); } catch { /* ignore */ } }
 export const music = {
   /** Tell the score what is happening. Cheap; call it as often as you like, the engine debounces and crossfades. */
   setState(s: MusicState) { wanted = { ...s }; try { live?.setState(s); } catch { /* ignore */ } },

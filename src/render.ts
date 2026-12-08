@@ -129,7 +129,7 @@ const cvis = new Map<number, { x: number; y: number; face: number; walk: number;
 const bvis = new Map<number, { done: boolean; pop: number; hp: number; hit: number }>();
 let vis = new Uint8Array(0), terr = new Int8Array(0), visT = -1, lastN = -1;
 let placeCache: { key: string; list: { x: number; y: number; v: number; ok: boolean }[]; best: number } = { key: '', list: [], best: 0 };
-export let shake = 0; export const addShake = (v: number) => { shake = Math.max(shake, v); };
+export let shake = 0; export const addShake = (v: number) => { if (app.settings.shake !== false) shake = Math.max(shake, v); }; // off in Settings (reduced motion)
 
 // ---- sprites pre-scaled to the current zoom: drawing a big atlas frame scaled down, ~150 times a frame, was most of a battle frame's cost.
 //      Each sprite is drawn once at its on-screen pixel size and then blitted nearly 1:1. Rebuilt lazily after the zoom has been still for a moment.

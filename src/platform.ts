@@ -28,7 +28,7 @@ export function registerServiceWorker(idle: () => boolean) {
 // ---- haptics -----------------------------------------------------------------------------------------------------
 /** A short tick under the finger, if the player has haptics on. Native: the Taptic Engine / vibrator; web: vibrate(). */
 export function haptic(ms = 12) {
-  if ((app.settings as { haptics?: boolean }).haptics === false) return;
+  if (app.settings.haptics === false) return;
   try { if (isNative()) void Haptics.impact({ style: ImpactStyle.Light }).catch(() => { }); else navigator.vibrate?.(ms); } catch { /* not supported */ }
 }
 
