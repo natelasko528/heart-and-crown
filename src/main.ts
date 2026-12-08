@@ -208,4 +208,4 @@ loadMap();
 let touched = false; addEventListener('pointerdown', () => { touched = true; }, { capture: true, once: true });
 registerServiceWorker(() => !app.s && !pending && !touched);
 import * as simApi from './sim/sim';
-(window as any).__hc = { app, step, newGame, sim: simApi, center: centerOn, render: renderDebug, back: androidBack };
+(window as any).__hc = { app, step, newGame, sim: simApi, center: (tx: number, ty: number, bias?: number) => { centerOn(tx, ty, bias); return [((tx + 0.5) * 64 - app.cam.x) * app.cam.z, ((ty + 0.5) * 64 - app.cam.y) * app.cam.z]; } /* round 6: returns the tile's spot on screen in CSS pixels (it sits at 42% of the height, not the middle) */, render: renderDebug, back: androidBack };

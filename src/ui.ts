@@ -3,7 +3,7 @@ import { app, img, Tab } from './app';
 import { B, BType, BUILD_ORDER, U, UNIT_ORDER, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, STANCES, STANCE_DESC, OUTLAW } from './sim/data';
 import { Company, Camp, Building, hostile, orderGroup, formationSlots, canReach, spawnTutorialBandit } from './sim/sim';
 import { weigh, fortFire, keepTogether, queueStudy, RQ_MAX, buyArms, armsWhy, armsTier, armsCost } from './sim/sim'; // combat: battle odds, group pace, study queue, armoury
-import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T, TACT } from './sim/data';
+import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T, TACT, PICK } from './sim/data';
 import { useAbility, abilityWhy, onHillRanged, terrainOf, walled, bestVolleySpot, assaultOdds, autoAbOn } from './sim/sim'; // tactics
 import { isVisible, orderMark, ping } from './render';
 import { currentBattles } from './render';
@@ -265,7 +265,9 @@ function pickAt(s: State, fx: number, fy: number) {
   const b = seen && s.bAt[ty * s.w + tx] ? getB(s, s.bAt[ty * s.w + tx]) : undefined;
   // an ambiguous tap favours what is yours: your company over a foreign one beside it (unless the foreign one is clearly nearer),
   // and your building over troops standing guard beside it, unless the finger is right on a company's ring
-  if (own && other) { if (dOwn <= dOther + 0.3) other = undefined; else own = undefined; }
+  // round 6: in a melee the companies are packed and the foe's ring was often a little nearer, so a tap with nothing selected took the foe's card:
+  // with nothing selected your own company always wins; with companies selected a foe is attacked only when the finger is clearly on it
+  if (own && other) { if (!app.sel.length || dOwn <= dOther + PICK.ownBias) other = undefined; else own = undefined; }
   if (own && b && b.owner === 0 && Math.hypot(own.x - fx, own.y + 0.12 - fy) > 0.45) own = undefined;
   if (other && b && b.owner === 0 && dOther > 0.4) other = undefined;
   return { own, other, camp, b, seen };

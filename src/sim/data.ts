@@ -320,3 +320,5 @@ export const GOLD_AI = { keep: 420, war: 150 } as const;
 export const GOLDUSE = { scholars: { gold: 120, secs: 75, min: 40 }, stone: { gold: 110, stone: 150 }, rise: 0.35, decay: 240, idle: 600, nag: 420 /* at most one 'gold lies idle' toast in this many seconds */ } as const;
 // round 6: what makes a planned conquest achievable within the army limit. works: each Siege works (great work, Sword road) adds this much to every blow on a keep
 export const SIEGE = { works: 0.2 } as const;
+// round 6: a tap on the map between your company and a foe's picks yours with nothing selected; with companies selected, yours unless the foe is ownBias tiles nearer the finger
+export const PICK = { ownBias: 0.45 } as const;
