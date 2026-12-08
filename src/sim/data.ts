@@ -109,7 +109,7 @@ export const CIVIC: Record<string, CivicDef> = {
   festival: { name: 'Hold a festival', road: '', cost: { food: 200, timber: 120, gold: 60 }, max: 99, desc: '+14 loyalty for a while' },
   bell: { name: 'Bell tower', road: 'cathedral', cost: { stone: 400, timber: 200, iron: 60 }, max: 2, desc: 'cathedral masons +10% each' },
   wing: { name: 'Library wing', road: 'learning', cost: { stone: 300, timber: 250 }, max: 3, desc: 'learning +5% each' },
-  siege: { name: 'Siege works', road: 'conquest', cost: { timber: 300, iron: 150 }, max: 2, desc: 'your troops hit keeps +10% each' },
+  siege: { name: 'Siege works', road: 'conquest', cost: { timber: 300, iron: 150 }, max: 2, desc: 'your troops hit keeps +20% each' },
   garrison: { name: 'Hire guards for your project', road: '*', cost: { gold: 120, stone: 150 }, max: 99, desc: 'a company of hired guards holds the hill or a fort for you (over the army limit)' },
 };
 // The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
@@ -149,7 +149,7 @@ export const U: Record<UType, UDef> = {
   // outlaws: never trained by anyone; they belong to no realm (owner -1) and are hostile to all
   bandits: { name: 'Bandits', desc: 'Outlaws from a camp in the wilds. They pillage farms and stores and run from a real fight.', cost: {}, time: 0, hp: 80, atk: 6, bld: 4, speed: 1.2, range: 1.1, food: 0, gold: 0, barracks: false, outlaw: true },
   brigands: { name: 'Brigands', desc: 'Bowmen squatting in old ruins. They guard what they have stolen.', cost: {}, time: 0, hp: 60, atk: 6, bld: 2, speed: 1.1, range: 2.2, food: 0, gold: 0, barracks: false, outlaw: true },
-  siege: { name: 'Trebuchet', desc: 'Smashes walls and keeps from afar. Helpless against any troops.', cost: { timber: 110, iron: 50, gold: 80 }, time: 20, hp: 120, atk: 2, bld: 20, speed: 0.6, range: 3.2, food: 0.08, gold: 0.09, tech: 'siege_engineering', barracks: true },
+  siege: { name: 'Trebuchet', desc: 'Smashes walls and keeps from afar. Helpless against any troops.', cost: { timber: 110, iron: 50, gold: 80 }, time: 20, hp: 120, atk: 2, bld: 20, speed: 0.6, range: 5, food: 0.08, gold: 0.09, tech: 'siege_engineering', barracks: true },
 };
 export const UNIT_ORDER: UType[] = ['militia', 'archers', 'knights', 'siege'];
 // damage multiplier attacker -> defender
@@ -213,7 +213,9 @@ export const VOLLEY = { radius: 1.6, dmg: 14, mor: 10, reach: 4.4, supp: 10, sup
 export const AUTO_AB = { byDiff: [true, true, false], react: 1.0, volleyN: 2 } as const;
 // round 5: the assault forecast counts the defender's companies away from home: within backReach tiles (or already on their way home) fully, further ones
 // at backAway of their worth (they may be busy elsewhere), each for the share of the fight it would arrive in time for
-export const ODDS = { backReach: 22, backAway: 0.6 } as const;
+// round 6: the escort fights the sally under fireShare of the keep's and towers' fire; the defence also raises up to train more companies while the keep stands;
+// the escort holds the field hold s x (its weight / the defence's)^pow (at most holdMax times: engines still fall to stray blows), set against the engines' time to break the keep (calibrated on scripts/siege.ts MATRIX=1)
+export const ODDS = { backReach: 22, backAway: 0.6, fireShare: 0.5, train: 2, hold: 64, pow: 3, holdMax: 2.2 } as const;
 export const CHARGE = { speed: 1.7, dmg: 18, mor: 26, splash: 8, reach: 6 } as const;
 export const POTS = 1.35; // fire pots: harm to buildings while they burn (siege bench: keeps with two towers still hold against seven companies)
 // ---- the armoury: realm-wide upgrades for every company, bought with gold and iron (the army's sink for a full purse). Each line has three tiers, one per age from the Feudal Age.
@@ -314,3 +316,5 @@ export const ALLY = { gap: 420, subsidy: 60, perEra: 30, rel: 15, truce: 300, fu
 // rivals spend on their road only what lies above this purse (more while at war)
 export const GOLD_AI = { keep: 420, war: 150 } as const;
 export const GOLDUSE = { scholars: { gold: 120, secs: 75, min: 40 }, stone: { gold: 110, stone: 150 }, rise: 0.35, decay: 240, idle: 600, nag: 420 /* at most one 'gold lies idle' toast in this many seconds */ } as const;
+// round 6: what makes a planned conquest achievable within the army limit. works: each Siege works (great work, Sword road) adds this much to every blow on a keep
+export const SIEGE = { works: 0.2 } as const;

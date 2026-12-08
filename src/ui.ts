@@ -200,9 +200,12 @@ function attackCamp(s: State, sel: Company[], cp: Camp) {
 let siegeAsk: { id: number; at: number; text: string } | null = null;
 function attackBuilding(s: State, sel: Company[], b: Building, force = false) {
   const keep = b.type === 'keep'; let odds = '';
-  if (keep) { const f = assaultOdds(s, sel, b.owner); const help = [f.more ? `bring ${f.more} more trebuchet${f.more > 1 ? 's' : ''}` : '', f.towers ? `break the ${f.towers > 1 ? 'towers' : 'tower'} first` : ''].filter(Boolean).join(' or '); const backT = f.back ? ` ${f.back} of their compan${f.back > 1 ? 'ies are' : 'y is'} away and would march home to defend it.` : ''; // round 5
-    if (f.ratio < 0.85 && !force) { if (!app.sel.length) setSel(sel.map(c => c.id)); app.selB = 0; app.tab = ''; siegeAsk = { id: b.id, at: performance.now(), text: `<b>This assault will likely fail</b>${help ? `: ${help}` : ''}.${backT}` }; sfx.warn(); return; }
-    odds = (f.ratio >= 1.5 ? ' The odds look good.' : f.ratio >= 0.85 ? ` It will be close${help ? `: ${help} to make sure` : ''}.` : ' Against the odds.') + backT; }
+  if (keep) { const f = assaultOdds(s, sel, b.owner); const backT = f.back ? ` ${f.back} of their compan${f.back > 1 ? 'ies are' : 'y is'} away and would march home to defend it.` : ''; // round 5
+    // round 6: the advice is a plan this realm can carry out now (never more engines than the army limit allows), step by step, and says what it leaves
+    const last = f.plan.length ? f.plan[f.plan.length - 1].ratio : f.ratio, steps = f.plan.map(p => p.step), plan = steps.length ? steps.length > 1 ? ' To make it ' + (last >= 1.5 ? 'likely' : 'closer') + ': ' + steps.map((t, i) => `${i + 1}) ${t}`).join(', ') + '.' : ` To make it ${last >= 1.5 ? 'likely' : 'closer'}: ${steps[0]}.` : '';
+    const tail = steps.length && last < 0.85 ? ' Even then it is a long shot.' : !steps.length && f.ratio < 0.85 ? ' Nothing you can field now would carry it: wait until their army is away.' : '';
+    if (f.ratio < 0.85 && !force) { if (!app.sel.length) setSel(sel.map(c => c.id)); app.selB = 0; app.tab = ''; siegeAsk = { id: b.id, at: performance.now(), text: `<b>This assault will likely fail.</b>${plan}${tail}${backT}` }; sfx.warn(); return; }
+    odds = (f.ratio >= 1.5 ? ' The odds look good.' : f.ratio >= 0.85 ? ` It will be close.${plan}` : ' Against the odds.') + backT; }
   siegeAsk = null; for (const c of sel) orderCompany(s, c, { kind: keep ? 'assault' : 'raid', tx: b.x, ty: b.y, k: b.owner, ...(keep ? {} : { id: b.id }) }); keepTogether(sel, b.x + 0.5, b.y + 0.5); // they march as one body, at the pace of the slowest
   const engines = sel.filter(c => c.type === 'siege').length;
   orderMark(b.x + 0.5, b.y + 0.5, 'atk'); sfx.horn(); say(keep ? `Your banners march on the keep of ${s.kingdoms[b.owner].name}${engines ? `, keeping pace with the trebuchets. They form up ${COMBAT.formUp} tiles out until the engines are in place, then storm it together.` : '. Without trebuchets they will barely scratch its walls.'}${odds}` : `Your men ride to burn that ${B[b.type].name}.`, keep && !engines ? 'warn' : 'info');
