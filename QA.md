@@ -28,3 +28,4 @@ npx vite build --outDir /tmp/qa/<you>/dist --emptyOutDir && DIST=/tmp/qa/<you>/d
 ```
 
 Round 7 selectors: Realm rival rows `#bribe-<id>` (bribe a garrison, at war), `#stall-<id>`, `#offwhy-<id>` (the line saying why a button is greyed); mission page roads `#road-*` are enabled from chapter 3 or 4:00. Tracker rows `#mo-gate` (a cathedral stage's city task), `#mo-short` (the road's bottleneck: masons short of a resource, unpaid patrons), `#mo-steward` / `#mo-homes` (what to do with full stores or homes).
+Round 8: the failing-assault card's plan steps are buttons `#plan-<n>` (beside `#siege-yes`, `#siege-no`); tracker row `#mo-short` (the road's bottleneck).

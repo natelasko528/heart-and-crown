@@ -147,7 +147,7 @@ export function fortFire(s: State, k: number, near?: { x: number; y: number; r: 
  *  Round 7: `what` asks "and if": towers broken first, Siege works built, engines or escort added, the home garrison beaten. The result's `plan` is the steps, in order,
  *  that would lift the ratio to at least close, each one possible for this realm now (more companies only within the army limit), with the ratio after each.
  *  more: trebuchets that would make it likely (0 if the army limit leaves no room); towers: towers near the keep; away/third: the army abroad and a third host at the walls. */
-export interface Odds { ratio: number; more: number; towers: number; away: number; third: string; plan: { step: string; ratio: number; w?: { towers?: number; works?: number; garrison?: boolean; engines?: number; escort?: number } }[]; free: number }
+export interface Odds { ratio: number; more: number; towers: number; away: number; third: string; plan: { step: string; ratio: number; act?: 'towers' | 'works' | 'garrison' | 'research' | 'engines' | 'road'; w?: { towers?: number; works?: number; garrison?: boolean; engines?: number; escort?: number } }[]; free: number }
 export function assaultOdds(s: State, cs: Company[], tkId: number, what?: { towers?: number; works?: number; garrison?: boolean; engines?: number; escort?: number }): Odds {
   const tk = s.kingdoms[tkId], kb = tk ? getB(s, tk.keepId) : undefined; if (!kb || !cs.length) return { ratio: 0, more: 0, towers: 0, away: 0, third: '', plan: [], free: 0 };
   const k = cs[0].owner >= 0 ? s.kingdoms[cs[0].owner] : null, am = k ? atkMul(k) : 1, era = k && k.era >= 3 ? 1.25 : 1;
@@ -178,12 +178,13 @@ export function assaultOdds(s: State, cs: Company[], tkId: number, what?: { towe
   const plan: Odds['plan'] = [];
   if (ratio < 1.5 && !what && k) {
     const w: { towers?: number; works?: number; garrison?: boolean; engines?: number; escort?: number } = {}; let r = ratio;
-    const tryStep = (step: string, mod: () => void) => { if (r >= 1.5) return; const keep = { ...w }; mod(); const r2 = assaultOdds(s, cs, tkId, w).ratio; if (r2 > r * 1.06) { plan.push({ step, ratio: r2, w: { ...w } }); r = r2; } else { for (const key of Object.keys(w)) delete (w as any)[key]; Object.assign(w, keep); } };
-    if (towers) tryStep(`break the ${towers > 1 ? `${towers} towers` : 'tower'} first: trebuchets outrange them`, () => { w.towers = 0; });
-    const wk = k.civic?.siege ?? 0; if (k.road === 'conquest' && wk < CIVIC.siege.max) tryStep(`build Siege works at your keep${wk ? ' again' : ''} (+${Math.round(SIEGE.works * 100)}% against keeps each)`, () => { w.works = CIVIC.siege.max; });
-    const homeN = s.companies.filter(c => c.owner === tkId && c.type !== 'siege' && Math.hypot(c.x - at.x, c.y - at.y) < 7).length; if (homeN >= 2) tryStep(`draw out and beat the ${homeN} companies at their keep first (raid a farm nearby)`, () => { w.garrison = false; });
-    let used = 0; for (let m = 1; m <= free && r < 1.5; m++) { const e = Math.min(m, Math.max(0, 5 - nE0)); w.engines = e; w.escort = m - e; const r2 = assaultOdds(s, cs, tkId, w).ratio; if (r2 >= 1.5 || m === free) { if (r2 > r * 1.06) { plan.push({ step: `bring ${[e ? `${e} more trebuchet${e > 1 ? 's' : ''}` : '', m - e ? `${m - e} more compan${m - e > 1 ? 'ies' : 'y'}` : ''].filter(Boolean).join(' and ')}`, ratio: r2, w: { ...w } }); r = r2; used = m; } else { w.engines = 0; w.escort = 0; } break; } }
-    if (!used && r < 1.5 && k.road !== 'conquest' && free === 0) plan.push({ step: 'take the Road of the Sword: its barracks field more companies', ratio: r });
+    const tryStep = (step: string, mod: () => void, act?: Odds['plan'][0]['act']) => { if (r >= 1.5) return; const keep = { ...w }; mod(); const r2 = assaultOdds(s, cs, tkId, w).ratio; if (r2 > r * 1.06) { plan.push({ step, ratio: r2, act, w: { ...w } }); r = r2; } else { for (const key of Object.keys(w)) delete (w as any)[key]; Object.assign(w, keep); } };
+    if (towers) tryStep(`break the ${towers > 1 ? `${towers} towers` : 'tower'} first: trebuchets outrange them`, () => { w.towers = 0; }, 'towers');
+    const wk = k.civic?.siege ?? 0; if (k.road === 'conquest' && wk < CIVIC.siege.max) tryStep(`build Siege works at your keep${wk ? ' again' : ''} (+${Math.round(SIEGE.works * 100)}% against keeps each)`, () => { w.works = CIVIC.siege.max; }, 'works');
+    const homeN = s.companies.filter(c => c.owner === tkId && c.type !== 'siege' && Math.hypot(c.x - at.x, c.y - at.y) < 7).length; if (homeN >= 2) tryStep(`draw out and beat the ${homeN} companies at their keep first (raid a farm nearby)`, () => { w.garrison = false; }, 'garrison');
+    if (!nE0 && !unlockedU(k, 'siege')) plan.push({ step: 'research Siege Engineering in Learn (it follows Iron Working): without trebuchets a keep barely notices an army', ratio: r, act: 'research' });
+    let used = 0; for (let m = 1; m <= free && r < 1.5; m++) { const e = Math.min(m, Math.max(0, 5 - nE0)); w.engines = e; w.escort = m - e; const r2 = assaultOdds(s, cs, tkId, w).ratio; if (r2 >= 1.5 || m === free) { if (r2 > r * 1.06) { plan.push({ act: 'engines', step: `bring ${[e ? `${e} more trebuchet${e > 1 ? 's' : ''}` : '', m - e ? `${m - e} more compan${m - e > 1 ? 'ies' : 'y'}` : ''].filter(Boolean).join(' and ')}`, ratio: r2, w: { ...w } }); r = r2; used = m; } else { w.engines = 0; w.escort = 0; } break; } }
+    if (!used && r < 1.5 && k.road !== 'conquest' && free === 0) plan.push({ step: 'take the Road of the Sword: its barracks field more companies', ratio: r, act: 'road' });
   }
   return { ratio, more, towers, away, third: third.join('; '), plan, free };
 }

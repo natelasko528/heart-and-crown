@@ -18,15 +18,16 @@ let lastSaid = { text: '', at: 0 };
 /** a tile the next placement should start next to ("build a cottage toward these hills") */
 export let placeAim: { t: [number, number]; until: number } | null = null; export const clearPlaceAim = () => { placeAim = null; };
 let guide: { sels: string[]; nav: string; until: number; scrolled: boolean } | null = null; let lit: Element[] = [];
-export function missionGo(s: State, id: string) {
-  const st = M.objectiveStep(s, id); if (!st) return; const w = st.where;
+export function missionGo(s: State, id: string) { const st = M.objectiveStep(s, id); if (st) goWhere(st.where, st.hint || st.why); }
+/** Show the player where to act: open the tab or page, centre the tile, light the control, and say the words once. */
+export function goWhere(w: M.Where, said: string) {
   if (w.panel) { openPage(); return; }
   placeAim = w.aim ? { t: w.aim, until: performance.now() + 120000 } : null;
   if (w.tile) { closeSheet(); centreTile(w.tile[0], w.tile[1]); ping(w.tile[0], w.tile[1]); }
   else if (w.tab) { if (app.tab !== w.tab || app.place || app.selB || app.breakdown || app.order) { closeSheet(); openTab(w.tab); } }
   else if (w.chip) { closeSheet(); app.breakdown = w.chip; }
   guide = { sels: w.sel ? w.sel.split(',') : w.chip ? ['#chip-' + w.chip] : [], nav: w.tab ? '#nav-' + w.tab : '', until: performance.now() + 14000, scrolled: false };
-  const text = (st.hint || st.why).trim(), now = performance.now(); if (text !== lastSaid.text || now - lastSaid.at > 6000) { lastSaid = { text, at: now }; say(text, 'info'); } app.ui++; // a second tap on the same objective does not stack the same words again
+  const text = said.trim(), now = performance.now(); if (text !== lastSaid.text || now - lastSaid.at > 6000) { lastSaid = { text, at: now }; say(text, 'info'); } app.ui++; // a second tap on the same objective does not stack the same words again
 }
 function applyGuide(s: State) {
   for (const g of lit) g.classList.remove('pulse'); lit = [];

@@ -10,7 +10,7 @@ import { currentBattles } from './render';
 import { EventDef, State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU, canAfford, canPlace, yieldAt, placeBuilding, demolish, fundCathedral, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, declareWar, proposePeace, proposePact, EVENTS, resolveEvent, victoryInfo, prestige, strength, fmtTime, countOf, toast, isDone, has, techCost, setEdict, AMB, ambReward } from './sim/sim';
 import { buildingSprite, centerOn, placeTiles, clampCam, TS } from './render';
 import { sfx } from './audio';
-import { missionRefresh, missionGo, resetMissionUI, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
+import { missionRefresh, missionGo, goWhere, resetMissionUI, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
 // the late-game economy: upgrades, the market exchange, feasts, the cathedral's stages, The Flowering's works
 import { buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, SELL_STEPS, tributaryRate } from './sim/sim';
 import { CIVIC, paceName } from './sim/data';
@@ -141,6 +141,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'selkind': { const ids = companiesOf(s, 0).filter(c => c.type === arg).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
       case 'sieyes': { const a = siegeAsk; const b = a ? getB(s, a.id) : undefined; if (a && b && performance.now() - a.at > 400) attackBuilding(s, selected(s), b, true); break; }
       case 'sieno': siegeAsk = null; break;
+      case 'plan': planStep(s, +arg); break;
       case 'atkall': { const e = s.companies.find(c => c.id === app.selE), cp = s.camps?.find(c => c.id === app.selE); const mine = companiesOf(s, 0); if (!mine.length) { sfx.deny(); say('You have no companies. Raise some in the Army tab.', 'warn'); break; } setSel(mine.map(c => c.id)); if (e) attackCompanyOrAsk(s, mine, e); else if (cp) attackCamp(s, mine, cp); app.selE = 0; break; }
       case 'eclose': app.selE = 0; break;
       case 'rally': app.order = app.order?.kind === 'rally' ? null : { kind: 'rally' }; app.selB = 0; break;
@@ -206,7 +207,23 @@ function attackCamp(s: State, sel: Company[], cp: Camp) {
   orderMark(cp.x + 0.5, cp.y + 0.5, 'atk'); sfx.muster(); say(cp.kind === 'camp' ? 'They march to burn out the bandit camp.' : 'They march on the ruins. Kill the brigands and the hoard is yours.', 'info');
 }
 // an assault the forecast says will fail waits for a second, deliberate yes (the command bar says why and what would help)
-let siegeAsk: { id: number; at: number; text: string } | null = null;
+let siegeAsk: { id: number; at: number; text: string; plan: ReturnType<typeof assaultOdds>['plan'] } | null = null;
+/** Round 8: a step of the assault plan, done or shown with one tap (a raid to draw the garrison, the towers, the keep's works, Learn, the training card, the mission page). */
+function planStep(s: State, i: number) {
+  const a = siegeAsk, st = a?.plan[i], kb = a ? getB(s, a.id) : undefined; if (!a || !st || !kb) return; const sel = selected(s), me = s.kingdoms[0], foe = kb.owner;
+  const hit = (b: Building | undefined, words: string) => { if (b && sel.length) { siegeAsk = null; attackBuilding(s, sel, b, true); say(words, 'info'); } else { sfx.deny(); say('Select your companies first.', 'warn'); } };
+  const theirs = s.buildings.filter(b => b.owner === foe && !['keep', 'wall'].includes(b.type) && s.explored[b.y * s.w + b.x]);
+  const near = (list: Building[], bx: number, by: number) => list.slice().sort((p, q) => Math.hypot(p.x - bx, p.y - by) - Math.hypot(q.x - bx, q.y - by))[0];
+  switch (st.act) {
+    case 'towers': hit(near(theirs.filter(b => b.type === 'tower'), kb.x, kb.y), 'They march on the nearest tower of the keep. Trebuchets outrange it; the rest keep clear of its fire.'); break;
+    case 'garrison': { const out = theirs.filter(b => b.type !== 'tower' && Math.hypot(b.x - kb.x, b.y - kb.y) >= 5); const b = near(out.length ? out : theirs.filter(q => q.type !== 'tower'), kb.x, kb.y); if (!b) { sfx.deny(); say('No outlying building of theirs is known yet. Scout their lands first.', 'warn'); break; } hit(b, `They ride to burn that ${B[b.type].name}. The garrison comes out to defend it: beat it there, away from the keep's arrows, then storm the keep.`); break; }
+    case 'works': siegeAsk = null; closeSheet(); app.selB = me.keepId; app.ui++; say('Tap Siege works under Great works: each adds 20% to every blow on a keep.', 'info'); break;
+    case 'research': siegeAsk = null; closeSheet(); goWhere({ tab: 'learn', sel: '#tech-siege_engineering' }, 'Choose Siege Engineering: it follows Iron Working and lets your barracks train trebuchets.'); break;
+    case 'engines': siegeAsk = null; closeSheet(); goWhere({ tab: 'army', sel: '#train-siege' }, 'Train trebuchets here (they need iron and a barracks); bring them with the army.'); break;
+    case 'road': siegeAsk = null; closeSheet(); goWhere({ panel: true }, 'Open your mission and take the Road of the Sword: its barracks field more companies.'); break;
+    default: sfx.deny();
+  }
+}
 function attackBuilding(s: State, sel: Company[], b: Building, force = false) {
   const keep = b.type === 'keep'; let odds = '';
   if (keep) { const f = assaultOdds(s, sel, b.owner); const num = (x: number) => x.toFixed(1);
@@ -215,7 +232,7 @@ function attackBuilding(s: State, sel: Company[], b: Building, force = false) {
     const help = f.more ? `bring ${f.more} more trebuchet${f.more > 1 ? 's' : ''}` : '';
     const numTxt = ` Odds ${num(f.ratio)} against the 1.5 that makes it likely: ${sel.filter(c => c.type === 'siege').length} trebuchet${sel.filter(c => c.type === 'siege').length === 1 ? '' : 's'}, ${f.towers} tower${f.towers === 1 ? '' : 's'} at their keep.`;
     const awayTxt = (f.away ? ` Their army is away and will be back about ${f.away} s after you arrive.` : '') + (f.third ? ` ${f.third[0].toUpperCase()}${f.third.slice(1)}.` : '');
-    if (f.ratio < 0.85 && !force) { if (!app.sel.length) setSel(sel.map(c => c.id)); app.selB = 0; app.tab = ''; siegeAsk = { id: b.id, at: performance.now(), text: `<b>This assault will likely fail.</b>${numTxt}${planTxt}${awayTxt}` }; sfx.warn(); return; }
+    if (f.ratio < 0.85 && !force) { if (!app.sel.length) setSel(sel.map(c => c.id)); app.selB = 0; app.tab = ''; siegeAsk = { id: b.id, at: performance.now(), plan: f.plan, text: `<b>This assault will likely fail.</b>${numTxt}${f.plan.length ? '' : planTxt}${awayTxt}` }; sfx.warn(); return; }
     odds = (f.ratio >= 1.5 ? ` The odds look good (${num(f.ratio)}).` : f.ratio >= 0.85 ? ` It will be close (${num(f.ratio)}${help ? `; ${help} to make sure` : ''}).` : ` Against the odds (${num(f.ratio)}).`) + awayTxt.replace(/<[^>]+>/g, ''); }
   siegeAsk = null; for (const c of sel) orderCompany(s, c, { kind: keep ? 'assault' : 'raid', tx: b.x, ty: b.y, k: b.owner, ...(keep ? {} : { id: b.id }) }); keepTogether(sel, b.x + 0.5, b.y + 0.5); // they march as one body, at the pace of the slowest
   const engines = sel.filter(c => c.type === 'siege').length;
@@ -319,7 +336,7 @@ function cmdBar(s: State): string {
   const btn = (id: string, label: string, pic: string, cls = '') => `<button data-a="cmd:${id}" id="cmd-${id}" class="${cls}">${pic.length < 3 ? `<span class="g">${pic}</span>` : `<img src="${img(pic)}" alt="">`}${label}</button>`;
   if (app.ask) { const a = app.ask, o = s.kingdoms[a.k]; const e = a.what === 'c' ? s.companies.find(c => c.id === a.id) : undefined, b = a.what === 'b' ? getB(s, a.id) : undefined;
     if (!o || !o.alive || s.war[0][a.k] || (!e && !b) || performance.now() - a.at > 6000 /* unanswered, the question goes away after six seconds */) { app.ask = null; } else return `<div class="inf wrap">You are <b>at peace</b> with <b>${esc(o.name)}</b>. Attacking ${e ? `their ${U[e.type].name}` : `their ${B[b!.type].name}`} means <b>war with ${esc(o.name)}</b>${s.pact[0][a.k] ? ', tears up your trade pact, and every court will trust you less' : ''}.</div><div class="bts"><button data-a="askno" id="ask-no" class="calm">Stay at peace</button><button data-a="askyes" id="ask-yes" class="war">Declare war on ${esc(o.name)}</button></div>`; }
-  if (siegeAsk) { const b = getB(s, siegeAsk.id); if (!b || !selected(s).length || performance.now() - siegeAsk.at > 20000) siegeAsk = null; else return `<div class="inf wrap">${siegeAsk.text}</div><div class="bts"><button data-a="sieno" id="siege-no" class="calm">Not yet</button><button data-a="sieyes" id="siege-yes" class="war">Storm it anyway</button></div>`; }
+  if (siegeAsk) { const b = getB(s, siegeAsk.id); if (!b || !selected(s).length || performance.now() - siegeAsk.at > 20000) siegeAsk = null; else return `<div class="inf wrap">${siegeAsk.text}${siegeAsk.plan.length ? `<span class="plan">Plan, tap a step to do it:</span>${siegeAsk.plan.map((p, i) => `<button class="planb" data-a="plan:${i}" id="plan-${i}">${i + 1}. ${p.step} <em>odds ${p.ratio.toFixed(1)}${p.ratio < 1.5 && i === siegeAsk!.plan.length - 1 ? (p.ratio < 0.85 ? ', still short' : ', still close') : ''}</em> ›</button>`).join('')}` : ''}</div><div class="bts"><button data-a="sieno" id="siege-no" class="calm">Not yet</button><button data-a="sieyes" id="siege-yes" class="war">Storm it anyway</button></div>`; }
   const sel = selected(s);
   // a thin line saying what is under command, then one row of icons; Patrol and Scout wait behind More
   if (sel.length && !app.order) { const st = sel[0].stance ?? 0; const mixed = sel.some(c => (c.stance ?? 0) !== st);
