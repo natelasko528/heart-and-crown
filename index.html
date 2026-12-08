@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#2a1c12">
-<meta name="description" content="A medieval strategy game for phones: build a town where layout matters, study through four ages, and outbuild, outthink or outfight rival courts.">
+<meta name="description" content="A medieval strategy game for phones, tablets and desktops: build a town where layout matters, study through four ages, and outbuild, outthink or outfight rival courts.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Hearth&amp;Crown">
@@ -246,6 +246,43 @@ button.toast.more{pointer-events:auto;align-self:flex-end;min-height:36px;paddin
 .trade{margin:4px 0 6px}.trow{display:flex;gap:6px;align-items:center;margin:4px 0}.trow>img{width:24px;height:24px;flex:none}.trow .tn{flex:1;min-width:0;font:700 13px system-ui,sans-serif}.trow .tn i{display:block;font-style:normal;font-weight:600;font-size:11.5px}.trow .tn i.dn{color:#a3342a}.trow .tn i.up{color:#2f7a2a}
 .trow .btn{flex:0 0 31%;min-height:48px;padding:3px 4px;font-size:13px;flex-direction:column;gap:0}
 .works{display:flex;flex-direction:column;gap:2px;margin:0 0 8px;padding:6px 8px;border-radius:12px;background:#fff7e0cc;border:1.5px solid #a58c58;font-size:13px}.works .wk{opacity:.65}.works .wk.on{opacity:1;font-weight:600}
+/* ---- tablet and desktop (round 9): html.tab = 600-899 px wide, html.wide = 900+ (both at least 500 px tall; a phone on its side keeps the rotate hint).
+   The class is set by the script in <head>. Phones are untouched: nothing below applies without one of the two classes. ---- */
+html.tab #app,html.wide #app{max-width:none}
+html.tab #chips,html.tab #strip,html.tab #mis{width:100%;max-width:720px;margin-inline:auto}
+html.tab #event,html.tab #cmd{width:calc(100% - 12px);max-width:640px;margin-inline:auto}
+html.tab #tut,html.tab #toasts{left:max(8px,calc(50% - 320px));right:max(8px,calc(50% - 320px))}
+html.tab .cards,html.wide .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:8px;overflow:visible;scroll-snap-type:none}
+html.tab .card,html.wide .card,html.tab .cards.fit .card,html.wide .cards.fit .card{flex:none;min-width:0}
+html.tab #sheet{max-height:48vh}
+html.wide{--panelW:clamp(340px,30vw,420px)}
+html.wide h1,html.tab h1{max-width:100%}
+html.wide #top{flex-direction:row;align-items:center;gap:14px;padding:calc(var(--sat) + 4px) 12px 4px}
+html.wide #chips{flex:0 1 700px;min-width:0}
+html.wide #strip{flex:1 1 0;min-width:0;max-width:560px;padding:0}
+html.wide #strip .study{flex:1}
+html.wide #mis{position:absolute;left:8px;top:calc(100% + 6px);width:372px;padding:3px;border-radius:12px;background:#2a1c12ee;border:1.5px solid #7b5a27;box-shadow:0 3px 12px #000a}
+html.wide #mis:empty{display:none}
+html.wide #tut{top:calc(var(--topH,60px) + var(--misH,0px) + 14px);left:8px;right:auto;width:372px}
+html.wide #toasts{top:calc(var(--topH,60px) + var(--misH,0px) + var(--tutH,0px) + 14px);left:8px;right:auto;width:372px}
+html.wide #toasts .toast:not(.bad):not(.battle):not(button){align-self:flex-start;max-width:100%}
+html.wide #app.toastlow #toasts{top:calc(var(--topH,60px) + var(--misH,0px) + var(--tutH,0px) + 14px);bottom:auto;flex-direction:column}
+html.wide #bottom{left:auto;right:0;width:var(--panelW);top:var(--topH,60px);justify-content:flex-end}
+html.wide #float{position:absolute;right:calc(100% + 10px);bottom:10px;padding:0;gap:10px;justify-content:flex-start;align-items:flex-end}
+html.wide #app.busy #float,html.wide #app.cardup #float{display:flex}
+html.wide #sheet{flex:0 1 auto;min-height:0}
+html.wide #app #sheet{max-height:100%;border-radius:16px 0 0 0;border-right:0}
+html.wide #app.mapmode #sheet{max-height:100%}
+html.wide #event{margin:0 0 6px}
+html.wide #cmd,html.wide #app.selmode #cmd{margin:0 0 4px;border-radius:12px 0 0 12px;border-right:0}
+html.wide nav{border-left:2px solid #7b5a27;border-radius:12px 0 0 0}
+html.wide #screen .shade>:not(.scrollcue),html.tab #screen .shade>:not(.scrollcue){width:100%;max-width:620px;margin-left:auto;margin-right:auto}
+html.wide #screen h1,html.wide #boot h1{font-size:56px}html.wide #screen h1 small,html.wide #boot h1 small{font-size:18px}
+html.wide #boot .sh>*{align-self:center;width:100%;max-width:620px}
+html.wide #screen .shade{padding-top:calc(var(--sat) + 24px) !important}
+html.fine .card:not(.lock):hover,html.fine .item:hover,html.fine .chip:hover,html.fine nav button:hover,html.fine #speed button:hover,html.fine #home:hover,html.fine .tabs button:hover,html.fine .seg button:hover,html.fine .btn:not([disabled]):hover,html.fine .mobj:hover,html.fine .mhead:hover{filter:brightness(1.1)}html.fine .card:not(.lock):hover{border-color:var(--gold)}html.fine .toast[data-a]:hover{filter:brightness(1.05)} /* mouse only: hover highlight (never on touch, where :hover sticks after a tap) */
+button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+#tip{position:fixed;z-index:50;pointer-events:none;max-width:260px;padding:5px 9px;border-radius:8px;background:#2a1c12f2;color:#f6e7c3;border:1px solid #7b5a27;font:600 12.5px/1.3 system-ui,sans-serif;box-shadow:0 2px 8px #000a}#tip:empty{display:none}#tip b{color:#ffd24a}
 </style>
 <!-- boot:start (engine: loading screen, preloads; keep this block together) -->
 <link rel="preload" as="image" href="assets/img/screen_title.webp" fetchpriority="high">
@@ -282,6 +319,7 @@ function down(){if(window.__hcUp)return;var b=document.getElementById('boot'),m=
 b.className='err';if(m)m.textContent='The game could not be loaded. Check your connection, then reload.';if(r){r.textContent='Reload';r.hidden=false;r.onclick=function(){location.reload()}}}
 addEventListener('error',function(e){var t=e.target;if(t&&t.tagName==='SCRIPT')down();else if(!window.__hcUp&&e.message)setTimeout(down,1500)},true);setTimeout(down,25000)})()</script>
 <!-- boot:end -->
+<script>/* tablet and desktop layout classes (see the "tablet and desktop" CSS); phones get neither */(function(){var d=document.documentElement,m=function(){var w=innerWidth,h=innerHeight,t=w>=600&&h>=500;d.classList.toggle('wide',t&&w>=900);d.classList.toggle('tab',t&&w<900);d.classList.toggle('fine',matchMedia('(pointer:fine)').matches||(!matchMedia('(pointer:coarse)').matches&&!navigator.maxTouchPoints))};m();addEventListener('resize',m);addEventListener('orientationchange',m)})()</script>
 </head>
 <body>
 <div id="app">
@@ -298,6 +336,7 @@ addEventListener('error',function(e){var t=e.target;if(t&&t.tagName==='SCRIPT')d
   </div>
   <div id="screen"></div>
   <!-- boot:start (engine) --><div id="boot" role="status"><div class="sh"><h1>Hearth &amp; Crown<small>Raise a hamlet into a kingdom. Outbuild, outthink or outfight your rivals.</small></h1><div class="st"><div class="bar"><u id="boot-bar"></u></div><p id="boot-msg">Raising the realm…</p><button id="boot-retry" class="btn go" hidden>Tap to retry</button></div></div></div><!-- boot:end -->
+  <div id="tip" role="tooltip"></div>
   <div id="rotate"><i>⟳</i><b>Turn your phone upright</b><span>Hearth &amp; Crown is played in portrait.</span></div>
 </div>
 <script type="module" src="./src/main.ts"></script>

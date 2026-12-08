@@ -128,13 +128,18 @@ Then, once:
 
 - **iOS** (`ios/App/App/Info.plist`, or in Xcode's target settings):
   - Display name `Hearth & Crown`; version 1.0.0, build 1.
-  - Portrait only: `UISupportedInterfaceOrientations` = `UIInterfaceOrientationPortrait`.
+  - iPhone portrait, iPad any orientation: `UISupportedInterfaceOrientations` = `UIInterfaceOrientationPortrait`;
+    `UISupportedInterfaceOrientations~ipad` = portrait, portrait upside down, landscape left and right. A phone held
+    on its side shows a "turn your phone upright" card; tablets and desktops lay out for their width (see below).
   - `ITSAppUsesNonExemptEncryption` = `NO`.
-  - Simplest first release: iPhone only (Targeted Device Family = iPhone). The game is a phone-width column; on iPad
-    it would need its own screenshots and a review of the layout.
+  - iPad is supported (Targeted Device Family = iPhone, iPad). From 600 px wide the game uses the full window: a
+    tablet in portrait keeps the bottom sheets with wrapped build cards, and 900 px and wider (iPad landscape, iPad Pro,
+    desktop) puts the sheets in a side panel with the map beside it. Mouse, trackpad and keyboard work (see QA.md).
+    The store needs 13" iPad shots (2064x2752, and 2752x2064 if you show landscape): `VW=1032 VH=1376 DPR=2`.
 - **Android** (`android/app/src/main/AndroidManifest.xml` and `android/app/build.gradle`):
-  - On the `MainActivity` element: `android:screenOrientation="portrait"` (Android 16 ignores it on large screens;
-    the game then shows its phone-width column, which is fine).
+  - On the `MainActivity` element: `android:screenOrientation="unspecified"` (the manifest says orientation "any"; tablets,
+    foldables and Chromebooks rotate freely, and a phone on its side shows the "turn your phone upright" card). Use
+    `sensorPortrait` if you would rather lock phones, since Android 16 ignores locks on large screens anyway.
   - `versionCode 1`, `versionName "1.0.0"`; raise `versionCode` for every upload.
   - Confirm `targetSdkVersion` / `compileSdkVersion` are 36 or higher (the Capacitor 9 template uses 37).
 - **Icons and splash**: put a 1024x1024 `assets/icon-only.png` (and optionally `icon-foreground.png` /

@@ -1,6 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 // Native shells (iOS / Android) for the store builds. See docs/STORE.md for the build steps.
+// Phones, iPad and Android tablets are all supported: the page lays itself out for the window (phone column, tablet, desktop
+// side panel), so no orientation is locked here; set it per device family in Info.plist / AndroidManifest.xml (docs/STORE.md).
 // appId is the bundle identifier (iOS) and application id (Android). It can be changed freely until the first
 // upload to App Store Connect / Google Play; after that it is permanent for that listing.
 const config: CapacitorConfig = {
