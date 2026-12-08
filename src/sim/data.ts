@@ -184,6 +184,7 @@ export const COMBAT = {
   dmg: 0.45, fire: 0.53, siegePace: 0.7, // fire: keeps and towers (was 0.7); siegePace: everything around a keep or tower (engines on walls, blows in bowshot of a tower) goes at 70%, so a siege lasts long enough for walls, volleys and repositioning to tell
   formUp: 8,                    // your assault waits this far from the keep until its trebuchets have caught up
   hitToast: 20,                 // seconds between "your companies are under attack" alerts
+  scoutWary: 6.5, scoutHome: 0.75, // round 7: a scout turns away from hostile companies and lairs this near, and goes home to mend below this share of its strength
   scoutFlee: 0.5,               // scouts break off and ride home below this share of their strength
   fieldHeal: 1.6,               // hp a second a battered company of yours recovers at its field rally (beside the keep: 2.5)
 } as const;
@@ -299,3 +300,5 @@ export const SIEGE = { works: 0.2, reach: 5 } as const;
 // round 7: the road may be chosen from the mission page once the realm reaches chapter 3 (Prosper) or this many seconds have passed,
 // so the Sword perk (cheaper companies) comes before the army is built
 export const ROAD_OPEN = 240;
+// round 7: the name of a reign from its time limit (the limit is a cap: a Short reign usually ends near 30 minutes, under a 40-minute limit)
+export const paceName = (limit: number) => (Object.values(PACE).find(p => p.limit === limit)?.name ?? 'Standard').toLowerCase();

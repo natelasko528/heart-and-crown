@@ -1234,6 +1234,14 @@ function tickCompany(s: State, c: Company) {
       const e = s.companies.find(x => x.id === c.hitBy); if (e) { const dx = c.x - e.x, dy = c.y - e.y, l = Math.hypot(dx, dy) || 1; const fx = Math.round(c.x + dx / l * 6), fy = Math.round(c.y + dy / l * 6);
         if (fx >= 1 && fy >= 1 && fx < s.w - 1 && fy < s.h - 1 && walkable(s, fx, fy) && Math.hypot(fx - o.tx, fy - o.ty) > 2) { o.tx = fx; o.ty = fy; c.path = []; c.repath = 0; if (k.human && throttled(s, k, 'scouthit', 20)) toast(s, k.id, `Your ${def.name} scouts were attacked and are pulling back.`, 'warn', Math.floor(c.x), Math.floor(c.y)); } }
     }
+    // round 7: a scout turns back before the fight, not after it: an outlaw band, an enemy company or a lair within COMBAT.scoutWary tiles sends it away from them,
+    // and a scout already worn below COMBAT.scoutHome of its strength goes home to mend (a lone spearmen company used to ride into a lair and die there)
+    { const W = COMBAT.scoutWary; let fx = 0, fy = 0, fd = 1e9; const note = (x: number, y: number, r: number) => { const d = Math.hypot(c.x - x, c.y - y); if (d < r && d < fd) { fd = d; fx = x; fy = y; } };
+      for (const e of s.companies) if (e.owner !== c.owner && e.type !== 'siege' && hostile(s, k.id, e.owner)) note(e.x, e.y, W);
+      if (s.camps) for (const cp of s.camps) note(cp.x + 0.5, cp.y + 0.5, W - 1);
+      if (fd < 1e9) { if (c.hp < c.maxHp * COMBAT.scoutHome) { c.order = { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 }; c.path = []; if (k.human && throttled(s, k, 'scoutflee', 20)) toast(s, k.id, `Your ${def.name} scouts met a fight they cannot win and are riding home.`, 'warn', Math.floor(c.x), Math.floor(c.y)); return; }
+        const dx = c.x - fx, dy = c.y - fy, l = Math.hypot(dx, dy) || 1, ax = Math.round(c.x + dx / l * 8), ay = Math.round(c.y + dy / l * 8);
+        if (ax >= 1 && ay >= 1 && ax < s.w - 1 && ay < s.h - 1 && walkable(s, ax, ay) && (Math.hypot(ax - o.tx, ay - o.ty) > 2 || o.tx < 0)) { o.tx = ax; o.ty = ay; c.path = []; c.repath = 0; if (k.human && throttled(s, k, 'scoutwary', 30)) toast(s, k.id, `Your ${def.name} scouts saw danger ahead and turned away.`, 'info', Math.floor(c.x), Math.floor(c.y)); } } }
     if (o.tx < 0 || Math.hypot(c.x - o.tx - 0.5, c.y - o.ty - 0.5) < 0.6 || (c.repath <= 0 && !c.path.length && o.tx >= 0 && rnd(s) < 0.3)) {
       let best = -1, bs = -1e9;
       // known dangers are given a wide berth: bandit camps and ruins, and the keeps of realms at war with this one

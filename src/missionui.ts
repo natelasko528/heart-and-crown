@@ -2,7 +2,7 @@
 // and the cause-and-effect feedback when a building starts doing something. State logic is in sim/missions.ts.
 import { app, img } from './app';
 import { State, Kingdom, Building, isDone, AMB, ambReward, fmtTime } from './sim/sim';
-import { B, STYLES, ERA_NAMES, CATHEDRAL_STAGES, Personality } from './sim/data';
+import { B, STYLES, ERA_NAMES, CATHEDRAL_STAGES, Personality, paceName } from './sim/data';
 import * as M from './sim/missions';
 import { floatText, ping } from './render';
 import { openTab, closeSheet, centreTile, say } from './ui';
@@ -104,7 +104,7 @@ export function briefingHtml(s: State, fresh: boolean): string {
   const rivals = s.kingdoms.filter(o => o.id !== 0);
   return `<button class="btn sm skipb" data-s="brief-go">${fresh ? 'Skip' : 'Close'} ›</button><h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley before a rival does.</small></h1>
     <div class="panel parch"><div class="row" style="align-items:flex-start"><img class="portrait" src="${img('advisor')}" alt=""><p style="margin:0;font-size:14px;line-height:1.35">My lord, this wooden hall and six souls are yours. ${rivals.length === 2 ? 'Two' : 'Three'} rival courts share the valley, and each means to rule it. <b>Win before they do.</b> I will tell you what to do next at every step.</p></div>
-    <label class="f">Three ways to win</label><div class="list">${roadsHtml()}</div><p class="note" style="margin:6px 0 0">If nobody has won after ${Math.round(s.limit / 60)} minutes, the chroniclers crown the realm with the most prestige.</p>
+    <label class="f">Three ways to win</label><div class="list">${roadsHtml()}</div><p class="note" style="margin:6px 0 0">If nobody has won when the ${paceName(s.limit)} reign's limit of ${Math.round(s.limit / 60)} minutes runs out (most end sooner), the chroniclers crown the realm with the most prestige.</p>
     <label class="f">Your rivals <span class="note">· meet them and Realm shows their real aim</span></label><div class="list">${rivals.map(o => `<div class="item${o.alive ? '' : ' done'}"><img class="portrait" src="${img('ruler_' + rulerIdx(o))}" alt=""><span class="t"><b>${esc(o.ruler)} of ${esc(o.name)}</b>${o.alive ? RIVAL_PLAN[o.personality] ?? '' : 'Their keep has fallen.'}</span></div>`).join('')}</div>
     <label class="f">How you will be guided</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t">The <b style="display:inline">mission banner</b> under the top bar always shows your chapter, your next objectives and who is winning. Tap an objective to be shown where to act.</span></div></div>
     <div class="stack"><button class="btn go" data-s="brief-go">${fresh ? 'Begin chapter 1: Settle the valley' : 'Back to the realm'}</button></div>`;
