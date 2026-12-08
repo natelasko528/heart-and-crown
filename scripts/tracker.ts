@@ -5,6 +5,7 @@
 import { newGame, step, victoryInfo, resolveEvent, EVENTS, canAfford, getB, companiesOf, trainCompany, orderCompany, setResearch, availableTechs, placeBuilding, canPlace, yieldAt, costOfB, costOfU, unlockedB, fundCathedral, orderGroup, State, Kingdom } from '../src/sim/sim';
 import { activeObjectives, objectiveStep, chooseRoad, missionState, Road } from '../src/sim/missions';
 import '../src/sim/ai';
+import * as MIS from '../src/sim/missions'; const require_ = (_: string): any => MIS;
 import { B, BType, UType, RES } from '../src/sim/data';
 const games = +(process.argv[2] ?? 10), diff = +(process.argv[3] ?? 1), policy = process.argv[4] || 'tracker', road = (process.argv[5] || 'learning') as Road, verbose = !!process.argv[6];
 const avg = (a: number[]) => a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : 0;
@@ -67,6 +68,7 @@ for (let g = 0; g < games; g++) {
         if (s.war[0].some(v => v) && companiesOf(s, 0).length + h.training.length < Math.min(h.rates.capCompanies, 4)) { for (const t of ['archers', 'militia'] as UType[]) if (!trainCompany(s, h, t)) break; }
         if (s.war[0].some(v => v) && h.techs.includes('masonry') && s.buildings.filter(b => b.owner === 0 && b.type === 'tower').length < 2 && canAfford(h, costOfB(s, h, 'tower'))) { const at = bestTile(s, h, 'tower', [h.hx, h.hy + 2]); if (at) placeBuilding(s, h, 'tower', at[0], at[1]); } }
       const a = act(s, h, null); if (a && verbose && log.length < 400) log.push(`${(s.time / 60).toFixed(1)}m ch${missionState(s).ch} ${a}`); }
+    if (verbose && s.tick % 1500 === 0) { const M2: any = require_('../src/sim/missions'); log.push(`${(s.time / 60).toFixed(0)}m pending: ${M2.chapterObjectives(s).filter((o: any) => !o.done && !o.skipped).map((o: any) => o.id + (o.opt ? '*' : '') + ' ' + o.cur + '/' + o.target).join(', ')}`); }
     if (s.tick % 25 === 0) { const m = Math.floor(s.time / 60); if (!marks.has(m)) { marks.add(m); if (R.chap[m]) R.chap[m].push(missionState(s).ch); if (R.gold[m]) R.gold[m].push(Math.round(h.res.gold)); if (R.army[m]) R.army[m].push(companiesOf(s, 0).length); } }
   }
   if (h.levied) R.levy++;

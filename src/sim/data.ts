@@ -296,3 +296,6 @@ export const WARS = { wave: { first: 20, late: 75, stale: 240, regroup: 150 } } 
 // round 7: what makes a planned conquest achievable. works: each Siege works (great work, Sword road) adds this much to every blow on a keep.
 // reach: trebuchets throw this far, beyond the fire of a keep (3.3 tiles) or a tower (3.6)
 export const SIEGE = { works: 0.2, reach: 5 } as const;
+// round 7: the road may be chosen from the mission page once the realm reaches chapter 3 (Prosper) or this many seconds have passed,
+// so the Sword perk (cheaper companies) comes before the army is built
+export const ROAD_OPEN = 240;
