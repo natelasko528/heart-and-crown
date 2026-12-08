@@ -27,7 +27,7 @@ export interface Kingdom {
   techs: string[]; researching: string | null; rprog: number; keepId: number; hx: number; hy: number;
   weariness: number; loyBuff: number; famineUntil: number; plagueUntil: number; nextCalamity: number; calamity: string; calWarned: boolean;
   revoltT: number; starving: boolean; training: { type: UType; t: number }[]; rates: Rates;
-  ai: { next: number; aim: string; target: number; lastPeaceAsk: number; demand: number; paid?: number; fallUntil?: number; campAt?: number; push?: number /* when its final push was declared */; pushAsk?: number /* the realm its envoy is waiting on */; pushWhen?: number /* the war comes no sooner than this */; pushWhy?: string; pushPaid?: boolean /* the human paid the host off (once) */; muster?: { x: number; y: number; t: number; k: number; go?: number };
+  ai: { next: number; aim: string; target: number; lastPeaceAsk: number; demand: number; paid?: number; fallUntil?: number; warOn?: number; campAt?: number; push?: number /* when its final push was declared */; pushAsk?: number /* the realm its envoy is waiting on */; pushWhen?: number /* the war comes no sooner than this */; pushWhy?: string; pushPaid?: boolean /* the human paid the host off (once) */; muster?: { x: number; y: number; t: number; k: number; go?: number };
     // diplomacy memory, all optional so older saves load: when the last tribute was paid; a marriage with the human house;
     // a league forming against a leader (who, since when); envoys sent to each realm and the war situation they saw; peace sold
     paidAt?: number; wed?: number; wary?: { k: number; at: number }; askAt?: Record<number, number>; askKey?: Record<number, string>; sold?: number;
@@ -38,7 +38,7 @@ export interface Kingdom {
   edict: string; edictAt: number; levied: boolean; armyLostAt?: number /* when most of its army fell */; lossT?: number[]; autoAb?: boolean; // Auto skills for the player's companies (unset: on below King)
   stats: { built: number; razed: number; lost: number; kills: number; losses: number; keeps?: number; ups?: number; trades?: number; feasts?: number; proj?: number };
   warn: Record<string, number>;
-  arms?: Record<string, number>; waveAt?: number; waveWarn?: number; waveWarnT?: number; // armoury tiers bought (see ARMS in data.ts); a rival's next wave against the human realm
+  arms?: Record<string, number>; waveAt?: number; waveN?: number; waveWarn?: number; waveWarnT?: number; // armoury tiers bought (see ARMS in data.ts); a rival's next wave against the human realm
   // the late-game economy (all optional, so older saves load): market price pressure per good (lots, + bought / − sold); when the last feast was held;
   // the road this ruler has committed to (its perk) and the loyalty lost by changing it; The Flowering's works (−1 reached, 0/1 the choice made);
   // what the cathedral's masons are short of; the food a winter warning asked for; plague deaths owed

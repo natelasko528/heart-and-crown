@@ -289,3 +289,7 @@ export const PERSONALITY_BLURB: Record<Personality, string> = {
   expansionist: 'An expansionist. Grows wide, studies hard, strikes when far ahead.',
   merchant: 'A merchant prince. Loves pacts and gold, and builds toward a cathedral.',
 };
+
+// round 7, wars: a new war on the human gathers its first wave `first` s after the declaration; a wave `late` s past its time marches with whatever is ready (2+);
+// a warning that came to nothing for `stale` s is given again; a wave beaten back regroups and comes again within `regroup` s
+export const WARS = { wave: { first: 20, late: 75, stale: 240, regroup: 150 } } as const;
