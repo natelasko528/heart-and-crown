@@ -422,6 +422,12 @@ export function cathedralEta(s: State, k: Kingdom): number {
   for (const r of RES) { const need = (bill[r] ?? 0) * left - Math.max(0, k.res[r] - masonKeep(s, k, r)) - (r === 'stone' ? k.lodge ?? 0 : 0); if (need > 0) { const inc = k.rates?.net[r] ?? 0; if (inc < 0.03) return Infinity; /* stalled: nothing coming in */ t = Math.max(t, need / inc); } }
   return t + (CATHEDRAL_STAGES - b.stage - (b.prog >= 0 ? 1 : 0)) * 15;
 }
+/** Round 6: the good the stages left need and nothing brings in (the reason cathedralEta says stalled), with how much more is needed. */
+export function cathStall(s: State, k: Kingdom): { res: ResKey; need: number } | null {
+  const b = cathedralOf(s, k); if (!b || b.stage >= CATHEDRAL_STAGES) return null; const left = CATHEDRAL_STAGES - b.stage - Math.max(0, b.prog), bill = stageBill(s, k);
+  for (const r of RES) { const need = (bill[r] ?? 0) * left - Math.max(0, k.res[r] - masonKeep(s, k, r)) - (r === 'stone' ? k.lodge ?? 0 : 0); if (need > 0 && (k.rates?.net[r] ?? 0) < 0.03) return { res: r, need: Math.ceil(need / 5) * 5 }; }
+  return null;
+}
 /** The masons take each stage's bill from the stores as it arrives: stone, timber, gold and iron in step, as fast as the scarcest allows. */
 function masons(s: State, b: Building) {
   const k = s.kingdoms[b.owner]; if (b.rest) { k.cathShort = ''; return; }
@@ -1596,7 +1602,7 @@ export function victoryInfo(s: State, k: Kingdom) {
   return { conquest: total ? (dead >= total ? 1 : Math.min(1, (k.stats.keeps ?? 0) / total)) : 0, cathedral: c ? Math.min(1, (c.stage + Math.max(0, c.prog)) / CATHEDRAL_STAGES) : 0,
     learning: k.techs.includes('the_flowering') ? 1 : lp.done / lp.total };
 }
-export const prestige = (s: State, k: Kingdom) => Math.round(k.pop + s.buildings.filter(b => b.owner === k.id).length * 2 + k.techs.length * 8 + victoryInfo(s, k).cathedral * PRESTIGE.cathedral + (k.researching === 'the_flowering' ? k.rprog / techCost(s, 'the_flowering') * PRESTIGE.flower : 0) + k.stats.kills * PRESTIGE.kill + k.stats.razed * 3 + (k.stats.keeps ?? 0) * 90 + projOf(s, k.id, 'hold') * 20 + (k.civic?.monument ?? 0) * 25 + (k.id === 0 && !s.headless ? s.ambDone * 10 : 0));
+export const prestige = (s: State, k: Kingdom) => Math.round(k.pop + s.buildings.filter(b => b.owner === k.id).length * 2 + k.techs.length * 8 + victoryInfo(s, k).cathedral * PRESTIGE.cathedral + (k.researching === 'the_flowering' ? k.rprog / techCost(s, 'the_flowering') * PRESTIGE.flower : 0) + k.stats.kills * PRESTIGE.kill + k.stats.razed * 3 + (k.stats.keeps ?? 0) * 90 + projOf(s, k.id, 'hold') * 20 + projOf(s, k.id, 'manuscript') * PRESTIGE.manuscript + projOf(s, k.id, 'marble') * PRESTIGE.marble + (k.works ?? []).filter(v => v !== undefined).length * PRESTIGE.work + (k.civic?.monument ?? 0) * 25 + (k.id === 0 && !s.headless ? s.ambDone * 10 : 0));
 
 export function step(s: State) {
   if (s.over) return;

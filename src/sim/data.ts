@@ -304,7 +304,7 @@ export const LODGE = { max: 1, gate: 0.5 } as const;
 // masons' lodge, hire sellswords (SELLSWORDS). Each purchase within `decay` seconds of the last raises the next price by `rise`.
 // `idle`: gold above this (plus the masons' and tribute's keep) counts as piling up, and the treasury says where it could go.
 // prestige (who wins when the chroniclers close their books): the whole cathedral and the whole Flowering are worth the same; each company destroyed `kill`
-export const PRESTIGE = { cathedral: 150, flower: 150, kill: 2 } as const;
+export const PRESTIGE = { cathedral: 220, flower: 220, kill: 2, manuscript: 20, marble: 40, work: 15 } as const; // round 6: the great works 150 → 220 each; the Book's and Spire's projects count as the Sword's holds do (20 a hold), and each of the Flowering's works 15
 // rival courts unite against a rival court once it is this far along its road (raceLead in diplo.ts), by difficulty: Squire's courts wait longer
 export const LEAGUE_AI_AT = [0.6, 0.45, 0.45];
 // the alliance card: when the courts go to war on a rival court leading the race, they ask the human to join (at most every `gap` seconds per leader).

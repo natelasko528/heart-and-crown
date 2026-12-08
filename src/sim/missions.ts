@@ -2,7 +2,7 @@
 // ("who is winning, and what should I do about it"). Pure state logic, no DOM. Progress lives in state.mis as plain data,
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
 import { State, Kingdom, Building, countOf, companiesOf, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
-import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, ROAD_OPEN } from './data';
+import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, ROAD_OPEN, PRESTIGE } from './data';
 import { setRoad, ROAD_PERK_TEXT, plagueCover, cathedralGate, cathedralStatus, tierMul, tierDef } from './sim';
 import { etas, etaRange, leagueForecast, names, leagueAgainstMe, WARN_LEAD } from './diplo';
 import { meetNearest } from './sites';
@@ -420,7 +420,7 @@ export function endReport(s: State) {
   else if (road === 'cathedral') tip = `${w.name} finished a cathedral while you had ${companiesOf(s, 0).length} ${companiesOf(s, 0).length === 1 ? 'company' : 'companies'}. Next time, when the race warns of a cathedral at stage 2, send four companies with a trebuchet to raze the site: it sends them back to the first stone.`;
   else if (road === 'learning') tip = `${w.name} out-studied the valley. Next time, when the race warns that The Flowering has begun, raid their universities and monasteries, or take the Road of the Book yourself with three monasteries before minute 15.`;
   else if (road === 'conquest') tip = me.alive ? `${w.name} took every other keep. Next time ally with the weakest rival (a trade pact in Realm) and raid the warlord while their army is away.` : `Your keep fell with ${countOf(s, 0, 'tower', true)} watchtowers standing. Next time build two watchtowers beside the keep and leave two companies of spearmen holding at home before you march.`;
-  else tip = `You lost on prestige by ${prestige(s, w) - prestige(s, me)}. Each study is worth 8, each cathedral stage 30 and each keep taken 90: next time finish chapter ${Math.min(CHAPTERS.length, ms.ch + 1)} sooner so your road is well under way before the clock runs out.`;
+  else tip = `You lost on prestige by ${prestige(s, w) - prestige(s, me)}. Each study is worth 8, each cathedral stage ${PRESTIGE.cathedral / CATHEDRAL_STAGES}, each tenth of The Flowering ${PRESTIGE.flower / 10} and each keep taken 90: next time finish chapter ${Math.min(CHAPTERS.length, ms.ch + 1)} sooner so your road is well under way before the clock runs out.`;
   return { won, road, roadName: road === 'prestige' ? 'Prestige' : ROADS[road].name, icon: road === 'prestige' ? 'vic_prestige' : ROADS[road].icon, winner: w.human ? 'You' : w.name, myRoad: ms.road, rows, chapters, tip };
 }
 
