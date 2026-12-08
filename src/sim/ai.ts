@@ -1,6 +1,6 @@
 // Rival rulers. They play by exactly the same rules and prices as the player.
 // Difficulty changes how they think (cadence, placement care, countering, ganging up on a leader), never their income.
-import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, WARS, ALLY } from './data';
+import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, WARS, ALLY, SNOW } from './data';
 import { hostile, formationSlots, Company } from './sim';
 import { setEdict } from './sim';
 import { toast } from './sim';
@@ -166,7 +166,7 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   }
   // the final push: a ruler bent on conquest, past 35 minutes with engines in hand, goes for a keep with everything it has (it does not sit out the clock)
   const enginesHeld = mine.filter(m => m.type === 'siege').length;
-  const push = warlike && mins >= 35 && enginesHeld >= 2 && s.difficulty > 0 && mine.length >= 5;
+  const push = warlike && mins >= 35 && enginesHeld >= 2 && s.difficulty > 0 && mine.length >= 5 && s.time >= (k.ai.rest ?? 0);
   // a push on the human realm is announced by an envoy first (a card with 2.5 minutes to answer: pay once, hire guards, call allies, or make ready)
   if (k.ai.pushAsk !== undefined && s.time >= (k.ai.pushWhen ?? 0) && !(s.event && s.event.id === 'lastpush' && s.event.data?.from === k.id)) { const v = s.kingdoms[k.ai.pushAsk]; k.ai.pushAsk = undefined;
     if (v && v.alive && !s.war[k.id][v.id] && s.time > s.truce[k.id][v.id]) { if (v.tributary === k.id) v.tributary = undefined; declareWar(s, k.id, v.id, v.tributary === undefined && k.ai.pushWhy ? k.ai.pushWhy : 'Their envoy rode home without the answer the court wanted.'); k.ai.target = v.id; } }
@@ -321,6 +321,7 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
         // round 7: said only for a real lead (ALLY.minLead of the way), once per leader per ALLY.gap, in true numbers, with what it means for the leader
         const ca = (s.containAt ??= {}), lead = threat(s, L); if (!s.headless && lead >= ALLY.minLead && s.time - (ca[L.id] ?? -1e9) > ALLY.gap) { ca[L.id] = s.time; const ks = s.kingdoms.filter(o => o.alive && !o.human && o.id !== L.id && (o.id === k.id || (!s.war[o.id][L.id] && !leagueWhy(s, o, L))) || (o.alive && !o.human && o.id !== L.id && s.war[o.id][L.id]));
           toast(s, 0, `${names(ks)} ${ks.length > 1 ? 'move' : 'moves'} to contain ${L.name}: its ${projectText(s, L)} is ${Math.round(lead * 100)}% of the way to victory. They declare war on it now and their armies will march on its keep.`, 'info', L.hx, L.hy); }
+        if (s.time < (k.ai.rest ?? 0) && lead < ALLY.minLead) return; /* round 8: a victor that has just stormed a keep contains a leader only once it is really close (SNOW) */
         declareWar(s, k.id, L.id); k.ai.target = L.id; return; }
       if (!k.ai.wary || k.ai.wary.k !== L.id) formLeague(s, L);
       else if (s.time >= marchAt(s, k)) { declareWar(s, k.id, L.id, `They swore to stop your ${projectOf(s, L)} before it is finished.`); k.ai.target = L.id; return; }
@@ -353,8 +354,8 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
         if (s.time - k.ai.demand < 50 || (s.event && s.event.id === 'tribute' && s.event.data?.from === k.id)) return; // refused only once the card has run its full time on screen (its clock stops while it waits as a pill)
         declareWar(s, k.id, o.id, 'Their envoy went home without an answer.'); k.ai.target = o.id; return;
       }
-      declareWar(s, k.id, o.id); k.ai.target = o.id; return; }
-    if (k.personality === 'expansionist' && mins > 14 && army >= 3 && power >= theirs * 1.6 + 8) { declareWar(s, k.id, o.id, 'They see a weaker neighbour and want its land.'); k.ai.target = o.id; return; }
+      if ((!o.human || s.headless) && s.time < (k.ai.rest ?? 0)) return; declareWar(s, k.id, o.id); k.ai.target = o.id; return; }
+    if (k.personality === 'expansionist' && mins > 14 && army >= 3 && power >= theirs * 1.6 + 8 && ((o.human && !s.headless) || s.time >= (k.ai.rest ?? 0))) { declareWar(s, k.id, o.id, 'They see a weaker neighbour and want its land.'); k.ai.target = o.id; return; }
   }
   // merchants court trade (with the human only once you have met)
   if (k.personality === 'merchant' && has(k, 'guilds') && rnd(s) < 0.15) {

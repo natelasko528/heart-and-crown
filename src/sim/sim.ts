@@ -1,5 +1,5 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
-import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE } from './data'; // tactics
+import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW } from './data'; // tactics
 import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV } from './data';
 import { genMap } from './mapgen';
 
@@ -27,7 +27,7 @@ export interface Kingdom {
   techs: string[]; researching: string | null; rprog: number; keepId: number; hx: number; hy: number;
   weariness: number; loyBuff: number; famineUntil: number; plagueUntil: number; nextCalamity: number; calamity: string; calWarned: boolean;
   revoltT: number; starving: boolean; training: { type: UType; t: number }[]; rates: Rates;
-  ai: { next: number; aim: string; target: number; lastPeaceAsk: number; demand: number; paid?: number; fallUntil?: number; warOn?: number; waveGo?: { t: number; k: number } /* the wave now on the march: when and against whom */; campAt?: number; push?: number /* when its final push was declared */; pushAsk?: number /* the realm its envoy is waiting on */; pushWhen?: number /* the war comes no sooner than this */; pushWhy?: string; pushPaid?: boolean /* the human paid the host off (once) */; muster?: { x: number; y: number; t: number; k: number; go?: number };
+  ai: { next: number; aim: string; target: number; lastPeaceAsk: number; demand: number; paid?: number; fallUntil?: number; warOn?: number; rest?: number /* until when a realm that stormed a keep opens no new war on a rival (SNOW) */; waveGo?: { t: number; k: number } /* the wave now on the march: when and against whom */; campAt?: number; push?: number /* when its final push was declared */; pushAsk?: number /* the realm its envoy is waiting on */; pushWhen?: number /* the war comes no sooner than this */; pushWhy?: string; pushPaid?: boolean /* the human paid the host off (once) */; muster?: { x: number; y: number; t: number; k: number; go?: number };
     // diplomacy memory, all optional so older saves load: when the last tribute was paid; a marriage with the human house;
     // a league forming against a leader (who, since when); envoys sent to each realm and the war situation they saw; peace sold
     paidAt?: number; wed?: number; wary?: { k: number; at: number }; askAt?: Record<number, number>; askKey?: Record<number, string>; sold?: number;
@@ -986,7 +986,7 @@ function hurtBuilding(s: State, b: Building, dmg: number, by: number) {
 function eliminate(s: State, k: Kingdom, by: Kingdom, share?: Map<number, number>) {
   k.alive = false; chronicle(s, `${by.name} stormed the keep of ${k.name}. The realm is no more.`, 'war');
   // the victor carries off the treasury: conquest pays for the next war
-  by.stats.keeps = (by.stats.keeps ?? 0) + 1;
+  by.stats.keeps = (by.stats.keeps ?? 0) + 1; if ((!by.human || s.headless) && SNOW.rest[s.difficulty] > 0) { by.ai.rest = s.time + SNOW.rest[s.difficulty]; for (const o of s.kingdoms) if (o.alive && (!o.human || s.headless) && o.id !== k.id && o.id !== by.id && s.war[by.id][o.id]) makePeace(s, by.id, o.id, SNOW.rest[s.difficulty]); /* the victor's host is spent: it sues for a truce with the other courts */ }
   // the treasury is split by each besieger's share of the damage (the taker's share at least half)
   if (share && share.size > 1) for (const [o, f] of share) { const ko = s.kingdoms[o]; if (!ko || o === by.id || o === k.id || !ko.alive) continue; const g = Math.round((120 + 0.6 * k.res.gold) * f * 0.8); ko.res.gold += g; toast(s, o, `Your share of the plunder of ${k.name}'s keep: +${g} gold.`, 'good', k.hx, k.hy); }
   { const f = share && share.size > 1 ? Math.max(0.5, share.get(by.id) ?? 0.5) : 1; const loot = Math.round((120 + 0.6 * k.res.gold) * f); by.res.gold += loot; by.res.iron += Math.round(0.5 * k.res.iron * f); by.res.stone += Math.round(0.5 * k.res.stone * f); by.weariness = Math.max(0, by.weariness - 6); toast(s, by.id, `The treasury of ${k.name} is yours: +${loot} gold, and their stores of iron and stone.`, 'good', k.hx, k.hy); }

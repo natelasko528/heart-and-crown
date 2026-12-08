@@ -313,6 +313,8 @@ export const BRIBE = { gold: 160, perEra: 70, rise: 0.35, decay: 300, gap: 150, 
 // round 7: the courts' 'move to contain' notice comes only once the leader is this far (a Flowering begun is half; a cathedral past stage 3), and not again for gap s
 export const ALLY = { minLead: 0.6, gap: 600 } as const;
 // round 7: the steward's row (full homes, or stores that fill with nothing to use them) rides behind the chapter's own next objective, and leads once the stall has lasted this long (s)
+// round 8: after a ruler stormed a keep it does not open another war on a rival court (nor start the late push) for this many seconds, by difficulty (Squire, Knight, King); a war already declared runs on
+export const SNOW = { rest: [0, 1080, 0] } as const;
 export const STEWARD_AFTER = 150;
 // round 8: the road's own bottleneck (masons short of a resource, patrons unpaid) shows after this many seconds, and outranks a 'stall a rival' row unless that rival is at RIVAL_CLOSE of winning
 export const BOTTLENECK = { after: 40, pace: 0.8, rivalClose: 0.8 } as const;
