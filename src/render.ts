@@ -430,7 +430,7 @@ export function draw(dt: number, now: number) {
   for (let i = 0; i < 5; i++) { const cw = 420 + i * 90, px = ((now * (9 + i * 2) + i * 700) % (s.w * TS + cw * 2)) - cw, py = (h2(i, 9) * s.h * TS + Math.sin(now * 0.05 + i) * 80); ctx.beginPath(); ctx.ellipse(px, py, cw / 2, cw / 4.2, 0, 0, 7); ctx.fill(); }
   // 9. selection & orders above everything
   drawOverlays(s, now);
-  combatFx(s); drawBattleFx(s, dt, now); // fights: damage numbers, keep and tower arrows, who-is-winning bars, "Forming up"
+  flushTags(); combatFx(s); drawBattleFx(s, dt, now); // fights: damage numbers, keep and tower arrows, who-is-winning bars, "Forming up"
   drawMissionFx(dt, now);
 }
 
@@ -563,12 +563,23 @@ function tacticsMarks(s: State, c: Company, v: { x: number; y: number }, size: n
   if (app.cam.z < 0.45) return; const t = terrainOf(s, c), ranged = U[c.type].range > 1.5;
   const mark = t === T.HILL && ranged ? ['▲', '#ffd24a'] : t === T.FOREST ? ['♣', '#9fe08a'] : t === T.FORD ? ['≈', '#8fd0ff'] : null;
   if (mark) drawTxt(mark[0], v.x + rx + 4 * pz, v.y + 8, 15, mark[1], pz);
-  if (walled(s, c)) { ctx.strokeStyle = '#cfd8e6'; ctx.lineWidth = 5 * pz; ctx.setLineDash([9 * pz, 4 * pz]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 6, rx + 6 * pz, ry + 5 * pz, 0, Math.PI * 0.05, Math.PI * 0.95); ctx.stroke(); ctx.setLineDash([]); drawTxt('Shield wall', v.x, v.y - size * 1.08 - bob, 11, '#e6efff', pz); }
-  if (c.type === 'knights' && abilityOn(s, c)) { if (Math.random() < 0.5) emit('fx_dust', v.x + (Math.random() - 0.5) * 30, v.y + 8, { vy: -8, vx: (Math.random() - 0.5) * 30, max: 0.6, size: 12, grow: 16, a: 0.6 }); drawTxt('Charge!', v.x, v.y - size * 1.08 - bob, 12, '#ffd24a', pz); }
-  if (c.type === 'siege' && abilityOn(s, c)) { drawTxt('Fire pots', v.x, v.y - size * 1.08 - bob, 11, '#ffb070', pz); const tk = c.order.kind === 'assault' ? s.kingdoms[c.order.k] : null, kb = tk ? getB(s, tk.keepId) : undefined; if (kb && Math.hypot(kb.x + 0.5 - c.x, kb.y + 0.5 - c.y) < U.siege.range + 0.5) { spr('fire', (kb.x + 0.3 + (c.id % 3) * 0.2) * TS, (kb.y + 0.75) * TS, TS * (0.45 + Math.sin(now * 13 + c.id) * 0.05)); if (Math.random() < 0.3) emit('fx_smoke', (kb.x + 0.5) * TS, (kb.y + 0.3) * TS, { vy: -20, vx: 6, max: 1.6, size: 12, grow: 18, a: 0.5 }); } }
-  if (c.route !== undefined) { const fx = v.x - size * 0.3, fy = v.y - size * 0.7 - bob; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, fy + 18); ctx.lineTo(fx, fy - 10); ctx.stroke(); ctx.fillStyle = '#fbf8ee'; ctx.fillRect(fx, fy - 10, 13, 9); drawTxt('Routing', v.x, v.y - size * 1.08 - bob, 12, '#ffb0a6', pz); }
-  else if (c.flank !== undefined && s.time - c.flank < 1.4) drawTxt('Flanked!', v.x, v.y - size * 1.08 - bob - Math.abs(Math.sin(now * 8)) * 3, 13, '#ff6a5a', pz);
+  if (walled(s, c)) { ctx.strokeStyle = '#cfd8e6'; ctx.lineWidth = 5 * pz; ctx.setLineDash([9 * pz, 4 * pz]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 6, rx + 6 * pz, ry + 5 * pz, 0, Math.PI * 0.05, Math.PI * 0.95); ctx.stroke(); ctx.setLineDash([]); tag(c, 2, 'Shield wall', v.x, v.y - size * 1.08 - bob, 11, '#e6efff', pz); }
+  if (c.type === 'knights' && abilityOn(s, c)) { if (Math.random() < 0.5) emit('fx_dust', v.x + (Math.random() - 0.5) * 30, v.y + 8, { vy: -8, vx: (Math.random() - 0.5) * 30, max: 0.6, size: 12, grow: 16, a: 0.6 }); tag(c, 3, 'Charge!', v.x, v.y - size * 1.08 - bob, 12, '#ffd24a', pz); }
+  if (c.type === 'siege' && abilityOn(s, c)) { tag(c, 1, 'Fire pots', v.x, v.y - size * 1.08 - bob, 11, '#ffb070', pz); const tk = c.order.kind === 'assault' ? s.kingdoms[c.order.k] : null, kb = tk ? getB(s, tk.keepId) : undefined; if (kb && Math.hypot(kb.x + 0.5 - c.x, kb.y + 0.5 - c.y) < U.siege.range + 0.5) { spr('fire', (kb.x + 0.3 + (c.id % 3) * 0.2) * TS, (kb.y + 0.75) * TS, TS * (0.45 + Math.sin(now * 13 + c.id) * 0.05)); if (Math.random() < 0.3) emit('fx_smoke', (kb.x + 0.5) * TS, (kb.y + 0.3) * TS, { vy: -20, vx: 6, max: 1.6, size: 12, grow: 18, a: 0.5 }); } }
+  if (c.route !== undefined) { const fx = v.x - size * 0.3, fy = v.y - size * 0.7 - bob; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, fy + 18); ctx.lineTo(fx, fy - 10); ctx.stroke(); ctx.fillStyle = '#fbf8ee'; ctx.fillRect(fx, fy - 10, 13, 9); tag(c, 5, 'Routing', v.x, v.y - size * 1.08 - bob, 12, '#ffb0a6', pz); }
+  else if (c.flank !== undefined && s.time - c.flank < 1.4) tag(c, 4, 'Flanked!', v.x, v.y - size * 1.08 - bob - Math.abs(Math.sin(now * 8)) * 3, 13, '#ff6a5a', pz);
   if (c.abT && (c.owner === 0 || !hostile(s, 0, c.owner) ? true : isVisible(s, Math.floor(c.abT.x), Math.floor(c.abT.y)))) { const x = c.abT.x * TS, y = c.abT.y * TS, r = VOLLEY.radius * TS; ctx.strokeStyle = c.owner === 0 ? '#ffd24a' : '#ff4a3a'; ctx.lineWidth = 3 * pz; ctx.setLineDash([8 * pz, 6 * pz]); ctx.lineDashOffset = -now * 40; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.86, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+}
+// round 5: a company's tactical label (Routing, Flanked!, Charge!, Shield wall, Fire pots) is queued, not drawn at once: one per company (the most
+// urgent), and in a melee a label that would cover a more urgent one nearby is lifted clear once, or left out
+const tagQ = new Map<number, { p: number; t: string; x: number; y: number; px: number; col: string; z: number }>();
+function tag(c: Company, p: number, t: string, x: number, y: number, px: number, col: string, z: number) { const o = tagQ.get(c.id); if (!o || p > o.p) tagQ.set(c.id, { p, t, x, y, px, col, z }); }
+function flushTags() {
+  const placed: { x0: number; y0: number; x1: number; y1: number }[] = []; const all = [...tagQ.values()].sort((a, b) => b.p - a.p); tagQ.clear();
+  for (const g of all) { const w = g.t.length * g.px * 0.58 * g.z, h = g.px * 1.25 * g.z; let y = g.y;
+    const hits = (yy: number) => placed.some(r => g.x - w / 2 < r.x1 && g.x + w / 2 > r.x0 && yy - h / 2 < r.y1 && yy + h / 2 > r.y0);
+    if (hits(y)) { y -= h; if (hits(y)) continue; }
+    placed.push({ x0: g.x - w / 2, y0: y - h / 2, x1: g.x + w / 2, y1: y + h / 2 }); drawTxt(g.t, g.x, y, g.px, g.col, g.z); }
 }
 // a volley lands, a charge strikes: effects from the sim's combat events, each shown once
 let cevSeen = 0;
