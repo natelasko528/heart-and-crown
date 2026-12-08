@@ -6,6 +6,7 @@ import { B, STYLES, ERA_NAMES, CATHEDRAL_STAGES, Personality, paceName } from '.
 import * as M from './sim/missions';
 import { floatText, ping } from './render';
 import { openTab, closeSheet, centreTile, say } from './ui';
+import { sfx } from './audio';
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const pct = (f: number) => Math.round(Math.max(0, Math.min(1, f)) * 100);
@@ -22,6 +23,7 @@ export function missionGo(s: State, id: string) { const st = M.objectiveStep(s, 
 /** Show the player where to act: open the tab or page, centre the tile, light the control, and say the words once. */
 export function goWhere(w: M.Where, said: string) {
   if (w.panel) { openPage(); return; }
+  if (w.act === 'buystone') { const k = app.s?.kingdoms[0]; if (k && !k.buyStone) { k.buyStone = true; say('"Buy stone when short" is on: the masons buy stone at your market whenever it holds them back. You can switch it off in the cathedral\'s sheet.', 'good'); sfx.place(); } } // round 9: the toggle sat below the fold of the cathedral sheet; the row switches it on itself
   placeAim = w.aim ? { t: w.aim, until: performance.now() + 120000 } : null;
   if (w.tile) { closeSheet(); centreTile(w.tile[0], w.tile[1]); ping(w.tile[0], w.tile[1]); }
   else if (w.tab) { if (app.tab !== w.tab || app.place || app.selB || app.breakdown || app.order) { closeSheet(); openTab(w.tab); } }

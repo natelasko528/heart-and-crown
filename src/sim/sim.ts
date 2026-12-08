@@ -847,7 +847,7 @@ function studyQueue(s: State, k: Kingdom) {
   if (k.researching) { k.idleAt = undefined; return; }
   const av = availableTechs(k); if (!av.length) return;
   while (k.rq && k.rq.length) { const id = k.rq.shift()!; if (av.includes(id)) { setResearch(s, k, id); toast(s, 0, `Your scholars turn to ${TECH[id].name}, the next study in your queue.`, 'info'); return; } }
-  if (k.idleAt === undefined) { k.idleAt = s.time; return; } if (s.time - k.idleAt < 10 || s.tut >= 0) return;
+  if (k.idleAt === undefined) { k.idleAt = s.time; return; } if (s.time - k.idleAt < (s.tut >= 0 ? 30 : 10)) return; // round 9: the tutorial used to hold the scholars idle for ever; now they wait 30 s for the player's choice there
   // never a study that forbids another for good, never the last great work unasked; the road's own studies first, then the cheapest
   const road = ((s as any).mis?.road ?? '') as string; const ok = av.filter(id => !TECH[id].excl && (!TECH[id].final || road === 'learning'));
   const plague = k.calWarned && k.calamity === 'plague' && !countOf(s, k.id, 'infirmary') ? ['herbalism'] : []; // a plague on the roads: the infirmary's study first
@@ -860,6 +860,8 @@ function studyQueue(s: State, k: Kingdom) {
   if (!pick && !adv.length && k.era < 3) { const need = k.techs.filter(id => TECH[id].era === k.era && !TECH[id].advance).length < ADVANCE_NEEDS;
     const any = av.filter(id => !TECH[id].advance && !TECH[id].final && TECH[id].era === k.era).sort((a, b2) => (TECH[a].excl ? 1 : 0) - (TECH[b2].excl ? 1 : 0) || techCost(s, a) - techCost(s, b2));
     if (need && any.length) { pick = any[0]; why = ` It is not a study of your road, but one more study of this age is needed to open the ${ERA_NAMES[k.era + 1]}.`; } }
+  // round 9: scholars are never left idle: when nothing above fits (the Renaissance on a road whose signature studies are another's, or only one of a forbidding pair left) the cheapest study there is is taken, and the card says what it forbids
+  if (!pick) { const rest = av.filter(id => !TECH[id].final || road === 'learning').sort((a, b2) => (TECH[a].excl ? 1 : 0) - (TECH[b2].excl ? 1 : 0) || techCost(s, a) - techCost(s, b2)); pick = rest[0]; if (pick && TECH[pick].excl) why = ` It forbids ${TECH[TECH[pick].excl!].name} for good if you finish it.`; else if (pick) why = ' Nothing else was open to you.'; }
   if (!pick) return; setResearch(s, k, pick); k.autoStudy = pick; k.idleAt = undefined;
   toast(s, 0, `Your idle scholars took up ${TECH[pick].name} on their own.${why} Open Learn to choose another; nothing is lost if you change it now.`, 'info');
 }

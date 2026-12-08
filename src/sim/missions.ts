@@ -10,7 +10,7 @@ import { projectView } from './projects';
 
 export type Road = 'conquest' | 'cathedral' | 'learning';
 /** Where to act: a tab to open, controls to light (first selector that exists wins), a map tile to show, a resource chip, or the mission page. */
-export interface Where { tab?: 'build' | 'army' | 'learn' | 'realm'; sel?: string; tile?: [number, number]; aim?: [number, number] /* placement starts at the free tile nearest this */; chip?: string; panel?: boolean; }
+export interface Where { tab?: 'build' | 'army' | 'learn' | 'realm'; sel?: string; tile?: [number, number]; aim?: [number, number] /* placement starts at the free tile nearest this */; chip?: string; panel?: boolean; act?: 'buystone' /* a tap on the row does the thing itself */; }
 export interface MissionState { v: 1; ch: number; road: Road | ''; done: string[]; skipped: string[]; chDone: number[]; base: Record<string, number>; since: Record<string, number>; alert: { k: number; road: Road; level: number; goal?: string } | null; }
 declare module './sim' { interface State { mis?: MissionState } }
 
@@ -324,7 +324,7 @@ function bottleneckRaw(s: State): Pin | null {
   const mk = (hint: string, where: Where): Pin => ({ id: 'short', label: head, why, txt: `${pct}%`, frac: (k.cathPace ?? 1), hint, where });
   if (sh === 'gold') return mkt && (spare('timber') || spare('stone') || spare('food')) ? mk('Gold is the bottleneck. Sell the full stores at your market (tap it, then Sell), or ring it with more cottages.', { tile: [mkt.x, mkt.y] }) : mk(`Gold is the bottleneck. ${buildStep(c, 'market').hint}`, buildStep(c, 'market').where);
   const spareGold = k.res.gold > 250 + (b.stage + 1) * 40;
-  if (sh === 'stone' && mkt && spareGold && !k.buyStone) return mk(`You hold ${Math.floor(k.res.gold)} gold: tap the cathedral and switch on "Buy stone when short", or buy stone at your market. Another quarry lifts the pace for good.`, { tile: [b.x, b.y] });
+  if (sh === 'stone' && mkt && spareGold && !k.buyStone) return mk(`You hold ${Math.floor(k.res.gold)} gold: tap this row to switch on "Buy stone when short" (the masons buy it for you), or buy stone at your market. Another quarry lifts the pace for good.`, { tile: [b.x, b.y], act: 'buystone' });
   if (mkt && spare(sh === 'stone' ? 'timber' : 'stone') && spareGold) return mk(`Buy ${sh} at your market with gold (tap the market, then Buy)${sh === 'stone' && spare('timber') ? ', and sell timber to refill the purse' : ''}. A new ${sh === 'timber' ? 'lumber camp' : sh === 'iron' ? 'iron mine' : 'quarry'} lifts the pace for good.`, { tile: [mkt.x, mkt.y] });
   if (sh === 'stone' && mkt && spare('timber')) return mk('Sell your spare timber at the market for gold, then buy stone with it; or build another quarry.', { tile: [mkt.x, mkt.y] });
   const type: BType = sh === 'timber' ? 'lumber' : sh === 'iron' ? 'mine' : 'quarry'; const st = buildStep(c, type);
