@@ -37,5 +37,25 @@ function artVersions(): Plugin {
     configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url && req.url.split('?')[0].endsWith('/assets/preload.json')) { res.setHeader('Content-Type', 'application/json'); res.end(preloadList()); } else next(); }); },
   };
 }
+// ---- offline play: dist/sw.js, written from src/sw.js once the whole build (and public/) is on disk ----------------
+// It lists every file the game can ask for, under the exact URL the game uses (art with its ?v=<hash>), and takes its
+// version from the files' contents, so any change to any file makes a new worker. Dev builds get no worker at all.
+function serviceWorker(): Plugin {
+  let outDir = 'dist', table: Record<string, string> = {};
+  return {
+    name: 'hc-service-worker', apply: 'build',
+    configResolved(c) { outDir = path.resolve(c.root, c.build.outDir); },
+    buildStart() { table = artTable(); },
+    closeBundle() {
+      const skip = /(^|\/)(sw\.js|.*\.map|\.DS_Store)$|^assets\/screens\//; // screens: install-prompt pictures, not needed to play
+      const files = walk(outDir).map(f => path.relative(outDir, f).split(path.sep).join('/')).filter(f => !skip.test(f)).sort();
+      const h = crypto.createHash('sha1'); for (const f of files) { h.update(f); h.update(fs.readFileSync(path.join(outDir, f))); }
+      const urls = files.map(f => table[f] ? `${f}?v=${table[f]}` : f);
+      const src = fs.readFileSync(path.resolve('src/sw.js'), 'utf8').replace("'__HC_VERSION__'", JSON.stringify(h.digest('hex').slice(0, 12))).replace('__HC_FILES__', JSON.stringify(urls));
+      fs.writeFileSync(path.join(outDir, 'sw.js'), src);
+    },
+  };
+}
 // Hashed build output goes to /static (cached for ever, see vercel.json).
-export default defineConfig({ base: './', build: { target: 'es2020', assetsInlineLimit: 0, assetsDir: 'static' }, plugins: [artVersions()] });
+const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+export default defineConfig({ base: './', define: { __HC_APP_VERSION__: JSON.stringify(pkg.version) }, build: { target: 'es2020', assetsInlineLimit: 0, assetsDir: 'static' }, plugins: [artVersions(), serviceWorker()] });

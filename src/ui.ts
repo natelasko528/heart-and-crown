@@ -69,7 +69,7 @@ function keepTileVisible(tx: number, ty: number) { const f = freeWindow(), z = a
 export function openTab(t: Tab) { const showing = app.tab === t && !app.breakdown && !app.selB && !app.place && !app.order; app.tab = showing ? '' : t; app.place = null; app.selB = 0; app.order = null; app.breakdown = ''; app.ask = null; if (t !== 'army') app.selC = 0; if (t === 'realm') app.flags.realm = true; app.ui++; }
 export function closeSheet() { app.tab = ''; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
 
-export function initUI(actions: { quit: () => void; save: () => void; missions?: () => void; briefing?: () => void }) {
+export function initUI(actions: { quit: () => void; save: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
   $('nav').innerHTML = ([['build', 'Build'], ['army', 'Army'], ['learn', 'Learn'], ['realm', 'Realm'], ['menu', 'Menu']] as [Tab, string][]).map(([t, l]) => `<button data-a="tab:${t}" id="nav-${t}"><img src="${img('ui_' + t)}" alt="">${l}</button>`).join('');
   // "All in view" (a tap); a long press on it takes every company, wherever it is
   { const sa = $('selall'); let lp = 0, fired = false; sa.addEventListener('pointerdown', () => { fired = false; clearTimeout(lp); lp = window.setTimeout(() => { const s = app.s; if (!s) return; const mine = companiesOf(s, 0); if (!mine.length) return; fired = true; setSel(mine.map(c => c.id)); sfx.muster(); say(`All ${mine.length} companies are under your command.`, 'info'); app.tab = ''; app.ui++; refresh(); }, 450); });
@@ -156,6 +156,8 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'noticeok': notice = noticeQ.shift() ?? null; if (notice) notice.at = performance.now(); break;
       case 'mis': actions.missions?.(); break;
       case 'brief': actions.briefing?.(); break;
+      case 'settings': actions.settings?.(); break;
+      case 'about': actions.about?.(); break;
       case 'mgo': missionGo(s, arg); break;
       case 'tutnext': s.tut++; if (s.tut === STEPS.length - 1) closeSheet(); if (s.tut >= STEPS.length - 1) setSel([]); /* the mission tracker opens fully once nobody is under command */ break;
       case 'evopen': closeSheet(); app.order = null; app.selE = 0; /* your army stays selected */ cardForced = true; cardForcedAt = performance.now(); forcedNotice = s.event ? null : notice; if (app.speed) { speedBeforeCard = app.speed; app.speed = 0; } break; // the pill always opens the card, and the realm waits while you read it
@@ -541,6 +543,8 @@ function sheet(s: State, k: Kingdom): string {
       <button class="item" data-a="brief" id="menu-brief"><img class="ic" src="${img('ui_tutor')}" alt=""><span class="t"><b>Mission briefing</b>Who you are, who your rivals are and the three ways to win.</span></button>
       <button class="item" data-a="sound"><img class="ic" src="${img('ui_sound')}" alt=""><span class="t"><b>Sound: ${app.settings.sound ? 'on' : 'off'}</b>Tap to switch.</span></button>
       ${volRow('Music', 'mus', app.settings.music)}${volRow('Effects', 'sfxv', app.settings.sfxVol)}
+      <button class="item" data-a="settings" id="menu-settings"><img class="ic" src="${img('ui_menu')}" alt=""><span class="t"><b>Settings</b>Sound, vibration, screen shake, delete saved data.</span></button>
+      <button class="item" data-a="about" id="menu-about"><img class="ic" src="${img('ui_tutor')}" alt=""><span class="t"><b>About and privacy</b>Credits, version and the privacy policy.</span></button>
       <button class="item" data-a="quit"><img class="ic" src="${img('ui_home')}" alt=""><span class="t"><b>Save and leave</b>Your realm is saved every few seconds. Continue any time from the title screen.</span></button></div>
       <p class="note" style="margin-top:8px">Three roads to victory: storm every rival keep, finish the Great Cathedral, or complete The Flowering. If none is done in ${s.limit / 60} minutes, the chroniclers crown the most prestigious realm. Map seed ${s.seed}.</p>`;
   }
