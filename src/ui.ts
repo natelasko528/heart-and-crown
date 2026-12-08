@@ -21,7 +21,7 @@ import { TIERS, TRADE_RES, FEAST, WORKS, CATH_STAGE_NAMES, CATH_GATES } from './
 import { baseOutput } from './sim/missions';
 import { leagueForecast } from './sim/diplo';
 import * as D from './sim/diplo'; // diplomacy: moods, intents, leagues
-import { peaceVerdict, peacePrice, buyPeace, pactTerms, leaguePrice, buyOut, giftPrice, sendGift, stallPrice, stallWhy, stallProject, stallTarget, racing, projectOf } from './sim/sim';
+import { peaceVerdict, peacePrice, buyPeace, pactTerms, leaguePrice, buyOut, giftPrice, sendGift, stallPrice, stallWhy, stallProject, stallTarget, racing, projectOf, bribePrice, bribeWhy, bribeGarrison } from './sim/sim';
 import { infirmaryReach, lodgeMax, goldBuyPrice, scholarsGain, scholarsWhy, fundScholars, stoneLot, stoneWhy, buyLodgeStone, idleGold } from './sim/sim'; // economy round 5: plague cover, the masons' lodge, gold on every road
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -145,6 +145,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'peace': { const o = s.kingdoms[+arg], why = peaceVerdict(s, o, k); if (proposePeace(s, k, o)) { say(`${o.ruler} accepts your peace. A truce of three minutes holds.`, 'good'); sfx.good(); } else { say(`${o.ruler} refuses. ${why}`, 'warn'); sfx.deny(); } break; }
       case 'buypeace': { const o = s.kingdoms[+arg], r = buyPeace(s, k, o); if (r) { say(r, 'warn'); sfx.deny(); } else { say(`${o.ruler} takes your gold. Peace, and a truce of four minutes.`, 'good'); sfx.good(); } break; }
       case 'gift': { const o = s.kingdoms[+arg], r = sendGift(s, k, o); if (r) { say(r, 'warn'); sfx.deny(); } else { say(`${o.ruler} receives your gifts warmly: relations +10.`, 'good'); sfx.good(); } break; }
+      case 'bribe': { const o = s.kingdoms[+arg], why = bribeWhy(s, k, o); if (why) { say(why, 'warn'); sfx.deny(); } else { const what = bribeGarrison(s, k, o); say(`Your gold found ${o.name}'s captains: ${what}.`, 'good'); sfx.good(); } break; }
       case 'stall': { const o = s.kingdoms[+arg], why = stallWhy(s, k, o); if (why) { say(why, 'warn'); sfx.deny(); } else { const what = stallProject(s, k, o); say(`Your gold found willing hands: ${what}. ${o.name} suspects you (relations −8).`, 'good'); sfx.good(); } break; }
       case 'buyout': { const o = s.kingdoms[+arg], r = buyOut(s, k, o); if (r) { say(r, 'warn'); sfx.deny(); } else { say(`${o.ruler} takes your gold and stands down for three minutes.`, 'good'); sfx.good(); } break; }
       case 'pact': { const o = s.kingdoms[+arg], t = pactTerms(s, k, o); if (proposePact(s, k, o)) { say(`A trade pact is signed with ${o.name}. ${t.why} Markets +15% for both, and while relations stay friendly they will not join a league against you.`, 'good'); sfx.good(); } else { say(t.why, 'warn'); sfx.deny(); } break; }
@@ -681,7 +682,7 @@ function cathedralBlock(s: State, k: Kingdom, b: Building): string {
 /** Where gold can go on each road, with the one that fits this realm first. */
 function goldUses(s: State, k: Kingdom): string {
   const road = k.road ?? '', idle = idleGold(s, k);
-  const uses: [string, string][] = [['learning', `<b>Book:</b> fund scholars in Learn (+${scholarsGain(s, k)} learning for ${goldBuyPrice(s, k, 'scholars')} gold).`], ['cathedral', `<b>Spire:</b> buy stone for the masons' lodge at the cathedral (${stoneLot(s)} for ${goldBuyPrice(s, k, 'stone')} gold).`], ['conquest', `<b>Sword:</b> hire sellswords in Army or at the keep (${SELLSWORDS.gold} gold a company).`]];
+  const uses: [string, string][] = [['learning', `<b>Book:</b> fund scholars in Learn (+${scholarsGain(s, k)} learning for ${goldBuyPrice(s, k, 'scholars')} gold).`], ['cathedral', `<b>Spire:</b> buy stone for the masons' lodge at the cathedral (${stoneLot(s)} for ${goldBuyPrice(s, k, 'stone')} gold).`], ['conquest', `<b>Sword:</b> hire sellswords in Army or at the keep (${SELLSWORDS.gold} gold a company); at war, bribe an enemy garrison in Realm (its levy, a company at home and part of its keep's strength; ${(() => { const f = s.kingdoms.find(o => o.alive && o.id !== k.id && s.war[k.id][o.id]); return f ? `${bribePrice(s, k, f)} gold for ${esc(f.name)}` : 'only at war'; })()}).`]];
   uses.sort((a, b) => (b[0] === road ? 1 : 0) - (a[0] === road ? 1 : 0));
   return `<p class="note" style="margin:6px 0 2px">${idle > 0 ? `<b style="color:#7a4a00">${Math.floor(idle)} gold lies idle.</b> ` : ''}Gold on every road:</p>${uses.map(u => `<p class="note" style="margin:0 0 2px">${u[1]}</p>`).join('')}`;
 }
@@ -765,6 +766,7 @@ function realmSheet(s: State, k: Kingdom): string {
     let acts2 = '';
     if (known && !war) { const gp = giftPrice(s, k, o); acts2 += btn('gift:' + o.id, '', `Send gifts · ${gp} gold`, k.res.gold < gp ? 'off' : '', 'gift-' + o.id); }
     if (known && (s.buildings.some(b => b.owner === o.id && b.type === 'cathedral') || o.researching === 'the_flowering' || stallTarget(s, o))) { const sp = stallPrice(s, k, o); acts2 += btn('stall:' + o.id, '', `Pay saboteurs · ${sp} gold`, stallWhy(s, k, o) ? 'off' : '', 'stall-' + o.id); }
+    if (war) { const bp = bribePrice(s, k, o); acts2 += btn('bribe:' + o.id, '', `Bribe the garrison · ${bp} gold`, bribeWhy(s, k, o) ? 'off' : '', 'bribe-' + o.id); } // round 6: the Sword road's gold sink
     if (acts2) acts += `</div><div class="row" style="flex:1 1 100%">${acts2}`;
     return `<div class="item rival" style="flex-wrap:wrap" id="rival-${o.id}"><img class="portrait" src="${img('ruler_' + rulerIdx(o) + (war ? '_war' : pact ? '_pact' : ''))}" alt=""${known ? '' : ' style="filter:grayscale(.7)"'}><span class="t"><b>${o.ruler} of ${o.name} <span class="pill ${war || wary ? 'war' : pact ? 'pact' : 'peace'}">${pill}</span></b>${info}</span>${acts ? `<div class="row" style="flex:1 1 100%">${acts}</div>` : ''}<span class="t" style="flex:1 1 100%">${more}</span><div style="flex:1 1 100%">${vb(o)}</div></div>`; }).join('');
   const rank = s.kingdoms.filter(o => o.alive).sort((a, b) => prestige(s, b) - prestige(s, a)).map((o, i) => `${i + 1}. ${o.human ? 'You' : o.name} (${prestige(s, o)})`).join(' · ');
