@@ -370,7 +370,7 @@ function abilityBtn(s: State, sel: Company[]): string {
   return `<button data-a="cmd:ability" id="cmd-ability" class="${app.order?.kind === 'volley' ? 'on' : ''} ab" ${ready.length ? '' : 'disabled'}><span class="g">${glyph}</span>${ready.length ? a.short : Math.ceil(wait) + 's'}</button>`;
 }
 const selChip = (s: State) => { if (!selected(s).length) { addMode = false; moreOpen = false; } return ''; };
-interface Notice { at: number; born: number; title: string; html: string; urgent?: boolean }
+interface Notice { at: number; born: number; pillAt?: number; title: string; html: string; urgent?: boolean }
 let notice: Notice | null = null; const noticeQ: Notice[] = []; // announcements wait their turn; none is dropped unread
 interface LiveToast { n: number; at: number; html: string; bad?: boolean; text?: string; cnt?: number }
 let shownToast = 0; const liveToasts: LiveToast[] = [], badQ: LiveToast[] = [];
@@ -516,6 +516,8 @@ export function refresh() {
   // a card never lands under a finger that has just used the speed or home buttons it would cover
   const ev = now - floatTapAt < 900 ? null : s.event; const evEl = $('event'); let pill = '';
   if (!notice && noticeQ.length) { notice = noticeQ.shift()!; notice.at = now; }
+  // round 7: a news pill that sits over the map (a sheet is open, you command, or the screen is short) never waits for ever for a tap: after 8 s it folds away, unless it is urgent
+  if (notice && !notice.urgent && cardBusy && !ev && !(cardForced && notice === forcedNotice) && now - (notice.pillAt ??= now) > 8000) { notice = noticeQ.shift() ?? null; if (notice) notice.at = now; }
   if (notice) { if (cardFrozen || ev || (cardForced && notice === forcedNotice)) notice.at = now; else if (now - notice.at > (cardBusy ? 15000 : 9000)) { notice = noticeQ.shift() ?? null; if (notice) notice.at = now; } } // the time runs only while it can be read (as a card, or as a pill on a short screen); one tapped open waits for its OK; then the next in line
   evEl.className = 'parch';
   if (ev && cardBusy) { evEl.style.display = 'none'; last.event = ''; pill = `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)}" alt="" onerror="this.remove()"><span><b>${esc(EVENTS[ev.id].title)}</b> · ${cardFrozen ? '⏸ ' : ''}${Math.max(0, Math.ceil(ev.until - s.time))}s · <u>tap to decide</u> ›</span></button>`; }

@@ -59,6 +59,11 @@ export function genMap(seed: number, w: number, h: number, nK: number) {
     };
     stamp(a0, 3.4, T.FERTILE, 6); stamp(a0 + 2.1, 3.8, T.FOREST, 7); stamp(a0 + 4.2, 3.8, T.HILL, 5); stamp(a0 + 3.1, 5.2, T.FOREST, 4);
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) set(sx + dx, sy + dy, T.GRASS);
+    // round 7: every start has a hill inside its first lands (the ring two tiles from the keep, which is as far as a lone keep claims): a quarry can be built from the first minute.
+    // Where the stamps left none, two hill tiles are raised on the side the hill stamp leaned to
+    { const ring: [number, number][] = []; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === 2) { const x = sx + dx, y = sy + dy; if (x >= 1 && y >= 1 && x < w - 1 && y < h - 1 && ter[y * w + x] !== T.WATER) ring.push([x, y]); }
+      if (ring.length && !ring.some(([x, y]) => ter[y * w + x] === T.HILL)) { const want = a0 + 4.2; ring.sort((p, q) => Math.abs(Math.atan2(Math.sin(Math.atan2(p[1] - sy, p[0] - sx) - want), Math.cos(Math.atan2(p[1] - sy, p[0] - sx) - want))) - Math.abs(Math.atan2(Math.sin(Math.atan2(q[1] - sy, q[0] - sx) - want), Math.cos(Math.atan2(q[1] - sy, q[0] - sx) - want))));
+        for (const [x, y] of ring.slice(0, 2)) ter[y * w + x] = T.HILL; } }
   }
   // make sure every keep can be reached on foot
   const reach = () => {

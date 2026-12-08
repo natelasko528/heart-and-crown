@@ -312,3 +312,5 @@ export const STALL = { floor: 150, floorEra: 60, incomeMins: 3 } as const;
 export const BRIBE = { gold: 160, perEra: 70, rise: 0.35, decay: 300, gap: 150, desert: 1, home: 6, hp: 0.15, floorHp: 0.35 } as const;
 // round 7: the courts' 'move to contain' notice comes only once the leader is this far (a Flowering begun is half; a cathedral past stage 3), and not again for gap s
 export const ALLY = { minLead: 0.6, gap: 600 } as const;
+// round 7: the steward's row (full homes, or stores that fill with nothing to use them) rides behind the chapter's own next objective, and leads once the stall has lasted this long (s)
+export const STEWARD_AFTER = 150;
