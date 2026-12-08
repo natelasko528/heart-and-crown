@@ -1,5 +1,5 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
-import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE } from './data'; // tactics
+import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE } from './data'; // tactics
 import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV } from './data';
 import { genMap } from './mapgen';
 
@@ -31,7 +31,7 @@ export interface Kingdom {
     // diplomacy memory, all optional so older saves load: when the last tribute was paid; a marriage with the human house;
     // a league forming against a leader (who, since when); envoys sent to each realm and the war situation they saw; peace sold
     paidAt?: number; wed?: number; wary?: { k: number; at: number }; askAt?: Record<number, number>; askKey?: Record<number, string>; sold?: number;
-    gifts?: number[]; stalled?: number; stallAt?: number; sabAt?: number;
+    gifts?: number[]; stalled?: number; stallAt?: number; bribedAt?: number; sabAt?: number;
     schools?: [number, number]; lostSeen?: number; razedAt?: number };
   best?: { stage: number; learn: number; flower: number }; // the furthest this realm ever got on each road (a razed cathedral keeps its record), for the end screen
   alarm?: { x: number; y: number; t: number }; rally?: { x: number; y: number };
@@ -42,7 +42,7 @@ export interface Kingdom {
   // the late-game economy (all optional, so older saves load): market price pressure per good (lots, + bought / − sold); when the last feast was held;
   // the road this ruler has committed to (its perk) and the loyalty lost by changing it; The Flowering's works (−1 reached, 0/1 the choice made);
   // what the cathedral's masons are short of; the food a winter warning asked for; plague deaths owed
-  mkt?: Partial<Record<ResKey, number>>; feastAt?: number; tribRate?: number; plagueDead?: number; plagueCap?: number; tributary?: number; sellAbove?: number; civic?: Record<string, number>; ruins?: { type: BType; x: number; y: number }[]; plagues?: number; levyAt?: number; swordsAt?: number; road?: string; unrest?: number; works?: number[]; cathShort?: string; cathPace?: number; calFood?: number; plagueAcc?: number;
+  mkt?: Partial<Record<ResKey, number>>; feastAt?: number; tribRate?: number; plagueDead?: number; plagueCap?: number; tributary?: number; bribes?: number[] /* when its gold bought a garrison */; sellAbove?: number; civic?: Record<string, number>; ruins?: { type: BType; x: number; y: number }[]; plagues?: number; levyAt?: number; swordsAt?: number; road?: string; unrest?: number; works?: number[]; cathShort?: string; cathPace?: number; calFood?: number; plagueAcc?: number;
   buyStone?: boolean; buyAt?: number; endow?: boolean; siegeAt?: number; // idle gold: masons who buy stone, endowed scholars, hired trebuchet crews
   aidUntil?: number; rallyUntil?: number; rebuildUntil?: number; peakB?: number; grudge?: number; debt?: number; debtAt?: number; siteMul?: number; siteUntil?: number; siteWatch?: boolean; // after a razing: aid, a loyalty floor, no demands; the cathedral site's decisions
   rq?: string[]; idleAt?: number; autoStudy?: string; // studies queued after the current one; since when the scholars have been idle; a study the scholars took up on their own
@@ -1436,7 +1436,29 @@ export function sendGift(s: State, from: Kingdom, to: Kingdom): string {
   from.res.gold -= p; to.res.gold += p; (to.ai.gifts ??= []).push(s.time); if (to.ai.gifts.length > 6) to.ai.gifts.shift(); if (to.id) noteRel(s, to.id, 10, `You sent gifts worth ${p} gold`); else { s.rel[from.id][0] += 10; s.rel[0][from.id] += 10; } return '';
 }
 /** Pay a court's own masons or scholars to down tools: a rival's cathedral stage or Flowering is set back. Dear, dearer each time, and suspected. */
-export function stallPrice(s: State, from: Kingdom, to: Kingdom) { return Math.round((150 + 100 * to.era + 0.25 * from.res.gold) * (1 + 0.5 * (to.ai.stalled ?? 0)) / 5) * 5; }
+export function stallPrice(s: State, from: Kingdom, to: Kingdom) { const raw = (150 + 100 * to.era + 0.25 * from.res.gold) * (1 + 0.5 * (to.ai.stalled ?? 0));
+  // round 7: never more than a few minutes of the buyer's gross gold income (the price used to outrun a realm's purse late in the match), and never below a floor by the court's age
+  const gross = (from.rates?.parts.gold ?? []).filter(q => q[1] > 0).reduce((a, q) => a + q[1], 0);
+  const cap = from.human ? Math.max(STALL.floor + STALL.floorEra * to.era, gross * 60 * STALL.incomeMins) : 1e9; return Math.round(Math.min(raw, cap) / 5) * 5; }
+/** Round 7: bribing the garrison of a court at war with you (the Sword road's gold sink). */
+export function bribePrice(s: State, from: Kingdom, to: Kingdom) { const n = (from.bribes ?? []).filter(x => s.time - x < BRIBE.decay).length; return Math.round((BRIBE.gold + BRIBE.perEra * to.era) * s.pace * (1 + BRIBE.rise * n) / 5) * 5; }
+function bribeEffects(s: State, to: Kingdom) { const keep = getB(s, to.keepId); const cut = keep ? Math.max(0, Math.min(keep.hp - keep.maxHp * BRIBE.floorHp, keep.maxHp * BRIBE.hp)) : 0;
+  const home = companiesOf(s, to.id).filter(c => c.type !== 'siege' && Math.hypot(c.x - to.hx, c.y - to.hy) < BRIBE.home).slice(0, BRIBE.desert); return { keep, cut, home, levy: !to.levied }; }
+export function bribeWhy(s: State, from: Kingdom, to: Kingdom): string {
+  if (!to.alive) return `${to.name} has already fallen.`; if (!s.war[from.id][to.id]) return `You are not at war with ${to.name}: bribing its garrison is a weapon of war.`;
+  if (s.time - (to.ai.bribedAt ?? -1e9) < BRIBE.gap) return `${to.name}'s captains are still hanging the last turncoats. Try again in ${Math.ceil(BRIBE.gap - (s.time - to.ai.bribedAt!))}s.`;
+  const e = bribeEffects(s, to); if (!e.levy && e.cut < 1 && !e.home.length) return `${to.name}'s keep has nothing left to sell: its levy is spent, its gate already broken and no company stands at home.`;
+  const p = bribePrice(s, from, to); if (from.res.gold < p) return `The garrison's captains ask ${p} gold. You have ${Math.floor(from.res.gold)}.`; return '';
+}
+export function bribeGarrison(s: State, from: Kingdom, to: Kingdom): string {
+  const why = bribeWhy(s, from, to); if (why) return why; const p = bribePrice(s, from, to), e = bribeEffects(s, to); from.res.gold -= p; (from.bribes ??= []).push(s.time); to.ai.bribedAt = s.time;
+  const what: string[] = []; if (e.levy) { to.levied = true; what.push('its levy will not answer the keep\'s call'); }
+  if (e.keep && e.cut >= 1) { e.keep.hp -= e.cut; what.push(`the gate is left unbarred (the keep loses ${Math.round(e.cut / e.keep.maxHp * 100)}% of its strength until it is mended)`); }
+  for (const q of e.home) { const i = s.companies.indexOf(q); if (i >= 0) s.companies.splice(i, 1); } if (e.home.length) what.push(e.home.length === 1 ? 'a company at home deserts' : `${e.home.length} companies at home desert`);
+  chronicle(s, `${from.human ? 'Your' : from.name + '\'s'} gold bought ${to.name}'s garrison: ${what.join(', ')}.`, 'war');
+  if (to.id === 0) toast(s, 0, `${from.name} bribed your garrison: ${what.join(', ').replace(/its /g, 'your ')}.`, 'bad', to.hx, to.hy);
+  return what.join(', ');
+}
 /** What a court is racing toward, for saboteurs: its Flowering, its cathedral stage, or (on the Sword road) its siege train. */
 export function stallTarget(s: State, to: Kingdom): 'Flowering' | 'cathedral' | 'army' | '' {
   const c = s.buildings.find(b => b.owner === to.id && b.type === 'cathedral'), fl = to.researching === 'the_flowering', cath = !!c && c.prog > 0.05 && c.stage < CATHEDRAL_STAGES;

@@ -302,3 +302,13 @@ export const SIEGE = { works: 0.2, reach: 5 } as const;
 export const ROAD_OPEN = 240;
 // round 7: the name of a reign from its time limit (the limit is a cap: a Short reign usually ends near 30 minutes, under a 40-minute limit)
 export const paceName = (limit: number) => (Object.values(PACE).find(p => p.limit === limit)?.name ?? 'Standard').toLowerCase();
+// round 7: saboteurs' price never outruns the buyer's purse for long: at most `incomeMins` minutes of the player's gross gold income,
+// but never below `floor` + `floorEra` per age of the court struck (stallPrice in sim.ts)
+export const STALL = { floor: 150, floorEra: 60, incomeMins: 3 } as const;
+// round 7: a gold sink for the Sword road (any realm at war): bribe the garrison of a court you are at war with. Its keep's levy will not answer,
+// up to `desert` companies within `home` tiles of its keep desert, and the gate is left unbarred: the keep loses `hp` of its full strength (never
+// below `floorHp`; it mends as any building does). Price (`gold` + `perEra` x its age) x pace, `rise` dearer for each bribe of yours in the last
+// `decay` seconds; one court can be bribed again after `gap` seconds.
+export const BRIBE = { gold: 160, perEra: 70, rise: 0.35, decay: 300, gap: 150, desert: 1, home: 6, hp: 0.15, floorHp: 0.35 } as const;
+// round 7: the courts' 'move to contain' notice comes only once the leader is this far (a Flowering begun is half; a cathedral past stage 3), and not again for gap s
+export const ALLY = { minLead: 0.6, gap: 600 } as const;

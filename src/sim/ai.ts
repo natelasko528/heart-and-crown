@@ -1,6 +1,6 @@
 // Rival rulers. They play by exactly the same rules and prices as the player.
 // Difficulty changes how they think (cadence, placement care, countering, ganging up on a leader), never their income.
-import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, WARS } from './data';
+import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, WARS, ALLY } from './data';
 import { hostile, formationSlots, Company } from './sim';
 import { setEdict } from './sim';
 import { toast } from './sim';
@@ -313,8 +313,9 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
     if (L && L.id !== k.id && s.war[k.id][L.id] && k.ai.target !== L.id && !(L.id !== 0 && !s.headless && s.kingdoms[0].human && s.kingdoms[0].alive && s.war[k.id][0] && !companiesOf(s, k.id).some(m => m.order.kind === 'assault' && m.order.k === L.id))) k.ai.target = L.id; // round 7: a war declared on the human is not dropped for the leader's
     if (L && L.id !== k.id && !s.war[k.id][L.id] && !leagueWhy(s, k, L)) {
       if (!L.human || s.headless) { /* an AI leader: the others move against it at once; the human is told who and why, once per league */
-        const ca = (s.containAt ??= {}); if (!s.headless && s.time - (ca[L.id] ?? -1e9) > 300) { ca[L.id] = s.time; const ks = s.kingdoms.filter(o => o.alive && !o.human && o.id !== L.id && (o.id === k.id || (!s.war[o.id][L.id] && !leagueWhy(s, o, L))) || (o.alive && !o.human && o.id !== L.id && s.war[o.id][L.id]));
-          toast(s, 0, `${names(ks)} ${ks.length > 1 ? 'move' : 'moves'} to contain ${L.name}: its ${projectText(s, L)} is the nearest thing to victory in the valley.`, 'info', L.hx, L.hy); }
+        // round 7: said only for a real lead (ALLY.minLead of the way), once per leader per ALLY.gap, in true numbers, with what it means for the leader
+        const ca = (s.containAt ??= {}), lead = threat(s, L); if (!s.headless && lead >= ALLY.minLead && s.time - (ca[L.id] ?? -1e9) > ALLY.gap) { ca[L.id] = s.time; const ks = s.kingdoms.filter(o => o.alive && !o.human && o.id !== L.id && (o.id === k.id || (!s.war[o.id][L.id] && !leagueWhy(s, o, L))) || (o.alive && !o.human && o.id !== L.id && s.war[o.id][L.id]));
+          toast(s, 0, `${names(ks)} ${ks.length > 1 ? 'move' : 'moves'} to contain ${L.name}: its ${projectText(s, L)} is ${Math.round(lead * 100)}% of the way to victory. They declare war on it now and their armies will march on its keep.`, 'info', L.hx, L.hy); }
         declareWar(s, k.id, L.id); k.ai.target = L.id; return; }
       if (!k.ai.wary || k.ai.wary.k !== L.id) formLeague(s, L);
       else if (s.time >= marchAt(s, k)) { declareWar(s, k.id, L.id, `They swore to stop your ${projectOf(s, L)} before it is finished.`); k.ai.target = L.id; return; }

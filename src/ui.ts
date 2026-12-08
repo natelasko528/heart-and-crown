@@ -23,7 +23,7 @@ import { TIERS, TRADE_RES, FEAST, WORKS, CATH_STAGE_NAMES } from './sim/data';
 import { baseOutput } from './sim/missions';
 import { leagueForecast } from './sim/diplo';
 import * as D from './sim/diplo'; // diplomacy: moods, intents, leagues
-import { peaceVerdict, peacePrice, buyPeace, pactTerms, leaguePrice, buyOut, giftPrice, sendGift, stallPrice, stallWhy, stallProject, stallTarget, racing, projectOf } from './sim/sim';
+import { peaceVerdict, peacePrice, buyPeace, pactTerms, leaguePrice, buyOut, giftPrice, sendGift, stallPrice, stallWhy, stallProject, stallTarget, racing, projectOf, bribePrice, bribeWhy, bribeGarrison } from './sim/sim';
 
 const $ = (id: string) => document.getElementById(id)!;
 const last: Record<string, string> = {};
@@ -153,6 +153,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'peace': { const o = s.kingdoms[+arg], why = peaceVerdict(s, o, k); if (proposePeace(s, k, o)) { say(`${o.ruler} accepts your peace. A truce of three minutes holds.`, 'good'); sfx.good(); } else { say(`${o.ruler} refuses. ${why}`, 'warn'); sfx.deny(); } break; }
       case 'buypeace': { const o = s.kingdoms[+arg], r = buyPeace(s, k, o); if (r) { say(r, 'warn'); sfx.deny(); } else { say(`${o.ruler} takes your gold. Peace, and a truce of four minutes.`, 'good'); sfx.good(); } break; }
       case 'gift': { const o = s.kingdoms[+arg], r = sendGift(s, k, o); if (r) { say(r, 'warn'); sfx.deny(); } else { say(`${o.ruler} receives your gifts warmly: relations +10.`, 'good'); sfx.good(); } break; }
+      case 'bribe': { const o = s.kingdoms[+arg], why = bribeWhy(s, k, o); if (why) { say(why, 'warn'); sfx.deny(); } else { const what = bribeGarrison(s, k, o); say(`Your gold found ${o.name}'s captains: ${what}.`, 'good'); sfx.good(); } break; }
       case 'stall': { const o = s.kingdoms[+arg], why = stallWhy(s, k, o); if (why) { say(why, 'warn'); sfx.deny(); } else { const what = stallProject(s, k, o); say(`Your gold found willing hands: ${what}. ${o.name} suspects you (relations −8).`, 'good'); sfx.good(); } break; }
       case 'buyout': { const o = s.kingdoms[+arg], r = buyOut(s, k, o); if (r) { say(r, 'warn'); sfx.deny(); } else { say(`${o.ruler} takes your gold and stands down for three minutes.`, 'good'); sfx.good(); } break; }
       case 'pact': { const o = s.kingdoms[+arg], t = pactTerms(s, k, o); if (proposePact(s, k, o)) { say(`A trade pact is signed with ${o.name}. ${t.why} Markets +15% for both, and while relations stay friendly they will not join a league against you.`, 'good'); sfx.good(); } else { say(t.why, 'warn'); sfx.deny(); } break; }
@@ -687,7 +688,7 @@ function endowRow(s: State, k: Kingdom): string {
 /** Where gold can go, your road's use first: shown in the gold breakdown, with a word when it is piling up. */
 function goldUses(s: State, k: Kingdom): string {
   const c = s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.stage < CATHEDRAL_STAGES); const rows: [string, string][] = [];
-  if (c) rows.push(['cathedral', buyStoneRow(s, k)]); if (k.researching) rows.push(['learning', endowRow(s, k)]); rows.push(['conquest', defenceRow(s, k, false, true, true)]);
+  if (c) rows.push(['cathedral', buyStoneRow(s, k)]); if (k.researching) rows.push(['learning', endowRow(s, k)]); rows.push(['conquest', defenceRow(s, k, false, true, true) + (() => { const f = s.kingdoms.find(o => o.alive && o.id !== k.id && s.war[k.id][o.id]); return `<p class="note" style="margin:2px 0">${f ? `At war: bribe ${esc(f.name)}'s garrison in Realm (${bribePrice(s, k, f)} gold): its levy, a company at home and part of its keep's strength.` : 'At war, you may bribe an enemy garrison in Realm.'}</p>`; })()]);
   rows.sort((a, b) => (b[0] === k.road ? 1 : 0) - (a[0] === k.road ? 1 : 0));
   return `<div class="upg" style="margin:0 0 6px"><span class="ln">${goldIdle(s, k) ? '<b style="color:#8a2a20">Gold is piling up.</b> Put it to work:' : '<b>Uses for gold</b>'}</span>${rows.map(r => r[1]).join('')}</div>`;
 }
@@ -781,19 +782,20 @@ function realmSheet(s: State, k: Kingdom): string {
     const info = known ? `<span class="rl"><b class="mood ${m.cls}">${m.label} ${m.v > 0 ? '+' : m.v < 0 ? '−' : ''}${Math.abs(m.v)}</b> · aim: ${esc(D.aimName(o))}</span><span class="rl"><i>Now:</i> ${esc(D.intent(s, o))}</span>`
       : `<span class="rl"><i>Now:</i> ${esc(D.intent(s, o))}</span>`;
     const more = known ? `<span class="rl why">${D.moodWhy(s, o).map(esc).join(' · ')}</span><span class="rl">${ERA_NAMES[o.era]}. ${cmp}</span>` : `<span class="rl">${PERSONALITY_BLURB[o.personality]} Their court lies somewhere in the fog: scouts will find it, and then you can bargain with them.</span>`;
-    let acts = '';
-    if (war) { const why = peaceVerdict(s, o, k); const p = peacePrice(s, k, o);
+    let acts = ''; const offWhy: string[] = []; const needG = (what: string, p: number) => { if (k.res.gold < p) offWhy.push(`${what}: you need ${Math.ceil(p - k.res.gold)} more gold.`); };
+    if (war) { const why = peaceVerdict(s, o, k); const p = peacePrice(s, k, o); needG('Buy peace', p);
       acts = btn('peace:' + o.id, 'ui_peace', why ? 'Offer peace?' : 'Offer peace', '', 'peace-' + o.id) + btn('buypeace:' + o.id, '', `Buy peace · ${p} gold`, k.res.gold < p ? 'off' : '', 'buypeace-' + o.id); }
-    else if (wary) { const p = leaguePrice(s, [o], k); acts = racing(s, o) ? `<span class="note" style="flex:1">No price will keep ${esc(o.name)} home: it is close to its own ${projectOf(s, o)}, and your gold would only help it finish.</span>` : btn('buyout:' + o.id, '', `Pay them to stand down · ${p} gold`, k.res.gold < p ? 'off' : '', 'buyout-' + o.id); }
+    else if (wary) { const p = leaguePrice(s, [o], k); needG('Pay them to stand down', p); acts = racing(s, o) ? `<span class="note" style="flex:1">No price will keep ${esc(o.name)} home: it is close to its own ${projectOf(s, o)}, and your gold would only help it finish.</span>` : btn('buyout:' + o.id, '', `Pay them to stand down · ${p} gold`, k.res.gold < p ? 'off' : '', 'buyout-' + o.id); }
     else if (known) { const t = pactTerms(s, k, o);
       acts = isArmed('war:' + o.id) ? `<button class="btn wide" data-a="disarm">Stay at peace</button><button class="btn war wide" data-a="war:${o.id}" id="waryes-${o.id}">Yes, declare war${s.time < s.truce[0][o.id] ? ' (breaks the truce)' : ''}</button>`
         : btn('war:' + o.id, 'ui_war', 'Declare war', 'war') + (pact ? '' : btn('pact:' + o.id, 'ui_pact', t.ok ? `Trade pact · ${t.price} gold` : 'Trade pact?', '', 'pact-' + o.id)); }
     // gold that buys something: goodwill, or a setback to their great work
     let acts2 = '';
-    if (known && !war) { const gp = giftPrice(s, k, o); acts2 += btn('gift:' + o.id, '', `Send gifts · ${gp} gold`, k.res.gold < gp ? 'off' : '', 'gift-' + o.id); }
-    if (known && (s.buildings.some(b => b.owner === o.id && b.type === 'cathedral') || o.researching === 'the_flowering' || stallTarget(s, o))) { const sp = stallPrice(s, k, o); acts2 += btn('stall:' + o.id, '', `Pay saboteurs · ${sp} gold`, stallWhy(s, k, o) ? 'off' : '', 'stall-' + o.id); }
+    if (known && !war) { const gp = giftPrice(s, k, o); needG('Gifts', gp); acts2 += btn('gift:' + o.id, '', `Send gifts · ${gp} gold`, k.res.gold < gp ? 'off' : '', 'gift-' + o.id); }
+    if (known && (s.buildings.some(b => b.owner === o.id && b.type === 'cathedral') || o.researching === 'the_flowering' || stallTarget(s, o))) { const sp = stallPrice(s, k, o), sw = stallWhy(s, k, o); if (sw) offWhy.push(`Saboteurs: ${sw}`); acts2 += btn('stall:' + o.id, '', `Pay saboteurs · ${sp} gold`, sw ? 'off' : '', 'stall-' + o.id); }
+    if (war) { const bp = bribePrice(s, k, o), bw = bribeWhy(s, k, o); if (bw) offWhy.push(`Bribe: ${bw}`); acts2 += btn('bribe:' + o.id, '', `Bribe the garrison · ${bp} gold`, bw ? 'off' : '', 'bribe-' + o.id); } // round 7: the Sword road's gold sink
     if (acts2) acts += `</div><div class="row" style="flex:1 1 100%">${acts2}`;
-    return `<div class="item rival" style="flex-wrap:wrap" id="rival-${o.id}"><img class="portrait" src="${img('ruler_' + rulerIdx(o) + (war ? '_war' : pact ? '_pact' : ''))}" alt=""${known ? '' : ' style="filter:grayscale(.7)"'}><span class="t"><b>${o.ruler} of ${o.name} <span class="pill ${war || wary ? 'war' : pact ? 'pact' : 'peace'}">${pill}</span></b>${info}</span>${acts ? `<div class="row" style="flex:1 1 100%">${acts}</div>` : ''}<span class="t" style="flex:1 1 100%">${more}</span><div style="flex:1 1 100%">${vb(o)}</div></div>`; }).join('');
+    return `<div class="item rival" style="flex-wrap:wrap" id="rival-${o.id}"><img class="portrait" src="${img('ruler_' + rulerIdx(o) + (war ? '_war' : pact ? '_pact' : ''))}" alt=""${known ? '' : ' style="filter:grayscale(.7)"'}><span class="t"><b>${o.ruler} of ${o.name} <span class="pill ${war || wary ? 'war' : pact ? 'pact' : 'peace'}">${pill}</span></b>${info}</span>${acts ? `<div class="row" style="flex:1 1 100%">${acts}</div>` : ''}${offWhy.length ? `<span class="note" id="offwhy-${o.id}" style="flex:1 1 100%;margin:2px 0 0">Greyed: ${offWhy.map(esc).join(' ')}</span>` : ''}<span class="t" style="flex:1 1 100%">${more}</span><div style="flex:1 1 100%">${vb(o)}</div></div>`; }).join('');
   const rank = s.kingdoms.filter(o => o.alive).sort((a, b) => prestige(s, b) - prestige(s, a)).map((o, i) => `${i + 1}. ${o.human ? 'You' : o.name} (${prestige(s, o)})`).join(' · ');
   const wait = Math.ceil(k.edictAt - s.time);
   const edicts = Object.keys(EDICTS).map(id => `<button class="item${k.edict === id ? ' sel' : ''}" data-a="edict:${id}" id="ed-${id}"><img class="ic" src="${img('ed_' + id)}" alt=""><span class="t"><b>${EDICTS[id].name}${k.edict === id ? ' · in force' : ''}</b>${EDICTS[id].desc}</span></button>`).join('');
