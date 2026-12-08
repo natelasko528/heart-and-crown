@@ -229,7 +229,7 @@ function command(s: State, kind: string) {
 }
 export function sendAll(s: State, kind: 'raid' | 'assault', x: number, y: number, target: number) {
   let mine = selected(s); if (!mine.length) mine = companiesOf(s, 0); if (!mine.length) { say('You have no companies. Train some in the Army tab.', 'warn'); return; }
-  const tk = s.kingdoms[target]; { const kb = kind === 'assault' ? getB(s, tk.keepId) : undefined; if (kb) { app.order = null; attackBuilding(s, mine, kb); return; } } // an assault is forecast first for (const c of mine) orderCompany(s, c, { kind, tx: kind === 'assault' ? tk.hx : x, ty: kind === 'assault' ? tk.hy : y, k: target }); keepTogether(mine, (kind === 'assault' ? tk.hx : x) + 0.5, (kind === 'assault' ? tk.hy : y) + 0.5); sfx.horn();
+  const tk = s.kingdoms[target]; { const kb = kind === 'assault' ? getB(s, tk.keepId) : undefined; if (kb) { app.order = null; attackBuilding(s, mine, kb); return; } } /* an assault is forecast first */ for (const c of mine) orderCompany(s, c, { kind, tx: kind === 'assault' ? tk.hx : x, ty: kind === 'assault' ? tk.hy : y, k: target }); keepTogether(mine, (kind === 'assault' ? tk.hx : x) + 0.5, (kind === 'assault' ? tk.hy : y) + 0.5); sfx.horn();
   say(kind === 'assault' ? `Your banners march on the keep of ${tk.name}.` : `Your companies ride to raid ${tk.name}.`, 'info'); app.order = null;
 }
 // a tap on the map while a command waits for its place (attack-move, patrol, rally point). None of these can start a war.

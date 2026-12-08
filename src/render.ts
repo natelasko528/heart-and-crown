@@ -27,7 +27,7 @@ async function fetchOnce(url: string, onFrac?: (f: number) => void): Promise<Blo
   const watchdog = new Promise<never>((_, rej) => { stall = rej; });
   const kick = (ms = STALL_MS) => { clearTimeout(timer); timer = setTimeout(() => { ac?.abort(); stall(new Error('stalled: ' + url)); }, ms); };
   const work = (async () => {
-    kick(); const res = await fetch(url, { cache: 'force-cache', signal: ac?.signal }); // URLs are content-versioned, so any cached copy is the right one if (!res.ok) throw new Error(res.status + ' ' + url);
+    kick(); const res = await fetch(url, { cache: 'force-cache', signal: ac?.signal }); /* URLs are content-versioned, so any cached copy is the right one */ if (!res.ok) throw new Error(res.status + ' ' + url);
     const total = +(res.headers.get('content-length') || 0), body = res.body;
     if (!body || !body.getReader) { kick(60000); return await res.blob(); } // no streams: one generous deadline instead
     const rd = body.getReader(), parts: Uint8Array[] = []; let got = 0;
