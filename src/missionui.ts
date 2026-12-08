@@ -49,11 +49,14 @@ function race3(r: M.Race) { return `<span class="race3" aria-hidden="true">${r.r
 /** mode: full = header and objectives; mini = one tappable row; line = one line of text that takes no touches (placing, orders, open sheets). */
 export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
   const p = M.chapterProgress(s), r = M.race(s), now = performance.now(); const rows = innerHeight >= 780 ? 2 : 1;
-  const objs = M.activeObjectives(s, mode === 'full' ? rows : 1); const o = objs[0];
+  const chipA = mode !== 'line' && rows === 1 && !!r.alert; // a small screen: the race alert becomes a chip in the header, so the one row stays your own road's next step
+  const objs = M.activeObjectives(s, mode === 'full' ? rows : 1, chipA); const o = objs[0];
   const chap = p.ch < M.CHAPTER_COUNT ? `${p.ch + 1} · ${esc(p.title)}` : esc(p.title);
   if (mode === 'line') return `<button class="mline v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span>${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap}</span><i>${VERDICT[r.verdict]}</i></button>`; // round 5: folded to one line it still opens the mission page
-  if (mode === 'mini') return `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${race3(r)}<span class="chev">☰</span></button>`;
-  return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc"><u class="dot"></u>${esc(r.headline)}</span></span>${race3(r)}<span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
+  const chip = chipA ? `<button class="malert${r.alert!.level >= 2 ? ' hot' : ''}" data-a="mgo:alert" id="mis-alert" aria-label="${esc(r.alert!.goal)}"><img src="${img(M.ROADS[r.alert!.road].icon)}" alt=""><span><b>${esc(s.kingdoms[r.alert!.k].name)}</b>${Math.round(r.alert!.frac * 100)}%</span></button>` : '';
+  if (mode === 'mini') { const mh = `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${chipA ? '' : race3(r)}<span class="chev">☰</span></button>`; return chip ? `<div class="mrow">${mh}${chip}</div>` : mh; }
+  const head = `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc"><u class="dot"></u>${esc(r.headline)}</span></span>${chipA ? '' : race3(r)}<span class="chev">☰</span></button>`;
+  return `${chip ? `<div class="mrow">${head}${chip}</div>` : head}${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
 }
 
 // ---------- cause and effect ----------

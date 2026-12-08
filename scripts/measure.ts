@@ -39,7 +39,7 @@ for (let g = 0; g < games; g++) {
   const marks = new Set<number>();
   const eSt = { marks: new Set<number>(), dead: 0, deadNT: 0, deadN: 0, deadSecs: 0, deadLong: 0, deadNTN: 0, deadNTSecs: 0, sig: -1, lastAct: 12 * 60, gaps: [] as number[] };
   // diplomacy log: wars declared on the human (and the warning that came before), tribute demands, leagues, envoys
-  let logN = 0, demands = 0, leagues = 0, envoys = 0, warOn = 0, warSecs = 0; const waryAt: Record<number, number> = {}, demandAt: Record<number, number> = {}, planAt: Record<number, number> = {}; let metAt = 0;
+  let logN = 0, demands = 0, leagues = 0, allies = 0, envoys = 0, warOn = 0, warSecs = 0; const waryAt: Record<number, number> = {}, demandAt: Record<number, number> = {}, planAt: Record<number, number> = {}; let metAt = 0;
   while (!s.over && s.tick < 60000) {
     step(s);
     if (h.alive && s.time >= h.ai.next) { aiHook(s, h); S.aiEconomy?.(s, h); PJ.aiProjects?.(s, h); // the stand-in also feasts, trades, upgrades and chooses works
@@ -54,6 +54,7 @@ for (let g = 0; g < games; g++) {
         else for (const c of mine) if (c.order.kind !== 'hold' && c.order.kind !== 'recall') orderCompany(s, c, { kind: 'hold', tx: h.hx + (c.id % 3) - 1, ty: h.hy + 1 + (c.id % 2), k: -1 }); } }
     if (s.event && s.event !== lastEv && s.event.id === 'tribute') { demands++; demandAt[s.event.data.from] = s.time; }
     if (s.event && s.event !== lastEv && s.event.id === 'coalition') leagues++;
+    if (s.event && s.event !== lastEv && s.event.id === 'alliance') allies++; // the alliance card (against a rival court that leads)
     if (s.event && s.event !== lastEv && s.event.id === 'peace_offer') envoys++;
     for (const k of s.kingdoms) { const w = (k.ai as any).wary; if (w && w.k === 0 && waryAt[k.id] === undefined) waryAt[k.id] = w.at; const pl = (s as any).sq?.plan; if (pl && planAt[pl.k] === undefined) planAt[pl.k] = s.time; }
     if (!metAt && (s as any).met?.length) metAt = s.time;
@@ -93,7 +94,7 @@ for (let g = 0; g < games; g++) {
     if (s.over!.time > 720) { eSt.gaps.push(s.over!.time - eSt.lastAct); econAgg.deadN.push(eSt.deadN); econAgg.deadSecs.push(eSt.deadSecs); econAgg.deadLong.push(eSt.deadLong); econAgg.deadNoTradeN.push(eSt.deadNTN); econAgg.deadNoTradeSecs.push(eSt.deadNTSecs);
       econAgg.gapsOver60.push(eSt.gaps.filter(x => x > 60).length); econAgg.gapMax.push(Math.round(Math.max(...eSt.gaps))); econAgg.actsPerMin.push(+((eSt.gaps.length - 1) / ((s.over!.time - 720) / 60)).toFixed(2));
       econAgg.ups.push(h.stats.ups ?? 0); econAgg.trades.push((h.stats as any).trades ?? 0); econAgg.feasts.push((h.stats as any).feasts ?? 0); } }
-  const o = s.over!; agg.types[o.type] = (agg.types[o.type] ?? 0) + 1; if (o.winner === 0) agg.humanWins++; agg.mins.push(+(o.time / 60).toFixed(1)); if (firstKill) agg.firstKeepKill.push(+(firstKill / 60).toFixed(1)); agg.tributes.push(tributes); agg.tributeGold.push(tribGold); agg.maxAmbSecs.push(Math.round(maxAmb)); agg.ambDone.push(s.ambDone); agg.wars.push(wars); if (!h.alive) agg.humanDead++; agg.warOn.push(warOn); agg.demands.push(demands); agg.leagues.push(leagues); agg.envoys.push(envoys); agg.envoysPerWarMin.push(warSecs > 60 ? envoys / (warSecs / 60) : 0); if (metAt) agg.metMin.push(+(metAt / 60).toFixed(1)); agg.sites.push(((s as any).sites ?? []).length);
+  const o = s.over!; agg.types[o.type] = (agg.types[o.type] ?? 0) + 1; if (o.winner === 0) agg.humanWins++; agg.mins.push(+(o.time / 60).toFixed(1)); if (firstKill) agg.firstKeepKill.push(+(firstKill / 60).toFixed(1)); agg.tributes.push(tributes); agg.tributeGold.push(tribGold); agg.maxAmbSecs.push(Math.round(maxAmb)); agg.ambDone.push(s.ambDone); agg.wars.push(wars); if (!h.alive) agg.humanDead++; agg.warOn.push(warOn); agg.demands.push(demands); agg.leagues.push(leagues); (agg.allies ??= []).push(allies); agg.envoys.push(envoys); agg.envoysPerWarMin.push(warSecs > 60 ? envoys / (warSecs / 60) : 0); if (metAt) agg.metMin.push(+(metAt / 60).toFixed(1)); agg.sites.push(((s as any).sites ?? []).length);
   { const w = s.kingdoms[o.winner]; const key = `${w.human ? 'human' : w.personality}/${o.type}`; agg.winnerBy[key] = (agg.winnerBy[key] ?? 0) + 1; }
   // repeats before the pool is exhausted: count events (non-diplomatic) that repeat within the first 12 draws
   const pool = evs.filter(e => !['tribute', 'peace_offer', 'pact_offer'].includes(e)); const first = pool.slice(0, 12); agg.evRepeatsEarly.push(first.length - new Set(first).size);
@@ -104,7 +105,7 @@ for (const m of [10, 20, 30, 40, 50]) sum['g/s/t@' + m] = `${avg(agg.gold[m])}/$
 sum['food/iron@30'] = `${avg(agg.food[30])}/${avg(agg.iron[30])}`;
 for (const m of [30, 40, 50]) sum['lead@' + m] = `best ${avg(agg.lead[m])} human ${avg(agg.humanLead[m])}`;
 sum.warsDeclaredOnHuman = avg(agg.warOn); sum.warOnHumanWhy = agg.warWhy; sum.tributeDemandsPerGame = avg(agg.demands); sum.gamesWithDemand = agg.demands.filter((x: number) => x > 0).length; sum.gamesWithWarOnHuman = agg.warOn.filter((x: number) => x > 0).length;
-sum.leagueCardsPerGame = avg(agg.leagues); sum.leagueLeadSecs = agg.leagueLead.length ? `${avg(agg.leagueLead)} avg, ${Math.min(...agg.leagueLead)} min (n${agg.leagueLead.length})` : '-'; sum.warningLeadSecs = agg.warnLead.length ? `${avg(agg.warnLead)} avg, ${Math.min(...agg.warnLead)} min (n${agg.warnLead.length})` : '-';
+sum.leagueCardsPerGame = avg(agg.leagues); sum.allianceCardsPerGame = avg(agg.allies ?? []); sum.leagueLeadSecs = agg.leagueLead.length ? `${avg(agg.leagueLead)} avg, ${Math.min(...agg.leagueLead)} min (n${agg.leagueLead.length})` : '-'; sum.warningLeadSecs = agg.warnLead.length ? `${avg(agg.warnLead)} avg, ${Math.min(...agg.warnLead)} min (n${agg.warnLead.length})` : '-';
 sum.envoysPerGame = avg(agg.envoys); sum.envoysPer10WarMin = +(avg(agg.envoysPerWarMin) * 10).toFixed(2); sum.firstContactMin = avg(agg.metMin); sum.sitesLeftAtEnd = avg(agg.sites); sum.winnerBy = agg.winnerBy;
 sum.humanEra = [10, 20, 30, 40].map(m => avg(agg.humanEra[m])).join('/');
 { const st: any = {}; for (const m of ECON_AT) { const e = econAgg.stock[m]; if (e.gold.length) st[m] = ['food', 'timber', 'stone', 'iron', 'gold'].map(r => avg(e[r])).join('/') + ` (n${e.gold.length})`; }

@@ -21,6 +21,8 @@ In the page: `window.__hc = { app, step, newGame, sim, center }`. Selectors: nav
 
 Missions: `[data-s="start"]` now opens a one-screen briefing; tap `[data-s="brief-go"]` (or `.skipb`) to enter the map. Tracker `#mis` (header `#mis-head`, also the folded one-line tracker, which opens the mission page too; objective rows `#mo-<id>`, each `data-a="mgo:<id>"`); mission page buttons `[data-s="mis-close"]`, `#road-conquest|cathedral|learning`, `#mp-<id>`; keep sheet: rebuild ruins `#rebuild`; Menu entries `#menu-mission`, `#menu-brief`; cathedral `#fund`. Mission state is `window.__hc.app.s.mis`.
 
+Economy round 5: race alert chip in the tracker header `#mis-alert` (only below 780 px of height); fund scholars `#scholars` (Learn); buy stone for the masons' lodge `#lodgestone` (cathedral sheet); a full store is `.chip.full` (badge `.chip i.fl`); the cathedral's stage list while placing it `.pinfo.cst`; the alliance card is the event `alliance` (`window.__hc.app.s.event.id`), its choices `[data-a="ev:0|1|2"]`.
+
 ## Working alongside others
 Build into your own folder and serve that, so you never test someone else's half-finished build:
 ```
