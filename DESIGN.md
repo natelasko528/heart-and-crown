@@ -59,6 +59,8 @@ Standard length, Knight, 30 games each:
 - Gold in store for the stand-in human: about 310 at 10 minutes, 490 at 20, 280 to 600 at 30 and 240 to 680 at 40 depending on the road taken.
 - Siege bench: seven companies with two trebuchets take a bare keep in about 75 seconds; the same army fails against a keep with two towers; nine companies with three trebuchets take a keep with two towers and three garrison companies in about a minute; six knights without trebuchets never take a keep. Late game: twelve companies with four trebuchets take a fortified keep with Master Gunners, arrow slits, three towers and four garrison companies in about a minute (narrowly); two trebuchets with the same escort fail. Rivals at war with you come in fewer, bigger waves (Knight 5, King 7 companies, every 4.5-6 minutes), mixed, with a scouts' warning about 25 s before they march; a ruler bent on conquest makes a final push for a keep after 35 minutes once it has two engines.
 
+Round 5 checks: `npx tsx scripts/wars.ts <games> <difficulty> pay|refuse|tributary <minutes>` (`PASSIVE=1`: the stand-in human starts no wars) reports when the first war and march on you come, late pushes, deals broken (announced or not) and pushes held off; on King, refusing tribute, the first war comes at 14.4 minutes on average (8 games), and no deal is broken unannounced in any policy. `npx tsx scripts/perf.ts <games> <difficulty> <minutes>` reports sim milliseconds per tick (0.48 before round 5's pathfinding and scan fixes, about 0.21 to 0.32 after, depending on machine load).
+
 Known soft spots: three games in ten still run to the 60-minute limit; stone still accumulates for a ruler who keeps quarrying without building walls, towers or a cathedral.
 
 ## Art
