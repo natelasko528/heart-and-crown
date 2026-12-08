@@ -113,7 +113,7 @@ export const CIVIC: Record<string, CivicDef> = {
   festival: { name: 'Hold a festival', road: '', cost: { food: 200, timber: 120, gold: 60 }, max: 99, desc: '+14 loyalty for a while' },
   bell: { name: 'Bell tower', road: 'cathedral', cost: { stone: 400, timber: 200, iron: 60 }, max: 2, desc: 'cathedral masons +10% each' },
   wing: { name: 'Library wing', road: 'learning', cost: { stone: 300, timber: 250 }, max: 3, desc: 'learning +5% each' },
-  siege: { name: 'Siege works', road: 'conquest', cost: { timber: 300, iron: 150 }, max: 2, desc: 'your troops hit keeps +10% each' },
+  siege: { name: 'Siege works', road: 'conquest', cost: { timber: 300, iron: 150 }, max: 2, desc: 'your troops hit keeps +20% each' },
   garrison: { name: 'Hire guards for your project', road: '*', cost: { gold: 120, stone: 150 }, max: 99, desc: 'a company of hired guards holds the hill or a fort for you (over the army limit)' },
 };
 // The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
@@ -153,7 +153,7 @@ export const U: Record<UType, UDef> = {
   // outlaws: never trained by anyone; they belong to no realm (owner -1) and are hostile to all
   bandits: { name: 'Bandits', desc: 'Outlaws from a camp in the wilds. They pillage farms and stores and run from a real fight.', cost: {}, time: 0, hp: 80, atk: 6, bld: 4, speed: 1.2, range: 1.1, food: 0, gold: 0, barracks: false, outlaw: true },
   brigands: { name: 'Brigands', desc: 'Bowmen squatting in old ruins. They guard what they have stolen.', cost: {}, time: 0, hp: 60, atk: 6, bld: 2, speed: 1.1, range: 2.2, food: 0, gold: 0, barracks: false, outlaw: true },
-  siege: { name: 'Trebuchet', desc: 'Smashes walls and keeps from afar. Helpless against any troops.', cost: { timber: 110, iron: 50, gold: 80 }, time: 20, hp: 120, atk: 2, bld: 20, speed: 0.6, range: 3.2, food: 0.08, gold: 0.09, tech: 'siege_engineering', barracks: true },
+  siege: { name: 'Trebuchet', desc: 'Smashes walls and keeps from afar. Helpless against any troops.', cost: { timber: 110, iron: 50, gold: 80 }, time: 20, hp: 120, atk: 2, bld: 20, speed: 0.6, range: 5, food: 0.08, gold: 0.09, tech: 'siege_engineering', barracks: true },
 };
 export const UNIT_ORDER: UType[] = ['militia', 'archers', 'knights', 'siege'];
 // damage multiplier attacker -> defender
@@ -293,3 +293,6 @@ export const PERSONALITY_BLURB: Record<Personality, string> = {
 // round 7, wars: a new war on the human gathers its first wave `first` s after the declaration; a wave `late` s past its time marches with whatever is ready (2+);
 // a warning that came to nothing for `stale` s is given again; a wave beaten back regroups and comes again within `regroup` s
 export const WARS = { wave: { first: 20, late: 75, stale: 240, regroup: 150 } } as const;
+// round 7: what makes a planned conquest achievable. works: each Siege works (great work, Sword road) adds this much to every blow on a keep.
+// reach: trebuchets throw this far, beyond the fire of a keep (3.3 tiles) or a tower (3.6)
+export const SIEGE = { works: 0.2, reach: 5 } as const;

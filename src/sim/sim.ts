@@ -1,5 +1,5 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
-import { TACT, ABIL, VOLLEY, CHARGE, POTS } from './data'; // tactics
+import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE } from './data'; // tactics
 import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV } from './data';
 import { genMap } from './mapgen';
 
@@ -142,18 +142,27 @@ export function weigh(s: State, A: Company[], Bs: Company[], fortA = 0, fortB = 
 }
 /** Damage per second a realm's keep and towers put out (for honest comparisons). */
 export function fortFire(s: State, k: number, near?: { x: number; y: number; r: number }) { const kk = s.kingdoms[k]; let v = 0; for (const b of s.buildings) if (b.owner === k && (b.type === 'keep' || b.type === 'tower') && isDone(b) && (!near || Math.hypot(b.x + 0.5 - near.x, b.y + 0.5 - near.y) < near.r)) v += (b.type === 'keep' ? 6 : 4) * fireMul(kk); return v; }
-/** A rough forecast of an assault on a realm's keep by these companies, before they are sent: how long the keep stands against the engines
+/** A forecast of an assault on a realm's keep by these companies, before they are sent. How long the keep stands against the engines
  *  set against how long the attackers last under its fire and its garrison. ratio >= 1.5 likely, 0.85-1.5 close, under 0.85 likely to fail.
- *  more: trebuchets that would make it likely; towers: keep-side towers that could be broken first. Calibrated on scripts/siege.ts. */
-export function assaultOdds(s: State, cs: Company[], tkId: number): { ratio: number; more: number; towers: number; away: number; third: string } {
-  const tk = s.kingdoms[tkId], kb = tk ? getB(s, tk.keepId) : undefined; if (!kb || !cs.length) return { ratio: 0, more: 0, towers: 0, away: 0, third: '' };
+ *  Round 7: `what` asks "and if": towers broken first, Siege works built, engines or escort added, the home garrison beaten. The result's `plan` is the steps, in order,
+ *  that would lift the ratio to at least close, each one possible for this realm now (more companies only within the army limit), with the ratio after each.
+ *  more: trebuchets that would make it likely (0 if the army limit leaves no room); towers: towers near the keep; away/third: the army abroad and a third host at the walls. */
+export interface Odds { ratio: number; more: number; towers: number; away: number; third: string; plan: { step: string; ratio: number; w?: { towers?: number; works?: number; garrison?: boolean; engines?: number; escort?: number } }[]; free: number }
+export function assaultOdds(s: State, cs: Company[], tkId: number, what?: { towers?: number; works?: number; garrison?: boolean; engines?: number; escort?: number }): Odds {
+  const tk = s.kingdoms[tkId], kb = tk ? getB(s, tk.keepId) : undefined; if (!kb || !cs.length) return { ratio: 0, more: 0, towers: 0, away: 0, third: '', plan: [], free: 0 };
   const k = cs[0].owner >= 0 ? s.kingdoms[cs[0].owner] : null, am = k ? atkMul(k) : 1, era = k && k.era >= 3 ? 1.25 : 1;
-  const engine = U.siege.bld * am * era * 1.08 * COMBAT.siegePace, other = (c: Company) => U[c.type].bld * am * FORT_MUL * 0.5 * COMBAT.siegePace; // engines with fire pots part of the time; others spend half their time fighting
-  const nE = cs.filter(c => c.type === 'siege').length; let hit = 0, hp = 0; for (const c of cs) { hit += c.type === 'siege' ? engine * vigor(c) : other(c); hp += c.hp; }
-  const at = { x: kb.x + 0.5, y: kb.y + 0.5, r: 4.6 }; let fire = fortFire(s, tkId, at) * armsMail(k), def = 0, defHp = 0;
+  const works = k ? 1 + 0.15 * Math.min(2, projOf(s, k.id, 'hold')) + SIEGE.works * (what?.works ?? k.civic?.siege ?? 0) : 1;
+  const engine = U.siege.bld * am * era * works * 1.08 * COMBAT.siegePace, other = (c: { type: UType }) => U[c.type].bld * am * works * FORT_MUL * 0.5 * COMBAT.siegePace; // engines with fire pots part of the time; others spend half their time fighting
+  const at = { x: kb.x + 0.5, y: kb.y + 0.5, r: 4.6 };
+  const towers = s.buildings.filter(b => b.owner === tkId && b.type === 'tower' && isDone(b) && Math.hypot(b.x + 0.5 - at.x, b.y + 0.5 - at.y) < 4.6).length;
+  const nE0 = cs.filter(c => c.type === 'siege').length; let hit = 0, hp = 0; for (const c of cs) { hit += c.type === 'siege' ? engine * vigor(c) : other(c); hp += c.hp; }
+  const addE = what?.engines ?? 0, addX = what?.escort ?? 0; hit += engine * addE + other({ type: 'knights' }) * addX; hp += U.siege.hp * addE + U.knights.hp * addX;
+  let fire = fortFire(s, tkId, at) * armsMail(k); if (what?.towers !== undefined && what.towers < towers) fire -= 4 * fireMul(tk) * armsMail(k) * (towers - what.towers); fire = Math.max(0, fire);
+  let def = 0, defHp = 0;
   // the owner's army counts wherever it is, if it can be home before the keep falls: the march there plus the time the engines need
   const breakT = kb.hp / Math.max(0.1, hit), marchT = Math.max(...cs.map(c => Math.hypot(c.x - at.x, c.y - at.y) / U[c.type].speed)); let away = 0, awayHp = 0;
   for (const c of s.companies) if (c.owner === tkId && c.type !== 'siege') { const d = Math.hypot(c.x - at.x, c.y - at.y), eta = d < 7 ? 0 : (d - 5) / U[c.type].speed;
+    if (what?.garrison === false && d < 7) continue; // the home garrison beaten first
     if (eta > marchT + breakT) continue; def += U[c.type].atk * COMBAT.dmg * COMBAT.siegePace * vigor(c) * (eta > marchT ? 0.6 : 1); defHp += c.hp; if (eta > 0) { awayHp += c.hp; away = Math.max(away, eta); } }
   if (awayHp < 150) away = 0; else away = Math.round(Math.max(0, away - marchT) / 5) * 5; // seconds after your arrival that their field army is back
   // a third realm's host already at the walls: if it is at war with you it fights you too; either way you are told whose and how many
@@ -162,9 +171,21 @@ export function assaultOdds(s: State, cs: Company[], tkId: number): { ratio: num
     if (there.length >= 2) third.push(`${o.name}'s host of ${there.length} is at the walls${hostile(s, me, o.id) ? ' and will fight you' : ', racing you for the keep'}`); }
   const levy = kb.hp > kb.maxHp * 0.6 && !tk.levied ? 2 * U.militia.hp : 0; // the levy the keep calls at 60%
   const lastT = (hp * 1.1) / Math.max(1, fire * 1.15 + def + (levy ? 6 : 0)) * (1 + 0.4 * Math.min(1, hp / Math.max(1, defHp + levy) / 3));
-  const ratio = lastT / breakT; let more = 0; if (ratio < 1.5) { const need = kb.hp / (lastT / 1.5) - hit; more = Math.max(1, Math.ceil(need / engine)); if (nE + more > 12) more = 0; }
-  const towers = s.buildings.filter(b => b.owner === tkId && b.type === 'tower' && isDone(b) && Math.hypot(b.x + 0.5 - at.x, b.y + 0.5 - at.y) < 4.6).length;
-  return { ratio, more, towers, away, third: third.join('; ') };
+  const ratio = (nE0 + addE) ? lastT / breakT : lastT / (kb.hp / Math.max(0.1, hit));
+  // room in the army limit: what the realm may still raise (the Sword road's barracks lift the limit)
+  const free = k ? Math.max(0, (k.rates?.capCompanies ?? 14) - companiesOf(s, k.id).length - k.training.length) : 0;
+  let more = 0; if (ratio < 1.5 && !what) for (let m = 1; m <= Math.min(free, 12 - nE0); m++) if (assaultOdds(s, cs, tkId, { engines: m }).ratio >= 1.5) { more = m; break; }
+  const plan: Odds['plan'] = [];
+  if (ratio < 1.5 && !what && k) {
+    const w: { towers?: number; works?: number; garrison?: boolean; engines?: number; escort?: number } = {}; let r = ratio;
+    const tryStep = (step: string, mod: () => void) => { if (r >= 1.5) return; const keep = { ...w }; mod(); const r2 = assaultOdds(s, cs, tkId, w).ratio; if (r2 > r * 1.06) { plan.push({ step, ratio: r2, w: { ...w } }); r = r2; } else { for (const key of Object.keys(w)) delete (w as any)[key]; Object.assign(w, keep); } };
+    if (towers) tryStep(`break the ${towers > 1 ? `${towers} towers` : 'tower'} first: trebuchets outrange them`, () => { w.towers = 0; });
+    const wk = k.civic?.siege ?? 0; if (k.road === 'conquest' && wk < CIVIC.siege.max) tryStep(`build Siege works at your keep${wk ? ' again' : ''} (+${Math.round(SIEGE.works * 100)}% against keeps each)`, () => { w.works = CIVIC.siege.max; });
+    const homeN = s.companies.filter(c => c.owner === tkId && c.type !== 'siege' && Math.hypot(c.x - at.x, c.y - at.y) < 7).length; if (homeN >= 2) tryStep(`draw out and beat the ${homeN} companies at their keep first (raid a farm nearby)`, () => { w.garrison = false; });
+    let used = 0; for (let m = 1; m <= free && r < 1.5; m++) { const e = Math.min(m, Math.max(0, 5 - nE0)); w.engines = e; w.escort = m - e; const r2 = assaultOdds(s, cs, tkId, w).ratio; if (r2 >= 1.5 || m === free) { if (r2 > r * 1.06) { plan.push({ step: `bring ${[e ? `${e} more trebuchet${e > 1 ? 's' : ''}` : '', m - e ? `${m - e} more compan${m - e > 1 ? 'ies' : 'y'}` : ''].filter(Boolean).join(' and ')}`, ratio: r2, w: { ...w } }); r = r2; used = m; } else { w.engines = 0; w.escort = 0; } break; } }
+    if (!used && r < 1.5 && k.road !== 'conquest' && free === 0) plan.push({ step: 'take the Road of the Sword: its barracks field more companies', ratio: r });
+  }
+  return { ratio, more, towers, away, third: third.join('; '), plan, free };
 }
 const fireMul = (k: Kingdom) => (has(k, 'fortification') ? 1.25 : 1) * (has(k, 'gunnery') ? 1.3 : 1) * (1 + ARMS.walls.per * armsTier(k, 'walls')) * COMBAT.fire;
 export const companiesOf = (s: State, k: number) => s.companies.filter(c => c.owner === k);
@@ -697,7 +718,7 @@ export function computeRates(s: State, k: Kingdom): Rates {
   parts.pop.push(['Homes', cap]); parts.pop.push(['Jobs to fill', -need]); if (idle) parts.pop.push([`Idle hands, now labourers (building +${Math.round((labour - 1) * 100)}% faster)`, idle]);
   return {
     net: { food: sum('food'), timber: sum('timber'), stone: sum('stone'), iron: sum('iron'), gold: sum('gold') }, learning: sum('learning'),
-    popCap: cap, need, staff, loyTarget: Math.max(0, Math.min(100, sum('loyalty'))), foodCap, capCompanies: Math.min(14, 2 + 2 * barracks + (k.road === 'conquest' ? Math.min(ROAD_PERK.sword.maxExtra, ROAD_PERK.sword.perBarracks * barracks) : 0) + k.era) /* +1 per age from the Feudal Age (GDD 3.5); the Road of the Sword: +1 per barracks */, parts, idle, labour, endow: endowG,
+    popCap: cap, need, staff, loyTarget: Math.max(0, Math.min(100, sum('loyalty'))), foodCap, capCompanies: Math.min(14 + (k.road === 'conquest' ? ROAD_PERK.sword.maxExtra : 0) /* round 7: the Sword road's barracks field more than the usual limit */, 2 + 2 * barracks + (k.road === 'conquest' ? Math.min(ROAD_PERK.sword.maxExtra, ROAD_PERK.sword.perBarracks * barracks) : 0) + k.era) /* +1 per age from the Feudal Age (GDD 3.5); the Road of the Sword: +1 per barracks */, parts, idle, labour, endow: endowG,
   };
 }
 
@@ -988,7 +1009,7 @@ function moveToward(s: State, c: Company, tx: number, ty: number, cap = 99) {
 }
 function stepTo(c: Company, tx: number, ty: number, d: number) { const dx = tx - c.x, dy = ty - c.y, l = Math.hypot(dx, dy); if (l <= d) { c.x = tx; c.y = ty; } else { c.x += dx / l * d; c.y += dy / l * d; } }
 const vigor = (c: Company) => 0.5 + 0.5 * c.hp / c.maxHp;
-function strikeBuilding(s: State, c: Company, b: Building) { const k = c.owner >= 0 ? s.kingdoms[c.owner] : null; c.fight = s.time; hurtBuilding(s, b, U[c.type].bld * vigor(c) * (b.type === 'keep' || b.type === 'tower' || b.type === 'wall' ? COMBAT.siegePace : 1) * (k ? atkMul(k) : 1) * (k && b.type === 'keep' ? 1 + 0.15 * Math.min(2, projOf(s, k.id, 'hold')) + 0.1 * (k.civic?.siege ?? 0) : 1) /* border holds: a staged siege */ * (c.type === 'siege' ? (k && k.era >= 3 ? 1.25 : 1) * (abilityOn(s, c) ? POTS : 1) /* fire pots */ : isFort(b.type) ? FORT_MUL : 1) * DT, c.owner); }
+function strikeBuilding(s: State, c: Company, b: Building) { const k = c.owner >= 0 ? s.kingdoms[c.owner] : null; c.fight = s.time; hurtBuilding(s, b, U[c.type].bld * vigor(c) * (b.type === 'keep' || b.type === 'tower' || b.type === 'wall' ? COMBAT.siegePace : 1) * (k ? atkMul(k) : 1) * (k && b.type === 'keep' ? 1 + 0.15 * Math.min(2, projOf(s, k.id, 'hold')) + SIEGE.works * (k.civic?.siege ?? 0) : 1) /* border holds: a staged siege */ * (c.type === 'siege' ? (k && k.era >= 3 ? 1.25 : 1) * (abilityOn(s, c) ? POTS : 1) /* fire pots */ : isFort(b.type) ? FORT_MUL : 1) * DT, c.owner); }
 const holdHere = (c: Company) => { c.order = { kind: 'hold', tx: Math.floor(c.x), ty: Math.floor(c.y), k: -1 }; c.path = []; };
 // keeps and towers standing (cached per tick): a fight in their bowshot goes slower
 const fortMemo = new WeakMap<State, { tick: number; f: Building[] }>();
