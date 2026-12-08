@@ -1327,7 +1327,7 @@ export function sendGift(s: State, from: Kingdom, to: Kingdom): string {
 }
 /** Pay a court's own masons or scholars to down tools: a rival's cathedral stage or Flowering is set back. Dear, dearer each time, and suspected. */
 export function stallPrice(s: State, from: Kingdom, to: Kingdom) { const raw = (150 + 100 * to.era + 0.25 * from.res.gold) * (1 + 0.5 * (to.ai.stalled ?? 0));
-  const cap = Math.max(STALL.floor + STALL.floorEra * to.era, (from.goldGross ?? 0) * 60 * STALL.incomeMins); // round 6: never more than a few minutes of the buyer's income
+  const cap = from.human ? Math.max(STALL.floor + STALL.floorEra * to.era, (from.goldGross ?? 0) * 60 * STALL.incomeMins) : Infinity; // round 6: for the player, never more than a few minutes of income (rivals pay as before)
   return Math.round(Math.min(raw, cap) / 5) * 5; }
 /** Round 6: bribing the garrison of a court at war with you (the Sword road's gold sink). */
 export function bribePrice(s: State, from: Kingdom, to: Kingdom) { const n = (from.buys?.bribe ?? []).filter(t => s.time - t < BRIBE.decay).length; return Math.round((BRIBE.gold + BRIBE.perEra * to.era) * s.pace * (1 + BRIBE.rise * n) / 5) * 5; }

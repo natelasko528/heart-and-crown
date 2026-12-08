@@ -296,7 +296,7 @@ export const PERSONALITY_BLURB: Record<Personality, string> = {
 // ---- economy round 5: the victory race, the masons' stone, gold on every road ----
 // The Flowering is fragile: burning a school of a realm at work on it destroys this share of the whole study (books and scholars lost),
 // every war it wages slows it (scholars called to the walls), and saboteurs paid against it cost it `stall` times their usual effect.
-export const FLOWER = { burn: { university: 0.04, monastery: 0.02 } as Partial<Record<BType, number>>, war: 0.12, warMax: 0.25, stall: 1.5, wars: [0, 0.12, 0.35, 0.45] /* round 6: share of learning lost by the number of wars at once: a valley united against it costs far more than one war */ } as const;
+export const FLOWER = { burn: { university: 0.04, monastery: 0.02 } as Partial<Record<BType, number>>, war: 0.12, warMax: 0.25, stall: 1.5, wars: [0, 0.12, 0.3, 0.4] /* round 6: share of learning lost by the number of wars at once: a valley united against it costs far more than one war */ } as const;
 // The masons' lodge: while a cathedral is unfinished, stone above the yard's cap goes into the lodge instead of to waste, and while a stage
 // waits on its requirement the masons hold back `gate` of the stone income there, until it holds `max` of one stage's stone. The masons draw on it first.
 export const LODGE = { max: 1, gate: 0.5 } as const;
@@ -317,10 +317,10 @@ export const GOLDUSE = { scholars: { gold: 120, secs: 75, min: 40 }, stone: { go
 // ---- round 6: war against a racer costs it. While companies of a realm at war with it stand on its land (within `raidR` tiles of one of
 // its buildings), its scholars (of the last two studies) and masons are slowed by `learn` and `masons` (raided land); its wars slow its
 // cathedral's masons as they slow a Flowering (`cathWars` by the number of wars at once): masons called to the walls.
-export const WARCOST = { raidR: 2.5, learn: 0.35, masons: 0.25, cathWars: [0, 0, 0.3, 0.4] } as const;
+export const WARCOST = { raidR: 2.5, learn: 0.3, masons: 0.25, cathWars: [0, 0, 0.2, 0.3] } as const;
 // round 6: saboteurs' price never outruns the buyer's purse for long: at most `incomeMins` minutes of the buyer's gross gold income,
 // but never below `floor` + `floorEra` per age of the court struck (stallPrice in sim.ts)
-export const STALL = { floor: 150, floorEra: 60, incomeMins: 4 } as const;
+export const STALL = { floor: 150, floorEra: 60, incomeMins: 3 } as const;
 // round 6: a gold sink for the Sword road (any realm at war): bribe the garrison of a court you are at war with. Its keep's levy will not answer,
 // up to `desert` companies within `home` tiles of its keep desert, and the gate is left unbarred: the keep loses `hp` of its full strength (never
 // below `floorHp`; it mends as any building does). Price (`gold` + `perEra` × its age) × pace, `rise` dearer for each bribe of yours in the last
