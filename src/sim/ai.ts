@@ -6,8 +6,8 @@ import { setEdict } from './sim';
 import { toast } from './sim';
 import { armsCost, armsWhy, buyArms, fortFire } from './sim';
 import { tributeDemand, deterrence } from './sim'; // economy: the warlord's price and what gives him pause // military(): the armoury
-import { leader, leagueWhy, met, names, WARN_LEAD, LEAGUE_TRUCE } from './diplo';
-import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone, projectOf, leaguePrice, racing, stallWhy, stallPrice, stallProject } from './sim';
+import { leader, leagueWhy, met, names, WARN_LEAD, LEAGUE_TRUCE, marchAt } from './diplo';
+import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone, projectOf, projectText, leaguePrice, racing, stallWhy, stallPrice, stallProject } from './sim';
 import './sites';
 import './projects'; // the roads' mid-game projects
 
@@ -110,6 +110,18 @@ function build(s: State, k: Kingdom, d: typeof D[0]) {
   }
 }
 
+// pressure on the player: on King from about 16 minutes (Knight 24), if nobody is at war with you, the strongest warlike rival
+// declares war with a reason and sends an announced wave soon after (not in the headless balance runs, which have no human)
+const PRESSURE_MIN = [0, 24, 16];
+function pressure(s: State, k: Kingdom, mins: number): boolean {
+  const h = s.kingdoms[0]; if (s.headless || s.difficulty === 0 || !h || !h.human || !h.alive || k.human || mins < PRESSURE_MIN[s.difficulty] || mins >= 35 || k.ai.pushAsk !== undefined || k.ai.pushPaid) return false; // from 35 minutes the final push (with its envoy's card) takes over
+  const warlike = (o: Kingdom) => o.personality === 'warlord' || o.ai.aim === 'conquest';
+  if (s.kingdoms.some(o => o.alive && o.id !== 0 && s.war[o.id][0] && warlike(o))) return false; // a war with a peaceable merchant is no pressure
+  const ok = (o: Kingdom) => o.alive && !o.human && warlike(o) && !s.pact[o.id][0] && s.time > s.truce[o.id][0] && !(o.ai.wed && s.rel[o.id][0] >= 0) && h.tributary !== o.id && companiesOf(s, o.id).length >= 3;
+  const best = s.kingdoms.filter(ok).sort((a, b) => strength(s, b.id) - strength(s, a.id))[0]; if (!best || best.id !== k.id) return false;
+  const why = h.res.gold > 600 ? 'Your treasury is fat and your walls are thin, they say.' : threat(s, h) > 0.4 ? 'Your realm has grown too great to be left in peace.' : 'Their ruler means to settle the valley by the sword.';
+  declareWar(s, k.id, 0, why); k.ai.target = 0; k.waveAt = s.time + 30; return true; // the scouts' warning comes at once, the wave some 25 s later
+}
 // home-guard posts around the keep (offsets), and the size of a wave against a human realm by difficulty (0 = no waves)
 const RING: [number, number][] = [[0, 2], [2, 0], [-2, 0], [0, -2], [2, 2], [-2, 2], [2, -2], [-2, -2], [1, 3], [-3, 1], [3, -1], [-1, -3], [3, 2], [-3, -2]];
 const WAVE = [0, 5, 7]; const WAVE_GAP = [0, 270, 300]; // fewer, bigger waves: the next gathers this long (plus up to a minute) after one marches
@@ -154,9 +166,21 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   // the final push: a ruler bent on conquest, past 35 minutes with engines in hand, goes for a keep with everything it has (it does not sit out the clock)
   const enginesHeld = mine.filter(m => m.type === 'siege').length;
   const push = warlike && mins >= 35 && enginesHeld >= 2 && s.difficulty > 0 && mine.length >= 5;
-  if (push && !s.kingdoms.some(o => o.alive && o.id !== k.id && s.war[k.id][o.id]) && s.time - (k.ai.push ?? -1e9) > 240) {
-    const v = s.kingdoms.filter(o => o.alive && o.id !== k.id && !s.pact[k.id][o.id]).sort((a, b) => strength(s, a.id) + fortFire(s, a.id) * 2 - strength(s, b.id) - fortFire(s, b.id) * 2)[0];
-    if (v) { k.ai.push = s.time; declareWar(s, k.id, v.id, 'Their ruler wants the valley settled by the sword before the years run out.'); k.ai.target = v.id; } }
+  // a push on the human realm is announced by an envoy first (a card with 2.5 minutes to answer: pay once, hire guards, call allies, or make ready)
+  if (k.ai.pushAsk !== undefined && s.time >= (k.ai.pushWhen ?? 0) && !(s.event && s.event.id === 'lastpush' && s.event.data?.from === k.id)) { const v = s.kingdoms[k.ai.pushAsk]; k.ai.pushAsk = undefined;
+    if (v && v.alive && !s.war[k.id][v.id] && s.time > s.truce[k.id][v.id]) { if (v.tributary === k.id) v.tributary = undefined; declareWar(s, k.id, v.id, v.tributary === undefined && k.ai.pushWhy ? k.ai.pushWhy : 'Their envoy rode home without the answer his ruler wanted.'); k.ai.target = v.id; } }
+  if (push && k.ai.pushAsk === undefined && !s.kingdoms.some(o => o.alive && o.id !== k.id && s.war[k.id][o.id]) && s.time - (k.ai.push ?? -1e9) > 240) {
+    // whom: not a realm under truce, in a pact, joined by marriage, or kept out by its walls and towers (the same deterrence as tribute); the race leader
+    // first, then whoever refused its tribute; a realm paying it tribute only when there is nobody else, and never without a stated reason
+    const power = strength(s, k.id), deterred = (o: Kingdom) => o.human && power < strength(s, o.id) * 0.9 + 4 + deterrence(s, o);
+    const open = s.kingdoms.filter(o => o.alive && o.id !== k.id && !s.pact[k.id][o.id] && s.time > s.truce[k.id][o.id] && !(o.human && k.ai.wed && s.rel[k.id][o.id] >= 0) && !(o.human && k.ai.pushPaid) && !deterred(o));
+    const refused = (o: Kingdom) => o.human && k.ai.demand > 0 && (k.ai.paidAt ?? -1) < k.ai.demand && o.tributary !== k.id;
+    const score = (o: Kingdom) => threat(s, o) + (refused(o) ? 0.25 : 0) + 0.15 * power / (power + strength(s, o.id) + 1);
+    const pool = open.filter(o => o.tributary !== k.id); const v = (pool.length ? pool : open).sort((a, b) => score(b) - score(a))[0];
+    if (v && v.human && !s.headless) {
+      const why = v.tributary === k.id ? `${k.ruler} says your tribute is a pittance beside what the valley owes him, and means to take the rest.` : threat(s, v) > 0.4 ? 'Your realm is too close to winning the valley to be left in peace.' : refused(v) ? 'You refused their tribute, and their ruler has not forgotten.' : 'Their ruler wants the valley settled by the sword before the years run out.';
+      if (offerEvent(s, 'lastpush', { from: k.id, why, amount: Math.round(Math.max(400 + 150 * v.era, v.res.gold * 0.45) / 10) * 10, trib: v.tributary === k.id })) { s.event!.until = s.time + 150; k.ai.push = s.time; k.ai.pushAsk = v.id; k.ai.pushWhen = s.time + 150; k.ai.pushWhy = why; } }
+    else if (v) { k.ai.push = s.time; declareWar(s, k.id, v.id, 'Their ruler wants the valley settled by the sword before the years run out.'); k.ai.target = v.id; } }
   if (push && k.ai.target >= 0 && s.kingdoms[k.ai.target]?.human && s.war[k.id][k.ai.target] && s.time - (k.warn.push ?? -1e9) > 600) { k.warn.push = s.time; toast(s, 0, `${k.name} gathers its whole host and its engines for a final assault on your keep.`, 'bad', k.hx, k.hy); }
   // orders
   const tk = k.ai.target >= 0 ? s.kingdoms[k.ai.target] : null;
@@ -274,10 +298,15 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
   // unite against anyone about to win: a pact or a marriage in good standing holds, a truce is honoured to its last second,
   // and a human leader is told who is coming and why, and given time to answer, before anyone marches
   if (d.contain && mins > 6) { const L = leader(s);
+    /* already at war with the leader: that is the war that matters, so the army turns on it rather than on whoever it fought first */
+    if (L && L.id !== k.id && s.war[k.id][L.id] && k.ai.target !== L.id) k.ai.target = L.id;
     if (L && L.id !== k.id && !s.war[k.id][L.id] && !leagueWhy(s, k, L)) {
-      if (!L.human || s.headless) { declareWar(s, k.id, L.id); k.ai.target = L.id; return; }
+      if (!L.human || s.headless) { /* an AI leader: the others move against it at once; the human is told who and why, once per league */
+        const ca = (s.containAt ??= {}); if (!s.headless && s.time - (ca[L.id] ?? -1e9) > 300) { ca[L.id] = s.time; const ks = s.kingdoms.filter(o => o.alive && !o.human && o.id !== L.id && (o.id === k.id || (!s.war[o.id][L.id] && !leagueWhy(s, o, L))) || (o.alive && !o.human && o.id !== L.id && s.war[o.id][L.id]));
+          toast(s, 0, `${names(ks)} ${ks.length > 1 ? 'move' : 'moves'} to contain ${L.name}: its ${projectText(s, L)} is the nearest thing to victory in the valley.`, 'info', L.hx, L.hy); }
+        declareWar(s, k.id, L.id); k.ai.target = L.id; return; }
       if (!k.ai.wary || k.ai.wary.k !== L.id) formLeague(s, L);
-      else if (s.time - k.ai.wary.at >= WARN_LEAD[s.difficulty]) { declareWar(s, k.id, L.id, `They swore to stop your ${projectOf(s, L)} before it is finished.`); k.ai.target = L.id; return; }
+      else if (s.time >= marchAt(s, k)) { declareWar(s, k.id, L.id, `They swore to stop your ${projectOf(s, L)} before it is finished.`); k.ai.target = L.id; return; }
       else if (!s.event && s.leagueAt !== k.ai.wary.at) offerLeague(s, L, k.ai.wary.at);
     } else if (k.ai.wary && (!L || L.id !== k.ai.wary.k || leagueWhy(s, k, L))) k.ai.wary = undefined;
   }
@@ -285,6 +314,8 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
   if (s.difficulty > 0 && mins > 8 && s.time - (k.ai.sabAt ?? -1e9) > [0, 360, 240][s.difficulty]) { const L2 = leader(s);
     if (L2 && L2.id !== k.id && threat(s, L2) > threat(s, k) + 0.1 && !(L2.human && (k.ai.wed || s.pact[k.id][L2.id]) && s.rel[k.id][L2.id] >= 0) && !stallWhy(s, k, L2) && k.res.gold - stallPrice(s, k, L2) > 250) { k.ai.sabAt = s.time; stallProject(s, k, L2); } }
   if (s.difficulty === 0 && !s.headless && squire(s, k)) return;
+  if (k.ai.pushAsk !== undefined) return; // its envoy's card is out: no other demand or war until the answer and the time it gave
+  if (pressure(s, k, mins)) return;
   if (s.war[k.id].some(v => v)) return;
   const army = companiesOf(s, k.id).length; const power = strength(s, k.id);
   // never a realm under truce (tribute paid, peace made), a trade partner, or (for the human) a house joined by marriage in good standing
@@ -318,7 +349,7 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
 function formLeague(s: State, L: Kingdom) {
   const ks = s.kingdoms.filter(o => o.alive && !o.human && o.id !== L.id && !s.war[o.id][L.id] && !leagueWhy(s, o, L) && !(o.ai.wary && o.ai.wary.k === L.id)); if (!ks.length) return;
   const at = s.time; for (const o of ks) o.ai.wary = { k: L.id, at };
-  toast(s, 0, `${names(ks)} ${ks.length > 1 ? 'are uniting' : 'is arming'} against you to stop your ${projectOf(s, L)}. ${ks.length > 1 ? 'They march' : 'It marches'} in ${WARN_LEAD[s.difficulty]} seconds unless you pay them off (Realm).`, 'bad', ks[0].hx, ks[0].hy);
+  toast(s, 0, `${names(ks)} ${ks.length > 1 ? 'are uniting' : 'is arming'} against you to stop your ${projectOf(s, L)}. ${ks.length > 1 ? 'They march' : 'It marches'} in ${Math.round(Math.min(...ks.map(o => marchAt(s, o))) - s.time)} seconds unless you pay them off (Realm).`, 'bad', ks[0].hx, ks[0].hy);
   offerLeague(s, L, at);
 }
 function offerLeague(s: State, L: Kingdom, at: number) {
@@ -327,7 +358,7 @@ function offerLeague(s: State, L: Kingdom, at: number) {
   const pay = ks.filter(o => !racing(s, o)), skip = ks.filter(o => racing(s, o)).map(o => `${o.name} will get nothing: it is close to its ${projectOf(s, o)} and marches anyway.`);
   const amount = pay.length ? leaguePrice(s, pay, L) : 0; // dear, and dearer each time: a breathing space, not a way to win unopposed
   const stay = s.kingdoms.filter(o => o.alive && !o.human && !ks.includes(o)).map(o => `${o.name}: ${leagueWhy(s, o, L).toLowerCase() || 'stays out'}.`).join(' ');
-  if (offerEvent(s, 'coalition', { ks: ks.map(o => o.id), at: at + WARN_LEAD[s.difficulty], secs: Math.max(0, Math.round(at + WARN_LEAD[s.difficulty] - s.time)), what: projectOf(s, L), amount, pay: pay.map(o => o.id), skip, stone: Math.round(amount * 1.2 / 5) * 5, timber: Math.round(amount / 5) * 5, truce: LEAGUE_TRUCE, stay })) s.leagueAt = at;
+  if (offerEvent(s, 'coalition', { ks: ks.map(o => o.id), at: Math.min(...ks.map(o => marchAt(s, o))), secs: Math.max(0, Math.round(Math.min(...ks.map(o => marchAt(s, o))) - s.time)), what: projectOf(s, L), amount, pay: pay.map(o => o.id), skip, stone: Math.round(amount * 1.2 / 5) * 5, timber: Math.round(amount / 5) * 5, truce: LEAGUE_TRUCE, stay })) s.leagueAt = at;
 }
 /** Squire: the rivals are gentle, but the match still holds one tribute demand and a raid announced a minute ahead,
  *  and a raid on a cathedral that reaches stage 2. Returns true when it acted. */

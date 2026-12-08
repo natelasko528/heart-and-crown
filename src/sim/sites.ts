@@ -3,7 +3,7 @@
 // Runs once a second for every game (see setSiteHook in sim.ts); the AI's scouts can claim sites too.
 import { State, Kingdom, Site, rnd, toast, chronicle, techCost, setSiteHook, offerEvent, findPath, threat } from './sim';
 import { T, TECH, PERSONALITY_BLURB, ResKey } from './data';
-import { trackEtas, SOUR_AT, coolRate } from './diplo';
+import { trackEtas, SOUR_AT, coolRate, WAR_DRAG, warSlowed } from './diplo';
 
 const COUNTS: Record<string, { village: number; abbey: number; shrine: number; cache: number }> = {
   small: { village: 1, abbey: 1, shrine: 1, cache: 2 }, medium: { village: 2, abbey: 1, shrine: 1, cache: 3 }, large: { village: 2, abbey: 2, shrine: 1, cache: 4 },
@@ -76,9 +76,24 @@ function sour(s: State) {
     // a friend turning: say so the moment their goodwill runs out, while there is still time to act
     if (ally && was >= 0 && s.rel[o.id][0] < 0) toast(s, 0, `${o.name} no longer trusts you: your ${o.ai.wed ? 'marriage' : 'trade pact'} will not keep them out of a league against you. Gifts in Realm can win them back.`, 'bad', o.hx, o.hy, undefined, `${o.name} turns cold`); }
 }
+/** Great works are hurt by war: every monastery or university lost sets The Flowering back (5% and 8% of it; a tenth of any
+ *  other study under way), and while a realm at war has had buildings razed in the last two minutes its scholars lose a third
+ *  of their pace. The same for every realm, the human too. */
+function schools(s: State) {
+  for (const k of s.kingdoms) { if (!k.alive) continue;
+    let mon = 0, uni = 0; for (const b of s.buildings) if (b.owner === k.id && b.prog >= 1) { if (b.type === 'monastery') mon++; else if (b.type === 'university') uni++; }
+    const was = k.ai.schools; k.ai.schools = [mon, uni];
+    if (k.ai.lostSeen === undefined) k.ai.lostSeen = k.stats.lost; if (k.stats.lost > k.ai.lostSeen) { k.ai.lostSeen = k.stats.lost; if (s.war[k.id].some(v => v)) k.ai.razedAt = s.time; }
+    if (was && k.researching && (mon < was[0] || uni < was[1])) { const lm = Math.max(0, was[0] - mon), lu = Math.max(0, was[1] - uni), fl = k.researching === 'the_flowering';
+      const share = fl ? 0.05 * lm + 0.08 * lu : 0.1 * (lm + lu), cut = techCost(s, k.researching) * share; k.rprog = Math.max(0, k.rprog - cut);
+      if (fl && cut > 0 && !s.headless) { const what = `${lu ? (lu > 1 ? `${lu} universities` : 'a university') : ''}${lu && lm ? ' and ' : ''}${lm ? (lm > 1 ? `${lm} monasteries` : 'a monastery') : ''}`;
+        if (k.id === 0) toast(s, 0, `You lost ${what}: The Flowering is set back ${Math.round(share * 100)}%.`, 'bad'); else if ((s.met ?? []).includes(k.id)) toast(s, 0, `${k.name} lost ${what}: its Flowering is set back ${Math.round(share * 100)}%.`, 'good', k.hx, k.hy); } }
+    if (k.researching && warSlowed(s, k)) k.rprog = Math.max(0, k.rprog - Math.max(0, k.rates?.learning ?? 0) * WAR_DRAG); }
+}
 function sitesStep(s: State) {
   if (!s.sites) genSites(s); const human = !s.headless && s.kingdoms[0].human && s.kingdoms[0].alive;
   if (human) { contact(s); sour(s); }
+  schools(s);
   trackEtas(s);
   for (const v of s.sites!.slice()) {
     if (human && !v.seen && s.explored[v.y * s.w + v.x]) { v.seen = 1; toast(s, 0, `Your scouts found ${v.sk === 'village' ? `the village of ${v.name}` : `${/^[aeiou]/i.test(v.name) ? 'an' : 'a'} ${v.name.toLowerCase()}`}. ${SITE_TEXT[v.sk]}`, 'info', v.x, v.y); }

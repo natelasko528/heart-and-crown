@@ -8,6 +8,13 @@ export const CONTAIN = 0.45;
 /** Seconds between a league's warning to a human leader and its march, by difficulty (Squire never forms one). */
 export const WARN_LEAD = [0, 90, 60];
 export const LEAGUE_TRUCE = 180;
+/** When a court arming against the human may actually march: the warning's lead time, and no sooner than three minutes after
+ *  another court declared on the human (declareWar spaces declarations on the human realm that way). */
+export function marchAt(s: State, o: Kingdom): number {
+  const w = o.ai.wary; if (!w) return Infinity; let t = w.at + WARN_LEAD[s.difficulty];
+  if (w.k === 0) for (const x of s.kingdoms) if (x.id !== 0 && x.id !== o.id && s.war[x.id][0] && s.time - s.warSince[x.id][0] < 180) t = Math.max(t, s.warSince[x.id][0] + 180);
+  return t;
+}
 const CONTAINS = [false, true, true];
 
 export const met = (s: State, id: number) => (s.met ?? []).includes(id);
@@ -20,7 +27,7 @@ export function leader(s: State): Kingdom | null {
 /** '' if ruler k would join a league against `o`; otherwise why not. */
 export function leagueWhy(s: State, k: Kingdom, o: Kingdom): string {
   if (!CONTAINS[s.difficulty]) return 'On Squire, the courts do not unite against a leader';
-  if (s.war[k.id][o.id]) return 'Already at war with you';
+  if (s.war[k.id][o.id]) return `Already at war with ${o.human ? 'you' : o.name}`;
   if (s.time < s.truce[k.id][o.id]) return `Bound by truce for ${fmtTime(s.truce[k.id][o.id] - s.time)}`;
   const r = s.rel[k.id][o.id];
   // a pact holds a court back only from a league against the human (between rival courts, trade never outweighs the crown)
@@ -49,7 +56,7 @@ export function leagueAgainstMe(s: State) {
 export function leagueForecast(s: State): string {
   const me = s.kingdoms[0]; if (!me.alive || !CONTAINS[s.difficulty]) return '';
   const wary = s.kingdoms.filter(o => o.alive && o.ai.wary && o.ai.wary.k === 0);
-  if (wary.length) { const at = Math.min(...wary.map(o => o.ai.wary!.at)) + WARN_LEAD[s.difficulty]; return `${names(wary)} ${wary.length > 1 ? 'march' : 'marches'} on you in ${fmtTime(Math.max(0, at - s.time))} to stop your ${projectOf(s, me)}, unless you pay them off.`; }
+  if (wary.length) { const at = Math.min(...wary.map(o => marchAt(s, o))); return `${names(wary)} ${wary.length > 1 ? 'march' : 'marches'} on you in ${fmtTime(Math.max(0, at - s.time))} to stop your ${projectOf(s, me)}, unless you pay them off.`; }
   const th = threat(s, me); const c = s.buildings.find(b => b.owner === 0 && b.type === 'cathedral');
   const near = th < CONTAIN && (has(me, 'printing_press') || me.researching === 'printing_press' || (!!c && c.stage >= 1));
   const lead = leader(s);
@@ -62,13 +69,33 @@ export function leagueForecast(s: State): string {
   const st = stay.length ? ` ${stay.map(x => `${x.k.name}: ${x.why.toLowerCase()}.`).join(' ')}` : '';
   return `${head}${st}`;
 }
+/** Plainly, for Realm: is a league forming against you, and if not, why not. */
+export function leagueStatus(s: State): string {
+  const me = s.kingdoms[0]; if (!me.alive) return '';
+  if (!CONTAINS[s.difficulty]) return 'No league can form against you: on Squire the courts do not unite against a leader.';
+  const wary = s.kingdoms.filter(o => o.alive && o.ai.wary && o.ai.wary.k === 0);
+  if (wary.length) { const at = Math.min(...wary.map(o => marchAt(s, o))); return `A league is forming: ${names(wary)} ${wary.length > 1 ? 'march' : 'marches'} in ${fmtTime(Math.max(0, at - s.time))}.`; }
+  const th = threat(s, me), L = leader(s);
+  if (th < CONTAIN) return 'No league is forming against you: you are not near victory yet (a league forms once The Flowering is begun or your cathedral is past stage 2, and you lead).';
+  if (L && L.id !== 0) return `No league is forming against you: ${L.name} is nearer victory (its ${projectText(s, L)} against your ${projectText(s, me)}), so the courts move against it first.`;
+  if (s.time < 360) return 'No league is forming against you: it is too early in the reign.';
+  const list = leagueAgainstMe(s), join = list.filter(x => x.joins).map(x => x.k);
+  if (!join.length) return `No league is forming against you: ${list.map(x => `${x.k.name}: ${x.why.charAt(0).toLowerCase() + x.why.slice(1)}`).join('; ')}.`;
+  return `A league is about to form: ${names(join)} will give notice within seconds.`;
+}
 export const names = (ks: Kingdom[]) => ks.length <= 1 ? (ks[0]?.name ?? '') : ks.slice(0, -1).map(k => k.name).join(', ') + ' and ' + ks[ks.length - 1].name;
 
 // ---------- how soon could a realm win? ----------
+/** While a realm at war has had buildings razed in the last two minutes, its scholars lose this share of their pace (sites.ts applies it). */
+export const WAR_DRAG = 0.35;
+export const warSlowed = (s: State, k: Kingdom) => s.war[k.id].some(v => v) && s.time - (k.ai.razedAt ?? -1e9) < 120;
 export interface Eta { road: 'conquest' | 'cathedral' | 'learning'; secs: number; txt: string; real: boolean; lo: number; hi: number; stalled?: boolean }
 /** Raw estimate of seconds to victory on each road from the realm's progress and income right now (it jumps with every
  *  delivery and payday: use etas(), which smooths it). real: far enough along to be a threat. */
-function rawEtas(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
+// estimates are asked for many times a tick (the race, the AI's planners, the ETA tracker): worked out once per realm per tick
+const etaMemo = new WeakMap<State, { tick: number; m: Map<number, Omit<Eta, 'lo' | 'hi'>[]> }>();
+function rawEtas(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] { let e = etaMemo.get(s); if (!e || e.tick !== s.tick) { e = { tick: s.tick, m: new Map() }; etaMemo.set(s, e); } let v = e.m.get(k.id); if (!v) { v = rawEtasNow(s, k); e.m.set(k.id, v); } return v; }
+function rawEtasNow(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
   const out: Omit<Eta, 'lo' | 'hi'>[] = [];
   const c = s.buildings.find(b => b.owner === k.id && b.type === 'cathedral');
   // the cathedral's own estimate (economy code): stage time, or the bill less the stores over the income, whichever is longer
@@ -77,7 +104,7 @@ function rawEtas(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
     out.push({ road: 'cathedral', secs: Math.min(5400, ce), stalled: stuck, txt: `cathedral stage ${c.stage} of ${CATHEDRAL_STAGES}, ${stuck ? `stalled: ${cathedralStatus(s, k, c)}` : cathedralStatus(s, k, c)}${stuck ? '' : last}`, real: c.stage >= 1 }); }
   const lp = learningPath(s, k), rate = Math.max(0.01, k.rates?.learning ?? 0.01);
   const fl = k.researching === 'the_flowering';
-  const ls = (lp.total - lp.done) / rate * (k.era >= 3 && k.res.gold <= 0 ? 2 : 1);
+  const ls = (lp.total - lp.done) / rate * (k.era >= 3 && k.res.gold <= 0 ? 2 : 1) / (warSlowed(s, k) ? 1 - WAR_DRAG : 1);
   out.push({ road: 'learning', secs: Math.min(5400, ls), stalled: fl && !(ls < 5400), txt: fl ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${ERA_NAMES[k.era]}, ${Math.round(lp.done / lp.total * 100)}% of the learning`, real: fl });
   const rivals = s.kingdoms.filter(o => o.alive && o.id !== k.id).length, taken = k.stats.keeps ?? 0, cq = conquestSecs(s, k);
   out.push({ road: 'conquest', secs: cq.secs, stalled: cq.stalled, txt: `${taken} ${taken === 1 ? 'keep' : 'keeps'} taken, ${rivals} left${cq.stalled ? `, stalled: ${cq.why}` : ''}`, real: taken > 0 && rivals > 0 });
@@ -91,16 +118,26 @@ export function conquestSecs(s: State, k: Kingdom): { secs: number; stalled: boo
   if (!foes.length) return { secs: 0, stalled: false, why: '' };
   if (!engines) return { secs: 5400, stalled: true, why: 'no trebuchets' };
   let dps = 0; for (const c of army) dps += U[c.type].bld * (c.type === 'siege' ? (k.era >= 3 ? 1.25 : 1) : FORT_MUL) * (0.5 + 0.5 * c.hp / c.maxHp);
+  // a keep it may not march on yet: a truce (tribute paid, peace made) holds to its end; a trade pact, or a marriage with
+  // the human in good standing, holds until broken. The open keeps come first, the truce-bound ones when their truce ends.
+  const bound = (o: Kingdom): number => s.pact[k.id][o.id] || (o.human && k.ai.wed && s.rel[k.id][o.id] >= 0) || (k.human && o.ai.wed && s.rel[o.id][k.id] >= 0) ? Infinity : s.time < s.truce[k.id][o.id] ? s.truce[k.id][o.id] : 0;
+  const order = foes.map(o => ({ o, until: bound(o) })).sort((a, b) => a.until - b.until);
+  const tied = order.find(x => x.until === Infinity); if (tied) return { secs: 5400, stalled: true, why: `bound by ${s.pact[k.id][tied.o.id] ? 'a trade pact' : 'marriage'} with ${tied.o.human ? 'you' : tied.o.name}` };
   let t = 0, power = strength(s, k.id), x = k.hx, y = k.hy;
-  for (const o of foes) { const keep = s.buildings.find(b => b.id === o.keepId); if (!keep) continue;
+  for (const { o, until } of order) { const keep = s.buildings.find(b => b.id === o.keepId); if (!keep) continue;
+    if (until) t = Math.max(t, until - s.time); // it may not march before the truce runs out
     const towers = s.buildings.filter(b => b.owner === o.id && b.type === 'tower' && Math.hypot(b.x - keep.x, b.y - keep.y) < 4.5).reduce((a, b) => a + b.hp, 0);
-    const def = strength(s, o.id) + 16; if (power < def * 0.9) return { secs: 5400, stalled: true, why: `${o.name}'s defenders outmatch the army` };
+    const def = strength(s, o.id) + 16; if (power < def * 0.9) return { secs: 5400, stalled: true, why: `${o.human ? 'your' : o.name + '\'s'} defenders outmatch its army` };
     t += Math.hypot(keep.x - x, keep.y - y) / U.siege.speed + (keep.hp + towers * 0.5) / Math.max(1, dps) + 90; power -= def * 0.5; x = keep.x; y = keep.y; }
+  // every keep left is behind a truce: say so rather than show a clock
+  if (order.every(x => x.until > 0)) { const first = order[0]; return { secs: Math.min(5400, t), stalled: true, why: `bound by truce with ${first.o.human ? 'you' : first.o.name} until ${fmtTime(first.until)}` }; }
   return { secs: Math.min(5400, t), stalled: false, why: '' };
 }
 /** Once a second (from the site hook): a moving average of each estimate that counts down with the clock, and its typical
  *  error, kept in state.eta so a reload shows the same thing. A setback (a razed stage, a stalled study) resets it. */
 export function trackEtas(s: State) {
+  for (const k of s.kingdoms) if (k.alive) { const b = (k.best ??= { stage: 0, learn: 0, flower: 0 }); const c = s.buildings.find(x => x.owner === k.id && x.type === 'cathedral');
+    if (c) b.stage = Math.max(b.stage, c.stage); const lp = learningPath(s, k); b.learn = Math.max(b.learn, lp.done / lp.total); if (k.researching === 'the_flowering') b.flower = Math.max(b.flower, k.rprog / techCost(s, 'the_flowering')); }
   const m = (s.eta ??= {}); const A = 1 / 40;
   for (const k of s.kingdoms) { if (!k.alive) continue; for (const e of rawEtas(s, k)) { const key = k.id + ':' + e.road, v = m[key];
     if (!v) { m[key] = [e.secs, Math.min(120, e.secs * 0.15)]; continue; }
@@ -146,11 +183,11 @@ export const aimName = (o: Kingdom) => { const a = AIM_NAME[o.ai.aim] ?? 'not ye
 /** What the rival is doing right now, in a few words. Before you have met them only what is public is known. */
 export function intent(s: State, o: Kingdom): string {
   const plan = s.sq?.plan; if (plan && plan.k === o.id) { const b = s.buildings.find(x => x.id === plan.b); return `Gathering riders to raid your ${b ? B[b.type].name.toLowerCase() : 'lands'} in ${fmtTime(Math.max(0, plan.at - s.time))}`; }
-  if (o.ai.wary && o.ai.wary.k === 0) return `Wary of your ${projectOf(s, s.kingdoms[0])}: marches in ${fmtTime(Math.max(0, o.ai.wary.at + WARN_LEAD[s.difficulty] - s.time))} unless paid`;
+  if (o.ai.wary && o.ai.wary.k === 0) return `Wary of your ${projectOf(s, s.kingdoms[0])}: marches in ${fmtTime(Math.max(0, marchAt(s, o) - s.time))} unless paid`;
   const army = companiesOf(s, o.id);
   if (s.war[o.id][0]) { const on = army.filter(c => (c.order.kind === 'raid' || c.order.kind === 'assault') && c.order.k === 0).length;
     if (o.ai.muster && o.ai.muster.k === 0) return 'Massing troops to storm your keep'; return on ? `Raiding your lands with ${on} ${on === 1 ? 'company' : 'companies'}` : 'At war with you, gathering strength'; }
-  const foe = s.kingdoms.find(x => x.alive && x.id !== 0 && s.war[o.id][x.id]); if (foe) return `At war with ${foe.name}`;
+  const foe = s.kingdoms.find(x => x.alive && x.id !== 0 && s.war[o.id][x.id]); if (foe) return `At war with ${foe.name}${warSlowed(s, o) && o.researching ? '; its studies falter' : ''}`;
   if (o.ai.wary) { const t = s.kingdoms[o.ai.wary.k]; return `Wary of ${t.name}'s ${projectOf(s, t)}`; }
   if (!met(s, o.id)) return 'Unknown: you have not met them';
   const c = s.buildings.find(b => b.owner === o.id && b.type === 'cathedral');

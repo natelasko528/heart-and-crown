@@ -91,11 +91,15 @@ export const LABOUR = { per: 0.04, max: 0.4, settle: 10, idleLoy: 0.4, idleLoyMa
 // a call-up of the levy from the keep or the cathedral: two companies of spearmen at once, paid in people and food, once in a while
 export const LEVY = { companies: 2, people: 4, cost: { food: 60, timber: 20 } as Cost, gap: 240 } as const;
 // sellswords hired for gold alone at a market or the keep
-export const SELLSWORDS = { gold: 110, gap: 90, over: 2 } as const; // may go this many companies over the army limit
+export const SELLSWORDS = { gold: 110, gap: 90, over: 2, roadOver: 2, siege: 260, siegeGap: 150 } as const; // may go `over` companies over the army limit (`roadOver` more on the Road of the Sword); a hired trebuchet crew costs `siege` gold
+// idle gold: endowed scholars add `share` of the base learning at `price` gold a point while the treasury holds `floor` more than the masons keep;
+// the treasury counts as idle past `at` (by age) for `secs` seconds, and the masons may buy stone a lot at a time every `buyGap` seconds until its price passes `buyMul`
+export const ENDOW = { share: 0.2, price: 1.2, floor: 150 } as const;
+export const IDLE_GOLD = { at: [600, 900, 1200, 1500], secs: 45, buyGap: 8, buyMul: 2 } as const;
 // storage: timber, stone and iron stop piling up at a cap that grows with the age and with every granary (its yard stores goods too)
 export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300 } as const;
 // tribute: the warlord's price stops climbing after this many payments; a tributary pays a fixed sum a minute instead; walls and towers make him think twice
-export const TRIBUTE = { capPaid: 3, tributary: { gold: 8, perEra: 4, loy: 6 }, tower: 3, wall: 0.4, wallMax: 12 } as const;
+export const TRIBUTE = { capPaid: 3, tributary: { share: 0.15, floor: [20, 40, 60, 80], loy: 6 }, tower: 3, wall: 0.4, wallMax: 12 } as const;
 // great works: a late sink for stone, timber and iron. Costs rise ×1.35 with each one built (and with the pace). road '' is open to all
 export interface CivicDef { name: string; road: string; cost: Cost; max: number; desc: string; }
 export const CIVIC: Record<string, CivicDef> = {
@@ -129,7 +133,7 @@ export const WORKS: WorkDef[] = [
 // Road perks: what committing to a road buys. Switching drops the perk and costs loyalty for a while.
 export const ROAD_PERK = { book: { uni: 0.75, learn: 0.1 }, spire: { stage: 0.85, arch: 0.7 }, sword: { unit: 0.85, perBarracks: 1, maxExtra: 2 }, switchLoy: 12 } as const;
 // Calamities are announced this long ahead, with an objective to prepare.
-export const CALAMITY = { warn: 100, winter: { len: 45, spoil: 0.25, spoilGranary: 0.1, eat: 1.5, eatGranary: 1.25, readyFood: 200 }, plague: { spread: 0.3, spreadNear: 0.07, sick: 30, sickNear: 15, deathEvery: 12, maxLen: 120, near: 4, first: 0.5 /* the first plague of a realm spreads and kills at half this rate */ } } as const;
+export const CALAMITY = { warn: 100, winter: { len: 45, spoil: 0.25, spoilGranary: 0.1, eat: 1.5, eatGranary: 1.25, readyFood: 200 }, plague: { spread: 0.3, spreadNear: 0.07, sick: 30, sickNear: 15, deathEvery: 12, maxLen: 120, near: 4, deathBare: 8, maxPer5s: 2.5, cap: 0.4, capInf: 0.2, capFirst: 0.12, first: 0.5 /* the first plague of a realm spreads and kills at half this rate */ } } as const;
 // Keeps, walls and towers are fortified: troops other than trebuchets do only this share of their building damage to them.
 export const FORT_MUL = 0.28;
 export const isFort = (t: BType) => t === 'keep' || t === 'wall' || t === 'tower';
@@ -171,7 +175,7 @@ export const COMBAT = {
   musterDist: 7.5,              // rivals gather this far from a keep before storming it
   // pace of a fight: company-against-company damage is scaled by dmg, so a fight of four against four lasts about a minute and can be read and answered;
   // keeps and towers shooting at companies by fire (their fire was tuned against the old, faster fights)
-  dmg: 0.45, fire: 0.7,
+  dmg: 0.45, fire: 0.53, siegePace: 0.7, // fire: keeps and towers (was 0.7); siegePace: everything around a keep or tower (engines on walls, blows in bowshot of a tower) goes at 70%, so a siege lasts long enough for walls, volleys and repositioning to tell
   formUp: 8,                    // your assault waits this far from the keep until its trebuchets have caught up
   hitToast: 20,                 // seconds between "your companies are under attack" alerts
   scoutFlee: 0.5,               // scouts break off and ride home below this share of their strength
@@ -189,7 +193,7 @@ export const TACT = {
   breakAt: 22, rallyAt: 65,               // below this a company breaks and runs; it stands again above this
   routeSpeed: 1.25, routeTaken: 1.25,     // a routing company runs faster but is cut down if caught
   wallTaken: 0.45,                        // a shield wall takes this share of the harm
-  wallFort: 0.6,                          // ... and this share of the arrows from keeps and towers
+  wallFort: 0.45,                          // ... and this share of the arrows from keeps and towers
 } as const;
 export type AbilityId = 'wall' | 'volley' | 'charge' | 'pots';
 export interface AbilityDef { id: AbilityId; name: string; short: string; desc: string; cd: number; dur: number }

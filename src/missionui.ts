@@ -47,13 +47,17 @@ function objRow(o: M.ObjView, first: boolean, now: number) {
 }
 function race3(r: M.Race) { return `<span class="race3" aria-hidden="true">${r.roads.map(x => `<span><img src="${img(M.ROADS[x.road].icon)}" alt=""><u><u class="me" style="width:${pct(x.me)}%"></u><u class="rv" style="width:${pct(x.rival)}%"></u></u></span>`).join('')}</span>`; }
 /** mode: full = header and objectives; mini = one tappable row; line = one line of text that takes no touches (placing, orders, open sheets). */
+/** A league marching on you, as one short line ('' when none). */
+function leagueRowLabel(s: State): string { const ks = s.kingdoms.filter(k => k.alive && k.ai.wary && k.ai.wary.k === 0); return ks.length ? `${ks.map(k => k.name).join(' and ')} march on you` : ''; }
 export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
   const p = M.chapterProgress(s), r = M.race(s), now = performance.now(); const rows = innerHeight >= 780 ? 2 : 1;
-  const objs = M.activeObjectives(s, mode === 'full' ? rows : 1); const o = objs[0];
+  // a short screen has one row: it keeps the road's next step, and the most pressing alert rides in the header in red
+  const short = mode === 'full' && rows === 1, urgent = short ? (r.alert ?? r.danger ?? (leagueRowLabel(s))) : null;
+  const objs = M.activeObjectives(s, mode === 'full' ? rows : 1, short); const o = objs[0];
   const chap = p.ch < M.CHAPTER_COUNT ? `${p.ch + 1} · ${esc(p.title)}` : esc(p.title);
-  if (mode === 'line') return `<div class="mline v-${r.verdict}"><img src="${img('ui_goal')}" alt=""><span>${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap}</span><i>${VERDICT[r.verdict]}</i></div>`;
+  if (mode === 'line') return `<div class="mline v-${r.verdict}" data-a="mis" id="mis-line" role="button"><img src="${img('ui_goal')}" alt=""><span>${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap}</span><i>${VERDICT[r.verdict]}</i></div>`;
   if (mode === 'mini') return `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${race3(r)}<span class="chev">☰</span></button>`;
-  return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc"><u class="dot"></u>${esc(r.headline)}</span></span>${race3(r)}<span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
+  return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${urgent ? `<b class="ralert">! ${esc(typeof urgent === 'string' ? urgent : urgent.goal)}${typeof urgent !== 'string' && urgent.note ? ` · ${esc(urgent.note)}` : ''}</b>` : `<u class="dot"></u>${esc(r.headline)}`}</span></span>${race3(r)}<span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
 }
 
 // ---------- cause and effect ----------

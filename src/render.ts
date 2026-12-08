@@ -86,6 +86,7 @@ function watchFrameTime(_dt: number) {
   slowFor = frameMs > 36 ? slowFor + dt : Math.min(0, slowFor + dt); // under about 28 frames a second (30 is normal in low-power mode); heavy late-game views sat at 25-29 fps at full scale
   fastFor = frameMs < 18 ? fastFor + dt : 0;                          // at the display's full rate
   if (slowFor > (farNow ? 1 : 1.5) && scaleCap > 1) { if (now < probeUntil) scaleCeil = scaleCap - 0.5; scaleCap = Math.max(1, scaleCap - (farNow ? 1 : 0.5)); /* zoomed out and slow: straight down a whole step */ slowFor = -2.5; fastFor = 0; frameMs = 20; resize(); }
+  else if (slowFor > 2 && scaleCap === 1 && frameMs > 45) { scaleCap = 0.75; slowFor = -4; fastFor = 0; frameMs = 30; resize(); } // a last step below one pixel per point, only when frames stay very slow (under ~22 fps) at 1x
   else if (fastFor > 6 && !farNow && scaleCap < scaleCeil && dpr < (devicePixelRatio || 1)) { /* no probing up while zoomed out: each step re-paints every chunk */ scaleCap = Math.min(scaleCeil, scaleCap + 0.5); fastFor = 0; slowFor = -2.5; probeUntil = now + 10000; resize(); }
 }
 export const renderDebug = { /** QA: median ms of n synchronous frames (battle FPS checks) */ benchDraw(n: number, tick?: () => void) { const t: number[] = []; let now = performance.now() / 1000; for (let i = 0; i < n; i++) { if (tick && i % 8 === 0) tick(); const a = performance.now(); now += 1 / 60; draw(1 / 60, now); ctx.getImageData(0, 0, 1, 1); t.push(performance.now() - a); } t.sort((x, y) => x - y); return +t[Math.floor(n / 2)].toFixed(2); }, get scale() { return dpr; }, get frameMs() { return frameMs; }, get chunks() { return [gChunks.size, fChunks.size, Math.round(chunkBytes / 1048576)]; }, get cap() { return [scaleCap, scaleCeil]; }, setScale(cap: number, auto = false) { scaleCap = scaleCeil = cap; autoScale = auto; slowFor = fastFor = 0; resize(); } };
@@ -246,7 +247,7 @@ function buildFog(s: State, ch: Chunk, cx: number, cy: number, R: number, solid 
   }
   for (const [x, y] of edges) { const c = splat('tex_fog', x, y); if (c) g.drawImage(c, x * TS - off, y * TS - off, SP, SP); else { g.fillStyle = '#3b2a1a'; g.fillRect(x * TS, y * TS, TS + 0.6, TS + 0.6); } }
 }
-const solidFog = new Map<number, Chunk>();
+const solidFog = new Map<number, Chunk>(); let gBuiltAt = -1, fBuiltAt = -1;
 function getChunk(map: Map<string, Chunk>, s: State, cx: number, cy: number, R: number, fog: boolean): Chunk | null {
   const key = chunkKey(s, cx, cy, fog); lastKey = key; if (keyEmpty) return null;
   if (keyFull) { let f = solidFog.get(R); if (!f) { f = { c: null, key: 0, used: 0, empty: false, R }; buildFog(s, f, 0, 0, R, true); solidFog.set(R, f); } return f; } // every solid chunk is the same picture
@@ -254,9 +255,9 @@ function getChunk(map: Map<string, Chunk>, s: State, cx: number, cy: number, R: 
   if (!ch || ch.key !== key) {
     // painting is spread over frames once the budget for this frame is spent: show the old picture, or the same
     // chunk at another resolution, rather than stall a pan or a pinch
-    if (performance.now() > buildUntil) { if (ch && ch.c) { ch.used = frameNo; return ch; } for (const r2 of [2, 1.5, 1, 0.75, 0.5]) { const o = map.get(r2 + ':' + cx + ':' + cy); if (o && o.c) { o.used = frameNo; return o; } } }
+    if (performance.now() > buildUntil && (fog ? fBuiltAt : gBuiltAt) === frameNo) { if (ch && ch.c) { ch.used = frameNo; return ch; } for (const r2 of [2, 1.5, 1, 0.75, 0.5]) { const o = map.get(r2 + ':' + cx + ':' + cy); if (o && o.c) { o.used = frameNo; return o; } } }
     if (!ch) { ch = { c: null, key: 0, used: 0, empty: false, R }; map.set(id, ch); }
-    (fog ? buildFog : buildGround)(s, ch, cx, cy, R); ch.key = key;
+    (fog ? buildFog : buildGround)(s, ch, cx, cy, R); ch.key = key; if (fog) fBuiltAt = frameNo; else gBuiltAt = frameNo; // at least one chunk of each layer a frame, however late: on a slow phone the veil, painted last, never had budget left and re-composed forever
   }
   ch.used = frameNo; return ch;
 }
@@ -563,11 +564,17 @@ function tacticsMarks(s: State, c: Company, v: { x: number; y: number }, size: n
   if (app.cam.z < 0.45) return; const t = terrainOf(s, c), ranged = U[c.type].range > 1.5;
   const mark = t === T.HILL && ranged ? ['▲', '#ffd24a'] : t === T.FOREST ? ['♣', '#9fe08a'] : t === T.FORD ? ['≈', '#8fd0ff'] : null;
   if (mark) drawTxt(mark[0], v.x + rx + 4 * pz, v.y + 8, 15, mark[1], pz);
-  if (walled(s, c)) { ctx.strokeStyle = '#cfd8e6'; ctx.lineWidth = 5 * pz; ctx.setLineDash([9 * pz, 4 * pz]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 6, rx + 6 * pz, ry + 5 * pz, 0, Math.PI * 0.05, Math.PI * 0.95); ctx.stroke(); ctx.setLineDash([]); drawTxt('Shield wall', v.x, v.y - size * 1.08 - bob, 11, '#e6efff', pz); }
-  if (c.type === 'knights' && abilityOn(s, c)) { if (Math.random() < 0.5) emit('fx_dust', v.x + (Math.random() - 0.5) * 30, v.y + 8, { vy: -8, vx: (Math.random() - 0.5) * 30, max: 0.6, size: 12, grow: 16, a: 0.6 }); drawTxt('Charge!', v.x, v.y - size * 1.08 - bob, 12, '#ffd24a', pz); }
-  if (c.type === 'siege' && abilityOn(s, c)) { drawTxt('Fire pots', v.x, v.y - size * 1.08 - bob, 11, '#ffb070', pz); const tk = c.order.kind === 'assault' ? s.kingdoms[c.order.k] : null, kb = tk ? getB(s, tk.keepId) : undefined; if (kb && Math.hypot(kb.x + 0.5 - c.x, kb.y + 0.5 - c.y) < U.siege.range + 0.5) { spr('fire', (kb.x + 0.3 + (c.id % 3) * 0.2) * TS, (kb.y + 0.75) * TS, TS * (0.45 + Math.sin(now * 13 + c.id) * 0.05)); if (Math.random() < 0.3) emit('fx_smoke', (kb.x + 0.5) * TS, (kb.y + 0.3) * TS, { vy: -20, vx: 6, max: 1.6, size: 12, grow: 18, a: 0.5 }); } }
-  if (c.route !== undefined) { const fx = v.x - size * 0.3, fy = v.y - size * 0.7 - bob; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, fy + 18); ctx.lineTo(fx, fy - 10); ctx.stroke(); ctx.fillStyle = '#fbf8ee'; ctx.fillRect(fx, fy - 10, 13, 9); drawTxt('Routing', v.x, v.y - size * 1.08 - bob, 12, '#ffb0a6', pz); }
-  else if (c.flank !== undefined && s.time - c.flank < 1.4) drawTxt('Flanked!', v.x, v.y - size * 1.08 - bob - Math.abs(Math.sin(now * 8)) * 3, 13, '#ff6a5a', pz);
+  if (walled(s, c)) { ctx.strokeStyle = '#cfd8e6'; ctx.lineWidth = 5 * pz; ctx.setLineDash([9 * pz, 4 * pz]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 6, rx + 6 * pz, ry + 5 * pz, 0, Math.PI * 0.05, Math.PI * 0.95); ctx.stroke(); ctx.setLineDash([]); }
+  if (c.type === 'knights' && abilityOn(s, c)) { if (Math.random() < 0.5) emit('fx_dust', v.x + (Math.random() - 0.5) * 30, v.y + 8, { vy: -8, vx: (Math.random() - 0.5) * 30, max: 0.6, size: 12, grow: 16, a: 0.6 }); }
+  if (c.type === 'siege' && abilityOn(s, c)) { const tk = c.order.kind === 'assault' ? s.kingdoms[c.order.k] : null, kb = tk ? getB(s, tk.keepId) : undefined; if (kb && Math.hypot(kb.x + 0.5 - c.x, kb.y + 0.5 - c.y) < U.siege.range + 0.5) { spr('fire', (kb.x + 0.3 + (c.id % 3) * 0.2) * TS, (kb.y + 0.75) * TS, TS * (0.45 + Math.sin(now * 13 + c.id) * 0.05)); if (Math.random() < 0.3) emit('fx_smoke', (kb.x + 0.5) * TS, (kb.y + 0.3) * TS, { vy: -20, vx: 6, max: 1.6, size: 12, grow: 18, a: 0.5 }); } }
+  if (c.route !== undefined) { const fx = v.x - size * 0.3, fy = v.y - size * 0.7 - bob; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, fy + 18); ctx.lineTo(fx, fy - 10); ctx.stroke(); ctx.fillStyle = '#fbf8ee'; ctx.fillRect(fx, fy - 10, 13, 9); }
+  // one word over a company, the most urgent: Routing, then Flanked, then its ability (Shield wall, Charge, Fire pots)
+  const ly = v.y - size * 1.08 - bob;
+  if (c.route !== undefined) drawTxt('Routing', v.x, ly, 12, '#ffb0a6', pz);
+  else if (c.flank !== undefined && s.time - c.flank < 1.4) drawTxt('Flanked!', v.x, ly - Math.abs(Math.sin(now * 8)) * 3, 13, '#ff6a5a', pz);
+  else if (walled(s, c)) drawTxt(s.time - (c.fortHit ?? -9) < 2 ? `Shield wall · −${Math.round((1 - TACT.wallFort) * 100)}% arrows` : `Shield wall · −${Math.round((1 - TACT.wallTaken) * 100)}% harm`, v.x, ly, 11, '#e6efff', pz); // what the wall is doing, in numbers
+  else if (c.type === 'knights' && abilityOn(s, c)) drawTxt('Charge!', v.x, ly, 12, '#ffd24a', pz);
+  else if (c.type === 'siege' && abilityOn(s, c)) drawTxt('Fire pots', v.x, ly, 11, '#ffb070', pz);
   if (c.abT && (c.owner === 0 || !hostile(s, 0, c.owner) ? true : isVisible(s, Math.floor(c.abT.x), Math.floor(c.abT.y)))) { const x = c.abT.x * TS, y = c.abT.y * TS, r = VOLLEY.radius * TS; ctx.strokeStyle = c.owner === 0 ? '#ffd24a' : '#ff4a3a'; ctx.lineWidth = 3 * pz; ctx.setLineDash([8 * pz, 6 * pz]); ctx.lineDashOffset = -now * 40; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.86, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
 }
 // a volley lands, a charge strikes: effects from the sim's combat events, each shown once
@@ -613,7 +620,7 @@ function drawBattleFx(s: State, dt: number, now: number) {
   const z = app.cam.z, pz = 1 / Math.max(0.55, z); const vx0 = app.cam.x - TS, vy0 = app.cam.y - TS, vx1 = app.cam.x + W / z + TS, vy1 = app.cam.y + H / z + TS; const on = (x: number, y: number) => x > vx0 && x < vx1 && y > vy0 && y < vy1;
   for (let i = dmgF.length - 1; i >= 0; i--) { const f = dmgF[i]; f.life += dt; if (f.life > 1.3) { dmgF.splice(i, 1); continue; } if (!on(f.x, f.y)) continue; const k = f.life / 1.3; ctx.globalAlpha = k < 0.7 ? 1 : (1 - k) / 0.3; drawTxt(f.text, f.x, f.y - 26 * k * pz, 15, f.col, pz); }
   ctx.globalAlpha = 1;
-  if (z >= 0.45) for (const b of s.buildings) if (b.supp !== undefined && b.supp > s.time && (b.type === 'keep' || b.type === 'tower') && on((b.x + 0.5) * TS, (b.y + 0.5) * TS) && isVisible(s, b.x, b.y)) drawTxt('Heads down', (b.x + 0.5) * TS, (b.y - 0.55) * TS, 13, '#ffd24a', pz); // a volley swept the wall-walk: it shoots half as hard
+  if (z >= 0.45) for (const b of s.buildings) if (b.supp !== undefined && b.supp > s.time && (b.type === 'keep' || b.type === 'tower') && on((b.x + 0.5) * TS, (b.y + 0.5) * TS) && isVisible(s, b.x, b.y)) drawTxt(`Heads down · −${Math.round((1 - VOLLEY.suppFire) * 100)}% fire`, (b.x + 0.5) * TS, (b.y - 0.55) * TS, 13, '#ffd24a', pz); // a volley swept the wall-walk: it shoots half as hard
   if (z >= 0.5) { // keeps and towers loose arrows at what they shoot, so their fire can be seen
     for (const b of s.buildings) if (b.shot !== undefined && s.time - b.shot < 0.25 && (b.type === 'keep' || b.type === 'tower') && Math.random() < dt * 2.2 && on((b.x + 0.5) * TS, (b.y + 0.5) * TS) && isVisible(s, b.x, b.y)) {
       let t: Company | null = null, bd = 4; for (const c of s.companies) if (hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < bd) { bd = d; t = c; } }
