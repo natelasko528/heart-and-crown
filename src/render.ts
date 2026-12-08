@@ -759,6 +759,7 @@ function drawOverlays(s: State, now: number) {
     if (w < 8 && h < 8) { ctx.beginPath(); ctx.arc(x, y, 26 * pz, 0, 7); ctx.stroke(); } }
   const b = app.selB ? getB(s, app.selB) : undefined;
   if (b) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 3.5; ctx.setLineDash([10, 6]); ctx.lineDashOffset = now * 20; ctx.beginPath(); roundRect(ctx, b.x * TS + 1, b.y * TS + 1, TS - 2, TS - 2, 10); ctx.stroke(); ctx.setLineDash([]); }
+  if (app.hover && !app.lasso) { const h = app.hover; ctx.strokeStyle = app.place ? (h.ok ? '#8dff7a' : '#ff6a5a') : '#fff'; ctx.globalAlpha = app.place ? 0.9 : 0.75; ctx.lineWidth = 3; ctx.beginPath(); roundRect(ctx, h.x * TS + 2, h.y * TS + 2, TS - 4, TS - 4, 9); ctx.stroke(); ctx.globalAlpha = 1; } // mouse hover: the tile under the pointer
   if (app.order && app.order.kind === 'amove') { ctx.fillStyle = `rgba(255,82,64,${0.05 + Math.sin(now * 4) * 0.02})`; ctx.fillRect(app.cam.x, app.cam.y, W / app.cam.z, H / app.cam.z); }
   void U;
 }

@@ -1,5 +1,5 @@
 // HUD and bottom sheets. Everything you act with sits in the lower part of the screen.
-import { app, img, Tab } from './app';
+import { app, img, Tab, isFine, inputText, inputHtml } from './app';
 import { B, BType, BUILD_ORDER, U, UNIT_ORDER, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, STANCES, STANCE_DESC, OUTLAW } from './sim/data';
 import { Company, Camp, Building, hostile, orderGroup, formationSlots, canReach, spawnTutorialBandit } from './sim/sim';
 import { weigh, fortFire, keepTogether, queueStudy, RQ_MAX, buyArms, armsWhy, armsTier, armsCost } from './sim/sim'; // combat: battle odds, group pace, study queue, armoury
@@ -27,7 +27,7 @@ import { peaceVerdict, peacePrice, buyPeace, pactTerms, leaguePrice, buyOut, gif
 
 const $ = (id: string) => document.getElementById(id)!;
 const last: Record<string, string> = {};
-function set(id: string, html: string) { if (last[id] !== html) { last[id] = html; $(id).innerHTML = html; return true; } return false; }
+function set(id: string, html: string) { if (last[id] !== html) { last[id] = html; $(id).innerHTML = inputHtml(html); return true; } return false; }
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const num = (v: number) => v >= 10000 ? (v / 1000).toFixed(0) + 'k' : Math.floor(v).toString();
 const rate = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v * 60).toFixed(0);
@@ -40,7 +40,7 @@ function evChoice(s: State, k: Kingdom, c: EventDef['choices'][number], i: numbe
   return `<button class="btn" data-a="ev:${i}" ${off ? 'disabled' : ''}>${esc(c.label)}${cost && RES.some(r => cost[r]) ? costHtml(k, cost) : ''}<small>${esc(why || (short.length ? `You are short of ${short.join(' and ')}.` : c.hint))}</small></button>`;
 }
 function costHtml(k: Kingdom, c: Cost) { const p = RES.filter(r => c[r]).map(r => `<span class="${k.res[r] < c[r]! ? 'no' : ''}"><img src="${img(ICON[r])}" alt="${r}">${c[r]}</span>`).join(''); return `<div class="cost">${p || '<span>Free</span>'}</div>`; }
-export function say(text: string, kind = 'info', x?: number, y?: number) { const s = app.s; if (s) toast(s, 0, text, kind, x, y); }
+export function say(text: string, kind = 'info', x?: number, y?: number) { const s = app.s; if (s) toast(s, 0, inputText(text), kind, x, y); }
 const rulerIdx = (k: Kingdom) => Math.max(1, STYLES.findIndex(x => x.color === k.color));
 
 // ---- UI-only state that must outlive the sheet being rebuilt several times a second ----
@@ -55,7 +55,10 @@ export function noteMapTap(x: number, y: number) { mapTapAt = performance.now();
 let placeInfo = false, builtHere = 0, lastSpeed = 1, sheetKind = '', placeKey = '', layoutKey = '', sheetTouch = false, sheetScrollAt = 0;
 const rowX: Record<string, number> = {}; // scroll position of each card row
 // the part of the screen where the map can be seen and touched (canvas pixels)
-function freeWindow() { const a = $('app').getBoundingClientRect(), tut = $('tut'); let top = $('top').getBoundingClientRect().bottom; if (tut.classList.contains('on')) top = Math.max(top, tut.getBoundingClientRect().bottom); const bot = $('bottom').getBoundingClientRect().top; return { top: top - a.top + 6, bottom: Math.max(top - a.top + 66, bot - a.top - 6), w: a.width }; }
+export const isWide = () => document.documentElement.classList.contains('wide'); // 900 px and wider: sheets are a side panel on the right (index.html)
+function freeWindow() { const a = $('app').getBoundingClientRect(), tut = $('tut'); let top = $('top').getBoundingClientRect().bottom;
+  if (isWide()) { const col = $('bottom').getBoundingClientRect().left - a.left, open = $('sheet').childElementCount > 0 || $('cmd').childElementCount > 0 || $('event').style.display !== 'none'; return { top: top - a.top + 6, bottom: a.height - 6, w: open ? col : a.width }; } // the map beside the panel
+  if (tut.classList.contains('on')) top = Math.max(top, tut.getBoundingClientRect().bottom); const bot = $('bottom').getBoundingClientRect().top; return { top: top - a.top + 6, bottom: Math.max(top - a.top + 66, bot - a.top - 6), w: a.width }; }
 function camTo(wx: number, wy: number) { const f = freeWindow(), z = app.cam.z; app.cam.x = wx - f.w / 2 / z; app.cam.y = wy - (f.top + f.bottom) / 2 / z; clampCam(); }
 export function centreTile(tx: number, ty: number) { camTo((tx + 0.5) * TS, (ty + 0.5) * TS); }
 // bring the glowing tiles of the building being placed into the visible map area
@@ -299,17 +302,31 @@ function pickAt(s: State, fx: number, fy: number) {
   if (other && b && b.owner === 0 && dOther > 0.4) other = undefined;
   return { own, other, camp, b, seen };
 }
+/** Mouse hover: the tile outlined on the map, the cursor and the tooltip text for what lies under the pointer (the building, company or lair, and what a click or right click would do). */
+export function hoverAt(s: State, fx: number, fy: number): { tip: string; cur: string } {
+  const tx = Math.floor(fx), ty = Math.floor(fy); app.hover = null; if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return { tip: '', cur: '' };
+  if (app.place) { const why = canPlace(s, s.kingdoms[0], app.place.type, tx, ty); app.hover = { x: tx, y: ty, ok: !why }; return { tip: why ? esc(why) : `<b>${B[app.place.type].name}</b>: click to choose this place`, cur: why ? 'not-allowed' : 'pointer' }; }
+  if (app.order) return { tip: 'Click the ground to give the order, right click to cancel', cur: 'crosshair' };
+  const hit = pickAt(s, fx, fy), sel = selected(s); const act = (foe: boolean) => sel.length ? (foe ? 'Click or right click to attack' : 'Right click to march here') : 'Click to take command';
+  if (hit.own) { const c = hit.own; return { tip: `<b>${U[c.type].name}</b> · ${Math.round(c.hp / c.maxHp * 100)}% strength${c.order.kind !== 'hold' ? ' · ' + (ORDER_NOW[c.order.kind] ?? '') : ''}<br>${app.sel.includes(c.id) ? 'Selected: right click ground to march' : 'Click to take command'}`, cur: 'pointer' }; }
+  if (hit.other) { const c = hit.other, foe = hostile(s, 0, c.owner); return { tip: `<b>${esc(realmOf(s, c.owner))}</b> ${U[c.type].name} · ${Math.round(c.hp / c.maxHp * 100)}%<br>${foe ? act(true) : sel.length ? 'At peace: attacking means war' : 'Click to look'}`, cur: sel.length && foe ? 'crosshair' : 'pointer' }; }
+  if (hit.camp) return { tip: `<b>${hit.camp.kind === 'camp' ? 'Bandit camp' : 'Ruins guarded by brigands'}</b><br>${act(true)}`, cur: sel.length ? 'crosshair' : 'pointer' };
+  if (hit.b) { const b = hit.b; app.hover = { x: b.x, y: b.y, ok: true }; const mine = b.owner === 0; const built = !isDone(b) ? 'under construction' : `${Math.round(b.hp / b.maxHp * 100)}% sound`;
+    return { tip: `<b>${B[b.type].name}</b>${mine ? '' : ' · ' + esc(realmOf(s, b.owner))} · ${built}<br>${mine ? (sel.length ? (b.type === 'keep' ? 'Right click to send the selection home' : 'Right click to guard it') : 'Click for details') : sel.length ? 'Click or right click to attack' : 'Click for details'}`, cur: 'pointer' }; }
+  return { tip: '', cur: sel.length ? 'default' : '' };
+}
 let lastOwnTap = { id: 0, at: 0 }; let misUpAt = -1e9;
 /** Every tap on the map that is not placing a building comes here. */
-export function mapTap(s: State, fx: number, fy: number) {
+export function mapTap(s: State, fx: number, fy: number, cmd = false, add = false) { // cmd: a right click, which orders the selection and never selects; add: Shift held, which adds to the selection
+  const am = addMode || add;
   const tx = Math.floor(fx), ty = Math.floor(fy); const sel = selected(s); if (sel.length !== app.sel.length) setSel(sel.map(c => c.id)); // the fallen leave the selection
   if (app.order) { orderTap(s, tx, ty); return; }
   const hit = pickAt(s, fx, fy), now = performance.now(); app.ask = null;
-  if (hit.own) { const c = hit.own;
+  if (hit.own && !(cmd && sel.length)) { const c = hit.own;
     if (lastOwnTap.id === c.id && now - lastOwnTap.at < 480) { const same = inView(s).filter(o => o.type === c.type); setSel([...new Set([c.id, ...same.map(o => o.id)])]); sfx.muster(); lastOwnTap = { id: 0, at: 0 }; } // double tap: all of that kind in view
-    else if (!addMode && app.sel.length === 1 && (() => { const cur = s.companies.find(o => o.id === app.sel[0]); return !!cur && Math.hypot(cur.x - c.x, cur.y - c.y) < 0.7; })()) { // tapping a pile again steps through every company in it (from the one now selected, whichever the tap landed nearest)
+    else if (!am && app.sel.length === 1 && (() => { const cur = s.companies.find(o => o.id === app.sel[0]); return !!cur && Math.hypot(cur.x - c.x, cur.y - c.y) < 0.7; })()) { // tapping a pile again steps through every company in it (from the one now selected, whichever the tap landed nearest)
       const cur = s.companies.find(o => o.id === app.sel[0])!; const pile = companiesOf(s, 0).filter(o => Math.hypot(o.x - cur.x, o.y - cur.y) < 0.7 || Math.hypot(o.x - c.x, o.y - c.y) < 0.7).sort((a, b) => a.id - b.id); const nx = pile[(pile.indexOf(cur) + 1) % pile.length]; setSel([nx.id]); lastOwnTap = { id: nx.id, at: now }; }
-    else { setSel(addMode ? (app.sel.includes(c.id) ? app.sel.filter(i => i !== c.id) : [...app.sel, c.id]) : [c.id]); lastOwnTap = { id: c.id, at: now }; } // a tap takes command of that company alone; with "+ Add" on, it joins or leaves the selection
+    else { setSel(am ? (app.sel.includes(c.id) ? app.sel.filter(i => i !== c.id) : [...app.sel, c.id]) : [c.id]); lastOwnTap = { id: c.id, at: now }; } // a tap takes command of that company alone; with "+ Add" on, it joins or leaves the selection
     app.tab = ''; app.selB = 0; app.breakdown = ''; return; }
   if (sel.length) {
     if (hit.other) { attackCompanyOrAsk(s, sel, hit.other); return; }
@@ -564,8 +581,8 @@ export function refresh() {
   missionRefresh(s, k, { busy: busy || commanding || threat, mapMode, card: !cardBusy && !!(s.event || notice) }); // while you command, fight or are threatened, the tracker folds to one row
   tutorial(s, k);
   // tell the CSS how tall the top bar and the steward card are, so toasts and the card never sit under them
-  const tutEl = $('tut'); const lk = $('top').offsetHeight + ':' + (tutEl.classList.contains('on') ? tutEl.offsetHeight + 6 : 0) + ':' + $('bottom').offsetHeight;
-  if (lk !== layoutKey) { layoutKey = lk; const [a, b] = lk.split(':'); appEl.style.setProperty('--topH', a + 'px'); appEl.style.setProperty('--tutH', b + 'px'); appEl.style.setProperty('--botH', lk.split(':')[2] + 'px'); }
+  const tutEl = $('tut'); const lk = $('top').offsetHeight + ':' + (tutEl.classList.contains('on') ? tutEl.offsetHeight + 6 : 0) + ':' + $('bottom').offsetHeight + ':' + $('mis').offsetHeight;
+  if (lk !== layoutKey) { layoutKey = lk; const [a, b] = lk.split(':'); appEl.style.setProperty('--topH', a + 'px'); appEl.style.setProperty('--tutH', b + 'px'); appEl.style.setProperty('--botH', lk.split(':')[2] + 'px'); appEl.style.setProperty('--misH', lk.split(':')[3] + 'px'); }
   // news keeps to the half of the screen where the fight is not
   { const bs = currentBattles(s); let low = false; if (bs.length) { const f = freeWindow(); const [, y] = scr(bs[0]); low = y < (f.top + f.bottom) / 2; } appEl.classList.toggle('toastlow', low); }
   // a chosen tile must never end up under the placement bar
@@ -617,7 +634,7 @@ function breakdown(s: State, k: Kingdom, key: string): string {
 function buildSheet(s: State, k: Kingdom): string {
   const cards = BUILD_ORDER.map(t => { const un = unlockedB(k, t), c = costOfB(s, k, t), d = B[t]; const uniqueDone = d.unique && countOf(s, 0, t) > 0;
     const why = k.era < d.era ? ERA_NAMES[d.era] : d.tech && !has(k, d.tech) ? 'Needs ' + TECH[d.tech].name : '';
-    return `<button class="card${!un || uniqueDone ? ' lock' : ''}${un && !canAfford(k, c) ? ' poor' : ''}" data-a="build:${t}" ${!un || uniqueDone ? 'disabled' : ''} id="card-${t}"><img class="sp" src="${img(buildingSprite(s, { type: t, owner: 0 }))}" alt=""><b>${d.name}</b>${un ? (uniqueDone ? '<small>Built</small>' : costHtml(k, c)) : `<small>${why}</small>`}${un && t === 'lumber' && woodless(s, k) ? '<small>No woodcutters left: paid in stone</small>' : ''}</button>`; }).join('');
+    return `<button class="card${!un || uniqueDone ? ' lock' : ''}${un && !canAfford(k, c) ? ' poor' : ''}" data-a="build:${t}" ${!un || uniqueDone ? 'disabled' : ''} id="card-${t}" title="${esc(d.name + ': ' + d.desc + (why ? ' (' + why + ')' : '')).replace(/"/g, '&quot;')}"><img class="sp" src="${img(buildingSprite(s, { type: t, owner: 0 }))}" alt=""><b>${d.name}</b>${un ? (uniqueDone ? '<small>Built</small>' : costHtml(k, c)) : `<small>${why}</small>`}${un && t === 'lumber' && woodless(s, k) ? '<small>No woodcutters left: paid in stone</small>' : ''}</button>`; }).join('');
   return head('Build', 'ui_build') + `<div class="cards" id="cards">${cards}</div><p class="note" style="margin:0">Pick a building, then choose its place on the map. Each one of a kind costs a little more.</p>`;
 }
 // While a building is being placed the sheet shrinks to this bar, so the map is free. The card list comes back with Back / Done.
@@ -840,7 +857,7 @@ function buildStep(type: BType, why: string, where: string) {
 }
 const STEPS: Step[] = [
   { text: 'Welcome, my lord. Your mission: make this hamlet the greatest realm in the valley before your rivals do. I am your steward. First the basics; it will take three minutes.', mood: 'advisor_happy' },
-  { text: 'Drag the map with one thumb to look around. Pinch with two fingers to zoom.', done: () => app.flags.moved > 140 },
+  { text: () => [isFine() ? 'Drag the map with the mouse to look around (the right or middle button drags too, and the arrow keys or W A S D move it). Scroll the wheel to zoom.' : 'Drag the map with one thumb to look around. Pinch with two fingers to zoom.', ''], done: () => app.flags.moved > 140 },
   { text: buildStep('farm', 'Your people must eat.', 'Glowing tiles are your land; the number is the food a farm would grow there each minute. <b>Tap the greenest tile.</b>'), done: s => countOf(s, 0, 'farm') > 0 },
   { text: buildStep('lumber', 'Now timber.', 'Tap a glowing tile. The more forest beside it, the more timber it cuts.'), done: s => countOf(s, 0, 'lumber') > 0 },
   { text: buildStep('cottage', 'Buildings need workers, and workers need homes.', 'Tap a glowing tile for the cottage. Later it will matter where: cottages love markets and hate mines.'), done: s => countOf(s, 0, 'cottage') > 0 },

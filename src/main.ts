@@ -1,10 +1,10 @@
-import { app, img } from './app';
+import { app, img, inputHtml } from './app';
 import { newGame, step, State, canPlace, prestige, fmtTime, victoryInfo, companiesOf } from './sim/sim';
 import './sim/ai';
 import { DT, B, ERA_NAMES } from './sim/data';
 import { initRender, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { initUI, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect } from './ui';
+import { initUI, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect, hoverAt, isWide } from './ui';
 import { sfx, music, audioAway } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
@@ -39,7 +39,7 @@ function continueSave(sv: State) {
   try { const probe = JSON.parse(raw) as State; for (let i = 0; i < 3; i++) step(probe); start(sv); app.speed = savedSpeed(); }
   catch (e) { console.error(e); app.s = null; setAside(raw); title(); }
 }
-function show(html: string, bg: string) { screen.style.backgroundImage = `url(${img(bg)})`; screen.innerHTML = `<div class="shade">${html}</div>`; screen.classList.add('on'); screen.scrollTop = 0; requestAnimationFrame(scrollCue); }
+function show(html: string, bg: string) { screen.style.backgroundImage = `url(${img(bg)})`; screen.innerHTML = inputHtml(`<div class="shade">${html}</div>`); screen.classList.add('on'); screen.scrollTop = 0; requestAnimationFrame(scrollCue); }
 /** Round 8: a page taller than the screen says so: a fade with 'More below' that goes once the end is reached. */
 function scrollCue() { const sh = screen.querySelector('.shade'); if (!sh || !screen.classList.contains('on') || screen.scrollHeight <= screen.clientHeight + 6) return; sh.insertAdjacentHTML('beforeend', '<div class="scrollcue" id="scrollcue" aria-hidden="true"><span>▾ More below</span></div>'); cueUpdate(); }
 function cueUpdate() { const c = document.getElementById('scrollcue'); if (c) c.classList.toggle('off', screen.scrollTop + screen.clientHeight >= screen.scrollHeight - 12); }
@@ -51,7 +51,7 @@ function briefing(s: State, fresh: boolean) { show(briefingHtml(s, fresh), 'scre
 function missionPage() { const s = app.s; if (!s) return; const y = screen.classList.contains('on') ? screen.scrollTop : 0; show(missionPageHtml(s), 'screen_chronicle'); screen.scrollTop = y; }
 function backToRealm() { hide(); app.ui++; refresh(); }
 setMissionPage(missionPage);
-function start(s: State) { app.s = s; endShown = false; app.speed = 1; closeSheet(); resetVisuals(); resetUI(); app.flags = { moved: 0, breakdown: false, realm: false }; app.cam.z = innerWidth < 500 ? 1.15 : 0.95; const k = s.kingdoms[0]; centerOn(k.hx, k.hy); hide(); refresh(); music.setState(musicState(s)); }
+function start(s: State) { app.s = s; endShown = false; app.speed = 1; closeSheet(); resetVisuals(); resetUI(); app.flags = { moved: 0, breakdown: false, realm: false }; app.cam.z = innerWidth < 500 ? 1.15 : isWide() && innerWidth >= 1280 ? 1.05 : 0.95; const k = s.kingdoms[0]; centerOn(k.hx, k.hy); hide(); refresh(); music.setState(musicState(s)); }
 
 // what the score should know about the realm: war, danger close to home, calamity
 function musicState(s: State) {
@@ -130,30 +130,70 @@ screen.addEventListener('click', ev => {
   else if (a === 'mskip') { const s = app.s; if (s) { skipObjective(s, arg); missionPage(); } }
 });
 
-// ---- touch: one finger pans, two pinch, a tap selects ----
-const cv = $('c') as HTMLCanvasElement; const ptr = new Map<number, { x: number; y: number }>(); let moved = 0, downAt = 0, pinch = 0, multi = false, lastWhy = 0, lpT = 0, lasso = false; // a long press starts a drag-box that selects companies
-cv.addEventListener('pointerdown', e => { if (e.isPrimary) ptr.clear(); /* a lost pointerup must not turn the next touch into a pinch */ try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); clearTimeout(lpT); lasso = false; app.lasso = null;
-  if (ptr.size === 1) { moved = 0; downAt = performance.now(); multi = false; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; lpT = window.setTimeout(() => { if (ptr.size === 1 && moved < 12 && app.s && !app.place && !app.order && !screen.classList.contains('on')) { lasso = true; app.lasso = { x0: x, y0: y, x1: x, y1: y }; haptic(12); sfx.tap(); } }, 420); } else { multi = true; const [a, b] = [...ptr.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+// ---- pointer. Touch: one finger pans, two pinch, a tap selects, a long press drags a box. Mouse: a click selects, places and orders;
+//      a left drag on the map pans (so do the middle and right buttons), a right click orders the selected companies (march, attack, guard)
+//      or cancels placement, Shift+drag draws a selection box, Shift+click adds to the selection, the wheel zooms at the cursor. ----
+const cv = $('c') as HTMLCanvasElement; const ptr = new Map<number, { x: number; y: number }>(); let moved = 0, downAt = 0, pinch = 0, multi = false, lastWhy = 0, lpT = 0, lasso = false, mbtn = 0; // a long press starts a drag-box that selects companies
+const tip = $('tip');
+function hideTip() { tip.innerHTML = ''; app.hover = null; cv.style.cursor = ''; }
+cv.addEventListener('pointerdown', e => { const mouse = e.pointerType === 'mouse'; if (mouse && e.button > 2) return; hideTip(); if (e.isPrimary) ptr.clear(); /* a lost pointerup must not turn the next touch into a pinch */ try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); clearTimeout(lpT); lasso = false; app.lasso = null; mbtn = mouse ? e.button : 0;
+  if (ptr.size === 1) { moved = 0; downAt = performance.now(); multi = false; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (mouse) { if (e.button === 0 && e.shiftKey && app.s && !app.place && !screen.classList.contains('on')) { lasso = true; app.lasso = { x0: x, y0: y, x1: x, y1: y }; } else if (e.button === 0 && app.s) cv.style.cursor = 'grab'; else if (app.s) cv.style.cursor = 'grabbing'; } // Shift+drag is the mouse's drag-box
+    else lpT = window.setTimeout(() => { if (ptr.size === 1 && moved < 12 && app.s && !app.place && !app.order && !screen.classList.contains('on')) { lasso = true; app.lasso = { x0: x, y0: y, x1: x, y1: y }; haptic(12); sfx.tap(); } }, 420); } else { multi = true; const [a, b] = [...ptr.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+cv.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); }); // no middle-click auto-scroll
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.size) hideTip(); });
+function hover(e: PointerEvent) {
+  const s = app.s; if (!s || screen.classList.contains('on')) { hideTip(); return; } const r = cv.getBoundingClientRect(), [fx, fy] = screenToTile(e.clientX - r.left, e.clientY - r.top); const h = hoverAt(s, fx, fy); cv.style.cursor = h.cur; tip.innerHTML = inputHtml(h.tip);
+  if (h.tip) { const w = tip.offsetWidth, hh = tip.offsetHeight; tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, e.clientX + 14)) + 'px'; tip.style.top = (e.clientY + 18 + hh > innerHeight ? e.clientY - hh - 10 : e.clientY + 18) + 'px'; } }
 cv.addEventListener('pointermove', e => {
-  const p = ptr.get(e.pointerId); if (!p || !app.s) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  const p = ptr.get(e.pointerId); if (!p) { if (e.pointerType === 'mouse') hover(e); return; } if (!app.s) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
   if (lasso && app.lasso && ptr.size === 1) { const r = cv.getBoundingClientRect(); app.lasso.x1 = e.clientX - r.left; app.lasso.y1 = e.clientY - r.top; p.x = e.clientX; p.y = e.clientY; return; } // the box grows; the map stays put
-  if (ptr.size === 1) { app.cam.x -= dx / app.cam.z; app.cam.y -= dy / app.cam.z; moved += Math.abs(dx) + Math.abs(dy); app.flags.moved += Math.abs(dx) + Math.abs(dy); }
+  if (ptr.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (!(e.pointerType === 'mouse' && moved < 6)) { app.cam.x -= dx / app.cam.z; app.cam.y -= dy / app.cam.z; app.flags.moved += Math.abs(dx) + Math.abs(dy); if (e.pointerType === 'mouse') cv.style.cursor = 'grabbing'; } } // a mouse click that drifts a few pixels is still a click
   p.x = e.clientX; p.y = e.clientY;
   if (ptr.size === 2) { const [a, b] = [...ptr.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); const r = cv.getBoundingClientRect(); if (pinch > 0) zoomAt((a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top, d / pinch); pinch = d; app.flags.moved += 30; }
   clampCam();
 });
-const up = (e: PointerEvent) => { const had = ptr.has(e.pointerId); ptr.delete(e.pointerId); clearTimeout(lpT); const L = lasso ? app.lasso : null; lasso = false; app.lasso = null; if (!had || !app.s) return;
+const up = (e: PointerEvent) => { const had = ptr.has(e.pointerId); ptr.delete(e.pointerId); clearTimeout(lpT); const L = lasso ? app.lasso : null; lasso = false; app.lasso = null; const mouse = e.pointerType === 'mouse'; if (mouse) cv.style.cursor = ''; if (!had || !app.s) return;
   if (L && Math.abs(L.x1 - L.x0) + Math.abs(L.y1 - L.y0) > 28) { noteMapTap(e.clientX, e.clientY); boxSelect(app.s, L.x0, L.y0, L.x1, L.y1); refresh(); return; } // a press that never moved is still a tap
-  if (ptr.size === 0 && !multi && moved < 12 && performance.now() - downAt < 4000) { const r = cv.getBoundingClientRect(); noteMapTap(e.clientX, e.clientY); tap(e.clientX - r.left, e.clientY - r.top); } };
+  if (ptr.size === 0 && !multi && moved < (mouse ? 6 : 12) && performance.now() - downAt < 4000) { const r = cv.getBoundingClientRect(); noteMapTap(e.clientX, e.clientY); if (mouse && mbtn === 2) rightClick(e.clientX - r.left, e.clientY - r.top); else if (!mouse || mbtn === 0) tap(e.clientX - r.left, e.clientY - r.top, mouse && e.shiftKey); } };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); clearTimeout(lpT); lasso = false; app.lasso = null; });
-cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 0.89); clampCam(); }, { passive: false });
+// the wheel zooms at the cursor; a trackpad pinch arrives as a wheel with Ctrl held and small steps
+cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY; zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? 0.012 : 0.0016))); clampCam(); hideTip(); }, { passive: false });
 function zoomAt(px: number, py: number, f: number) { const c = app.cam, z0 = c.z, z1 = Math.max(0.34, Math.min(1.5, z0 * f)); const wx = px / z0 + c.x, wy = py / z0 + c.y; c.z = z1; c.x = wx - px / z1; c.y = wy - py / z1; }
-function tap(px: number, py: number) {
+function tap(px: number, py: number, add = false) {
   const s = app.s!; const [fx, fy] = screenToTile(px, py); const tx = Math.floor(fx), ty = Math.floor(fy); if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return; sfx.tap();
   if (app.place) { const why = canPlace(s, s.kingdoms[0], app.place.type, tx, ty); if (!why) { app.place.x = tx; app.place.y = ty; } else if (performance.now() - lastWhy > 900) { lastWhy = performance.now(); say(`Can't build there: ${why.toLowerCase()}.`, 'warn'); sfx.deny(); } app.ui++; refresh(); return; }
-  mapTap(s, fx, fy); // selection, orders, attacks, and looking at things: see ui.ts
+  mapTap(s, fx, fy, false, add); // selection, orders, attacks, and looking at things: see ui.ts
   app.ui++; refresh();
 }
+/** Right click: cancels a placement or a waiting order; with companies selected it orders them where you clicked (march, attack, guard, go home). */
+function rightClick(px: number, py: number) {
+  const s = app.s!; if (app.place || app.order) { app.place = null; app.order = null; app.ui++; refresh(); sfx.tap(); return; }
+  if (!app.sel.length) return; const [fx, fy] = screenToTile(px, py); if (fx < 0 || fy < 0 || fx >= s.w || fy >= s.h) return; sfx.tap(); mapTap(s, fx, fy, true); app.ui++; refresh();
+}
+// ---- keyboard (desktop and tablets with a keyboard): Space pause, 1 2 3 speed, B build, T or Shift+A army, L learn, R realm, M menu,
+//      Esc closes what is open (then the menu), arrows and W A S D pan, + and - zoom, H home, Enter confirms a placement ----
+const held = new Set<string>(); const PAN: Record<string, [number, number]> = { arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0], arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1] };
+const press = (sel: string) => { const el = document.querySelector(sel) as HTMLElement | null; if (el && !el.hasAttribute('disabled')) el.click(); };
+const typing = (t: EventTarget | null) => { const el = t as HTMLElement | null; return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable); };
+addEventListener('keydown', e => {
+  if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return; const key = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase(), pageOn = screen.classList.contains('on');
+  if (key === 'escape') { if (!e.repeat && androidBack()) e.preventDefault(); return; }
+  if (!app.s || pageOn) return;
+  const tabs: Record<string, string> = { b: 'build', t: 'army', l: 'learn', r: 'realm', m: 'menu' }; if (e.shiftKey && key === 'a') { press('#nav-army'); e.preventDefault(); return; }
+  if (key === ' ' || key === 'spacebar') { e.preventDefault(); if (!e.repeat) press('#clock'); }
+  else if (key === '1' || key === '2' || key === '3') { if (!e.repeat) press(`[data-a="speed:${key}"]`); }
+  else if (tabs[key] && !e.repeat) { press('#nav-' + tabs[key]); e.preventDefault(); }
+  else if (key === 'h' && !e.repeat) press('#home');
+  else if (key === 'enter' && app.place && app.place.x >= 0) { e.preventDefault(); press('#confirm'); }
+  else if (key === '+' || key === '=' || key === '-' || key === '_') { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, key === '+' || key === '=' ? 1.15 : 1 / 1.15); clampCam(); }
+  else if (PAN[key]) { e.preventDefault(); held.add(key); }
+});
+addEventListener('keyup', e => { held.delete(e.key.toLowerCase()); if (e.key === ' ' && !typing(e.target) && app.s) e.preventDefault(); /* a focused button must not also "click" on Space */ });
+addEventListener('blur', () => held.clear());
+/** Held pan keys move the map in the frame loop: about 900 screen pixels a second, double with Shift. */
+function keyPan(dt: number) { if (!held.size || !app.s || screen.classList.contains('on')) return; let vx = 0, vy = 0; for (const k of held) { const d = PAN[k]; if (d) { vx += d[0]; vy += d[1]; } } if (!vx && !vy) return; const v = (shiftDown ? 1800 : 900) * dt / app.cam.z; app.cam.x += vx * v; app.cam.y += vy * v; app.flags.moved += Math.abs(vx * v) + Math.abs(vy * v); clampCam(); }
+let shiftDown = false; addEventListener('keydown', e => { shiftDown = e.shiftKey; }); addEventListener('keyup', e => { shiftDown = e.shiftKey; });
 void B; void viewSize;
 
 // ---- main loop: fixed-step simulation, rendering every frame ----
@@ -161,7 +201,7 @@ let lastT = 0, acc = 0, uiT = 0, saveT = 0, lastUi = -1, musT = 0;
 let frameErrs = 0;
 function frame(t: number) { requestAnimationFrame(frame); try { frameBody(t); frameErrs = 0; } catch (e) { if (frameErrs++ < 5) console.error(e); } }
 function frameBody(t: number) {
-  const dt = Math.min(0.1, (t - lastT) / 1000 || 0); lastT = t; const s = app.s;
+  const dt = Math.min(0.1, (t - lastT) / 1000 || 0); lastT = t; const s = app.s; keyPan(dt);
   if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
   if (!screen.classList.contains('on')) draw(dt, t / 1000); // nothing to paint behind a full-screen page
   if (s) { uiT += dt; if (uiT > 0.25 || lastUi !== app.ui) { uiT = 0; lastUi = app.ui; refresh(); } saveT += dt; if (saveT > 5) { saveT = 0; save(); } musT += dt; if (musT > 1 && !s.over) { musT = 0; music.setState(musicState(s)); }
@@ -200,7 +240,7 @@ function androidBack(): boolean {
 }
 for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, e => e.preventDefault());
 // phones: no long-press menu on the map, no page rubber-banding from drags that start outside a scrolling panel (iOS before 16 ignores overscroll-behavior)
-cv.addEventListener('contextmenu', e => e.preventDefault());
+document.getElementById('app')!.addEventListener('contextmenu', e => e.preventDefault()); // a right click is an order, not a browser menu
 const scrolls = (el: Element | null): boolean => { for (; el && el !== document.body; el = el.parentElement) { if (el.tagName === 'INPUT') return true; const o = getComputedStyle(el); if ((/auto|scroll/.test(o.overflowY) && el.scrollHeight > el.clientHeight + 1) || (/auto|scroll/.test(o.overflowX) && el.scrollWidth > el.clientWidth + 1)) return true; } return false; };
 document.addEventListener('touchmove', e => { if (e.cancelable && !scrolls(e.target as Element | null)) e.preventDefault(); }, { passive: false });
 addEventListener('blur', () => ptr.clear());
