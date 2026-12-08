@@ -726,9 +726,9 @@ export function keepTogether(cs: Company[], tx: number, ty: number) {
 }
 const walkable = (s: State, x: number, y: number) => x >= 0 && y >= 0 && x < s.w && y < s.h && s.terrain[Math.floor(y) * s.w + Math.floor(x)] !== T.WATER;
 /** n distinct free tiles around a target, nearest first, so a group stands in formation instead of on one spot. */
-export function formationSlots(s: State, tx: number, ty: number, n: number): [number, number][] {
+export function formationSlots(s: State, tx: number, ty: number, n: number, r = 4): [number, number][] {
   const c: [number, number, number][] = [];
-  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const x = tx + dx, y = ty + dy; if (!walkable(s, x, y) || s.bAt[y * s.w + x] || (s.camps && s.camps.some(q => q.x === x && q.y === y))) continue; c.push([x, y, dx * dx + dy * dy * 1.1 + (dy < 0 ? 0.05 : 0)]); }
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const x = tx + dx, y = ty + dy; if (!walkable(s, x, y) || s.bAt[y * s.w + x] || (s.camps && s.camps.some(q => q.x === x && q.y === y))) continue; c.push([x, y, dx * dx + dy * dy * 1.1 + (dy < 0 ? 0.05 : 0)]); }
   c.sort((a, b) => a[2] - b[2]); const out = c.slice(0, n).map(v => [v[0], v[1]] as [number, number]);
   while (out.length < n) out.push(out[0] ?? [Math.max(0, Math.min(s.w - 1, tx)), Math.max(0, Math.min(s.h - 1, ty))]); return out;
 }
@@ -993,9 +993,14 @@ function tickOutlaw(s: State, c: Company) {
     toast(s, b.owner, `Bandits rode off from your ${B[b.type].name}${took.length ? ' with ' + took.join(' and ') : ''}. Troops posted nearby would have stopped them.`, 'bad', b.x, b.y);
     c.order = { kind: 'recall', tx: Math.floor(hx), ty: Math.floor(hy), k: -1 }; c.path = []; }
 }
-/** Each company called home gets its own tile beside the keep (by its id), so a recalled army does not stack into one untappable pile. */
-const homeSlots = new WeakMap<Kingdom, { key: number; slots: [number, number][] }>(); // the ten home tiles, worked out again only when buildings come or go (it ran per recalled company per tick)
-export function homeSlot(s: State, k: Kingdom, c: Company): [number, number] { const key = s.buildings.length * 100003 + k.hx * 997 + k.hy + (s.camps?.length ?? 0) * 7; let h = homeSlots.get(k); if (!h || h.key !== key) { h = { key, slots: formationSlots(s, k.hx, k.hy + 1, 10) }; homeSlots.set(k, h); } return h.slots[c.id % 10]; }
+const homeSlots = new WeakMap<Kingdom, { key: number; slots: [number, number][] }>(); // the home tiles, worked out again only when buildings come or go (it ran per recalled company per tick)
+const homeRank = new WeakMap<State, { tick: number; r: Map<number, number> }>(); // each company's place among its realm's companies, once a tick
+/** Each company called home gets its own tile beside the keep (its place among its realm's companies, COMBAT.homeSlots tiles), so a recalled army stands in formation, not in a pile. */
+export function homeSlot(s: State, k: Kingdom, c: Company): [number, number] {
+  const key = s.buildings.length * 100003 + k.hx * 997 + k.hy + (s.camps?.length ?? 0) * 7; let h = homeSlots.get(k); if (!h || h.key !== key) { h = { key, slots: formationSlots(s, k.hx, k.hy + 1, COMBAT.homeSlots, 6) }; homeSlots.set(k, h); } // a wider search (6 tiles), so a keep by the shore or the hills still has a tile for each
+  let hr = homeRank.get(s); if (!hr || hr.tick !== s.tick) { const r = new Map<number, number>(), n: Record<number, number> = {}; for (const o of s.companies) if (o.owner >= 0) r.set(o.id, n[o.owner] = (n[o.owner] ?? -1) + 1); hr = { tick: s.tick, r }; homeRank.set(s, hr); }
+  return h.slots[(hr.r.get(c.id) ?? c.id) % h.slots.length];
+}
 function tickCompany(s: State, c: Company) {
   abilities(s, c); nerve(s, c, c.owner >= 0 ? s.kingdoms[c.owner] : null); // tactics: a volley lands, abilities run out, nerve returns
   if (c.owner < 0) { tickOutlaw(s, c); return; }

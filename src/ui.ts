@@ -270,8 +270,10 @@ export function mapTap(s: State, fx: number, fy: number) {
   const hit = pickAt(s, fx, fy), now = performance.now(); app.ask = null;
   if (hit.own) { const c = hit.own;
     if (lastOwnTap.id === c.id && now - lastOwnTap.at < 480) { const same = inView(s).filter(o => o.type === c.type); setSel([...new Set([c.id, ...same.map(o => o.id)])]); sfx.muster(); lastOwnTap = { id: 0, at: 0 }; } // double tap: all of that kind in view
-    else if (!addMode && app.sel.length === 1 && app.sel[0] === c.id) { // tapping a pile again steps through the companies in it
-      const pile = companiesOf(s, 0).filter(o => Math.hypot(o.x - c.x, o.y - c.y) < 0.7).sort((a, b) => a.id - b.id); const nx = pile[(pile.indexOf(c) + 1) % pile.length]; setSel([nx.id]); lastOwnTap = { id: nx.id, at: now }; }
+    else if (!addMode && app.sel.length === 1 && (app.sel[0] === c.id || (() => { const cur = s.companies.find(o => o.id === app.sel[0]); return !!cur && Math.hypot(cur.x - fx, cur.y - 0.2 - fy) < 0.85; })())) {
+      // tapping a pile again steps through every company in it, from the one selected now (the nearest ring to the finger is not always the selected one, so it used to flip between two)
+      const cur = s.companies.find(o => o.id === app.sel[0])!; const pile = companiesOf(s, 0).filter(o => o === cur || Math.hypot(o.x - fx, o.y - 0.2 - fy) < 0.85 || Math.hypot(o.x - cur.x, o.y - cur.y) < 0.7).sort((a, b) => a.id - b.id);
+      const nx = pile[(pile.indexOf(cur) + 1) % pile.length]; setSel([nx.id]); lastOwnTap = { id: nx.id, at: now }; }
     else { setSel(addMode ? (app.sel.includes(c.id) ? app.sel.filter(i => i !== c.id) : [...app.sel, c.id]) : [c.id]); lastOwnTap = { id: c.id, at: now }; } // a tap takes command of that company alone; with "+ Add" on, it joins or leaves the selection
     app.tab = ''; app.selB = 0; app.breakdown = ''; return; }
   if (sel.length) {

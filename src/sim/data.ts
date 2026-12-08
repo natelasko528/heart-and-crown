@@ -175,6 +175,7 @@ export const COMBAT = {
   fallback: 0.35, healed: 0.85, // defensive troops fall back to the keep below this health and return to their post above this
   spacing: 0.8, push: 0.9,      // companies closer than this are eased apart at this speed (so a blob reads as separate companies)
   musterDist: 7.5,              // rivals gather this far from a keep before storming it
+  homeSlots: 16,                // round 5: companies called home each take one of this many tiles beside the keep (in the order they were raised), not ten shared by id
   // pace of a fight: company-against-company damage is scaled by dmg, so a fight of four against four lasts about a minute and can be read and answered;
   // keeps and towers shooting at companies by fire (their fire was tuned against the old, faster fights)
   dmg: 0.45, fire: 0.7,
