@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "art": "node scripts/generate-assets.mjs",
-    "balance": "tsx scripts/balance.ts"
+    "balance": "tsx scripts/balance.ts",
+    "native:sync": "npm run build && cap sync"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.1",
