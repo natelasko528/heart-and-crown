@@ -20,7 +20,7 @@ export interface Company { id: number; owner: number; type: UType; x: number; y:
   // tactics (see the section of that name): nerve 0..100, when it broke and ran, when it was last flanked and by whom it was struck before; its ability: ready at, active until, a volley in the air, the charge that already struck
   mor?: number; route?: number; flank?: number; prevAtk?: { id: number; a: number; t: number }; ab?: number; abOn?: number; abT?: { x: number; y: number; t: number }; chgHit?: number; seen?: number; fortHit?: number /* last struck by a keep or tower */; then?: Order /* the order a charge interrupted: taken up again once its target is down */ /* rivals: since when foes have been near (their abilities wait a moment) */;
   proj?: number /* sent to a mid-game project (src/sim/projects.ts): the rulers' own orders leave it be */;
-  abSav?: number; abFort?: number; abBrk?: number; /* round 5: what a shield wall turned aside (all harm, of it from walls), charges broken on it, for the readout when it is lowered */ }
+  noPath?: number; /* the tile no path was found to, lately */ abSav?: number; abFort?: number; abBrk?: number; /* round 5: what a shield wall turned aside (all harm, of it from walls), charges broken on it, for the readout when it is lowered */ }
 export interface Rates { net: Record<ResKey, number>; learning: number; popCap: number; need: number; staff: number; loyTarget: number; foodCap: number; capCompanies: number; parts: Record<string, [string, number][]>; idle?: number; labour?: number; }
 export interface Kingdom {
   id: number; name: string; ruler: string; color: string; personality: Personality; human: boolean; alive: boolean;
@@ -842,7 +842,9 @@ function moveToward(s: State, c: Company, tx: number, ty: number, cap = 99) {
   const cx = Math.floor(c.x), cy = Math.floor(c.y); const gx = Math.floor(tx), gy = Math.floor(ty); const spd = Math.min(U[c.type].speed, cap);
   if (cx === gx && cy === gy) { stepTo(c, tx, ty, spd * DT); return; }
   c.repath -= DT;
-  if (!c.path.length || c.repath <= 0 || c.path[c.path.length - 1] !== gy * s.w + gx) { c.path = findPath(s, c.owner, cx, cy, gx, gy); c.repath = 2.5; }
+  if (!c.path.length || c.repath <= 0 || c.path[c.path.length - 1] !== gy * s.w + gx) {
+    if (!c.path.length && c.noPath === gy * s.w + gx && c.repath > 0) return; // round 5: no way there was found a moment ago: do not search the whole map again every tick (it did, for each such company)
+    c.path = findPath(s, c.owner, cx, cy, gx, gy); c.repath = 2.5; c.noPath = c.path.length ? undefined : gy * s.w + gx; }
   if (!c.path.length) return;
   let nxt = c.path[0]; if (nxt === cy * s.w + cx) { c.path.shift(); if (!c.path.length) return; nxt = c.path[0]; }
   const nb = s.bAt[nxt] ? getB(s, s.bAt[nxt]) : undefined;
