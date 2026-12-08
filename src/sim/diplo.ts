@@ -18,8 +18,8 @@ export function leader(s: State): Kingdom | null {
   return best;
 }
 /** How far a realm is along its road, for the courts deciding whom to stop: its cathedral or Flowering (threat), and for a rival court
- *  its conquest too (keeps it took itself), so a runaway warlord is ganged up on as a scholar is. */
-export function raceLead(s: State, k: Kingdom): number { const t = threat(s, k); if (k.human) return t; const total = s.kingdoms.length - 1; return Math.max(t, total ? (k.stats.keeps ?? 0) / total : 0); }
+ *  its conquest too (from its first keep stormed, as from a Flowering begun), so a runaway warlord is ganged up on as a scholar is. */
+export function raceLead(s: State, k: Kingdom): number { const t = threat(s, k); if (k.human) return t; const total = s.kingdoms.length - 1, kp = k.stats.keeps ?? 0; return Math.max(t, total && kp ? 0.5 + 0.5 * kp / total : 0); } // a first keep stormed counts as a Flowering begun
 /** '' if ruler k would join a league against `o`; otherwise why not. */
 export function leagueWhy(s: State, k: Kingdom, o: Kingdom): string {
   if (!CONTAINS[s.difficulty] && o.human) return 'On Squire, the courts do not unite against you'; // (they still unite against a runaway rival court)

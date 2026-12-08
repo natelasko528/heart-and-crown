@@ -283,7 +283,7 @@ export const PERSONALITY_BLURB: Record<Personality, string> = {
 // ---- economy round 5: the victory race, the masons' stone, gold on every road ----
 // The Flowering is fragile: burning a school of a realm at work on it destroys this share of the whole study (books and scholars lost),
 // every war it wages slows it (scholars called to the walls), and saboteurs paid against it cost it `stall` times their usual effect.
-export const FLOWER = { burn: { university: 0.05, monastery: 0.025 } as Partial<Record<BType, number>>, war: 0.12, warMax: 0.25, stall: 1.5 } as const;
+export const FLOWER = { burn: { university: 0.04, monastery: 0.02 } as Partial<Record<BType, number>>, war: 0.12, warMax: 0.25, stall: 1.5 } as const;
 // The masons' lodge: while a cathedral is unfinished, stone above the yard's cap goes into the lodge instead of to waste, and while a stage
 // waits on its requirement the masons hold back `gate` of the stone income there, until it holds `max` of one stage's stone. The masons draw on it first.
 export const LODGE = { max: 1, gate: 0.5 } as const;
@@ -292,6 +292,8 @@ export const LODGE = { max: 1, gate: 0.5 } as const;
 // `idle`: gold above this (plus the masons' and tribute's keep) counts as piling up, and the treasury says where it could go.
 // prestige (who wins when the chroniclers close their books): the whole cathedral and the whole Flowering are worth the same; each company destroyed `kill`
 export const PRESTIGE = { cathedral: 150, flower: 150, kill: 2 } as const;
+// rival courts unite against a rival court once it is this far along its road (raceLead in diplo.ts), by difficulty: Squire's courts wait longer
+export const LEAGUE_AI_AT = [0.6, 0.45, 0.45];
 // the alliance card: when the courts go to war on a rival court leading the race, they ask the human to join (at most every `gap` seconds per leader).
 // Joining brings `subsidy` + `perEra` gold from each ally (at most half its purse), +`rel` relations with each and a truce of `truce` seconds with them;
 // paying instead costs `fund` + `fundEra` per age of the leader and sends saboteurs against it.

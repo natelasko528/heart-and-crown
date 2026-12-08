@@ -1,6 +1,6 @@
 // Rival rulers. They play by exactly the same rules and prices as the player.
 // Difficulty changes how they think (cadence, placement care, countering, ganging up on a leader), never their income.
-import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, SELLSWORDS, GOLD_AI, ALLY } from './data';
+import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, SELLSWORDS, GOLD_AI, ALLY, LEAGUE_AI_AT } from './data';
 import { hostile, formationSlots, Company } from './sim';
 import { setEdict } from './sim';
 import { toast } from './sim';
@@ -285,7 +285,7 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
   // unite against anyone about to win: a pact or a marriage in good standing holds, a truce is honoured to its last second,
   // and a human leader is told who is coming and why, and given time to answer, before anyone marches
   if (mins > 6) { const L = leader(s); // on Squire only against a runaway rival court, never the human
-    if (L && (d.contain || !L.human) && L.id !== k.id && !s.war[k.id][L.id] && !leagueWhy(s, k, L)) {
+    if (L && (d.contain || !L.human) && (L.human || raceLead(s, L) >= LEAGUE_AI_AT[s.difficulty]) && L.id !== k.id && !s.war[k.id][L.id] && !leagueWhy(s, k, L)) {
       if (!L.human || s.headless) { declareWar(s, k.id, L.id); k.ai.target = L.id; allianceCall(s, L); return; }
       if (!k.ai.wary || k.ai.wary.k !== L.id) formLeague(s, L);
       else if (s.time - k.ai.wary.at >= WARN_LEAD[s.difficulty]) { declareWar(s, k.id, L.id, `They swore to stop your ${projectOf(s, L)} before it is finished.`); k.ai.target = L.id; return; }
