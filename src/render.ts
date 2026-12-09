@@ -513,7 +513,9 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
   if (b.type === 'keep' && (!k.human || app.cam.z < 0.6)) label(k.human ? 'Your keep' : k.name, cx, by + 14, k.color);
 }
 function bar(cx: number, y: number, w: number, f: number, col: string) { ctx.fillStyle = '#000a'; ctx.fillRect(cx - w / 2 - 1, y - 1, w + 2, 7); ctx.fillStyle = col; ctx.fillRect(cx - w / 2, y, w * Math.max(0, Math.min(1, f)), 5); }
-function label(t: string, x: number, y: number, col: string) { const z = app.cam.z; ctx.font = `700 ${Math.round(13 / Math.max(0.6, z))}px Georgia,serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000c'; ctx.strokeText(t, x, y); ctx.fillStyle = '#fff'; ctx.fillText(t, x, y); void col; }
+/** A name on the map: white on a solid dark plate (about 15:1), so it reads over grass, snow and fields alike. */
+function plate(ctx2: CanvasRenderingContext2D, txt: string, x: number, y: number, size: number) { const w = ctx2.measureText(txt).width + size * 0.8, h = size * 1.4; ctx2.fillStyle = '#1a120bdd'; ctx2.beginPath(); roundRect(ctx2, x - w / 2, y - size * 1.02, w, h, size * 0.4); ctx2.fill(); }
+function label(t: string, x: number, y: number, col: string) { const z = app.cam.z, size = Math.round(13 / Math.max(0.6, z)); ctx.font = `700 ${size}px Georgia,serif`; ctx.textAlign = 'center'; plate(ctx, t, x, y, size); ctx.lineWidth = 3; ctx.strokeStyle = '#000c'; ctx.strokeText(t, x, y); ctx.fillStyle = '#fff'; ctx.fillText(t, x, y); void col; }
 
 function drawCompany(s: State, c: Company, now: number, dt: number, detail: boolean) {
   let v = cvis.get(c.id); const wx = c.x * TS, wy = c.y * TS; if (!v) { v = { x: wx, y: wy, face: 1, walk: 0, shot: 0 }; cvis.set(c.id, v); }
@@ -720,12 +722,15 @@ function drawCamp(s: State, cp: Camp, now: number, dt: number, detail: boolean) 
 
 function drawPlacement(s: State, now: number, labels = false) {
   const p = app.place!; const pc = placeTiles(s, p.type); const z = app.cam.z; const pulse = 0.3 + Math.sin(now * 4) * 0.08;
-  const showV = !!B[p.type].out || p.type === 'cottage';
+  const showV = !!B[p.type].out || p.type === 'cottage'; const g = app.goal && app.goal.type === p.type ? app.goal : null;
+  if (g && !labels) { ctx.save(); ctx.setLineDash([10, 8]); ctx.lineWidth = 3; ctx.strokeStyle = '#ffe28a'; ctx.beginPath(); ctx.arc((g.near[0] + 0.5) * TS, (g.near[1] + 0.5) * TS, g.within * TS, 0, 7); ctx.stroke(); ctx.restore(); }
+  if (g && labels) label(g.label, (g.near[0] + 0.5) * TS, (g.near[1] + 1.75) * TS, '#000');
   for (const t of pc.list) {
     const q = showV && pc.best > 0 ? Math.max(0, t.v) / pc.best : 1; const x = t.x * TS, y = t.y * TS;
-    ctx.fillStyle = showV ? `rgba(${Math.round(210 - 170 * q)},${Math.round(120 + 110 * q)},60,${pulse + 0.12})` : `rgba(70,220,90,${pulse})`;
-    if (!labels) { ctx.beginPath(); roundRect(ctx, x + 3, y + 3, TS - 6, TS - 6, 9); ctx.fill(); }
-    if (labels && showV && z > 0.48 && !(t.x === p.x && t.y === p.y)) { ctx.font = '700 17px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3.5; ctx.strokeStyle = '#000b'; const txt = p.type === 'cottage' ? (t.v > 0 ? '+' + t.v : t.v < 0 ? '' + t.v : '·') : Math.round(t.v * 60).toString(); ctx.strokeText(txt, x + TS / 2, y + TS / 2 + 6); ctx.fillStyle = '#fff'; ctx.fillText(txt, x + TS / 2, y + TS / 2 + 6); }
+    const gl = g && Math.hypot(t.x - g.near[0], t.y - g.near[1]) < g.within; // a tile that satisfies the objective: gold, with a bright edge
+    ctx.fillStyle = gl ? `rgba(255,205,60,${pulse + 0.14})` : showV ? `rgba(${Math.round(210 - 170 * q)},${Math.round(120 + 110 * q)},60,${pulse + 0.12})` : `rgba(70,220,90,${g ? pulse * 0.45 : pulse})`;
+    if (!labels) { ctx.beginPath(); roundRect(ctx, x + 3, y + 3, TS - 6, TS - 6, 9); ctx.fill(); if (gl) { ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = '#7a4a00'; ctx.lineWidth = 1; ctx.stroke(); } }
+    if (labels && showV && z > 0.48 && !(t.x === p.x && t.y === p.y)) { ctx.font = '700 17px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3.5; ctx.strokeStyle = '#000b'; const txt = p.type === 'cottage' ? (t.v > 0 ? '+' + t.v : t.v < 0 ? '' + t.v : '·') : Math.round(t.v * 60).toString(); plate(ctx, txt, x + TS / 2, y + TS / 2 + 6, 17); ctx.strokeText(txt, x + TS / 2, y + TS / 2 + 6); ctx.fillStyle = '#fff'; ctx.fillText(txt, x + TS / 2, y + TS / 2 + 6); }
   }
   if (p.x >= 0 && !labels) { const cx = (p.x + 0.5) * TS, by = (p.y + 0.98) * TS; ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 4; ctx.beginPath(); roundRect(ctx, p.x * TS + 2, p.y * TS + 2, TS - 4, TS - 4, 9); ctx.stroke(); spr(buildingSprite(s, { type: p.type, owner: 0, stage: 1 }), cx, by - Math.abs(Math.sin(now * 3)) * 4, TS * (SIZE[p.type] ?? 1.3), { alpha: 0.82 }); }
 }
@@ -777,6 +782,6 @@ function drawMissionFx(dt: number, now: number) {
   if (pingAt) { if (performance.now() > pingAt.until) pingAt = null; else { const cx = (pingAt.x + 0.5) * TS, cy = (pingAt.y + 0.5) * TS, ph = (now * 1.2) % 1; ctx.lineWidth = 4 / Math.max(0.6, z); ctx.strokeStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(cx, cy, TS * 0.62, 0, 7); ctx.stroke(); ctx.globalAlpha = 1 - ph; ctx.beginPath(); ctx.arc(cx, cy, TS * (0.62 + ph * 0.9), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     const by = cy - TS * 0.8 - Math.abs(Math.sin(now * 4)) * 10; ctx.fillStyle = '#ffd24a'; ctx.strokeStyle = '#000c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx, by + 14); ctx.lineTo(cx - 12, by - 6); ctx.lineTo(cx + 12, by - 6); ctx.closePath(); ctx.stroke(); ctx.fill(); } }
   for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.life += dt; if (f.life > 2.6) { floats.splice(i, 1); continue; }
-    const k = f.life / 2.6, y = f.y - 46 * (1 - (1 - k) * (1 - k)); ctx.globalAlpha = k < 0.75 ? 1 : (1 - k) / 0.25; ctx.font = `700 ${Math.round(16 / Math.max(0.7, z))}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4 / Math.max(0.7, z); ctx.strokeStyle = '#000d'; const hw = ctx.measureText(f.text).width / 2 + 8 / z, fx = Math.max(app.cam.x + hw, Math.min(app.cam.x + W / z - hw, f.x)) /* round 7: a label near the edge of the screen stays whole */; ctx.strokeText(f.text, fx, y); ctx.fillStyle = f.col; ctx.fillText(f.text, fx, y); ctx.globalAlpha = 1; }
+    const k = f.life / 2.6, y = f.y - 46 * (1 - (1 - k) * (1 - k)); ctx.globalAlpha = k < 0.75 ? 1 : (1 - k) / 0.25; ctx.font = `700 ${Math.round(16 / Math.max(0.7, z))}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4 / Math.max(0.7, z); ctx.strokeStyle = '#000d'; const hw = ctx.measureText(f.text).width / 2 + 8 / z, fx = Math.max(app.cam.x + hw, Math.min(app.cam.x + W / z - hw, f.x)) /* round 7: a label near the edge of the screen stays whole */; plate(ctx, f.text, fx, y, Math.round(16 / Math.max(0.7, z))); ctx.strokeText(f.text, fx, y); ctx.fillStyle = f.col; ctx.fillText(f.text, fx, y); ctx.globalAlpha = 1; }
 }
 export function resetVisuals() { floats.length = 0; pingAt = null; dropChunks(); resetScale(); cvis.clear(); bvis.clear(); parts.length = 0; visT = -1; placeCache.key = ''; }

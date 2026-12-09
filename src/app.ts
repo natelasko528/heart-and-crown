@@ -14,6 +14,7 @@ export const app = {
   lasso: null as null | { x0: number; y0: number; x1: number; y1: number }, // drag-box after a long press, in canvas pixels
   order: null as null | { kind: 'hold' | 'raid' | 'assault' | 'amove' | 'patrol' | 'rally' | 'volley'; x?: number; y?: number }, // a command waiting for a tap on the map
   hover: null as null | { x: number; y: number; ok: boolean }, // mouse only: the tile under the pointer (outlined on the map)
+  goal: null as null | { type: BType; near: [number, number]; within: number; label: string }, // while placing: the tiles that satisfy the objective (within `within` tiles of `near`) are lit gold
   breakdown: '',
   settings: { sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: true }, // saved as hc_settings (src/settings.ts)
   flags: { moved: 0, breakdown: false, realm: false } as { moved: number; breakdown: boolean; realm: boolean; marched?: boolean },

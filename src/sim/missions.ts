@@ -2,15 +2,15 @@
 // ("who is winning, and what should I do about it"). Pure state logic, no DOM. Progress lives in state.mis as plain data,
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
 import { State, Kingdom, Building, countOf, companiesOf, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
-import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK } from './data';
-import { storeCap, canUpgradeNow, civicWhy, goldIdle, setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef } from './sim';
+import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK, TOWER_NEAR } from './data';
+import { storeCap, canUpgradeNow, civicWhy, goldIdle, setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef, armyInfo } from './sim';
 import { etas, etaRange, leagueForecast, names, leagueAgainstMe, WARN_LEAD, marchAt } from './diplo';
 import { meetNearest } from './sites';
 import { projectView } from './projects';
 
 export type Road = 'conquest' | 'cathedral' | 'learning';
 /** Where to act: a tab to open, controls to light (first selector that exists wins), a map tile to show, a resource chip, or the mission page. */
-export interface Where { tab?: 'build' | 'army' | 'learn' | 'realm'; sel?: string; tile?: [number, number]; aim?: [number, number] /* placement starts at the free tile nearest this */; chip?: string; panel?: boolean; act?: 'buystone' /* a tap on the row does the thing itself */; }
+export interface Where { tab?: 'build' | 'army' | 'learn' | 'realm'; sel?: string; tile?: [number, number]; aim?: [number, number] /* placement starts at the free tile nearest this */; chip?: string; panel?: boolean; act?: 'buystone' /* a tap on the row does the thing itself */; place?: { type: BType; near: 'keep' | [number, number]; within: number; label: string } /* centre there, start placing, light the tiles that count */; }
 export interface MissionState { v: 1; ch: number; road: Road | ''; done: string[]; skipped: string[]; chDone: number[]; base: Record<string, number>; since: Record<string, number>; alert: { k: number; road: Road; level: number; goal?: string } | null; }
 declare module './sim' { interface State { mis?: MissionState } }
 
@@ -73,13 +73,14 @@ function buildStep(c: Ctx, type: BType): Step {
     const maker = ({ food: 'farm', timber: 'lumber', stone: 'quarry', iron: 'mine', gold: 'market' } as Record<string, BType>)[sh.res];
     if (maker && maker !== type && !countOf(s, 0, maker, true) && !(c as { depth?: number }).depth) { const r = buildStep({ ...c, depth: 1 } as Ctx, maker); return { where: r.where, hint: `You are ${sh.text} short of ${an} ${d.name}, and nothing in your realm makes ${sh.res} yet. ${r.hint}` }; }
     return { where: { tab: 'build', sel: '#card-' + type }, hint: `You are ${sh.text} short of ${an} ${d.name}. ${sh.tip}` }; }
+  if (type === 'tower') return { where: { tab: 'build', sel: '#card-tower', place: { type: 'tower', near: 'keep', within: TOWER_NEAR, label: 'Watchtower beside your keep' } }, hint: 'Gold tiles are within three tiles of your keep: a tower there shoots attackers and sees them coming. Tap one, then confirm.' };
   return { where: { tab: 'build', sel: '#card-' + type }, hint: `Open Build, choose ${d.name}, tap a glowing tile, then confirm.` };
 }
 function unitStep(c: Ctx, type: UType): Step {
   const { s, k } = c, d = U[type];
   if (d.tech && !has(k, d.tech)) { const r = techStep(c, d.tech); return { where: r.where, hint: `${d.name} need ${TECH[d.tech].name}. ${r.hint}` }; }
   if (d.barracks && !countOf(s, 0, 'barracks', true)) { const r = buildStep(c, 'barracks'); return { where: r.where, hint: `${d.name} are trained at a barracks. ${r.hint}` }; }
-  if (companiesOf(s, 0).length + k.training.length >= k.rates.capCompanies) { const r = buildStep(c, 'barracks'); return { where: r.where, hint: `Your army is at its limit of ${k.rates.capCompanies} companies. Each barracks allows 2 more. ${r.hint}` }; }
+  if (companiesOf(s, 0).length + k.training.length >= k.rates.capCompanies) { const r = buildStep(c, 'barracks'); return { where: r.where, hint: `Your army is at its limit of ${k.rates.capCompanies} companies. ${armyInfo(c.s, k).fix} ${r.hint}` }; }
   if (k.pop < 5) return { where: { chip: 'pop' }, hint: 'Too few people to recruit: every company takes 2. Wait for settlers, or build a cottage.' };
   const sh = shortOf(k, costOfU(k, type)); if (sh) return { where: { tab: 'army', sel: '#train-' + type }, hint: `You are ${sh.text} short of a company of ${d.name}. ${sh.tip}` };
   return { where: { tab: 'army', sel: '#train-' + type }, hint: `Open Army and tap ${d.name}.` };
@@ -116,7 +117,7 @@ const CHAPTERS: ChapterDef[] = [
       { id: 'scout', label: 'Find a rival court', why: 'Until you meet a rival you cannot trade, marry or bargain with them, nor see them coming. On the way your scouts find villages, ruins and caches worth the trip.', cur: x => (x.s.met ?? []).length ? 1 : 0, target: 1, blocked: x => !x.s.kingdoms.some(o => o.id !== 0 && o.alive),
         step: x => { const mine = companiesOf(x.s, 0); if (!mine.length) { const r = unitStep(x, 'militia'); return { where: r.where, hint: `You need a company to scout. ${r.hint}` }; } return { where: scoutWhere(x.s), hint: `Here are your men. Tap them (or the "All in view" button at the lower left) to select them, then tap Scout in the bar that appears, or tap the fog ${rivalDir(x.s)} to send them there. Rival courts lie ${rivalDir(x.s)}.` }; } },
     ];
-    list.push(build('tower', 'tower', 1, 'Build a watchtower', 'A watchtower sees six tiles and shoots raiders within three: it guards while your army is away.'));
+    list.push(build('tower', 'tower', 1, 'Build a watchtower beside your keep', 'A watchtower sees six tiles and shoots raiders within three: beside the keep it guards while your army is away.'));
     if (c.ms.base.bandits !== undefined || banditSpot(c.s)) { base(c, 'bandits', () => c.k.stats.razed + c.k.stats.kills);
       list.push({ id: 'fight', opt: true, label: 'Bonus: burn out a bandit camp', why: 'Bandits raid undefended lands. Burning their camp stops the raids, pays their hoard, and is practice for the wars to come.', cur: x => x.k.stats.razed + x.k.stats.kills - (x.ms.base.bandits ?? 0), target: 1,
         step: x => { const p = banditSpot(x.s); return { where: p && x.s.explored[p[1] * x.s.w + p[0]] ? { tile: p } : scoutWhere(x.s), hint: p && x.s.explored[p[1] * x.s.w + p[0]] ? 'Here is their camp. Tap it, then Attack with all. Two companies are safer than one; build a second first if you have only one.' : 'The bandits are hidden in the fog. Select your men and tap Scout to find their camp.' }; }, blocked: x => !banditSpot(x.s) }); }
@@ -412,10 +413,10 @@ function raceNow(s: State): Race {
         why: `${o.name} could complete The Flowering in ${eta(t)} and win at once. Every university and monastery you burn slows it; taking their keep ends it.`, hint: b ? `This ${B[b.type].name} feeds their studies. Select your companies (Army, then Select all), then tap it to attack.` : 'Their schools are hidden in the fog. Scout their lands, then raid every monastery and university you find.', where: b ? { tile: [b.x, b.y] } : seen ? { tile: [o.hx, o.hy] } : scoutWhere(s) }; break; }
     if (t.road === 'conquest') { if (t.stalled) continue; const tg = o.ai.target >= 0 && o.ai.target !== 0 && s.kingdoms[o.ai.target]?.alive ? s.kingdoms[o.ai.target] : null;
       // one lever at a time, each read from the realm, so the objective completes and moves on: a tower by the keep, a home guard, an ally in its target, then its siege train
-      const tower = s.buildings.some(b => b.owner === 0 && b.type === 'tower' && isDone(b) && Math.hypot(b.x - me.hx, b.y - me.hy) < 3.6);
+      const tower = s.buildings.some(b => b.owner === 0 && b.type === 'tower' && isDone(b) && Math.hypot(b.x - me.hx, b.y - me.hy) < TOWER_NEAR);
       const home = companiesOf(s, 0).filter(c => Math.hypot(c.x - me.hx, c.y - me.hy) < 4 && (c.order.kind === 'hold' || c.order.kind === 'guard')).length;
       const allied = !tg || s.pact[0][tg.id] || s.rel[tg.id][0] >= 40 || s.war[0][tg.id];
-      const lever: [string, string, Where] = !tower ? ['build a watchtower beside your keep', 'Open Build, choose Watchtower and place it within three tiles of your keep: it shoots attackers and sees them coming.', { tab: 'build', sel: '#card-tower' }]
+      const lever: [string, string, Where] = !tower ? ['build a watchtower beside your keep', 'Open Build, choose Watchtower and place it within three tiles of your keep: it shoots attackers and sees them coming.', { tab: 'build', sel: '#card-tower', place: { type: 'tower', near: 'keep', within: TOWER_NEAR, label: 'Watchtower beside your keep' } }]
         : home < 2 ? ['keep two companies at home', 'Select two companies and tap your keep: they hold beside it, heal there and fight anything that comes.', { tile: [me.hx, me.hy] }]
         : !allied ? [`ally with ${tg!.name}, its target`, `Open Realm: a trade pact or gifts to ${tg!.name} keep them standing against ${o.name}, so its army stays busy there.`, { tab: 'realm', sel: `#pact-${tg!.id},#gift-${tg!.id}` }]
         : ['stall its siege train', `Open Realm and pay saboteurs against ${o.name}: they burn trebuchets in their sheds. Every engine lost costs it minutes.`, { tab: 'realm', sel: '#stall-' + o.id }];
@@ -478,7 +479,7 @@ export function buildingNow(s: State, k: Kingdom, b: Building): string {
   switch (b.type) {
     case 'keep': return `Houses 8 people and gives 24 food, 15 timber, 7 gold and 18 learning a minute. It shoots attackers within 3 tiles. If it falls, your reign ends.`;
     case 'cottage': { const v = yieldAt(s, 0, 'cottage', b.x, b.y).v + (tierDef(b)?.loy ?? 0); return `Houses ${tierDef(b)?.housing ?? 6} of your ${k.pop} people (${r.popCap} beds in all).${v > 0 ? ` Its neighbours add ${v} loyalty.` : v < 0 ? ` Its neighbours cost ${-v} loyalty: cottages hate mines, quarries and barracks.` : ' Beside a market or monastery it would add loyalty.'}`; }
-    case 'barracks': return `Lets you field 2 more companies: ${companiesOf(s, k.id).length + k.training.length} of ${r.capCompanies} are raised. Archers, knights and trebuchets are trained here.`;
+    case 'barracks': return `Lets you field 2 more companies once built: ${companiesOf(s, k.id).length + k.training.length} of ${r.capCompanies} are raised. ${armyInfo(s, k).fix} Archers, knights and trebuchets are trained here.`;
     case 'tower': return 'Watching the land six tiles around and shooting any enemy company within three.';
     case 'wall': return 'Blocking enemy companies here until it is broken. Only trebuchets break it quickly.';
     case 'granary': return `Adding 250 to your larder (${Math.floor(k.res.food)} of ${r.foodCap} stored) and halving the bite of the next hard winter.`;

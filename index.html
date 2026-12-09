@@ -85,7 +85,7 @@ img{pointer-events:none}
 .bar{height:8px;border-radius:4px;background:#0002;overflow:hidden;margin-top:3px}.bar u{display:block;height:100%;background:var(--blue)}
 .bar.g u{background:var(--green)}.bar.r u{background:var(--red)}.bar.y u{background:var(--gold)}
 .tabs{display:flex;gap:4px;margin-bottom:8px}.tabs button{flex:1;min-height:44px;border-radius:10px;border:1.5px solid #a58c58;background:#fff7e088;font-weight:700;font-size:13px}.tabs button.on{background:var(--gold)}
-.kv{display:flex;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px dashed #a58c5888;font-size:14px}.kv b.p{color:var(--green)}.kv b.n{color:var(--red)}.kv.tot{border-bottom:0;border-top:2px solid #7b5a27;font-weight:700;margin-top:2px}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px dashed #a58c5888;font-size:14px}.kv b.p{color:#2a6126}.kv b.n{color:var(--red)}.kv.tot{border-bottom:0;border-top:2px solid #7b5a27;font-weight:700;margin-top:2px}
 .note{font-size:12.5px;opacity:.85;font-style:italic}
 nav{display:flex;padding:3px 3px calc(var(--sab) + 3px);gap:3px;border-top:2px solid #7b5a27}
 nav button{flex:1;height:58px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:12px;font-weight:700;color:#f6e7c3;position:relative}
@@ -350,6 +350,28 @@ button.toast.more{position:absolute;right:0;top:0;width:54px;min-height:44px;pad
 #toasts .toast.battle:nth-child(n+3){display:none}
 #toasts:has(.battle) .toast:not(.battle):not(.more){display:none}
 }
+
+/* round 11: contrast. Text on pictures sits on a solid dark plate; text on parchment is dark ink. */
+#screen h1{display:block;padding:10px 14px 12px;border-radius:14px;background:#120b06e6;border:1px solid #7b5a27;color:#fff3d3;text-shadow:none}
+#screen h1 small{color:#f6e7c3;text-shadow:none;opacity:1}
+#event .pic h3{padding:26px 12px 7px;background:linear-gradient(#0000,#120b06e6 55%,#120b06f2);text-shadow:0 1px 3px #000}
+.toast{color:var(--ink)}
+.toast .cnt{color:#6b3f00}
+.mobj i,.item .go{color:#1d4a9a}
+.chip.bad b{color:#fff;text-shadow:0 1px 2px #000}.chip.bad i.dn{color:#fff}
+.chip.bad{background:#8e1f19e6}
+.chip.bad#chip-loyalty::after{content:'';position:absolute;left:4px;top:4px;width:7px;height:7px;border-radius:50%;background:#ffd24a;box-shadow:0 0 0 1.5px #5a1410}
+/* round 11: the Army sheet's company limit, the loyalty panel */
+.capbox{margin:0 0 6px;padding:7px 10px;border-radius:10px;background:#fff7e0;border:1.5px solid #a58c58;font:600 13px/1.3 system-ui,sans-serif;color:var(--ink)}
+.capbox b{display:block;font-size:16px;font-family:Georgia,serif}.capbox span{display:block;margin-top:2px}.capbox .cm{font-weight:500;font-size:12.5px;color:#4a3a22}.capbox .why{color:#8e1f19;font-weight:700}.capbox .ok{color:#27591f;font-weight:700}
+.capbox.full{border-color:#b3312a;background:#ffe9df}
+.lyhead{display:flex;align-items:center;gap:10px;margin:2px 0 6px}.lyhead b{flex:none;min-width:52px;text-align:center;font:800 30px system-ui,sans-serif;color:#8e1f19}.lyhead span{font-size:13.5px;line-height:1.3}
+.btn.ly{width:100%;justify-content:flex-start;text-align:left;margin:4px 0}.btn.ly span{display:block}.btn.ly small{display:block;font:500 12.5px/1.25 system-ui,sans-serif;color:#3a2a14;margin-top:1px}
+/* round 11: find my keep */
+#home{width:auto;min-width:44px;padding:0 11px 0 4px;gap:3px;grid-auto-flow:column;align-items:center}#home img{width:36px;height:36px}#home span{font:700 13px system-ui,sans-serif;color:#f6e7c3}
+#home.lost{background:var(--gold);box-shadow:0 0 0 3px #fff3b0,0 2px 8px #0008;animation:pulse 1.1s infinite}#home.lost span{color:#2b1d10}
+#keepar{position:absolute;z-index:7;width:64px;height:56px;margin:-28px 0 0 -32px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:14px;background:#120b06e6;border:2px solid #f3c95a;box-shadow:0 2px 10px #000a;color:#fff3d3;font:700 12.5px system-ui,sans-serif;line-height:1}
+#keepar[hidden]{display:none}#keepar .ar{display:block;font-size:22px;line-height:22px;color:#f3c95a;transition:transform .1s}
 </style>
 <!-- boot:start (engine: loading screen, preloads; keep this block together) -->
 <link rel="preload" as="image" href="assets/img/screen_title.webp" fetchpriority="high">
@@ -391,11 +413,12 @@ addEventListener('error',function(e){var t=e.target;if(t&&t.tagName==='SCRIPT')d
 <body>
 <div id="app">
   <canvas id="c"></canvas>
+  <button id="keepar" data-a="home" aria-label="Your keep is off screen: tap to centre on it" title="Find my keep" hidden><span class="ar">&#10148;</span><span>Keep</span></button>
   <div id="top" class="wood"><div id="chips"></div><div id="strip"></div><div id="mis"></div></div>
   <div id="toasts"></div>
   <div id="tut" class="parch"></div>
   <div id="bottom">
-    <div id="float"><div class="fl"><button id="home" data-a="home" aria-label="Centre on your keep" title="Centre on your keep (H)"><img src="assets/img/ui_home.webp" alt=""></button><button id="selall" data-a="selall" aria-label="Select all companies in view" title="Select every company in view" hidden><img src="assets/img/ui_army.webp" alt=""><i>All in view</i></button><button id="hud" data-a="hud" aria-label="Clean map: hide or show the top bars" title="Clean map">👁</button></div><div id="speed"></div></div>
+    <div id="float"><div class="fl"><button id="home" data-a="home" aria-label="Find my keep" title="Find my keep: centre the map on it (H)"><img src="assets/img/ui_home.webp" alt=""><span>Keep</span></button><button id="selall" data-a="selall" aria-label="Select all companies in view" title="Select every company in view" hidden><img src="assets/img/ui_army.webp" alt=""><i>All in view</i></button><button id="hud" data-a="hud" aria-label="Clean map: hide or show the top bars" title="Clean map">👁</button></div><div id="speed"></div></div>
     <div id="cmd"></div>
     <div id="event" class="parch" style="display:none"></div>
     <div id="sheet" class="parch"></div>
