@@ -30,7 +30,7 @@ export const B: Record<BType, BDef> = {
   lumber: { name: 'Lumber Camp', plural: 'Lumber camps', desc: 'Cuts timber. Yield grows with every forest tile around it.', cost: { timber: 20 }, time: 8, hp: 260, workers: 2, era: 0, on: 'land', out: 'timber' },
   quarry: { name: 'Quarry', plural: 'Quarries', desc: 'Cuts stone. Must sit on a hill; better with more hills around.', cost: { timber: 40 }, time: 10, hp: 320, workers: 3, era: 0, on: 'hill', out: 'stone' },
   mine: { name: 'Iron Mine', plural: 'Mines', desc: 'Digs iron from a hill. Nearby cottages hate the noise.', cost: { timber: 50, stone: 30 }, time: 12, hp: 320, workers: 3, era: 1, tech: 'iron_working', on: 'hill', out: 'iron' },
-  market: { name: 'Market', plural: 'Markets', desc: 'Earns gold from every cottage around it. Walls beside it choke the trade roads. A fourth market and beyond earn half.', cost: { timber: 60, stone: 40 }, time: 14, hp: 320, workers: 2, era: 1, tech: 'guilds', on: 'land', out: 'gold' },
+  market: { name: 'Market', plural: 'Markets', desc: 'Earns gold from every cottage around it. Walls beside it choke the trade roads. A fourth market and beyond earn half.', cost: { timber: 60, stone: 40 }, time: 14, hp: 320, workers: 2, era: 0, on: 'land', out: 'gold' },
   monastery: { name: 'Monastery', plural: 'Monasteries', desc: 'Produces learning. Loves quiet woods and water; hates mines, quarries and barracks.', cost: { timber: 50, stone: 40 }, time: 14, hp: 350, workers: 2, era: 0, on: 'land', out: 'learning' },
   barracks: { name: 'Barracks', plural: 'Barracks', desc: 'Each finished barracks lets you field 2 more companies (limit: 2 to start, +2 per barracks, +1 per age, at most 14) and trains better troops.', cost: { timber: 60, stone: 30 }, time: 12, hp: 420, workers: 1, era: 0, on: 'land' },
   wall: { name: 'Wall', plural: 'Walls', desc: 'Blocks enemy companies until broken. Cheap, but strangles nearby markets.', cost: { stone: 20 }, time: 5, hp: 520, workers: 0, era: 0, tech: 'masonry', on: 'land' },
@@ -82,7 +82,7 @@ export const NEED_TEXT: Record<string, string> = {
 };
 // Market exchange: sell surplus for gold, buy what is short. Gold per unit when selling; buying costs `spread` times as much.
 // Every lot sold lowers that good's price by `drop`, every lot bought raises it by `rise`; one lot's worth recovers every `recover` seconds.
-export const TRADE = { price: { food: 0.3, timber: 0.4, stone: 0.5, iron: 0.85 } as Partial<Record<ResKey, number>>, spread: 2, lot: 50, drop: 0.9, rise: 1.1, recover: 25 } as const;
+export const TRADE = { price: { food: 0.3, timber: 0.4, stone: 0.5, iron: 0.85 } as Partial<Record<ResKey, number>>, spread: 1.6, lot: 50, drop: 0.9, rise: 1.1, recover: 25 } as const;
 export const TRADE_RES: ResKey[] = ['food', 'timber', 'stone', 'iron'];
 // A feast turns a full larder into loyalty.
 // The army limit in companies: base, per finished barracks, per age (the Feudal Age on), and the most there can ever be (the Sword road may add `ROAD_PERK.sword.maxExtra`).
@@ -101,7 +101,7 @@ export const SELLSWORDS = { gold: 110, gap: 90, over: 2, roadOver: 2, siege: 260
 // idle gold: endowed scholars add `share` of the base learning at `price` gold a point while the treasury holds `floor` more than the masons keep;
 // the treasury counts as idle past `at` (by age) for `secs` seconds, and the masons may buy stone a lot at a time every `buyGap` seconds until its price passes `buyMul`
 export const ENDOW = { share: 0.2, price: 1.2, floor: 150 } as const;
-export const IDLE_GOLD = { at: [600, 900, 1200, 1500], secs: 45, buyGap: 8, buyMul: 2 } as const;
+export const IDLE_GOLD = { at: [600, 900, 1200, 1500], secs: 45, buyGap: 8, buyMul: 3 } as const;
 // a way back after a razing: ruins are rebuilt producers first, and timber that is short is paid in stone (`stone` a timber) or gold (`gold` a timber, or a stone).
 // Peace after a bad razing (at least `ruins` ruins, `share` of what stood) brings aid: rebuilding at `aid` of the price for `aidSecs`, loyalty held at `floor` for `floorSecs`, and no demands or hosts for `grace` seconds
 export const RAZE = { stone: 1.5, gold: 1.2, ruins: 6, share: 0.25, aid: 0.5, aidSecs: 300, floor: 35, floorSecs: 240, grace: 300 } as const;
@@ -130,7 +130,7 @@ export const CIVIC: Record<string, CivicDef> = {
 // The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
 // (multiplied by the match pace), so every quarry speeds them; idle labourers help them at half their usual effect. Stages 2 to 5 each ask for something first.
 export const CATHEDRAL = { site: { stone: 120, timber: 60, gold: 80 } as Cost, bill: { stone: 700, timber: 240, gold: 120, iron: 160 } as Cost, // mostly stone: the stone pile is what raises a cathedral
-   stageTime: 110, labour: 0.5, holdGold: 150, rivalSlow: [1.2, 1, 1] } as const; // holdGold: the most gold the player's masons ever hold back; rivalSlow: a rival's stage takes this much longer, by difficulty (Squire courts build slowly)
+   stageTime: 120, labour: 0.5, holdGold: 150, rivalSlow: [2.2, 1, 1] } as const; // holdGold: the most gold the player's masons ever hold back; rivalSlow: a rival's stage takes this much longer, by difficulty (Squire courts build slowly)
 export interface StageGate { name: string; text: string; opts: { label: string; cost?: Cost; learning?: number; hint: string; need?: string; loy?: number }[]; }
 export const CATH_STAGE_NAMES = ['Foundations', 'The masons\' lodge', 'Windows of coloured glass', 'A relic for the altar', 'Consecration'];
 // each stage asks for a city task (free once it stands) or a payment; `near` counts your buildings of a kind within `r` tiles of the site
@@ -254,17 +254,17 @@ export const OUTLAW = {
 
 export interface TDef { name: string; era: number; cost: number; desc: string; excl?: string; advance?: boolean; req?: string[]; final?: boolean; }
 export const TECH: Record<string, TDef> = {
-  crop_rotation: { name: 'Crop Rotation', era: 0, cost: 40, desc: 'Farms yield 25% more.' },
-  forestry: { name: 'Forestry', era: 0, cost: 40, desc: 'Lumber camps yield 25% more.' },
-  masonry: { name: 'Masonry', era: 0, cost: 45, desc: 'Unlocks walls and watchtowers. Quarries yield 25% more.' },
-  militia_drill: { name: 'Militia Drill', era: 0, cost: 40, desc: 'Spearmen are 25% tougher and hit harder.' },
-  folk_moots: { name: 'Folk Moots', era: 0, cost: 45, desc: 'The people have a voice: +8 loyalty. Forbids Levy Law.', excl: 'levy_law' },
-  levy_law: { name: 'Levy Law', era: 0, cost: 45, desc: 'All troops cost 25% less. Forbids Folk Moots.', excl: 'folk_moots' },
-  feudalism: { name: 'Swear the Oaths', era: 0, cost: 80, desc: 'Enter the Feudal Age. Plague begins to travel the roads.', advance: true },
+  crop_rotation: { name: 'Crop Rotation', era: 0, cost: 30, desc: 'Farms yield 25% more.' },
+  forestry: { name: 'Forestry', era: 0, cost: 30, desc: 'Lumber camps yield 25% more.' },
+  masonry: { name: 'Masonry', era: 0, cost: 34, desc: 'Unlocks walls and watchtowers. Quarries yield 25% more.' },
+  militia_drill: { name: 'Militia Drill', era: 0, cost: 30, desc: 'Spearmen are 25% tougher and hit harder.' },
+  folk_moots: { name: 'Folk Moots', era: 0, cost: 34, desc: 'The people have a voice: +8 loyalty. Forbids Levy Law.', excl: 'levy_law' },
+  levy_law: { name: 'Levy Law', era: 0, cost: 34, desc: 'All troops cost 25% less. Forbids Folk Moots.', excl: 'folk_moots' },
+  feudalism: { name: 'Swear the Oaths', era: 0, cost: 60, desc: 'Enter the Feudal Age. Plague begins to travel the roads.', advance: true },
 
   iron_working: { name: 'Iron Working', era: 1, cost: 110, desc: 'Unlocks iron mines.' },
   fletching: { name: 'Fletching', era: 1, cost: 100, desc: 'Unlocks archers.' },
-  guilds: { name: 'Guilds', era: 1, cost: 110, desc: 'Unlocks markets.' },
+  guilds: { name: 'Guilds', era: 1, cost: 110, desc: 'Every market earns 20% more.' },
   herbalism: { name: 'Herbalism', era: 1, cost: 90, desc: 'Unlocks the infirmary.' },
   scriptoria: { name: 'Scriptoria', era: 1, cost: 110, desc: 'Monasteries yield 30% more learning.' },
   merchant_charter: { name: 'Merchant Charter', era: 1, cost: 120, desc: 'Markets earn 40% more. Forbids Royal Demesne.', excl: 'royal_demesne', req: ['guilds'] },
@@ -327,11 +327,11 @@ export const ALLY = { minLead: 0.6, gap: 600 } as const;
 // round 7: the steward's row (full homes, or stores that fill with nothing to use them) rides behind the chapter's own next objective, and leads once the stall has lasted this long (s)
 // round 8: after a ruler stormed a keep it does not open another war on a rival court (nor start the late push) for this many seconds, by difficulty (Squire, Knight, King); a war already declared runs on
 // a league against a race leader forms once the leader is this share of the way to victory, by difficulty (Squire never; Knight 0.7, King 0.45: the harder court gangs up earlier)
-export const LEAGUE = { at: [1, 0.7, 0.45] } as const;
+export const LEAGUE = { at: [1, 0.7, 0.2] } as const;
 // the share of full hit points a rival's keep has against the human, by difficulty (Squire 0.65: a first keep falls in minutes, not a quarter hour)
-export const RIVAL_KEEP = [0.65, 1, 1] as const;
+export const RIVAL_KEEP = [0.4, 1.3, 1.5] as const;
 // how a court picks its private aim, by difficulty: the share of warlords that go for conquest (the rest build a cathedral), and the share of other courts that turn to conquest (Squire: fewer wars; King: peaceable courts join the war on a builder)
-export const AIM_MIX = { warlordConquest: [0.7, 0.9, 0.9], otherConquest: [0, 0, 0.25] } as const;
+export const AIM_MIX = { warlordConquest: [0.7, 0.8, 0.7], otherConquest: [0, 0, 0.15], merchantCath: [0.5, 0.55, 0.7] } as const;
 export const SNOW = { rest: [0, 1080, 0] } as const;
 export const STEWARD_AFTER = 90;
 // round 12: what the civic works give besides their price: a Guildhall `gold` a minute, an aqueduct `homes`; new works cost ×1.35 more each
@@ -368,3 +368,27 @@ export const QUEST_WAIT = 120;
 // round 14: touch hit radii in CSS pixels (never less than 0.85 tile): your company with nothing selected (own), with companies already selected so a ground tap beside another company still orders (ownSel), a foe or lair (foe),
 // and how far from a company standing beside your building a tap may land and still take the company (nearB)
 export const PICK = { own: 40, ownSel: 28, foe: 34, nearB: 30 } as const;
+
+// round 16: random decision cards. `gap` seconds before the same card may return, `caps` the most times one card may come in a reign, `kin` the cards of one family
+// (a second card of the family just after one of it is `kinMul` as likely), and every card must offer at least one choice the player can take now.
+export const EVENT_RULES = { gap: 600, caps: { fire: 2, wolves: 2, bandits: 3, troupe: 3, tourney: 3, comet: 2 } as Record<string, number>, kin: [['tourney', 'troupe', 'spring', 'comet', 'harvest'], ['merchant', 'masons', 'smugglers']] as string[][], kinMul: 0.35 } as const;
+
+// round 16: the defenders' window. A keep's gate and outer works hold `secs` seconds after the first blow on a whole keep, taking only `mul` of the damage (a gate phase: sally out, mend, bring companies home);
+// the realm is warned when hostile trebuchets come within `engines` tiles of its keep, or a host of `host` companies within `hostNear` tiles, once per `gap` seconds
+export const GATE = { secs: 30, mul: 0.4, engines: 16, host: 4, hostNear: 14, gap: 120 } as const;
+
+// round 16: the early economy. lumber: a lumber camp's yield multiplier (all realms), woodlot: the keep's own timber a second (was 0.25), buy: a realm with this much gold plus 150 an age buys the lot of timber or stone it is shortest of (under 160), market: Guilds' share on every market (the market itself needs no study now)
+export const ECON16 = { lumber: 1.2, woodlot: 0.35, buy: 450, guilds: 1.2 } as const;
+
+// round 16: the late race. From `from` seconds every realm's cathedral masons and scholars gain `per` a minute (at most `max`), so a race that two courts hold level for an hour is finished, not left to a prestige count
+export const LATE = { from: 1740, per: [0.01, 0.03, 0.04], max: [0.15, 0.6, 0.8] } as const;
+// round 16: rivals that answer the human's road, by difficulty (Squire, Knight, King).
+// cathRaid: from this stage of the human's cathedral a rival's raids go for the site first (Squire never); towers: how many towers a rival keeps once the human is on the Sword road or has taken a keep;
+// pile: seconds after one court declares on the human that a second warlike court joins it (0 never); counter: the chance a new company is the counter to the foe's commonest kind (King: always);
+// siteRaid: the chance that a decision at the human's cathedral site is a raid on it; home: the share of its army a rival keeps at its keep while a human on the Sword road is at war with it; push: the minute from which a ruler bent on conquest makes its last push; pact: rivals sign pacts with each other against a conquering human (King); ally: a court whose ally is attacked by the human joins the war (King)
+export const ANSWER = { cathRaid: [99, 3, 1], towers: [0, 2, 4], pile: [0, 0, 150], counter: [0, 0.5, 1], push: [35, 35, 26], home: [0, 0, 0.4], siteRaid: [0, 0.15, 0.4], pact: [0, 0, 1], ally: [0, 0, 1] } as const;
+
+// round 16: a rival's learning rate against the human, by difficulty (Squire courts study slowly, so a Squire human on the Sword or the Spire is not outstudied)
+export const RIVAL_LEARN = [0.85, 1, 1] as const;
+// round 16: with a human in the game (not in the AI-only balance runs) a Squire court builds and studies still more slowly: its cathedral stages take x2 longer, its learning x0.8
+export const WITH_HUMAN = { slow: [2, 1, 1], learn: [0.8, 1, 1] } as const;

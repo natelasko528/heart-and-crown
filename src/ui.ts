@@ -44,6 +44,8 @@ function evChoice(s: State, k: Kingdom, c: EventDef['choices'][number], i: numbe
 function costHtml(k: Kingdom, c: Cost) { const p = RES.filter(r => c[r]).map(r => `<span class="${k.res[r] < c[r]! ? 'no' : ''}"><img src="${img(ICON[r])}" alt="${r}">${c[r]}</span>`).join(''); return `<div class="cost">${p || '<span>Free</span>'}</div>`; }
 const SPEED_OPEN_MS = 3500, SPEED_PICK_MS = 900; let speedTimer = 0; // phones: the speed pill is one button until it is tapped, then it opens for a moment
 function foldSpeed() { const sp = $('speed'), was = sp.classList.contains('open'); sp.classList.add('open'); clearTimeout(speedTimer); speedTimer = window.setTimeout(() => sp.classList.remove('open'), was ? SPEED_PICK_MS : SPEED_OPEN_MS); }
+/** "Not enough resources" says what is short: "Need 40 more iron and 20 more gold". */
+const needText = (k: Kingdom, c: Cost | null | undefined, why: string) => { if (!c || !/^Not enough resources/.test(why)) return why; const m = RES.filter(r => k.res[r] < (c[r] ?? 0) - 1e-6).map(r => `${Math.ceil((c[r] ?? 0) - k.res[r])} more ${r}`); return m.length ? 'Need ' + m.join(' and ') + '.' : why; };
 export function say(text: string, kind = 'info', x?: number, y?: number) { const s = app.s; if (s) toast(s, 0, inputText(text), kind, x, y); }
 const rulerIdx = (k: Kingdom) => Math.max(1, STYLES.findIndex(x => x.color === k.color));
 
@@ -100,6 +102,7 @@ export function closeSheet() { app.tab = ''; app.goal = null; for (const key of 
 export function initUI(actions: { quit: () => void; save: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
   $('nav').innerHTML = ([['build', 'Build', 'B'], ['army', 'Army', 'T'], ['learn', 'Learn', 'L'], ['realm', 'Realm', 'R'], ['menu', 'Menu', 'M']] as [Tab, string, string][]).map(([t, l, key]) => `<button data-a="tab:${t}" id="nav-${t}" title="${l} (${key})"><img src="${img('ui_' + t)}" alt="">${l}</button>`).join('');
   // "All in view" (a tap); a long press on it takes every company, wherever it is
+  $('cmd').addEventListener('click', ev => { if ((ev.target as HTMLElement).closest('#cmd-info')) { infoOpen = !infoOpen; app.ui++; refresh(); } }); /* the status line is not a button: a tap on it shows or folds the full text */
   { const sa = $('selall'); let lp = 0, fired = false; sa.addEventListener('pointerdown', () => { fired = false; clearTimeout(lp); lp = window.setTimeout(() => { const s = app.s; if (!s) return; const mine = companiesOf(s, 0); if (!mine.length) return; fired = true; setSel(mine.map(c => c.id)); sfx.muster(); say(`All ${mine.length} companies are under your command.`, 'info'); app.tab = ''; app.ui++; refresh(); }, 450); });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) sa.addEventListener(ev, () => clearTimeout(lp)); sa.addEventListener('click', e => { if (fired) { e.stopPropagation(); fired = false; } }, true); }
   // the sheet is not rebuilt under a finger that is scrolling it: a rebuild would cut the scroll short
@@ -143,7 +146,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'levy': { const b = getB(s, app.selB); const why = callLevy(s, k, b ?? undefined); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.horn(); say('Farmers and smiths take up spears: two companies of levies.', 'good'); } break; }
       case 'questgive': { const why = M.questGive(s); if (why) { sfx.deny(); say(why, 'warn'); } else sfx.coins(); break; }
       case 'rush': { const b = getB(s, app.selB); if (b) { const why = rushBuilding(s, k, b); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.coins(); sfx.place(); say(`The artisans work through the night: ${B[b.type].name} is finished.`, 'good'); } } break; }
-      case 'civic': { const why = CIVIC[arg] ? civicWhy(s, k, arg) : 'Unknown work.'; if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.place(); say(buildCivic(s, k, arg), 'good'); } break; }
+      case 'civic': { const why = CIVIC[arg] ? civicWhy(s, k, arg) : 'Unknown work.'; if (why) { sfx.deny(); say(CIVIC[arg] ? needText(k, civicCost(s, k, arg), why) : why, 'warn'); } else { sfx.place(); say(buildCivic(s, k, arg), 'good'); } break; }
       case 'rebuild': { const n = rebuildRuins(s, k); if (n) { sfx.place(); say(`Masons and carpenters set to work on ${n} ${n === 1 ? 'ruin' : 'ruins'}.`, 'good'); } else { sfx.deny(); say('Nothing could be rebuilt: not enough resources.', 'warn'); } break; }
       case 'sellabove': { const i = SELL_STEPS.indexOf(k.sellAbove ?? 0); k.sellAbove = SELL_STEPS[(i + 1) % SELL_STEPS.length]; sfx.place(); break; }
       case 'endtrib': { if (k.tributary !== undefined) { const f = s.kingdoms[k.tributary]; k.tributary = undefined; sfx.horn(); say(`You stop paying ${f.name}. They will ask again, and they will not ask kindly.`, 'warn'); } break; }
@@ -157,11 +160,11 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'work': { const [wi, wo] = arg.split(',').map(Number); const why = chooseWork(s, k, wi, wo); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.done(); say(`${WORKS[wi].name}: ${WORKS[wi].opts[wo].label.toLowerCase()}. ${WORKS[wi].opts[wo].hint}.`, 'good'); } break; }
       case 'gomarket': { const m = s.buildings.find(b => b.owner === 0 && b.type === 'market' && isDone(b)); if (m) { app.selB = m.id; app.breakdown = ''; centreTile(m.x, m.y); } break; }
       case 'tech': { if (!availableTechs(k).includes(arg)) { sfx.deny(); say(`${TECH[arg]?.name ?? 'That study'} cannot be started yet: ${lockWhy(k, arg) || (TECH[arg]?.excl && k.techs.includes(TECH[arg].excl!) ? 'you chose its rival for good.' : 'it is not open to you now.')}`, 'warn'); break; } // round 9: a locked study used to be a dead button that did nothing, silently
-        const key = 'tech:' + arg; if (k.researching && k.researching !== arg && k.rprog > techCost(s, k.researching) * 0.1 && k.autoStudy !== k.researching && !isArmed(key)) arm(key); else { armed = null; if (setResearch(s, k, arg)) sfx.done(); } break; }
-      case 'train': { const w = unitPath(s, k, arg as UType); if (w) { sfx.tap(); goUnitPath(w); break; } const r = trainCompany(s, k, arg as UType); if (r) { sfx.deny(); say(r, 'warn'); } else sfx.place(); break; }
+        const key = 'tech:' + arg; if (k.researching && k.researching !== arg && k.rprog > techCost(s, k.researching) * 0.1 && k.autoStudy !== k.researching && !isArmed(key)) arm(key); else { armed = null; if (setResearch(s, k, arg)) { sfx.done(); k.chosen = true; } } break; }
+      case 'train': { const w = unitPath(s, k, arg as UType); if (w) { sfx.tap(); goUnitPath(w); break; } const r = trainCompany(s, k, arg as UType); if (r) { sfx.deny(); say(needText(k, costOfU(k, arg as UType), r), 'warn'); } else sfx.place(); break; }
       case 'unitgo': { const w = unitPath(s, k, arg as UType); if (w) { sfx.tap(); goUnitPath(w); } break; }
-      case 'arms': { const r = buyArms(s, k, arg); if (r) { sfx.deny(); say(r, 'warn'); } else { sfx.done(); say(`${ARMS[arg].name}: tier ${armsTier(k, arg)} for the whole army.`, 'good'); } break; }
-      case 'rq': { if (queueStudy(k, arg)) { sfx.place(); const lf = TECH[arg].final ? D.leagueForecast(s) : ''; if (lf) say(`The Flowering is queued. Beware: ${lf}`, 'bad'); } else if ((k.rq ?? []).length >= RQ_MAX && !(k.rq ?? []).includes(arg)) { sfx.deny(); say(`The queue holds ${RQ_MAX} studies after the current one.`, 'warn'); } else sfx.tap(); break; }
+      case 'arms': { const r = buyArms(s, k, arg); if (r) { sfx.deny(); say(needText(k, armsCost(k, arg), r), 'warn'); } else { sfx.done(); say(`${ARMS[arg].name}: tier ${armsTier(k, arg)} for the whole army.`, 'good'); } break; }
+      case 'rq': { if (queueStudy(k, arg)) { sfx.place(); k.chosen = true; const lf = TECH[arg].final ? D.leagueForecast(s) : ''; if (lf) say(`The Flowering is queued. Beware: ${lf}`, 'bad'); } else if ((k.rq ?? []).length >= RQ_MAX && !(k.rq ?? []).includes(arg)) { sfx.deny(); say(`The queue holds ${RQ_MAX} studies after the current one.`, 'warn'); } else sfx.tap(); break; }
       case 'selc': { const mine = companiesOf(s, 0); if (+arg === -1) setSel(app.sel.length === mine.length ? [] : mine.map(c => c.id)); else { const on = app.sel.includes(+arg); setSel(on ? app.sel.filter(i => i !== +arg) : [...app.sel, +arg]); const c = mine.find(c => c.id === +arg); if (c && !on) centreTile(Math.floor(c.x), Math.floor(c.y)); } app.order = null; break; }
       case 'cmd': command(s, arg); break;
       case 'desel': app.boxNext = false; setSel([]); app.order = null; app.selE = 0; addMode = false; break;
@@ -170,6 +173,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'askyes': if (app.ask && performance.now() - app.ask.at > 500) confirmWar(s); break;
       case 'askno': app.ask = null; break;
       case 'selarmy': selectArmy(s); break;
+      case 'raidsend': { const [rx, ry] = (el.dataset.a!.split(':')[1] ?? '').split(',').map(Number); selectArmy(s); if (Number.isFinite(rx)) centreTile(rx, ry); say('Your army is ready. Tap the raiders to attack them.', 'info'); break; }
       case 'selidle': { const ids = idleCos(s).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
       case 'selbox': app.boxNext = !app.boxNext; if (app.boxNext) say('Drag on the map to draw a box around your companies.', 'info'); break;
       case 'selkind': { const ids = companiesOf(s, 0).filter(c => c.type === arg).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
@@ -404,7 +408,7 @@ function cmdBar(s: State): string {
   // a thin line saying what is under command, then one row of icons; Patrol and Scout wait behind More
   if (sel.length && !app.order) { const st = sel[0].stance ?? 0; const mixed = sel.some(c => (c.stance ?? 0) !== st);
     const more = moreOpen ? `<div class="bts one">${btn('patrol', 'Patrol', '⇄')}${btn('scout', 'Scout', 'ord_scout')}${btn('speedcycle', `Speed ${app.speed || 1}×`, '⏩')}${btn('autoab', `Auto skills: ${autoSkills(s, s.kingdoms[0]) ? 'on' : 'off'}`, '✦', autoSkills(s, s.kingdoms[0]) ? 'on' : '')}<button data-a="addmode" id="sel-add" class="${addMode ? 'on' : ''}" aria-label="Add companies by tapping"><span class="g">+</span>${addMode ? 'Adding: tap more' : 'Add by tapping'}</button></div>` : '';
-    return `${selHintLine()}<div class="crow">${kindChips(s, sel)}<button data-a="speed:t" id="cmd-pause" aria-label="Pause or resume" title="Pause or resume (Space)">${app.speed ? '❚❚' : '▶'}<small>${app.speed ? app.speed + '×' : 'paused'}</small></button></div><div class="inf top"><span class="inf thin">${selLine(s, sel)}</span></div>${more}<div class="bts one">${btn('amove', 'Advance', 'ord_raid')}${btn('stop', 'Stop', 'ord_hold')}${btn('recall', 'Retreat', 'ord_recall')}${btn('stance', mixed ? 'Stance' : ['Attack', 'Defend', 'Hold'][st], mixed ? '◐' : ['⚔', '⛨', '✋'][st], 'on')}${abilityBtn(s, sel)}${btn('more', addMode ? '+ On' : moreOpen ? 'Less' : 'More', moreOpen ? '▾' : '▸', moreOpen || addMode ? 'on' : '')}<button data-a="desel" id="cmd-x" aria-label="Deselect" title="Deselect (Esc)"><span class="g">✕</span>Deselect</button></div>`; }
+    return `${selHintLine()}<div class="crow">${kindChips(s, sel)}<button data-a="speed:t" id="cmd-pause" aria-label="Pause or resume" title="Pause or resume (Space)">${app.speed ? '❚❚' : '▶'}<small>${app.speed ? app.speed + '×' : 'paused'}</small></button></div><div class="inf top"><span class="inf thin${infoOpen ? ' open' : ''}" id="cmd-info" role="button" tabindex="0" aria-expanded="${infoOpen}" title="Tap for the full line">${selLine(s, sel)}</span></div>${more}<div class="bts one">${btn('amove', 'Advance', 'ord_raid')}${btn('stop', 'Stop', 'ord_hold')}${btn('recall', 'Retreat', 'ord_recall')}<button data-a="cmd:stance" id="cmd-stance" class="on stn" title="${CMD_TIP.stance}" aria-label="Stance: ${mixed ? 'mixed' : ['Attack', 'Defend', 'Hold'][st]}"><span class="s1">Stance</span><b class="s2">${mixed ? 'Mixed' : ['Attack', 'Defend', 'Hold'][st]}</b></button>${abilityBtn(s, sel)}${btn('more', addMode ? '+ On' : moreOpen ? 'Less' : 'More', moreOpen ? '▾' : '▸', moreOpen || addMode ? 'on' : '')}<button data-a="desel" id="cmd-x" aria-label="Deselect" title="Deselect (Esc)"><span class="g">✕</span>Deselect</button></div>`; }
   if (app.selE && !sel.length) { const e = s.companies.find(c => c.id === app.selE), cp = s.camps?.find(c => c.id === app.selE); const n = companiesOf(s, 0).length;
     // one line and two small buttons; a tap on the map closes it
     const row = (txt: string, label: string) => `<div class="inf one"><span>${txt}</span><button data-a="atkall" id="e-attack" class="war" ${n ? '' : 'disabled'}>${n ? label : 'No army'}</button><button data-a="eclose" id="e-close" aria-label="Close">✕</button></div>`;
@@ -418,7 +422,7 @@ function cmdBar(s: State): string {
 }
 
 // what is under command, said in one thin line over the command bar; "+ Add" lets a tap add companies instead of replacing the selection
-let addMode = false, moreOpen = false, volleySpeed = 0; // the speed to go back to once a volley is loosed or the aim is cancelled
+let addMode = false, moreOpen = false, infoOpen = false, volleySpeed = 0; // the speed to go back to once a volley is loosed or the aim is cancelled
 function selLine(s: State, sel: Company[]): string {
   const cnt: Record<string, number> = {}; for (const c of sel) cnt[c.type] = (cnt[c.type] ?? 0) + 1;
   const what = Object.keys(cnt).map(t => `${cnt[t] > 1 && sel.length === cnt[t] ? cnt[t] + ' ' : ''}${U[t as UType].name}`).join(', '); const doing = sel.every(c => c.order.kind === sel[0].order.kind) ? ORDER_NOW[sel[0].order.kind] : 'mixed orders';
@@ -428,8 +432,10 @@ function selLine(s: State, sel: Company[]): string {
   const ground = sel.some(c => onHillRanged(s, c)) ? ' · ▲ hill' : sel.some(c => terrainOf(s, c) === T.FOREST) ? ' · ♣ forest' : sel.some(c => terrainOf(s, c) === T.FORD) ? ' · ≈ ford' : ''; /* one row: the ground in a word (its meaning is on the battle chip and in the Army sheet) */
   const routed = sel.filter(c => c.route !== undefined).length, low = sel.some(c => c.route === undefined && (c.mor ?? 100) < 50);
   const lead = (Object.keys(cnt) as UType[]).filter(t => t !== 'siege').sort((a, b) => cnt[b] - cnt[a])[0]; const vs = lead ? counterShort(lead) : '';
-  return `${sel.length > 1 ? `<b>${sel.length} selected</b> · ${esc(what)}` : `<b>${esc(what)}</b> · 1 selected`} · ${hp}% · ${doing}${waiting}${routed ? ` · <b class="w">${routed} routing</b>` : low ? ' · <b class="w">shaken</b>' : ''}${ground}${vs ? ' · ' + vs : ''}${addMode ? ' · <b>tap companies to add them</b>' : ''}`;
+  const seg = (h: string) => `<u class="sg">${h}</u>`; /* whole segments wrap, so the one-row line never cuts a word in half; the rest shows when the line is tapped */
+  return [sel.length > 1 ? `<b>${sel.length} selected</b> ${esc(what)}` : `<b>${esc(what)}</b> 1 selected`, `${hp}%`, `${doing}${waiting}`, routed ? `<b class="w">${routed} routing</b>` : low ? '<b class="w">shaken</b>' : '', ground.replace(/^ · /, ''), vs, addMode ? '<b>tap companies to add them</b>' : ''].filter(Boolean).map(seg).join('');
 }
+
 /** Companies standing with nothing to do (holding ground, not in a fight). */
 const idleCos = (s: State) => companiesOf(s, 0).filter(c => c.order.kind === 'hold' && s.time - c.fight > 3);
 /** Quick-select chips over the command bar: all the army, the idle ones, one kind (all archers...), and a Box toggle on a touch screen. */
@@ -456,10 +462,11 @@ function abilityBtn(s: State, sel: Company[]): string {
   const glyph = { wall: '⛨', volley: '➹', charge: '»', pots: '🔥' }[a.id];
   return `<button data-a="cmd:ability" id="cmd-ability" class="${app.order?.kind === 'volley' ? 'on' : ''} ab" ${ready.length ? '' : 'disabled'}><span class="g">${glyph}</span>${ready.length ? a.short : Math.ceil(wait) + 's'}</button>`;
 }
-const selChip = (s: State) => { if (!selected(s).length) { addMode = false; moreOpen = false; } return ''; };
+const selChip = (s: State) => { if (!selected(s).length) { addMode = false; moreOpen = false; infoOpen = false; } return ''; };
 interface Notice { at: number; born: number; pillAt?: number; title: string; html: string; urgent?: boolean }
 let notice: Notice | null = null, noticeEnd = -1e9; const noticeQ: Notice[] = []; /* round 8: when the last card closed; the next ordinary one waits NOTICE_GAP s (an urgent one does not) */ // announcements wait their turn; none is dropped unread
 interface LiveToast { n: number; at: number; html: string; bad?: boolean; text?: string; cnt?: number }
+const isWarnT = (x: LiveToast) => x.html.startsWith('<div class="toast warn');
 let shownToast = 0; const liveToasts: LiveToast[] = [], badQ: LiveToast[] = [];
 /** Which decision card or notice is waiting right now ('' for none); the mission page closes when a new one arrives. */
 export const cardNow = () => app.s?.event ? 'e' + app.s.event.id + app.s.event.until : notice ? 'n' + notice.born : '';
@@ -468,6 +475,16 @@ const openToast = new Set<number>(), toastAt = new Map<number, [number, number] 
 let lastSimT = -1, cardForced = false, speedBeforeCard = 0, cardForcedAt = 0; let forcedNotice: Notice | null = null; // the notice tapped open from its pill: it stays open until answered
 // screens under ~700 px tall: a card would cover half the map, so it waits as a pill with a clear tap to decide
 let vh = innerHeight; addEventListener('resize', () => { vh = innerHeight; }); const shortScreen = () => vh < 700; // read once: innerHeight on every refresh forced a layout // game time at the last refresh (the decision card's clock stops while you fight)
+/** Phones: the sheet ends on a whole row (never a half-cut card or line); what is below is reached by scrolling, with the fade at its foot saying so. */
+function snapSheet(sh: HTMLElement, kind: string) {
+  const d = document.documentElement; sh.style.maxHeight = '';
+  if (d.classList.contains('wide') || d.classList.contains('tab') || !sh.childElementCount || kind === 'place' || kind === 'order' || sh.scrollTop > 4) return;
+  const lim = Math.round(innerHeight * 0.48), box = sh.getBoundingClientRect(); if (box.height <= 0) return;
+  if (sh.scrollHeight <= lim) { sh.style.maxHeight = sh.scrollHeight + 'px'; return; }
+  const rows = Array.from(sh.querySelectorAll(':scope > :not(.list):not(h2), :scope > .list > *')).map(e => (e as HTMLElement).getBoundingClientRect()).filter(r => r.height > 4); let best = 0;
+  for (let i = 0; i < rows.length; i++) { const need = Math.ceil((i + 1 < rows.length ? rows[i + 1].top : rows[i].bottom + 20) - box.top); if (need <= lim && need > best) best = need; } // the cut falls where the next row begins, so no sliver of it shows
+  sh.style.maxHeight = (best >= 150 ? best : lim) + 'px';
+}
 // ---- battles you are in: who is fighting where, and who is winning (the chip under the top bar, and the alert when it starts out of sight) ----
 const hitLog: { t: number; lost: boolean }[] = []; // folded alerts (see the toast loop in refresh)
 const raidLog: { t: number; x: number; y: number; name: string }[] = [];
@@ -475,7 +492,8 @@ const raidLog: { t: number; x: number; y: number; name: string }[] = [];
 function raidChip(s: State): string {
   while (raidLog.length && s.time - raidLog[0].t > 25) raidLog.shift(); if (!raidLog.length) return '';
   const at = new Map<string, string>(); for (const r of raidLog) at.set(r.x + ',' + r.y, r.name); const names = [...new Set(at.values())]; const last = raidLog[raidLog.length - 1];
-  return `<button class="toast bad battle raid" data-a="toast:${last.x},${last.y}" id="raid"><span class="bt">⚠ Raiders at your ${esc(names.slice(0, 2).join(', '))}${names.length > 2 ? '…' : ''} (${at.size} building${at.size > 1 ? 's' : ''})</span><span class="go">›</span></button>`;
+  const send = companiesOf(s, 0).length ? `<button class="toast good battle raidsend" data-a="raidsend:${last.x},${last.y}" id="raid-send"><span class="bt">Send army ›</span></button>` : '';
+  return send + `<button class="toast bad battle raid" data-a="toast:${last.x},${last.y}" id="raid"><span class="bt">⚠ Raiders at your ${esc(names.slice(0, 2).join(', '))}${names.length > 2 ? '…' : ''} (${at.size} building${at.size > 1 ? 's' : ''})</span><span class="go">›</span></button>`;
 }
 let alertAt = -1e9; const seenBattle = new Map<number, number>();
 // Lanchester odds: a 42/58 split already means the larger side wins with three quarters of its strength left, so the words are tight around even
@@ -564,7 +582,8 @@ export function refresh() {
   set('strip', `<span class="era">${ERA_NAMES[k.era]}</span><button class="study" data-a="tab:learn" title="Study: open Learn (L)"><div>${t ? `<u style="width:${Math.min(100, k.rprog / tc * 100).toFixed(0)}%"></u><span>📖 ${esc(t.name)}</span>` : k.idleAt !== undefined && availableTechs(k).length ? '<span>⌛ Scholars choosing… Tap to pick</span>' : '<span>⚠ No study chosen. Tap to pick</span>'}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="Pause or resume" title="Pause or resume (Space)"><span>${app.speed === 0 ? '❚❚ Paused' : left < 300 ? '⌛ ' + fmtTime(Math.max(0, left)) : fmtTime(s.time)}</span></button>`);
   void amHtml; // the ambition now shows on the mission page as a side goal (see missionui.ts)
   set('speed', [[0, '❚❚'], [1, '1×'], [2, '2×'], [3, '3×']].map(([v, l]) => `<button data-a="speed:${v}" class="${app.speed === v ? 'on' : ''}" aria-label="Speed ${l}" title="${v ? 'Speed ' + l + ' (' + v + ')' : 'Pause (Space)'}">${l}</button>`).join(''));
-  for (const tb of ['build', 'army', 'learn', 'realm', 'menu']) $('nav-' + tb).className = app.tab === tb ? 'on' : '';
+  app.hudTop = isWide() ? $('top').getBoundingClientRect().bottom : Math.max($('top').getBoundingClientRect().bottom, $('toasts').childElementCount ? $('toasts').getBoundingClientRect().bottom : 0);
+  for (const tb of ['build', 'army', 'learn', 'realm', 'menu']) $('nav-' + tb).className = app.tab === tb && !app.breakdown && !app.place && !app.selB ? 'on' : '';
   const dot = (id: string, on: boolean) => { const el = $('nav-' + id); const has2 = !!el.querySelector('.dot'); if (on && !has2) el.insertAdjacentHTML('beforeend', '<span class="dot"></span>'); else if (!on && has2) el.querySelector('.dot')!.remove(); };
   dot('learn', !k.researching && availableTechs(k).length > 0); dot('army', companiesOf(s, 0).some(c => s.time - c.fight < 2)); dot('build', !!s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.prog === -1));
   // toasts: the same news twice in a row is one toast with a count; ordinary news sits top right, bad news top left
@@ -578,6 +597,8 @@ export function refresh() {
     const mk = (n: number) => `<div class="toast ${ts.kind}${openToast.has(ts.n) ? ' open' : ''}" data-a="tx:${ts.n}"><span class="tx">${esc(ts.text)}${n > 1 ? ` <b class="cnt">×${n}</b>` : ''}</span>${ts.x !== undefined ? '<i>›</i>' : ''}${ts.go ? `<button class="tgo" data-a="${ts.go.a}" id="toast-go">${esc(ts.go.label)}</button>` : ''}</div>`; toastAt.set(ts.n, ts.x !== undefined ? [ts.x, ts.y!] : null); toastMk.set(ts.n, mk);
     if (dup) { dup.cnt = (dup.cnt ?? 1) + 1; dup.at = performance.now(); dup.html = mk(dup.cnt); continue; }
     q.push({ n: ts.n, at: performance.now(), bad: ts.kind === 'bad', text: ts.text, html: mk(1) }); sfx.toast(ts); }
+  // a hint that no longer holds goes away: "Your scholars are busy with X" once they are on something else, or free
+  for (let i = liveToasts.length - 1; i >= 0; i--) { const m = /^Your scholars are busy with (.+?);/.exec(liveToasts[i].text ?? ''); if (m && (!k.researching || TECH[k.researching].name !== m[1])) liveToasts.splice(i, 1); }
   // what is open decides how much room everything else may take
   const busy = !!(app.tab || app.selB || app.breakdown || app.place || app.order), mapMode = !!(app.place || app.order), now = performance.now();
   const troops = app.sel.length > 0; // a foreign company or lair being looked at is a one-line bar over the nav, not command mode
@@ -594,17 +615,19 @@ export function refresh() {
   // old toasts expire; when there are too many, only ordinary news is dropped. Bad news (an attack, a fire) waits in line until it has been shown.
   for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) ? 10000 : 6500)) liveToasts.splice(i, 1);
   // never more than two on screen: bad news waits its turn, ordinary news is folded into a "+N" (tap it to see what is waiting)
+  const warnT = liveToasts.filter(x => isWarnT(x) && now - x.at < 4500).slice(-1); for (const w of warnT) liveToasts.splice(liveToasts.indexOf(w), 1); /* a hint for a dead tap never counts against the room for news and is never folded */
   { void maxT; void lastFold; const phone = matchMedia('(max-width:599px)').matches; const room = currentBattles(s).length ? 0 : s.event || notice ? (raidLog.some(r => s.time - r.t <= 25) || phone ? 0 : 1) : phone ? 1 : 2; /* phones: one line of news at a time, none beside the decision pill */ /* one toast at most while a decision card or notice is up */ /* in a fight only the chip shows: other news waits behind "+N" */
     while (liveToasts.length > room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); }
     while (room && badQ.length && liveToasts.length >= room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); } // bad news (yards full, a fire) takes the place of ordinary news rather than waiting behind it until it goes stale
     while (liveToasts.length < room && badQ.length) { const b = badQ.shift()!; b.at = now; liveToasts.push(b); }
     while (liveToasts.length > room) { badQ.unshift(liveToasts.pop()!); }
     for (let i = badQ.length - 1; i >= 0; i--) if (now - badQ[i].at > 30000) badQ.splice(i, 1); /* stale bad news (a raid long over) is dropped, not queued forever */
-    while (foldAt.length && now - foldAt[0] > 30000) foldAt.shift(); folded = Math.min(foldAt.length, 9); } /* ordinary news folded away is forgotten after 30 s */
+    while (foldAt.length && now - foldAt[0] > 30000) foldAt.shift(); folded = Math.min(foldAt.length, 9); }
+  liveToasts.unshift(...warnT);
   // decision card and announcements: a full card when the map is free, a small pill under the top bar while a sheet is open
   // a card never lands under a finger that has just used the speed or home buttons it would cover
   const ev = now - floatTapAt < 900 ? null : s.event; const evEl = $('event'); let pill = '';
-  if (!notice && noticeQ.length && (noticeQ[0].urgent || now - noticeEnd >= NOTICE_GAP * 1000)) { notice = noticeQ.shift()!; notice.at = now; }
+  if (!notice && noticeQ.length && (s.tut < 0 || s.tut >= STEPS.length || noticeQ[0].urgent) && (noticeQ[0].urgent || now - noticeEnd >= NOTICE_GAP * 1000)) { notice = noticeQ.shift()!; notice.at = now; }
   // round 7: a news pill that sits over the map (a sheet is open, you command, or the screen is short) never waits for ever for a tap: after 8 s it folds away, unless it is urgent
   if (notice && !notice.urgent && cardBusy && !ev && !(cardForced && notice === forcedNotice) && now - (notice.pillAt ??= now) > 8000) { notice = null; noticeEnd = now; }
   if (notice) { if (cardFrozen || ev || (cardForced && notice === forcedNotice)) notice.at = now; else if (now - notice.at > (cardBusy ? 15000 : 9000)) { notice = null; noticeEnd = now; } } // the time runs only while it can be read (as a card, or as a pill on a short screen); one tapped open waits for its OK; then the next in line
@@ -620,18 +643,23 @@ export function refresh() {
   else { evEl.style.display = 'none'; last.event = ''; }
   { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
   if (toastMk.size > 150) for (const key of [...toastMk.keys()]) if (key < shownToast - 60) { toastMk.delete(key); toastAt.delete(key); openToast.delete(key); }
-  const more = badQ.length + folded; set('toasts', battleChip(s) + raidChip(s) + selChip(s) + pill + liveToasts.map(x => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore">+${more}<span class="mw"> more</span></button>` : ''));
+  const more = badQ.length + folded; const toastHtml = (x: LiveToast) => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }; /* a hint for a dead tap rides above the event pill, so it is always seen */
+  const isWarn = isWarnT; set('toasts', battleChip(s) + raidChip(s) + selChip(s) + liveToasts.filter(isWarn).map(toastHtml).join('') + pill + liveToasts.filter(x => !isWarn(x)).map(toastHtml).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore">+${more}<span class="mw"> more</span></button>` : ''));
   // direct command: the bar, and the select-all / deselect buttons beside the map
   { const kc = document.querySelector('#cmd .kchips') as HTMLElement | null, kx = kc ? kc.scrollLeft : 0; set('cmd', app.place ? '' : cmdBar(s)); const k2 = document.querySelector('#cmd .kchips') as HTMLElement | null; if (k2 && kx) k2.scrollLeft = kx; } /* keep the quick-select chips where the player scrolled them */
   { const sk = app.sel.join(','); if (sk !== selKey && performance.now() - selAt > 520) { // after a pause, so a double tap is not spoilt by the camera moving under it
     selKey = sk; const cs = selected(s); if (cs.length) keepTileVisible(Math.floor(cs.reduce((a, c) => a + c.x, 0) / cs.length), Math.floor(cs.reduce((a, c) => a + c.y, 0) / cs.length)); } } // the bar that just appeared must not hide the troops it commands
-  { const show = companiesOf(s, 0).length > 0 && !app.sel.length, sa = $('selall'); if (sa.hidden === show) sa.hidden = !show; }
+  { const n = companiesOf(s, 0).length, show = n > 0 && !app.sel.length, sa = $('selall'); if (sa.hidden === show) sa.hidden = !show;
+    const aa = $('armyall'), bq = $('boxq'); if (aa.hidden === show) aa.hidden = !show; if (aa.dataset.n !== String(n)) { aa.dataset.n = String(n); aa.querySelector('i')!.textContent = 'All army ' + n; }
+    const showBox = show && !isFine(); if (bq.hidden === showBox) bq.hidden = !showBox; bq.classList.toggle('on', app.boxNext); }
   // the sheet: keep each card row where the finger left it, and start a different sheet from its top
   const sh = $('sheet'); const row = sh.querySelector('.cards') as HTMLElement | null; if (row && row.id) rowX[row.id] = row.scrollLeft;
   const kind = app.place ? 'place' : app.order ? 'order' : app.breakdown ? 'b:' + app.breakdown : app.selB ? 'sel' + app.selB : app.tab + (app.tab === 'army' ? app.selC : '');
   const holdSheet = kind === sheetKind && (sheetTouch || now - sheetScrollAt < 180 || now - sheetTouchEnd < 400);
-  if (!holdSheet && set('sheet', sheet(s, k))) { const r2 = sh.querySelector('.cards') as HTMLElement | null; if (r2 && r2.id && rowX[r2.id]) r2.scrollLeft = rowX[r2.id]; }
-  if (kind !== sheetKind) { sheetKind = kind; sh.scrollTop = 0; }
+  let sheetNew = false;
+  if (!holdSheet && set('sheet', sheet(s, k))) { sheetNew = true; const r2 = sh.querySelector('.cards') as HTMLElement | null; if (r2 && r2.id && rowX[r2.id]) r2.scrollLeft = rowX[r2.id]; }
+  if (kind !== sheetKind) { sheetKind = kind; sh.scrollTop = 0; sheetNew = true; }
+  if (sheetNew) { snapSheet(sh, kind); setTimeout(() => snapSheet(sh, kind), 350); } /* again once the pictures have their size */
   const threat = s.companies.some(c => c.owner !== 0 && hostile(s, 0, c.owner) && !(c.owner < 0 && c.order.kind === 'hold') /* outlaws guarding their lair or a road project do not come for you */ && Math.hypot(c.x - k.hx, c.y - k.hy) < 9) || Object.keys(k.warn).some(key => key.startsWith('atk') && s.time - k.warn[key] < 20);
   missionRefresh(s, k, { busy: busy || commanding || threat, mapMode, card: !cardBusy && !!(s.event || notice) }); // while you command, fight or are threatened, the tracker folds to one row
   tutorial(s, k);

@@ -107,14 +107,24 @@ export function knownBox(s: State): [number, number] {
   let x0 = s.w, y0 = s.h, x1 = -1, y1 = -1; for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (s.explored[y * s.w + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   kbW = (Math.max(0, x1 - x0 + 1) + 2) * TS; kbH = (Math.max(0, y1 - y0 + 1) + 2) * TS; return [kbW, kbH];
 }
+/** The explored land's corners in tiles (x0, y0, x1, y1); x1 < x0 when nothing is explored. Cached with knownBox. */
+let krKey = '', kr: [number, number, number, number] = [0, 0, -1, -1];
+export function knownRect(s: State): [number, number, number, number] {
+  const key = s.seed + ':' + Math.floor(s.time / 2); if (key === krKey) return kr; krKey = key;
+  let x0 = s.w, y0 = s.h, x1 = -1, y1 = -1; for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (s.explored[y * s.w + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  kr = [x0, y0, x1, y1]; return kr;
+}
 /** Zoom that makes the explored land fill a window of this size. */
 export function fitKnown(s: State, vw: number, vh: number) { const [bw, bh] = knownBox(s); return Math.min(vw / bw, vh / bh); }
+/** Width in CSS px of the open right-hand panel on wide screens (0 when none): the camera may pan that much further east, so land behind the panel can be brought into the free map. */
+function panelW() { const de = document.documentElement; if (!de.classList.contains('wide')) return 0; const b = document.getElementById('bottom'), open = (document.getElementById('sheet')?.childElementCount ?? 0) > 0 || (document.getElementById('cmd')?.childElementCount ?? 0) > 0 || document.getElementById('event')?.style.display !== 'none'; return b && open ? Math.max(0, W - (b.getBoundingClientRect().left - (document.getElementById('app')?.getBoundingClientRect().left ?? 0))) : 0; }
 export function clampCam() {
   const s = app.s; if (!s) return; const c = app.cam; const big = W >= 600; // tablets and desktops: zoom in further, and never out to a small island in the fog
-  let lo = 0.34; if (big) lo = Math.max(lo, Math.min(1, 0.7 * fitKnown(s, W - (W >= 900 ? 390 : 0), H)));
+  let lo = 0.34; if (big) lo = Math.max(lo, Math.min(1, 0.85 * fitKnown(s, W - (W >= 900 ? 390 : 0), H)));
   c.z = Math.max(lo, Math.min(big ? 2 : 1.5, c.z));
   const mw = s.w * TS, mh = s.h * TS, vw = W / c.z, vh = H / c.z, pad = 3 * TS;
-  c.x = Math.max(-pad, Math.min(mw - vw + pad, c.x)); c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
+  const pw = big ? panelW() / c.z : 0; c.x = Math.max(-pad, Math.min(mw - vw + pad + pw, c.x)); c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
+  if (big) { const [x0, y0, x1, y1] = knownRect(s), mx = vw * 0.18, my = vh * 0.18; /* the explored land always keeps a good part of the view: at most 18% of it may be unexplored on each side */ if (x1 >= x0) { const lx = (x0 - 1) * TS - mx, hx = (x1 + 2) * TS + mx - vw + pw, ly = (y0 - 1) * TS - my, hy = (y1 + 2) * TS + my - vh; c.x = hx >= lx ? Math.max(lx, Math.min(hx, c.x)) : (lx + hx) / 2; c.y = hy >= ly ? Math.max(ly, Math.min(hy, c.y)) : (ly + hy) / 2; } }
 }
 const h2 = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 668265263 + k * 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 function region(x: number, y: number, k: number) { // smooth, patchy value for picking texture variants
@@ -261,6 +271,7 @@ function buildFog(s: State, ch: Chunk, cx: number, cy: number, R: number, solid 
     let edge = false; for (let dy = -1; dy <= 1 && !edge; dy++) for (let dx = -1; dx <= 1; dx++) if (ex(x + dx, y + dy)) { edge = true; break; }
     if (edge) { edges.push([x, y]); continue; }
     if (tex.tex_fog) g.drawImage(tex.tex_fog, (x & 3) * fq, (y & 3) * fq, fq, fq, x * TS, y * TS, TS + 0.6, TS + 0.6); else { g.fillStyle = '#3b2a1a'; g.fillRect(x * TS, y * TS, TS + 0.6, TS + 0.6); }
+    { const v = region(x, y, 9) - 0.5; g.fillStyle = v > 0 ? `rgba(255,236,196,${(v * 0.34).toFixed(3)})` : `rgba(24,12,4,${(-v * 0.5).toFixed(3)})`; g.fillRect(x * TS, y * TS, TS + 0.6, TS + 0.6); } // drifting light and shade over the unexplored land, like cloud on an old map
     if (!solid) { const c = splat('tex_fog', x, y); if (c) g.drawImage(c, x * TS - off, y * TS - off, SP, SP); }
   }
   for (const [x, y] of edges) { const c = splat('tex_fog', x, y); if (c) g.drawImage(c, x * TS - off, y * TS - off, SP, SP); else { g.fillStyle = '#3b2a1a'; g.fillRect(x * TS, y * TS, TS + 0.6, TS + 0.6); } }
@@ -793,6 +804,6 @@ function drawMissionFx(dt: number, now: number) {
   if (pingAt) { if (performance.now() > pingAt.until) pingAt = null; else { const cx = (pingAt.x + 0.5) * TS, cy = (pingAt.y + 0.5) * TS, ph = (now * 1.2) % 1; ctx.lineWidth = 4 / Math.max(0.6, z); ctx.strokeStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(cx, cy, TS * 0.62, 0, 7); ctx.stroke(); ctx.globalAlpha = 1 - ph; ctx.beginPath(); ctx.arc(cx, cy, TS * (0.62 + ph * 0.9), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     const by = cy - TS * 0.8 - Math.abs(Math.sin(now * 4)) * 10; ctx.fillStyle = '#ffd24a'; ctx.strokeStyle = '#000c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx, by + 14); ctx.lineTo(cx - 12, by - 6); ctx.lineTo(cx + 12, by - 6); ctx.closePath(); ctx.stroke(); ctx.fill(); } }
   for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.life += dt; if (f.life > 2.6) { floats.splice(i, 1); continue; }
-    const k = f.life / 2.6, y = f.y - 46 * (1 - (1 - k) * (1 - k)); ctx.globalAlpha = k < 0.75 ? 1 : (1 - k) / 0.25; ctx.font = `700 ${Math.round(16 / Math.max(0.7, z))}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4 / Math.max(0.7, z); ctx.strokeStyle = '#000d'; const hw = ctx.measureText(f.text).width / 2 + 8 / z, fx = Math.max(app.cam.x + hw, Math.min(app.cam.x + W / z - hw, f.x)) /* round 7: a label near the edge of the screen stays whole */; plate(ctx, f.text, fx, y, Math.round(16 / Math.max(0.7, z))); ctx.strokeText(f.text, fx, y); ctx.fillStyle = f.col; ctx.fillText(f.text, fx, y); ctx.globalAlpha = 1; }
+    const k = f.life / 2.6, y = f.y - 46 * (1 - (1 - k) * (1 - k)); if (y < app.cam.y + (app.hudTop + 18) / z) continue; /* never under the top bars or their text */ ctx.globalAlpha = k < 0.75 ? 1 : (1 - k) / 0.25; ctx.font = `700 ${Math.round(16 / Math.max(0.7, z))}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4 / Math.max(0.7, z); ctx.strokeStyle = '#000d'; const hw = ctx.measureText(f.text).width / 2 + 8 / z, fx = Math.max(app.cam.x + hw, Math.min(app.cam.x + W / z - hw, f.x)) /* round 7: a label near the edge of the screen stays whole */; plate(ctx, f.text, fx, y, Math.round(16 / Math.max(0.7, z))); ctx.strokeText(f.text, fx, y); ctx.fillStyle = f.col; ctx.fillText(f.text, fx, y); ctx.globalAlpha = 1; }
 }
 export function resetVisuals() { floats.length = 0; pingAt = null; dropChunks(); resetScale(); cvis.clear(); bvis.clear(); parts.length = 0; visT = -1; placeCache.key = ''; }
