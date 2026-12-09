@@ -61,7 +61,7 @@ export function aboutHtml(inGame: boolean) {
       <p style="margin:0 0 8px">No account, no ads, no analytics, no tracking. Your realm and settings are stored only on this device. The game works offline.</p>
       <button class="btn" data-s="privacy" id="about-privacy" style="width:100%">Read the privacy policy</button>
       <label class="f">Credits</label>
-      <p style="margin:0">Design and code: the Hearth &amp; Crown developer.<br>Illustrations: generated with an AI image model (GPT Image) from prompts written for this game, then curated.<br>Music: synthesised live in the game. Sound effects: recordings released as CC0 (public domain) by Kenney (kenney.nl), StarNinjas, rubberduck, themightyglider, Thimras, MedicineStorm, qubodup, Vehicle and other OpenGameArt contributors, listed in full in assets/sfx/LICENSES.md.<br>Built with TypeScript, Vite and Capacitor. Licensed under the MIT License.</p>
+      <p style="margin:0">Design and code: the Hearth &amp; Crown developer.<br>Illustrations: generated with an AI image model (GPT Image) from prompts written for this game, then curated.<br>Music: synthesised live in the game. Sound effects: recordings released as CC0 (public domain) by Kenney (kenney.nl), StarNinjas, rubberduck, themightyglider, Thimras, MedicineStorm, StumpyStrust, fvcalderan, 0new4y, PWL, qubodup, Vehicle and other OpenGameArt contributors, listed in full in assets/sfx/LICENSES.md.<br>Built with TypeScript, Vite and Capacitor. Licensed under the MIT License.</p>
     </div>
     <div class="stack"><button class="btn go" data-s="about-close">${inGame ? 'Back' : 'Done'}</button></div>`;
 }

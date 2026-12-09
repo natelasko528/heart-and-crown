@@ -533,6 +533,8 @@ const SAMPLES: Record<string, SampleDef> = {
   study: SD(3, 'ui', 0.9, 2), coins: SD(4, 'ui', 0.85, 2, 0.05, 0.2), card: SD(3, 'ui', 0.9, 2), ambition: SD(1, 'ui', 0.85, 1, 0),
   warn: SD(2, 'ui', 0.95, 2, 0.02, 0.05, 0, [0.6, 1.2]), bad: SD(2, 'ui', 1, 2, 0.02, 0.05, 0, [0.5, 1.6]), muster: SD(2, 'ui', 1, 2, 0.03, 0.1, 0, [0.6, 1.4]),
   built: SD(3, 'fx', 0.9, 2, 0.03, 0.1, 0.1),
+  // the big moments: one at a time, and the score ducks under them
+  horn: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.5, 2.2]), age: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.5, 2.4]), fanfare: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.4, 2.8]), dirge: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.4, 3.6]),
   clash: SD(8, 'fx', 0.9, 4, 0.1, 0.3, 0.35), hit: SD(3, 'fx', 0.9, 3, 0.08, 0.2, 0.2), arrows: SD(4, 'fx', 0.9, 3, 0.08, 0.25, 0.35), trebuchet: SD(2, 'fx', 1, 2, 0.04, 0.1, 0.15),
   impact: SD(3, 'fx', 1, 2, 0.08, 0.15, 0.2), burn: SD(4, 'fx', 0.7, 2, 0.05, 0.3, 0.3), collapse: SD(4, 'fx', 1, 2, 0.06, 0.1, 0.2),
 };
