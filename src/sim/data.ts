@@ -355,3 +355,9 @@ export const QUESTS: QuestDef[] = [
   { id: 'pilgrims', at: 1140, len: 180, kind: 'built', type: 'cottage', n: 4, reward: { food: 150, gold: 80 }, loy: 6, title: 'Pilgrims on the road', text: 'A company of pilgrims asks for lodging. Raise four new cottages and they will settle.', pic: 'ev_wanderers' },
 ];
 export const QUEST_GAP = 30;
+// round 14: a war party within 10 tiles of the keep holds a new commission back at most this many seconds
+export const QUEST_WAIT = 120;
+
+// round 14: touch hit radii in CSS pixels (never less than 0.85 tile): your company with nothing selected (own), with companies already selected so a ground tap beside another company still orders (ownSel), a foe or lair (foe),
+// and how far from a company standing beside your building a tap may land and still take the company (nearB)
+export const PICK = { own: 40, ownSel: 28, foe: 34, nearB: 30 } as const;

@@ -51,7 +51,7 @@ const VERDICT: Record<string, string> = { ahead: 'You lead', even: 'Even', behin
 const lastCur: Record<string, number> = {}, tickAt: Record<string, number> = {}; let lastHtml = '', lastChapter = -1, chapterFlash = 0;
 function objRow(o: M.ObjView, first: boolean, now: number) {
   const key = o.id; const v = o.cur + o.frac; if (lastCur[key] !== undefined && v > lastCur[key] + 0.004 && o.target > 1) tickAt[key] = now; lastCur[key] = v;
-  return `<button class="mobj${o.urgent ? ' urgent' : ''}${now - (tickAt[key] ?? -9999) < 1600 ? ' tick' : ''}" data-a="mgo:${o.id}" id="mo-${o.id}"><span class="mk">${o.urgent ? '!' : first ? '➤' : '○'}</span><span class="l">${esc(o.label)}</span>${o.txt ? `<b>${esc(o.txt)}</b>` : ''}<i>Show me ›</i><u style="width:${pct(o.frac)}%"></u></button>`;
+  return `<button class="mobj${o.urgent ? ' urgent' : ''}${now - (tickAt[key] ?? -9999) < 1600 ? ' tick' : ''}" data-a="mgo:${o.id}" id="mo-${o.id}"><span class="mk">${o.urgent ? '!' : first ? '➤' : '○'}</span><span class="l">${esc(o.label)}</span>${o.txt ? `<b>${esc(o.txt)}</b>` : ''}<i>${o.go ? esc(o.go) : 'Show me ›'}</i><u style="width:${pct(o.frac)}%"></u></button>`;
 }
 function race3(r: M.Race) { return `<span class="race3" aria-hidden="true">${r.roads.map(x => `<span><img src="${img(M.ROADS[x.road].icon)}" alt=""><u><u class="me" style="width:${pct(x.me)}%"></u><u class="rv" style="width:${pct(x.rival)}%"></u></u></span>`).join('')}</span>`; }
 /** mode: full = header and objectives; mini = one tappable row; line = one line of text that takes no touches (placing, orders, open sheets). */
@@ -61,8 +61,10 @@ export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
   const short = mode === 'full' && rows === 1, note = short ? M.headerNote(s) : null;
   const objs = M.activeObjectives(s, mode === 'full' ? rows : 1, short); const o = objs[0];
   const chap = p.ch < M.CHAPTER_COUNT ? `${p.ch + 1} · ${esc(p.title)}` : esc(p.title);
-  if (mode === 'line') return `<div class="mline v-${r.verdict}" data-a="mis" id="mis-line" role="button"><img src="${img('ui_goal')}" alt=""><span>${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap}</span>${(() => { const u = o && o.urgent ? o : M.activeObjectives(s, 4, false).find(x => x.urgent); return u ? `<button class="mshow" data-a="mgo:${u.id}" id="mline-go">Show ›</button>` : `<i>${VERDICT[r.verdict]}</i>`; })()}</div>`; /* in a war the line keeps a Show › for the defence (the most pressing objective) */
-  if (mode === 'mini') return `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${race3(r)}<span class="chev">☰</span></button>`;
+  // round 14: the folded rows can be peeked in every mode (the ▾ is always there), also under a battle chip, a notice or while commanding
+  const phone = innerWidth < 600, peekRows = mode === 'full' || !phone ? '' : M.activeObjectives(s, rows, false).map((x, i) => objRow(x, i === 0, now)).join(''), pk = !phone ? '' : `<span class="pk" data-a="mispeek" id="mis-peek" role="button" aria-label="Show or hide the objectives">▾</span>`;
+  if (mode === 'line') return `<div class="mline v-${r.verdict}" data-a="mis" id="mis-line" role="button"><img src="${img('ui_goal')}" alt=""><span>${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap}</span>${(() => { const u = o && o.urgent ? o : M.activeObjectives(s, 4, false).find(x => x.urgent); return u ? `<button class="mshow" data-a="mgo:${u.id}" id="mline-go">Show ›</button>` : `<i>${VERDICT[r.verdict]}</i>`; })()}${pk}</div>${peekRows}`; /* in a war the line keeps a Show › for the defence (the most pressing objective) */
+  if (mode === 'mini') return `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${race3(r)}${pk}<span class="chev">☰</span></button>${peekRows}`;
   return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${note ? (note.urgent ? `<b class="ralert">! ${esc(note.text)}</b>` : `<b class="rnote">${esc(note.text)}</b>`) : `<u class="dot"></u>${esc(r.headline)}`}</span></span>${race3(r)}<span class="pk" data-a="mispeek" id="mis-peek" role="button" aria-label="Show or hide the objectives">▾</span><span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
 }
 
@@ -90,18 +92,18 @@ export function nowLine(s: State, k: Kingdom, b: Building) { const t = M.buildin
 
 
 // ---------- phones: the objective rows stay folded under the one-line header, and peek when something changes or when asked ----------
-const PEEK_NEWS_MS = 4500, PEEK_ASKED_MS = 8000; const ROAD_PEEK_EVERY_MS = 180000; let lastQuest = '', roadPeekAt = -1e9, peekUntil = 0, peekKey = '', peekHooked = false;
+const PEEK_NEWS_MS = 4500, PEEK_ASKED_MS = 8000; const ROAD_PEEK_EVERY_MS = 180000; let lastQuest = '', roadPeekAt = -1e9, peekUntil = 0, askedUntil = 0, peekKey = '', peekHooked = false;
 /** the ▾ in the header: show the objectives for a few seconds, or fold them again */
-export function togglePeek() { const now = performance.now(); peekUntil = now < peekUntil ? 0 : now + PEEK_ASKED_MS; app.ui++; }
+export function togglePeek() { const now = performance.now(), open = !!document.getElementById('mis')?.classList.contains('peek'); peekUntil = askedUntil = open ? 0 : now + PEEK_ASKED_MS; app.ui++; }
 function peekCheck(el: HTMLElement, s: State, mode: string, html: string) {
   const now = performance.now();
-  if (!peekHooked) { peekHooked = true; document.getElementById('c')?.addEventListener('pointerdown', () => { peekUntil = 0; }); } // a touch on the map folds it away
+  if (!peekHooked) { peekHooked = true; document.getElementById('c')?.addEventListener('pointerdown', () => { peekUntil = 0; askedUntil = 0; }); } // a touch on the map folds it away
   const urgent = (html.match(/mobj urgent" data-a="mgo:(\w+)"/g) ?? []).join(','), key = urgent + '|' + M.race(s).verdict + '|' + M.chapterProgress(s).done;
   if (key !== peekKey) { if (peekKey && (urgent || /behind|danger/.test(key))) peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS); peekKey = key; }
   if (now < chapterFlash || Object.values(tickAt).some(t => now - t < 1600)) peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS);
   { const qid = M.questId(s); if (qid && qid !== lastQuest) peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS + 2000); lastQuest = qid; } // round 13: a new commission peeks once
   if (html.includes('id="mo-road"') || html.includes('id="mo-charter"')) { if (now - roadPeekAt > ROAD_PEEK_EVERY_MS) { roadPeekAt = now; peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS + 2000); } } else roadPeekAt = -1e9; // round 12: the road nudge peeks when it first appears and every 3 minutes after
-  el.classList.toggle('peek', mode === 'full' && now < peekUntil);
+  el.classList.toggle('peek', now < (mode === 'full' ? peekUntil : askedUntil)); // news peeks only the full tracker; a tap on the ▾ peeks in any mode
 }
 
 /** Called from ui.refresh() four times a second. */
@@ -114,7 +116,7 @@ export function missionRefresh(s: State, k: Kingdom, st: { busy: boolean; mapMod
   peekCheck(el, s, mode, html);
   feedback(s, k); applyGains(); applyGuide(s);
 }
-export function resetMissionUI() { guide = null; lit = []; lastHtml = ''; lastChapter = -1; chapterFlash = 0; peekUntil = 0; peekKey = ''; mflags.opened = false; for (const o of [lastCur, tickAt, gains]) for (const key of Object.keys(o)) delete (o as any)[key]; }
+export function resetMissionUI() { guide = null; lit = []; lastHtml = ''; lastChapter = -1; chapterFlash = 0; peekUntil = 0; askedUntil = 0; peekKey = ''; mflags.opened = false; for (const o of [lastCur, tickAt, gains]) for (const key of Object.keys(o)) delete (o as any)[key]; }
 
 // ---------- full-screen pages (shown by main.ts in #screen; buttons use data-s) ----------
 const RIVAL_PLAN: Record<Personality, string> = {

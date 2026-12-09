@@ -154,11 +154,11 @@ button.toast{color:var(--ink);gap:8px;text-align:left;border-left:5px solid var(
 #desel{background:#7a1f19ee}#selall[hidden],#desel[hidden]{display:none}
 #cmd:empty{display:none}
 /* phone diet: while troops are selected the command bar takes the nav bar's place, and nothing else stacks on the map */
-#cmd .kchips{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 3px}#cmd .kchip{font:700 12px system-ui,sans-serif;padding:3px 8px;min-height:30px;border-radius:15px;background:#f3e2b8;color:#3a2616;box-shadow:inset 0 0 0 1px #b08a4a}#cmd .kchip i{font-style:normal;opacity:.7}
+#cmd .kchips{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 0 3px}#cmd .kchips::-webkit-scrollbar{display:none}#cmd .kchip{flex:none;font:700 12.5px system-ui,sans-serif;padding:3px 11px;min-height:44px;border-radius:15px;background:#f3e2b8;color:#3a2616;box-shadow:inset 0 0 0 1px #b08a4a}#cmd .kchip i{font-style:normal;opacity:.7}#cmd .kchip.on{background:#ffd24a;box-shadow:inset 0 0 0 2px #7a5a10}
 #app.selmode nav{padding:2px 3px calc(var(--sab) + 2px);border-top:1px solid #7b5a27}#app.selmode nav button{height:44px;flex-direction:row;gap:5px;font-size:12px}#app.selmode nav button img{width:24px;height:24px}#app.selmode #cmd{margin:0;border-radius:12px 12px 0 0;padding-bottom:4px} /* commanding: a slim nav row stays in reach under the command bar */
 #app.selmode #toasts .toast:not(.bad):not(.battle):not(#evpill){display:none}
 /* ---- reading a fight (combat pass): the battle chip, what is under command, a one-row command bar, ordinary news top right ---- */
-#app.selmode #mis .mobj{display:none} /* while commanding, only the one-line mission banner stays */
+#app.selmode #mis:not(.peek) .mobj{display:none} /* while commanding, only the one-line mission banner stays */
 #toasts .toast:not(.bad):not(.battle):not(button){align-self:flex-end;max-width:72%;font-size:13px;padding:5px 9px;opacity:.94}
 .toast .tgo{flex:none;margin-left:8px;min-height:44px;padding:4px 12px;border:0;border-radius:9px;background:#2f6b3a;color:#fff;font:700 13px system-ui,sans-serif;pointer-events:auto}
 .toast .cnt{font:800 12px system-ui,sans-serif;color:#7a4a00;margin-left:2px}
@@ -186,7 +186,7 @@ button.toast.more{pointer-events:auto;align-self:flex-end;min-height:44px;paddin
 #cmd .inf.thin b.w{color:#ff8f80}#cmd .inf.thin{white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis;line-height:16px} /* the selection line is one row */
 #toasts .toast{animation:none}#toasts .toast.fresh{animation:slide .25s ease-out}
 #cmd .inf.top{display:flex;align-items:center;gap:6px;padding:0 0 3px 0}#cmd .inf.top>.inf.thin{flex:1;min-width:0;padding:0 4px}
-#cmd-pause{flex:none;width:52px;height:44px;border-radius:9px;background:linear-gradient(#5a3d22,#3a2616);border:1px solid #0008;color:#f6e7c3;font:700 15px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}#cmd-pause small{font:600 11.5px system-ui,sans-serif;opacity:.85}
+#cmd .crow{display:flex;gap:6px;align-items:center;margin:0 0 2px}#cmd .crow .kchips{flex:1;min-width:0;margin:0}#cmd-pause{flex:none;width:52px;height:44px;border-radius:9px;background:linear-gradient(#5a3d22,#3a2616);border:1px solid #0008;color:#f6e7c3;font:700 15px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}#cmd-pause small{font:600 11.5px system-ui,sans-serif;opacity:.85}
 #app.toastlow #toasts{top:auto;bottom:calc(var(--botH,160px) + 6px);flex-direction:column-reverse}
 .pips{font:700 12px system-ui,sans-serif;color:#7a4a00;letter-spacing:1px;display:inline!important}
 #cmd{margin:0 4px 4px;border-radius:12px;background:#2a1c12f2;border:1.5px solid #7b5a27;box-shadow:0 3px 12px #000a;color:#f6e7c3;padding:3px 4px 4px}
@@ -295,7 +295,7 @@ html.wide .card{min-height:112px}html.wide .card img.sp{width:56px;height:56px}
 html.wide #event{order:-1}
 #toasts .toast.fresh{animation:tslide .2s ease-out} @keyframes tslide{from{transform:translateY(-8px)}} /* slides in at full strength: a half-faded toast read as a ghost over the steward card */
 html.wide #toasts,html.tab #toasts{isolation:isolate}
-#hud,.mhead .pk{display:none}
+#hud,.mhead .pk,.mline .pk{display:none}
 /* ---- phone HUD diet (under 600px wide): three slim rows on top, objectives peek on demand, one-line news, compact speed, optional clean-map mode ---- */
 @media (max-width:599px){
 #top{padding:calc(var(--sat) + 2px) 3px 0;transition:opacity .2s,transform .2s}
@@ -320,6 +320,7 @@ html.wide #toasts,html.tab #toasts{isolation:isolate}
 .race3{display:none}
 .mhead .pk{flex:none;display:flex;width:44px;height:44px;margin-right:-6px;display:flex;align-items:center;justify-content:center;font-size:15px;opacity:.9}
 #mis.peek .pk{transform:rotate(180deg)}
+.mline .pk{flex:none;display:flex;width:44px;height:44px;margin-right:-4px;align-items:center;justify-content:center;font-size:15px;opacity:.9}.mline .pk:active{opacity:1}
 .mobj{display:none}
 #mis.peek .mobj{display:flex;position:absolute;left:2px;right:2px;top:calc(100% + 10px);z-index:7;box-shadow:0 3px 12px #000a;animation:slide .2s ease-out}
 #mis.peek .mobj+.mobj{top:calc(100% + 62px)}

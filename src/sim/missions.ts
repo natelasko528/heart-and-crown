@@ -2,7 +2,7 @@
 // ("who is winning, and what should I do about it"). Pure state logic, no DOM. Progress lives in state.mis as plain data,
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
 import { State, Kingdom, Building, countOf, companiesOf, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
-import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK, TOWER_NEAR, ROAD_NUDGE, QUESTS, QuestDef, QUEST_GAP, CHARTER } from './data';
+import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK, TOWER_NEAR, ROAD_NUDGE, QUESTS, QuestDef, QUEST_GAP, QUEST_WAIT, CHARTER } from './data';
 import { storeCap, canUpgradeNow, civicCost, unlockedB, civicWhy, goldIdle, setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef, armyInfo } from './sim';
 import { etas, etaRange, leagueForecast, names, leagueAgainstMe, WARN_LEAD, marchAt } from './diplo';
 import { meetNearest } from './sites';
@@ -222,7 +222,7 @@ const IDLE_WHY = 'Learning is wasted while no study is chosen.';
 const HOMES_WHY = 'No one can settle while every home is full, and new buildings will stand empty without workers.';
 
 // ---------- what the HUD shows ----------
-export interface ObjView { id: string; label: string; why: string; cur: number; target: number; frac: number; txt: string; done: boolean; skipped: boolean; urgent?: boolean; opt?: boolean; canSkip: boolean; }
+export interface ObjView { id: string; label: string; why: string; cur: number; target: number; frac: number; txt: string; done: boolean; skipped: boolean; urgent?: boolean; opt?: boolean; canSkip: boolean; go?: string; }
 function view(d: ObjDef, c: Ctx): ObjView {
   const done = c.ms.done.includes(d.id), skipped = c.ms.skipped.includes(d.id), t = tgt(d, c), cur = done ? t : Math.max(0, Math.min(t, d.cur(c)));
   const frac = done ? 1 : Math.max(0, Math.min(1, d.frac ? d.frac(c) : t ? cur / t : 0)); const since = c.ms.since[d.id];
@@ -301,7 +301,7 @@ function leagueRow(s: State): ObjView | null {
 }
 
 // ---------- round 7: pinned rows. What the chapters cannot see: a cathedral stage waiting on a city task, and a realm whose stores fill while nothing asks for them ----------
-interface Pin { id: string; label: string; why: string; txt: string; frac: number; hint: string; where: Where; urgent?: boolean }
+interface Pin { id: string; label: string; why: string; txt: string; frac: number; hint: string; where: Where; urgent?: boolean; go?: string }
 const GATE_WHY = 'The masons will not begin the next stage until the site has what it asks for: a city task that costs nothing once it stands, or a payment. Until then the cathedral does not rise.';
 /** A cathedral stage waiting on a city task (3 cottages near it, a market, a monastery): the row says how many, and the tap shows where to build. */
 function gatePin(s: State): Pin | null {
@@ -351,7 +351,7 @@ function roadPin(s: State): Pin | null {
   const [road, label]: [Road | '', string] = st >= ROAD_NUDGE.share && st >= ir ? ['cathedral', 'You have the stone to begin the cathedral: choose the Road of the Spire'] : gd >= ROAD_NUDGE.gold ? ['learning', `${Math.floor(gd)} gold lies idle: choose the Road of the Book and put it to work`] : ir >= ROAD_NUDGE.share ? ['conquest', 'Iron is piling up: choose the Road of the Sword'] : ['', 'Choose your road to victory: spire, book or sword'];
   const why = 'Three roads lead to victory and a realm that dithers is overtaken. A road gives a perk at once, a project on the map and a goal for every store that fills.';
   if (!road) return { id: 'road', label, why, txt: '', frac: 0, hint: 'Open your mission and choose a road.', where: { panel: true } };
-  return { id: 'road', label, why, txt: '', frac: 0, hint: `Tap this row to take it. ${ROADS[road].win} Perk: ${ROAD_PERK_TEXT[road]}`, where: { act: 'road:' + road } };
+  return { id: 'road', label, why, txt: '', frac: 0, hint: `Tap this row to take it. ${ROADS[road].win} Perk: ${ROAD_PERK_TEXT[road]}`, where: { act: 'road:' + road }, go: 'Take it ›' };
 }
 /** The steward: when homes are full or the stores fill, the one next thing that would use them (more homes, the next age, an upgrade, a great work, a sale). */
 function stewardPin(s: State): Pin | null {
@@ -381,7 +381,7 @@ function charterPin(s: State): Pin | null {
   const price = civicCost(s, k, id).gold ?? 0; if (k.res.gold < price + CHARTER.keep) return null;
   if (s.companies.some(c => c.owner !== 0 && (c.owner < 0 || s.war[0][c.owner]) && Math.hypot(c.x - k.hx, c.y - k.hy) < 10)) return null;
   const n = k.civic?.[id] ?? 0;
-  return { id: 'charter', label: `You have ${Math.floor(k.res.gold / 10) * 10} idle gold: ${CIVIC[id].name} (${price})`, why: 'A royal charter turns gold into something permanent for your road. Each costs more than the last; the price is in the label and one tap pays it.', txt: `${n}/${CIVIC[id].max}`, frac: n / CIVIC[id].max, hint: `Tap this row to buy it: ${CIVIC[id].desc}.`, where: { act: 'charter:' + id } };
+  return { id: 'charter', label: `You have ${Math.floor(k.res.gold / 10) * 10} idle gold: ${CIVIC[id].name} (${price})`, why: 'A royal charter turns gold into something permanent for your road. Each costs more than the last; the price is in the label and one tap pays it.', txt: `${n}/${CIVIC[id].max}`, frac: n / CIVIC[id].max, hint: `Tap this row to buy it: ${CIVIC[id].desc}.`, where: { act: 'charter:' + id }, go: `Buy for ${price} gold ›` };
 }
 const questDef = (s: State): QuestDef | undefined => s.quest ? QUESTS.find(q => q.id === s.quest!.id) : undefined;
 function questCur(s: State, k: Kingdom, d: QuestDef): number { const q = s.quest!; if (d.kind === 'give') return 0; if (d.kind === 'count') return countOf(s, 0, d.type!, true); if (d.kind === 'trades') return Math.max(0, (k.stats.trades ?? 0) - q.base); return Math.max(0, countOf(s, 0, d.type!) - q.base); }
@@ -391,7 +391,7 @@ function questPin(s: State): Pin | null {
   const k = s.kingdoms[0], d = questDef(s), q = s.quest; if (!d || !q || s.over || s.tut >= 0) return null; const c: Ctx = { s, k, ms: ensure(s) };
   const left = Math.max(0, Math.ceil(q.until - s.time)), clock = fmtTime(left), cur = questCur(s, k, d), rw = `${costTxt(d.reward)}${d.loy ? `, +${d.loy} loyalty` : ''}`;
   const why = `${d.text} Reward: ${rw}. If the time runs out it lapses and costs you nothing.`;
-  if (d.kind === 'give') { const short = shortOf(k, d.cost!); return { id: 'quest', label: `${d.title}: send ${costTxt(d.cost!)}`, why, txt: clock, frac: 0, hint: short ? `You are short of ${short.text}. Farms and a granary fill the larder; the reward is ${rw}.` : `Tap this row to send ${costTxt(d.cost!)}. You get ${rw}.`, where: short ? { chip: 'food' } : { act: 'quest' } }; }
+  if (d.kind === 'give') { const short = shortOf(k, d.cost!); return { id: 'quest', label: d.title, why, txt: clock, frac: 0, hint: short ? `You are short of ${short.text}. Farms and a granary fill the larder; the reward is ${rw}.` : `Tap this row to send ${costTxt(d.cost!)}. You get ${rw}.`, where: short ? { chip: 'food' } : { act: 'quest' }, go: short ? undefined : `Send ${costTxt(d.cost!)} ›` }; }
   const want = d.kind === 'count' ? q.n : q.n; const left2 = Math.max(0, want - cur);
   if (d.kind === 'trades') { const m = s.buildings.find(b => b.owner === 0 && b.type === 'market' && isDone(b)); return { id: 'quest', label: `${d.title}: ${left2} more trade${left2 === 1 ? '' : 's'} at a market`, why, txt: `${cur}/${want} · ${clock}`, frac: cur / want, hint: m ? `Tap your market and sell or buy a lot, ${left2} more times. You get ${rw}.` : buildStep(c, 'market').hint, where: m ? { tile: [m.x, m.y] } : buildStep(c, 'market').where }; }
   const st = buildStep(c, d.type!), nm = B[d.type!].plural ?? B[d.type!].name + 's';
@@ -418,13 +418,14 @@ function stepQuests(s: State, k: Kingdom) {
     if (s.time > q.until) { s.quest = null; s.questAt = s.time + QUEST_GAP; toast(s, 0, `${d.title} has passed: the chance is gone. Another will come.`, 'info', undefined, undefined, d.pic, d.title); }
     return; }
   const i = s.questI ?? 0, d = QUESTS[i]; if (!d || s.time < Math.max(d.at, s.questAt ?? 0)) return;
-  if (s.companies.some(c => c.owner !== 0 && s.war[0][c.owner] && Math.hypot(c.x - k.hx, c.y - k.hy) < 10)) return; // a siege has other work
+  if (s.companies.some(c => c.owner !== 0 && s.war[0][c.owner] && Math.hypot(c.x - k.hx, c.y - k.hy) < 10)) { // a siege has other work, but never for more than QUEST_WAIT seconds
+    if (s.questHold === undefined) s.questHold = s.time; if (s.time - s.questHold < QUEST_WAIT) return; } else s.questHold = undefined;
   const need = (d.type && !unlockedB(k, d.type)) || (d.kind === 'trades' && !countOf(s, 0, 'market', true)); if (need) { if (s.time > d.at + 150) { s.questI = i + 1; s.questAt = s.time; } return; }
   const have = d.type ? countOf(s, 0, d.type, d.kind === 'count') : 0, n = d.kind === 'count' ? Math.max(d.n, have + 1) : d.n;
   s.quest = { id: d.id, start: s.time, until: s.time + d.len, base: d.kind === 'trades' ? (k.stats.trades ?? 0) : have, n }; s.questI = i + 1;
   toast(s, 0, `${d.text} You have ${fmtTime(d.len)}. Reward: ${costTxt(d.reward)}${d.loy ? ` and +${d.loy} loyalty for a while` : ''}.`, 'warn', undefined, undefined, d.pic, d.title, { a: 'mgo:quest', label: 'Show me' });
 }
-const pinView = (p: Pin): ObjView => ({ id: p.id, label: p.label, why: p.why, cur: 0, target: 1, frac: p.frac, txt: p.txt, done: false, skipped: false, urgent: p.urgent, canSkip: false });
+const pinView = (p: Pin): ObjView => ({ go: p.go, id: p.id, label: p.label, why: p.why, cur: 0, target: 1, frac: p.frac, txt: p.txt, done: false, skipped: false, urgent: p.urgent, canSkip: false });
 export function objectiveStep(s: State, id: string): { label: string; why: string; hint: string; where: Where } | null {
   const ms = ensure(s), c = { s, k: s.kingdoms[0], ms };
   if (id === 'idle') { const next = chapterObjectives(s).find(o => !o.done && !o.skipped); const want = next ? CHAPTERS[ms.ch].objs(c).find(d => d.id === next.id) : undefined; const st = want ? want.step(c) : null; const useful = st && st.where.tab === 'learn' && st.where.sel ? st : null;

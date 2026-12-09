@@ -9,6 +9,7 @@ export const app = {
   place: null as null | { type: BType; x: number; y: number },
   selB: 0, selC: 0,
   sel: [] as number[], // companies under direct command (selC mirrors the first of them)
+  boxNext: false, // touch: the next drag on the map draws a selection box at once (the Box chip), no long press needed
   selE: 0, // a foreign company or an outlaw lair being looked at
   ask: null as null | { k: number; what: 'c' | 'b'; id: number; at: number }, // an attack that would start a war, waiting for a deliberate yes
   lasso: null as null | { x0: number; y0: number; x1: number; y1: number }, // drag-box after a long press, in canvas pixels

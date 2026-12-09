@@ -5,7 +5,8 @@ import { Company, Camp, Building, hostile, orderGroup, formationSlots, canReach,
 import { weigh, fortFire, keepTogether, queueStudy, RQ_MAX, buyArms, armsWhy, armsTier, armsCost } from './sim/sim'; // combat: battle odds, group pace, study queue, armoury
 import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T } from './sim/data';
 import { useAbility, abilityWhy, onHillRanged, terrainOf, walled, bestVolleySpot, assaultOdds, autoSkills } from './sim/sim'; // tactics
-import { isVisible, orderMark, ping } from './render';
+import { isVisible, orderMark as markAt, ping } from './render';
+import { haptic } from './platform';
 import { currentBattles } from './render';
 import { EventDef, State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU, canAfford, canPlace, yieldAt, placeBuilding, demolish, fundCathedral, availableTechs, setResearch, trainCompany, armyInfo, loyaltyDrags, loyaltyFalling, companiesOf, orderCompany, declareWar, proposePeace, proposePact, EVENTS, resolveEvent, victoryInfo, prestige, strength, fmtTime, countOf, toast, isDone, has, techCost, setEdict, AMB, ambReward } from './sim/sim';
 import { buildingSprite, centerOn, placeTiles, clampCam, TS } from './render';
@@ -17,7 +18,7 @@ import { CIVIC, paceName, NOTICE_GAP } from './sim/data';
 import { masonKeep, UpOpt, upgradeAll, upgradeAllInfo, levyWhy, callLevy, swordsWhy, swordsType, hireSellswords } from './sim/sim';
 import { LEVY, SELLSWORDS, LABOUR, LOYALTY } from './sim/data';
 import { gateReserve, siegeHireWhy, hireSiege, hireOver, goldIdle, endowFloor, CATH_RULES, siteTask, computeRates, tradeLot, sinkKeep, demandCardUp, ruinShare, ruinPrice, woodless } from './sim/sim'; // idle gold, the cathedral's gates
-import { ENDOW } from './sim/data';
+import { ENDOW, PICK } from './sim/data';
 import { upgradeInfo, startUpgrade, tradeQuote, trade, canFeast, holdFeast, cathedralGate, cathedralStatus, cathedralEta, stageBill, stageSecs, pendingWork, chooseWork, workCost, cottageLoyDelta, sickCottages, tierDef } from './sim/sim';
 import { TIERS, TRADE_RES, FEAST, WORKS, CATH_STAGE_NAMES } from './sim/data';
 import { baseOutput } from './sim/missions';
@@ -113,7 +114,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
   document.addEventListener('touchmove', e => { if (!e.cancelable || e.touches.length !== 1) return; const t = e.touches[0], dx = t.clientX - tx0, dy = t.clientY - ty0; if (Math.abs(dx) <= Math.abs(dy)) return;
     if (!trow || (dx > 0 ? trow.scrollLeft <= 0 : trow.scrollLeft >= trow.scrollWidth - trow.clientWidth - 1)) e.preventDefault(); }, { passive: false });
   // the tracker's folded line is re-drawn several times a second in a war: a tap that lands as it is replaced lost its click, so it also opens on the finger lifting
-  document.getElementById('mis')?.addEventListener('pointerup', ev => { const tg = ev.target as HTMLElement; if (!tg.closest('#mis-line') || tg.closest('[data-a^="mgo"]')) return; misUpAt = performance.now(); actions.missions?.(); });
+  document.getElementById('mis')?.addEventListener('pointerup', ev => { const tg = ev.target as HTMLElement; if (!tg.closest('#mis-line') || tg.closest('[data-a^="mgo"],#mis-peek')) return; misUpAt = performance.now(); actions.missions?.(); });
   document.getElementById('app')!.addEventListener('click', ev => {
     const el = (ev.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || el.hasAttribute('disabled')) return;
     if (performance.now() - mapTapAt < 350 && Math.hypot(ev.clientX - mapTapX, ev.clientY - mapTapY) < 56) return; // only the tap-through of the same finger, never a quick press elsewhere
@@ -162,11 +163,14 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'rq': { if (queueStudy(k, arg)) { sfx.place(); const lf = TECH[arg].final ? D.leagueForecast(s) : ''; if (lf) say(`The Flowering is queued. Beware: ${lf}`, 'bad'); } else if ((k.rq ?? []).length >= RQ_MAX && !(k.rq ?? []).includes(arg)) { sfx.deny(); say(`The queue holds ${RQ_MAX} studies after the current one.`, 'warn'); } else sfx.tap(); break; }
       case 'selc': { const mine = companiesOf(s, 0); if (+arg === -1) setSel(app.sel.length === mine.length ? [] : mine.map(c => c.id)); else { const on = app.sel.includes(+arg); setSel(on ? app.sel.filter(i => i !== +arg) : [...app.sel, +arg]); const c = mine.find(c => c.id === +arg); if (c && !on) centreTile(Math.floor(c.x), Math.floor(c.y)); } app.order = null; break; }
       case 'cmd': command(s, arg); break;
-      case 'desel': setSel([]); app.order = null; app.selE = 0; addMode = false; break;
+      case 'desel': app.boxNext = false; setSel([]); app.order = null; app.selE = 0; addMode = false; break;
       case 'addmode': addMode = !addMode; break;
       case 'selall': selectInView(s); break;
       case 'askyes': if (app.ask && performance.now() - app.ask.at > 500) confirmWar(s); break;
       case 'askno': app.ask = null; break;
+      case 'selarmy': { const ids = companiesOf(s, 0).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
+      case 'selidle': { const ids = idleCos(s).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
+      case 'selbox': app.boxNext = !app.boxNext; if (app.boxNext) say('Drag on the map to draw a box around your companies.', 'info'); break;
       case 'selkind': { const ids = companiesOf(s, 0).filter(c => c.type === arg).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
       case 'sieyes': { const a = siegeAsk; const b = a ? getB(s, a.id) : undefined; if (a && b && performance.now() - a.at > 400) attackBuilding(s, selected(s), b, true); break; }
       case 'sieno': siegeAsk = null; break;
@@ -213,7 +217,9 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
 // ---- direct command: select companies on the map, then tap where they should go or what they should attack ----
 export const selected = (s: State): Company[] => s.companies.filter(c => c.owner === 0 && app.sel.includes(c.id));
 let selAt = 0;
-export function setSel(ids: number[]) { selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
+/** An order mark on the map, with a short buzz under the finger (the vibration setting). */
+const orderMark = (fx: number, fy: number, kind: 'move' | 'atk' | 'guard') => { markAt(fx, fy, kind); haptic(kind === 'atk' ? 18 : 10); };
+export function setSel(ids: number[]) { if (ids.length) haptic(8); selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
 const scr = (c: { x: number; y: number }) => [(c.x * TS - app.cam.x) * app.cam.z, (c.y * TS - app.cam.y) * app.cam.z];
 function inView(s: State) { const f = freeWindow(); return companiesOf(s, 0).filter(c => { const [x, y] = scr(c); return x > 0 && x < f.w && y > f.top - 6 && y < f.bottom + 6; }); }
 function selectInView(s: State) {
@@ -317,7 +323,8 @@ export function orderTap(s: State, tx: number, ty: number): boolean {
 }
 // what lies under the finger
 function pickAt(s: State, fx: number, fy: number) {
-  const tx = Math.floor(fx), ty = Math.floor(fy); let own: Company | undefined, other: Company | undefined, dOwn = 0.85, dOther = 0.85;
+  const tx = Math.floor(fx), ty = Math.floor(fy), px = 1 / (TS * app.cam.z); let own: Company | undefined, other: Company | undefined; // round 14: a finger finds the nearest company within PICK.own css pixels (foes PICK.foe), however far out the map is zoomed
+  const rOwn = Math.max(0.85, (app.sel.length ? PICK.ownSel : PICK.own) * px), rOther = Math.max(0.85, PICK.foe * px); let dOwn = rOwn, dOther = rOther;
   for (const c of s.companies) { const d = Math.hypot(c.x - fx, c.y - 0.2 - fy); if (c.owner === 0) { if (d < dOwn) { dOwn = d; own = c; } continue; } if (d >= dOther) continue; const cx = Math.floor(c.x), cy = Math.floor(c.y); if (!(cx >= 0 && cy >= 0 && cx < s.w && cy < s.h && isVisible(s, cx, cy))) continue; dOther = d; other = c; }
   const seen = tx >= 0 && ty >= 0 && tx < s.w && ty < s.h && !!s.explored[ty * s.w + tx];
   const camp = seen && s.camps ? s.camps.find(c => Math.hypot(c.x + 0.5 - fx, c.y + 0.4 - fy) < 0.75) : undefined;
@@ -325,7 +332,7 @@ function pickAt(s: State, fx: number, fy: number) {
   // an ambiguous tap favours what is yours: your company over a foreign one beside it (unless the foreign one is clearly nearer),
   // and your building over troops standing guard beside it, unless the finger is right on a company's ring
   if (own && other) { if (dOwn <= dOther + 0.3) other = undefined; else own = undefined; }
-  if (own && b && b.owner === 0 && Math.hypot(own.x - fx, own.y + 0.12 - fy) > 0.45) own = undefined;
+  if (own && b && b.owner === 0 && Math.hypot(own.x - fx, own.y + 0.12 - fy) > Math.max(0.45, PICK.nearB * px)) own = undefined;
   if (other && b && b.owner === 0 && dOther > 0.4) other = undefined;
   return { own, other, camp, b, seen };
 }
@@ -376,7 +383,7 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
 }
 let keysOpen = false;
 const KEYS_HELP = '<span class="keys">Space: pause or resume<br>1 2 3: game speed<br>B Build, T Army, L Learn, R Realm, M Menu<br>Esc: close the sheet, cancel, deselect (then opens the menu)<br>Arrow keys or W A S D: pan (hold Shift for faster)<br>+ and -: zoom, H: home<br>Enter: confirm a placement, or the steward\'s Go on<br>Click: select, place, order. Drag: pan. Right click: order the selected companies<br>Shift+drag: box-select, Shift+click: add. Wheel: zoom</span>';
-const CMD_TIP: Record<string, string> = { amove: 'Advance: march to a spot and fight what you meet', stop: 'Stop: halt and hold this ground', scout: 'Scout: look ahead, then return', stance: 'Stance: attack, defend or hold position', more: 'More orders', patrol: 'Patrol: walk between two spots', recall: 'Recall: march home', speedcycle: 'Change the game speed (1, 2, 3)', autoab: 'Let companies use their skills on their own', ability: 'Use the company skill' };
+const CMD_TIP: Record<string, string> = { amove: 'Advance: march to a spot and fight what you meet', stop: 'Stop: halt and hold this ground', scout: 'Scout: look ahead, then return', stance: 'Stance: attack, defend or hold position', more: 'More orders', patrol: 'Patrol: walk between two spots', recall: 'Retreat: march back to the keep and mend', speedcycle: 'Change the game speed (1, 2, 3)', autoab: 'Let companies use their skills on their own', ability: 'Use the company skill' };
 const ORDER_NOW: Record<string, string> = { hold: 'Holding ground', scout: 'Scouting', raid: 'Raiding', assault: 'Assaulting a keep', recall: 'Marching home', move: 'Marching', amove: 'Attack-moving', attack: 'Attacking', patrol: 'On patrol', guard: 'Standing guard' };
 // the bar above the navigation: orders for the selection, a war that waits for a yes, or what a foreign company is
 function cmdBar(s: State): string {
@@ -387,8 +394,8 @@ function cmdBar(s: State): string {
   const sel = selected(s);
   // a thin line saying what is under command, then one row of icons; Patrol and Scout wait behind More
   if (sel.length && !app.order) { const st = sel[0].stance ?? 0; const mixed = sel.some(c => (c.stance ?? 0) !== st);
-    const more = moreOpen ? `<div class="bts one">${btn('patrol', 'Patrol', '⇄')}${btn('recall', 'Recall', 'ord_recall')}${btn('speedcycle', `Speed ${app.speed || 1}×`, '⏩')}${btn('autoab', `Auto skills: ${autoSkills(s, s.kingdoms[0]) ? 'on' : 'off'}`, '✦', autoSkills(s, s.kingdoms[0]) ? 'on' : '')}<button data-a="addmode" id="sel-add" class="${addMode ? 'on' : ''}" aria-label="Add companies by tapping"><span class="g">+</span>${addMode ? 'Adding: tap more' : 'Add by tapping'}</button></div>` : '';
-    return `${kindChips(s, sel)}<div class="inf top"><span class="inf thin">${selLine(s, sel)}</span><button data-a="speed:t" id="cmd-pause" aria-label="Pause or resume" title="Pause or resume (Space)">${app.speed ? '❚❚' : '▶'}<small>${app.speed ? app.speed + '×' : 'paused'}</small></button></div>${more}<div class="bts one">${btn('amove', 'Advance', 'ord_raid')}${btn('stop', 'Stop', 'ord_hold')}${btn('scout', 'Scout', 'ord_scout')}${btn('stance', mixed ? 'Stance' : ['Attack', 'Defend', 'Hold'][st], mixed ? '◐' : ['⚔', '⛨', '✋'][st], 'on')}${abilityBtn(s, sel)}${btn('more', addMode ? '+ On' : moreOpen ? 'Less' : 'More', moreOpen ? '▾' : '▸', moreOpen || addMode ? 'on' : '')}<button data-a="desel" id="cmd-x" aria-label="Deselect" title="Done: deselect (Esc)"><span class="g">✕</span>Done</button></div>`; }
+    const more = moreOpen ? `<div class="bts one">${btn('patrol', 'Patrol', '⇄')}${btn('scout', 'Scout', 'ord_scout')}${btn('speedcycle', `Speed ${app.speed || 1}×`, '⏩')}${btn('autoab', `Auto skills: ${autoSkills(s, s.kingdoms[0]) ? 'on' : 'off'}`, '✦', autoSkills(s, s.kingdoms[0]) ? 'on' : '')}<button data-a="addmode" id="sel-add" class="${addMode ? 'on' : ''}" aria-label="Add companies by tapping"><span class="g">+</span>${addMode ? 'Adding: tap more' : 'Add by tapping'}</button></div>` : '';
+    return `<div class="crow">${kindChips(s, sel)}<button data-a="speed:t" id="cmd-pause" aria-label="Pause or resume" title="Pause or resume (Space)">${app.speed ? '❚❚' : '▶'}<small>${app.speed ? app.speed + '×' : 'paused'}</small></button></div><div class="inf top"><span class="inf thin">${selLine(s, sel)}</span></div>${more}<div class="bts one">${btn('amove', 'Advance', 'ord_raid')}${btn('stop', 'Stop', 'ord_hold')}${btn('recall', 'Retreat', 'ord_recall')}${btn('stance', mixed ? 'Stance' : ['Attack', 'Defend', 'Hold'][st], mixed ? '◐' : ['⚔', '⛨', '✋'][st], 'on')}${abilityBtn(s, sel)}${btn('more', addMode ? '+ On' : moreOpen ? 'Less' : 'More', moreOpen ? '▾' : '▸', moreOpen || addMode ? 'on' : '')}<button data-a="desel" id="cmd-x" aria-label="Deselect" title="Deselect (Esc)"><span class="g">✕</span>Deselect</button></div>`; }
   if (app.selE && !sel.length) { const e = s.companies.find(c => c.id === app.selE), cp = s.camps?.find(c => c.id === app.selE); const n = companiesOf(s, 0).length;
     // one line and two small buttons; a tap on the map closes it
     const row = (txt: string, label: string) => `<div class="inf one"><span>${txt}</span><button data-a="atkall" id="e-attack" class="war" ${n ? '' : 'disabled'}>${n ? label : 'No army'}</button><button data-a="eclose" id="e-close" aria-label="Close">✕</button></div>`;
@@ -405,20 +412,26 @@ function cmdBar(s: State): string {
 let addMode = false, moreOpen = false, volleySpeed = 0; // the speed to go back to once a volley is loosed or the aim is cancelled
 function selLine(s: State, sel: Company[]): string {
   const cnt: Record<string, number> = {}; for (const c of sel) cnt[c.type] = (cnt[c.type] ?? 0) + 1;
-  const what = Object.keys(cnt).map(t => `${cnt[t] > 1 ? cnt[t] + ' ' : ''}${U[t as UType].name}`).join(', '); const doing = sel.every(c => c.order.kind === sel[0].order.kind) ? ORDER_NOW[sel[0].order.kind] : `${sel.length} companies`;
+  const what = Object.keys(cnt).map(t => `${cnt[t] > 1 && sel.length === cnt[t] ? cnt[t] + ' ' : ''}${U[t as UType].name}`).join(', '); const doing = sel.every(c => c.order.kind === sel[0].order.kind) ? ORDER_NOW[sel[0].order.kind] : 'mixed orders';
   const hp = Math.round(sel.reduce((a, c) => a + c.hp, 0) / sel.reduce((a, c) => a + c.maxHp, 0) * 100);
   const waiting = sel.some(c => c.form !== undefined && s.time - c.form < 1) ? ' · forming up' : '';
   // ground under them, nerve, and what the leading kind beats and fears (tactics made readable)
   const ground = sel.some(c => onHillRanged(s, c)) ? ' · ▲ hill' : sel.some(c => terrainOf(s, c) === T.FOREST) ? ' · ♣ forest' : sel.some(c => terrainOf(s, c) === T.FORD) ? ' · ≈ ford' : ''; /* one row: the ground in a word (its meaning is on the battle chip and in the Army sheet) */
   const routed = sel.filter(c => c.route !== undefined).length, low = sel.some(c => c.route === undefined && (c.mor ?? 100) < 50);
   const lead = (Object.keys(cnt) as UType[]).filter(t => t !== 'siege').sort((a, b) => cnt[b] - cnt[a])[0]; const vs = lead ? counterShort(lead) : '';
-  return `<b>${esc(what)}</b> · ${doing}${waiting} · ${hp}%${routed ? ` · <b class="w">${routed} routing</b>` : low ? ' · <b class="w">shaken</b>' : ''}${ground}${vs ? ' · ' + vs : ''}${addMode ? ' · <b>tap companies to add them</b>' : ''}`;
+  return `${sel.length > 1 ? `<b>${sel.length} companies</b> · ${esc(what)}` : `<b>${esc(what)}</b>`} · ${hp}% · ${doing}${waiting}${routed ? ` · <b class="w">${routed} routing</b>` : low ? ' · <b class="w">shaken</b>' : ''}${ground}${vs ? ' · ' + vs : ''}${addMode ? ' · <b>tap companies to add them</b>' : ''}`;
 }
-/** One tap to take every company of one kind (all archers, all spearmen...): a row of chips over the command bar. */
+/** Companies standing with nothing to do (holding ground, not in a fight). */
+const idleCos = (s: State) => companiesOf(s, 0).filter(c => c.order.kind === 'hold' && s.time - c.fight > 3);
+/** Quick-select chips over the command bar: all the army, the idle ones, one kind (all archers...), and a Box toggle on a touch screen. */
 function kindChips(s: State, sel: Company[]): string {
-  const all: Record<string, number> = {}; for (const c of companiesOf(s, 0)) all[c.type] = (all[c.type] ?? 0) + 1; const cnt: Record<string, number> = {}; for (const c of sel) cnt[c.type] = (cnt[c.type] ?? 0) + 1;
-  const kinds = (Object.keys(all) as UType[]).filter(t => !(cnt[t] === all[t] && sel.length === all[t]));
-  return Object.keys(all).length > 1 && kinds.length ? `<div class="kchips">${kinds.map(t => `<button data-a="selkind:${t}" id="selkind-${t}" class="kchip">All ${esc(U[t].name.toLowerCase())} <i>${all[t]}</i></button>`).join('')}</div>` : '';
+  const mine = companiesOf(s, 0), all: Record<string, number> = {}; for (const c of mine) all[c.type] = (all[c.type] ?? 0) + 1; const cnt: Record<string, number> = {}; for (const c of sel) cnt[c.type] = (cnt[c.type] ?? 0) + 1;
+  const kinds = (Object.keys(all) as UType[]).filter(t => !(cnt[t] === all[t] && sel.length === all[t])); const chips: string[] = [];
+  if (!isFine()) chips.push(`<button data-a="selbox" id="selbox" class="kchip${app.boxNext ? ' on' : ''}" aria-pressed="${app.boxNext}">▢ Box</button>`);
+  if (mine.length > sel.length) chips.push(`<button data-a="selarmy" id="selarmy" class="kchip">All army <i>${mine.length}</i></button>`);
+  const idle = idleCos(s); if (idle.some(c => !app.sel.includes(c.id))) chips.push(`<button data-a="selidle" id="selidle" class="kchip">Idle <i>${idle.length}</i></button>`);
+  if (Object.keys(all).length > 1) for (const t of kinds) chips.push(`<button data-a="selkind:${t}" id="selkind-${t}" class="kchip">All ${esc(U[t].name.toLowerCase())} <i>${all[t]}</i></button>`);
+  return `<div class="kchips">${chips.join('')}</div>`;
 }
 /** "beats Knights, fears Archers": the short form for the one-row selection line. */
 function counterShort(t: UType) { const l = counterLine(t).match(/strong vs (\w+) \/ weak vs (\w+)/); return l ? `beats ${l[1]}, fears ${l[2]}` : ''; }
@@ -599,7 +612,7 @@ export function refresh() {
   if (toastMk.size > 150) for (const key of [...toastMk.keys()]) if (key < shownToast - 60) { toastMk.delete(key); toastAt.delete(key); openToast.delete(key); }
   const more = badQ.length + folded; set('toasts', battleChip(s) + raidChip(s) + selChip(s) + pill + liveToasts.map(x => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore">+${more}<span class="mw"> more</span></button>` : ''));
   // direct command: the bar, and the select-all / deselect buttons beside the map
-  set('cmd', app.place ? '' : cmdBar(s));
+  { const kc = document.querySelector('#cmd .kchips') as HTMLElement | null, kx = kc ? kc.scrollLeft : 0; set('cmd', app.place ? '' : cmdBar(s)); const k2 = document.querySelector('#cmd .kchips') as HTMLElement | null; if (k2 && kx) k2.scrollLeft = kx; } /* keep the quick-select chips where the player scrolled them */
   { const sk = app.sel.join(','); if (sk !== selKey && performance.now() - selAt > 520) { // after a pause, so a double tap is not spoilt by the camera moving under it
     selKey = sk; const cs = selected(s); if (cs.length) keepTileVisible(Math.floor(cs.reduce((a, c) => a + c.x, 0) / cs.length), Math.floor(cs.reduce((a, c) => a + c.y, 0) / cs.length)); } } // the bar that just appeared must not hide the troops it commands
   { const show = companiesOf(s, 0).length > 0 && !app.sel.length, sa = $('selall'); if (sa.hidden === show) sa.hidden = !show; }
@@ -948,8 +961,8 @@ const STEPS: Step[] = [
       if (!selected(s).length) return ['A bandit scout is skulking near your keep. First <b>tap your spearmen</b> to select them.', ''];
       return ['A <b>bandit scout</b> (black pennant, red ring) is skulking near your keep. With your men selected, <b>tap the bandit</b> to attack him.', '']; }, done: s => tutB && !s.companies.some(c => c.tut) },
   { text: s => { if (!selected(s).length) return ['Well struck. Troops also fight on their own when a foe comes near; realms at peace wear a white pennant and are left alone. Now <b>tap your spearmen</b> once more.', ''];
-      return ['Well struck. Troops also fight on their own when a foe comes near; realms at peace wear a white pennant and are left alone. Now tap <b>Scout</b> and they will explore by themselves.', '#cmd-scout']; }, done: s => companiesOf(s, 0).some(c => c.order.kind === 'scout') },
-  { text: () => app.sel.length && !app.tab ? ['Good. Tap <b>Done</b> to put your men at ease; then I will show you the mission banner.', '#cmd-x'] : app.tab || app.selB || app.breakdown || app.place || app.order ? ['Good. Now close this panel with the <b>×</b>.', '#sheet h2 .x'] : ['This banner is your <b>mission</b>: your chapter, what to do next, and who is winning. It is always here. <b>Tap it</b> to see the whole plan.', '#mis-head'], done: () => mflags.opened },
+      return ['Well struck. Troops also fight on their own when a foe comes near; realms at peace wear a white pennant and are left alone. Now tap <b>Scout</b> and they will explore by themselves.', '#cmd-scout'].map((x, i) => moreOpen ? x : i ? '#cmd-more' : x.replace('tap <b>Scout</b>', 'tap <b>More</b>, then <b>Scout</b>,')) as [string, string]; }, done: s => companiesOf(s, 0).some(c => c.order.kind === 'scout') },
+  { text: () => app.sel.length && !app.tab ? ['Good. Tap <b>Deselect</b> to put your men at ease; then I will show you the mission banner.', '#cmd-x'] : app.tab || app.selB || app.breakdown || app.place || app.order ? ['Good. Now close this panel with the <b>×</b>.', '#sheet h2 .x'] : ['This banner is your <b>mission</b>: your chapter, what to do next, and who is winning. It is always here. <b>Tap it</b> to see the whole plan.', '#mis-head'], done: () => mflags.opened },
   { text: 'Chapter 1 carries on from here. The banner shows your next objectives; <b>tap one and I will show you where to act</b>. The buttons at the lower right pause or speed up time. Your rivals will leave you in peace for a few minutes. Rule well, my lord.', glow: '#speed', mood: 'advisor_happy' },
 ];
 let glowing: Element[] = [];
