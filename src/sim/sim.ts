@@ -653,10 +653,10 @@ export function armyCap(k: Kingdom, barracks: number): number { const sword = k.
 /** Everything the Army sheet and the refusals say about the limit: the sum, what raises it, and whether it is already as high as it goes. */
 export function armyInfo(s: State, k: Kingdom) {
   const done = countOf(s, k.id, 'barracks', true), going = countOf(s, k.id, 'barracks') - done, sword = k.road === 'conquest', raised = companiesOf(s, k.id).length, training = k.training.length;
-  const cap = k.rates.capCompanies, max = ARMY.max + (sword ? ROAD_PERK.sword.maxExtra : 0), perB = ARMY.perBarracks + (sword ? ROAD_PERK.sword.perBarracks : 0);
-  const sum = `${ARMY.base} to start + ${ARMY.perBarracks} per finished barracks (${done}${sword ? `, +${ROAD_PERK.sword.perBarracks} more each on the Sword road` : ''}) + ${ARMY.perAge} per age after the Dark Age (${k.era})`;
+  const cap = k.rates.capCompanies, max = ARMY.max + (sword ? ROAD_PERK.sword.maxExtra : 0), perB = armyCap(k, done + 1) - armyCap(k, done) /* what one more finished barracks really adds, after the Sword-road and realm caps */;
+  const sum = `${ARMY.base} to start + ${ARMY.perBarracks} per finished barracks (${done}${sword ? `, +${ROAD_PERK.sword.perBarracks} more each on the Sword road, up to +${ROAD_PERK.sword.maxExtra}` : ''}) + ${ARMY.perAge} per age after the Dark Age (${k.era})`;
   const atMax = cap >= max, full = raised + training >= cap;
-  const fix = atMax ? `That is the most any realm can field (${max}).` : going ? `${going} barracks ${going === 1 ? 'is' : 'are'} still being built and count once finished.` : `Another barracks adds ${perB}, and each new age adds ${ARMY.perAge}.`;
+  const fix = atMax ? `That is the most any realm can field (${max}).` : going ? `${going} barracks ${going === 1 ? 'is' : 'are'} still being built and count once finished.` : perB > 0 ? `Another barracks adds ${perB}, and each new age adds ${ARMY.perAge}.` : `More barracks add nothing now; each new age adds ${ARMY.perAge}.`;
   return { cap, max, raised, training, done, going, perB, sum, atMax, full, fix, free: Math.max(0, cap - raised - training) };
 }
 export function computeRates(s: State, k: Kingdom): Rates {
