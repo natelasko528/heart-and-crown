@@ -598,14 +598,17 @@ if (hasWin) {
 // repeats do not tick like a clock) and a ceiling on battle sounds per second.
 const GAP: Record<string, number> = { tap: 0.05, deny: 0.2, place: 0.12, done: 0.2, good: 0.5, built: 0.45, study: 0.8, coins: 0.5, card: 1, warn: 1.2, bad: 1.6, ambition: 1, horn: 1.1, muster: 1, age: 3, fanfare: 4, dirge: 4, clash: 0.24, arrows: 0.3, trebuchet: 0.55, impact: 0.4, hit: 0.32, burn: 1.5, collapse: 0.55 };
 const WORLD = new Set(['clash', 'arrows', 'trebuchet', 'impact', 'hit', 'burn', 'collapse', 'built']);
-const nextOk: Record<string, number> = {}; let battleBudget = 0, battleT = 0, lastCard = '';
+const nextOk: Record<string, number> = {}; let battleBudget = 0, battleT = 0, rareBudget = 0, rareT = 0, lastCard = '';
+// trebuchet, impact, collapse and burn are rare and tell the story of a siege: they draw on their own budget so clash and hit cannot starve them
+const RARE = new Set(['trebuchet', 'impact', 'collapse', 'burn']);
 function fire(name: string, delay = 0) {
   const st = settings(); if (!st.on || st.sfx <= 0 || !unlocked || !live || !actx || actx.state === 'closed') return;
   try {
     const now = actx.currentTime, world = WORLD.has(name);
     if (world) { const s = app.s; if (!s || s.over || app.speed <= 0) return; }   // the field falls silent while the game is paused or over
     if (now < (nextOk[name] ?? 0)) return;
-    if (world && name !== 'built') { battleBudget = Math.min(3, battleBudget + (now - battleT) * 4); battleT = now; if (battleBudget < 1) return; battleBudget -= 1; }
+    if (RARE.has(name)) { rareBudget = Math.min(3, rareBudget + (now - rareT) * 1.5); rareT = now; if (rareBudget < 1) return; rareBudget -= 1; }
+    else if (world && name !== 'built') { battleBudget = Math.min(3, battleBudget + (now - battleT) * 4); battleT = now; if (battleBudget < 1) return; battleBudget -= 1; }
     nextOk[name] = now + (GAP[name] ?? 0.1) * (world ? 1 + Math.random() * 1.2 : 1);
     const strip = live.sfxRack.strip('fx'); if (world) strip.gain.setTargetAtTime(0.45 + 0.55 * clamp((app.cam.z - 0.34) / 0.8, 0, 1), now, 0.05);   // the field is quieter from high above
     const t0 = now + 0.008 + delay; if (!playSample(live, name, t0)) SFX[name](live, t0);
@@ -623,10 +626,10 @@ export const sfx = {
   /** Pick the sound for a toast from its kind, picture and wording. */
   toast: (ts: { kind: string; pic?: string; text: string }) => {
     const p = ts.pic || '', t = ts.text;
-    if (p.startsWith('era_')) return fire('age'); if (p === 'ev_laststand') return fire('horn'); if (p) return fire(ts.kind === 'bad' ? 'bad' : 'good');
-    if (/^Ambition fulfilled/.test(t)) return fire('ambition'); if (/mastered/.test(t)) return fire('study'); if (ts.kind === 'good' && /plunder|gold/.test(t)) return fire('coins');
+    if (p.startsWith('era_')) return fire('age'); if (p === 'ev_laststand') return fire('horn'); if (p) return fire(ts.kind === 'bad' ? 'bad' : ts.kind === 'warn' ? 'warn' : 'good');
+    if (/^Ambition fulfilled/.test(t)) return fire('ambition'); if (/mastered/.test(t)) return fire('study'); if (/plunder|gold/i.test(t) && ts.kind !== 'bad') return fire('coins');
     if (/ready for orders/.test(t)) return fire('muster'); if (/declared war on you/.test(t)) return fire('horn'); if (/under attack/.test(t)) return fire('warn');
-    fire(ts.kind === 'bad' ? 'bad' : ts.kind === 'warn' ? 'warn' : ts.kind === 'good' ? 'done' : 'tap');
+    if (ts.kind === 'bad') fire('bad'); else if (ts.kind === 'warn') fire('warn'); else if (ts.kind === 'good') fire('done');   // plain news stays silent: a stray click sounded like a misfire
   },
 };
 /** The app went to the background (true) or came back (false): silence everything at once, resume on return. */
