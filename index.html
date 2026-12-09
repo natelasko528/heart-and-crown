@@ -284,6 +284,16 @@ html.wide #screen .shade{padding-top:calc(var(--sat) + 24px) !important}
 html.fine .card:not(.lock):hover,html.fine .item:hover,html.fine .chip:hover,html.fine nav button:hover,html.fine #speed button:hover,html.fine #home:hover,html.fine .tabs button:hover,html.fine .seg button:hover,html.fine .btn:not([disabled]):hover,html.fine .mobj:hover,html.fine .mhead:hover{filter:brightness(1.1)}html.fine .card:not(.lock):hover{border-color:var(--gold)}html.fine .toast[data-a]:hover{filter:brightness(1.05)} /* mouse only: hover highlight (never on touch, where :hover sticks after a tap) */
 button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 #tip{position:fixed;z-index:50;pointer-events:none;max-width:260px;padding:5px 9px;border-radius:8px;background:#2a1c12f2;color:#f6e7c3;border:1px solid #7b5a27;font:600 12.5px/1.3 system-ui,sans-serif;box-shadow:0 2px 8px #000a}#tip:empty{display:none}#tip b{color:#ffd24a}
+/* ---- round 10 polish ---- */
+.mline{padding-bottom:0}.mline .mshow{min-height:44px;padding:4px 10px} /* Show › is a full-size target */
+.keys{display:block;margin-top:3px;line-height:1.5}
+html.wide #screen .shade:has(.mcols)>:not(.scrollcue){max-width:900px}
+html.wide .mcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:12px;align-items:start}html.wide .mcols>.panel{margin-top:12px}
+html.tab #cmd .inf.thin,html.wide #cmd .inf.thin{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;line-height:16px;overflow:hidden}
+html.wide .card{min-height:112px}html.wide .card img.sp{width:56px;height:56px}
+html.wide #event{order:-1}
+#toasts .toast.fresh{animation:tslide .2s ease-out} @keyframes tslide{from{transform:translateY(-8px)}} /* slides in at full strength: a half-faded toast read as a ghost over the steward card */
+html.wide #toasts,html.tab #toasts{isolation:isolate}
 </style>
 <!-- boot:start (engine: loading screen, preloads; keep this block together) -->
 <link rel="preload" as="image" href="assets/img/screen_title.webp" fetchpriority="high">
@@ -329,7 +339,7 @@ addEventListener('error',function(e){var t=e.target;if(t&&t.tagName==='SCRIPT')d
   <div id="toasts"></div>
   <div id="tut" class="parch"></div>
   <div id="bottom">
-    <div id="float"><div class="fl"><button id="home" data-a="home" aria-label="Centre on your keep"><img src="assets/img/ui_home.webp" alt=""></button><button id="selall" data-a="selall" aria-label="Select all companies in view" hidden><img src="assets/img/ui_army.webp" alt=""><i>All in view</i></button></div><div id="speed"></div></div>
+    <div id="float"><div class="fl"><button id="home" data-a="home" aria-label="Centre on your keep" title="Centre on your keep (H)"><img src="assets/img/ui_home.webp" alt=""></button><button id="selall" data-a="selall" aria-label="Select all companies in view" title="Select every company in view" hidden><img src="assets/img/ui_army.webp" alt=""><i>All in view</i></button></div><div id="speed"></div></div>
     <div id="cmd"></div>
     <div id="event" class="parch" style="display:none"></div>
     <div id="sheet" class="parch"></div>

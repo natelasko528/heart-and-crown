@@ -139,8 +139,8 @@ export function missionPageHtml(s: State): string {
   const am = s.amb ? AMB[s.amb.id] : null;
   const side = am ? `<label class="f">Side goal from your court</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>${esc(am.label(s.amb!.target))} <em>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</em></b>Optional. Reward: ${ambReward(am) || 'prestige'}. It lapses in ${fmtTime(Math.max(0, (s.amb!.until ?? s.time) - s.time))}.</span></div>` : '';
   return `<div class="mbar"><button class="btn sm skipb" data-s="mis-close">Close ›</button></div><h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley. Win by sword, spire or book before a rival does; if nobody has by ${Math.round(s.limit / 60)}:00, prestige decides. It is ${fmtTime(s.time)} now, in the ${ERA_NAMES[k.era]}.</small></h1>
-    <div class="panel parch"><label class="f" style="margin-top:0">Who is winning</label>${raceHtml(s, r)}</div>
-    <div class="panel parch">${canChoose ? roads : ''}${chapters}${canChoose ? '' : roads}${side}</div>
+    <div class="mcols"><div class="panel parch"><label class="f" style="margin-top:0">Who is winning</label>${raceHtml(s, r)}</div>
+    <div class="panel parch">${canChoose ? roads : ''}${chapters}${canChoose ? '' : roads}${side}</div></div>
     <div class="stack"><button class="btn go" data-s="mis-close">Back to the realm</button><button class="btn" data-s="brief">Read the briefing again</button></div>`;
 }
 export function endReportHtml(s: State): string {
