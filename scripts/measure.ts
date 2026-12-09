@@ -44,6 +44,7 @@ for (let g = 0; g < games; g++) {
     step(s);
     if (h.alive && s.time >= h.ai.next) { aiHook(s, h); S.aiEconomy?.(s, h); PJ.aiProjects?.(s, h); // the stand-in also feasts, trades, upgrades and chooses works
       if (process.env.SINKS) for (const id of ['guildhall', 'aqueduct', 'monument']) if (!S.civicWhy(s, h, id) && h.era >= 2) S.buildCivic(s, h, id); // round 12: a player who spends on the new great works
+      if (process.env.CHARTERS && s.time > 400) { if (!h.road) S.setRoad(s, h, h.ai.aim === 'learning' ? 'learning' : h.ai.aim === 'conquest' ? 'conquest' : 'cathedral'); const id = 'charter_' + h.road; if (h.era >= 1 && h.res.gold >= 350 + 150 && !S.civicWhy(s, h, id)) S.buildCivic(s, h, id); const rb = s.buildings.find((b: any) => b.owner === 0 && !S.isDone(b) && b.type !== 'cathedral' && h.res.gold > 500 && S.rushWhy(s, h, b) === ''); if (rb) S.rushBuilding(s, h, rb); } // round 13: a player who buys the road's charter and rushes buildings with idle gold
       if (process.env.IDLE_GOLD !== '0' && S.goldIdle?.(s, h)) { if (h.researching) h.endow = true; if (s.buildings.some((b: any) => b.owner === 0 && b.type === 'cathedral')) h.buyStone = true; if (h.ai.aim === 'conquest' && !S.siegeHireWhy(s, h)) S.hireSiege(s, h); } /* idle gold: the uses a player is pointed to (IDLE_GOLD=0 to compare without) */
       // scripted human conqueror: the AI brain runs the town; this runs the war the way a focused player would:
       // gather 3 trebuchets and escorts at home, then throw everything at the weakest keep, and never accept peace.

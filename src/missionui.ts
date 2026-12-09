@@ -6,7 +6,7 @@ import { B, STYLES, ERA_NAMES, CATHEDRAL_STAGES, Personality, paceName } from '.
 import * as M from './sim/missions';
 import { floatText, ping } from './render';
 import { openTab, closeSheet, centreTile, say, startPlace, showPlaceGoal } from './ui';
-import { unlockedB, costOfB, canAfford } from './sim/sim';
+import { unlockedB, costOfB, canAfford, civicWhy, buildCivic } from './sim/sim';
 import { sfx } from './audio';
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -25,6 +25,8 @@ export function missionGo(s: State, id: string) { const st = M.objectiveStep(s, 
 export function goWhere(w: M.Where, said: string) {
   if (w.panel) { openPage(); return; }
   if (w.act === 'buystone') { const k = app.s?.kingdoms[0]; if (k && !k.buyStone) { k.buyStone = true; say('"Buy stone when short" is on: the masons buy stone at your market whenever it holds them back. You can switch it off in the cathedral\'s sheet.', 'good'); sfx.place(); } } // round 9: the toggle sat below the fold of the cathedral sheet; the row switches it on itself
+  if (w.act === 'quest') { const s = app.s; if (s) { const why = M.questGive(s); if (why) { sfx.deny(); say(why, 'warn'); } else sfx.coins(); } return; }
+  if (w.act?.startsWith('charter:')) { const s = app.s, k = s?.kingdoms[0]; if (s && k) { const why = civicWhy(s, k, w.act.slice(8)); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.place(); say(buildCivic(s, k, w.act.slice(8)), 'good'); } } return; }
   if (w.act?.startsWith('road:')) { const s = app.s; if (s) { M.chooseRoad(s, w.act.slice(5) as M.Road); sfx.good(); } return; } // round 12: the road nudge takes the road itself
   placeAim = w.aim ? { t: w.aim, until: performance.now() + 120000 } : null;
   if (w.place) { const k = app.s?.kingdoms[0]; if (k && unlockedB(k, w.place.type) && canAfford(k, costOfB(app.s!, k, w.place.type))) { const near: [number, number] = w.place.near === 'keep' ? [k.hx, k.hy] : w.place.near; closeSheet(); centreTile(near[0], near[1]); ping(near[0], near[1]); startPlace(w.place.type); app.goal = { type: w.place.type, near, within: w.place.within, label: w.place.label }; guide = null; showPlaceGoal(); const text = said.trim(); lastSaid = { text, at: performance.now() }; say(text, 'info'); app.ui++; return; } }
@@ -88,7 +90,7 @@ export function nowLine(s: State, k: Kingdom, b: Building) { const t = M.buildin
 
 
 // ---------- phones: the objective rows stay folded under the one-line header, and peek when something changes or when asked ----------
-const PEEK_NEWS_MS = 4500, PEEK_ASKED_MS = 8000; const ROAD_PEEK_EVERY_MS = 180000; let roadPeekAt = -1e9, peekUntil = 0, peekKey = '', peekHooked = false;
+const PEEK_NEWS_MS = 4500, PEEK_ASKED_MS = 8000; const ROAD_PEEK_EVERY_MS = 180000; let lastQuest = '', roadPeekAt = -1e9, peekUntil = 0, peekKey = '', peekHooked = false;
 /** the ▾ in the header: show the objectives for a few seconds, or fold them again */
 export function togglePeek() { const now = performance.now(); peekUntil = now < peekUntil ? 0 : now + PEEK_ASKED_MS; app.ui++; }
 function peekCheck(el: HTMLElement, s: State, mode: string, html: string) {
@@ -97,7 +99,8 @@ function peekCheck(el: HTMLElement, s: State, mode: string, html: string) {
   const urgent = (html.match(/mobj urgent" data-a="mgo:(\w+)"/g) ?? []).join(','), key = urgent + '|' + M.race(s).verdict + '|' + M.chapterProgress(s).done;
   if (key !== peekKey) { if (peekKey && (urgent || /behind|danger/.test(key))) peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS); peekKey = key; }
   if (now < chapterFlash || Object.values(tickAt).some(t => now - t < 1600)) peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS);
-  if (html.includes('id="mo-road"')) { if (now - roadPeekAt > ROAD_PEEK_EVERY_MS) { roadPeekAt = now; peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS + 2000); } } else roadPeekAt = -1e9; // round 12: the road nudge peeks when it first appears and every 3 minutes after
+  { const qid = M.questId(s); if (qid && qid !== lastQuest) peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS + 2000); lastQuest = qid; } // round 13: a new commission peeks once
+  if (html.includes('id="mo-road"') || html.includes('id="mo-charter"')) { if (now - roadPeekAt > ROAD_PEEK_EVERY_MS) { roadPeekAt = now; peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS + 2000); } } else roadPeekAt = -1e9; // round 12: the road nudge peeks when it first appears and every 3 minutes after
   el.classList.toggle('peek', mode === 'full' && now < peekUntil);
 }
 

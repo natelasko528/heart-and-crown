@@ -113,7 +113,7 @@ export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300 } as const;
 // tribute: the warlord's price stops climbing after this many payments; a tributary pays a fixed sum a minute instead; walls and towers make him think twice
 export const TRIBUTE = { capPaid: 3, tributary: { share: 0.15, floor: [20, 40, 60, 80], loy: 6 }, tower: 3, wall: 0.4, wallMax: 12 } as const;
 // great works: a late sink for stone, timber and iron. Costs rise ×1.35 with each one built (and with the pace). road '' is open to all
-export interface CivicDef { name: string; road: string; cost: Cost; max: number; desc: string; }
+export interface CivicDef { name: string; road: string; cost: Cost; max: number; desc: string; gold?: boolean; /* a charter: bought with gold alone, never the steward's or the AI's pick */ }
 export const CIVIC: Record<string, CivicDef> = {
   monument: { name: 'Raise a monument', road: '', cost: { stone: 350, timber: 150 }, max: 6, desc: '+25 prestige each' },
   festival: { name: 'Hold a festival', road: '', cost: { food: 200, timber: 120, gold: 60 }, max: 99, desc: '+14 loyalty for a while' },
@@ -122,6 +122,9 @@ export const CIVIC: Record<string, CivicDef> = {
   siege: { name: 'Siege works', road: 'conquest', cost: { timber: 300, iron: 150 }, max: 2, desc: 'your troops hit keeps +20% each' },
   guildhall: { name: 'Guildhall', road: '', cost: { stone: 450, timber: 250, gold: 300 }, max: 3, desc: '+15 gold a minute each' },
   aqueduct: { name: 'Stone aqueduct', road: '', cost: { stone: 650, timber: 200 }, max: 2, desc: '+10 homes each, and the town stays healthier' },
+  charter_cathedral: { name: 'Charter of the masons\' guild', road: 'cathedral', cost: { gold: 350 }, max: 3, desc: 'cathedral masons +8% each, for good', gold: true },
+  charter_learning: { name: 'Charter of the scriptorium', road: 'learning', cost: { gold: 350 }, max: 3, desc: 'learning +7% each, for good', gold: true },
+  charter_conquest: { name: 'Charter of free companies', road: 'conquest', cost: { gold: 350 }, max: 2, desc: 'the army limit +1 each, for good', gold: true },
   garrison: { name: 'Hire guards for your project', road: '*', cost: { gold: 120, stone: 150 }, max: 99, desc: 'a company of hired guards holds the hill or a fort for you (over the army limit)' },
 };
 // The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
@@ -337,3 +340,18 @@ export const NOTICE_GAP = 25;
 export const EVENT_GATE = { deserters: 480 } as const;
 // round 8: the road's own bottleneck (masons short of a resource, patrons unpaid) shows after this many seconds, and outranks a 'stall a rival' row unless that rival is at RIVAL_CLOSE of winning
 export const BOTTLENECK = { after: 40, pace: 0.8, rivalClose: 0.8 } as const;
+
+// round 13: royal charters are the road's own permanent gold sink (CIVIC entries with `gold`): each costs x1.35 more than the last; `fx` is what each one adds (masons' pace, learning share, companies on the army limit); the tracker offers one when gold above its price plus `keep` lies idle
+export const CHARTER = { fx: { cathedral: 0.08, learning: 0.07, conquest: 1 } as Record<string, number>, keep: 150, from: 480 } as const;
+// round 13: rushing a building under construction with gold: `share` of its listed cost still to go, at least `min` gold
+export const RUSH = { share: 0.6, min: 30 } as const;
+// round 13: royal commissions, timed goals from minute 8 to 22, one at a time (the next starts at its `at`, or `gap` s after the last ended). kind: give (pay `cost` with one tap), count (hold n finished buildings of a type),
+// trades (n market trades in the window), built (n new buildings of a type). A missed one lapses and costs nothing but the reward.
+export interface QuestDef { id: string; at: number; len: number; kind: 'give' | 'count' | 'trades' | 'built'; type?: BType; n: number; cost?: Cost; reward: Cost; loy: number; title: string; text: string; pic: string; }
+export const QUESTS: QuestDef[] = [
+  { id: 'harvest', at: 480, len: 180, kind: 'give', n: 1, cost: { food: 250 }, reward: { gold: 140, timber: 60 }, loy: 8, title: 'Harvest fair', text: 'The valley holds its harvest fair. Send 250 food to the stalls and the people will remember it.', pic: 'ev_harvest' },
+  { id: 'bishop', at: 690, len: 210, kind: 'count', type: 'monastery', n: 2, reward: { gold: 160, stone: 80 }, loy: 12, title: 'The bishop visits', text: 'The bishop rides to your realm and will bless your land if a new monastery rises for his visit (two at the least).', pic: 'ev_relic' },
+  { id: 'fair', at: 930, len: 180, kind: 'trades', n: 4, reward: { gold: 120, stone: 100, iron: 40 }, loy: 0, title: 'The merchants\' fair', text: 'Merchants gather at your market. Make four trades, buying or selling, before they pack their wagons.', pic: 'ev_merchant' },
+  { id: 'pilgrims', at: 1140, len: 180, kind: 'built', type: 'cottage', n: 4, reward: { food: 150, gold: 80 }, loy: 6, title: 'Pilgrims on the road', text: 'A company of pilgrims asks for lodging. Raise four new cottages and they will settle.', pic: 'ev_wanderers' },
+];
+export const QUEST_GAP = 30;
