@@ -80,6 +80,10 @@ function watchSize() {
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(cv);
 }
 let lastFrameAt = 0;
+/** Melee and wall-hit sounds are asked for every frame by every company; one ask per cooldown is plenty. */
+let clashAt = 0, hitAt = 0;
+function clashSfx() { const t = performance.now(); if (t - clashAt < 250) return; clashAt = t; sfx.clash(); }
+function hitSfx() { const t = performance.now(); if (t - hitAt < 300) return; hitAt = t; sfx.hit(); }
 function watchFrameTime(_dt: number) {
   // own clock: the loop caps dt at 0.1 s, which would hide exactly the slowest frames; gaps over a second are the page being hidden
   const now = performance.now(), ms = now - lastFrameAt; lastFrameAt = now; if (ms <= 0 || ms > 1000) return; const dt = ms / 1000;
@@ -474,7 +478,7 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
   let v = bvis.get(b.id); const done = b.type === 'cathedral' ? true : b.prog >= 1;
   if (!v) { v = { done, pop: 0, hp: b.hp, hit: 0 }; bvis.set(b.id, v); }
   if (done && !v.done) { v.done = true; v.pop = 0.45; if (b.owner === 0) sfx.built(); for (let i = 0; i < 7; i++) emit('fx_spark', cx + (Math.random() - 0.5) * w * 0.8, by - Math.random() * w * 0.8, { vy: -30, max: 0.7 + Math.random() * 0.5, size: 12 + Math.random() * 10, spin: 3 }); }
-  if (b.hp < v.hp - 0.01) { v.hit = 0.25; if (b.owner === 0) sfx.hit(); if (b.type === 'keep' && b.owner === 0) addShake(3); if (Math.random() < 0.3) emit('fx_dust', cx + (Math.random() - 0.5) * 30, by - 20 - Math.random() * 20, { vy: -10, max: 0.6, size: 18, grow: 14, a: 0.7 }); } v.hp = b.hp; v.hit = Math.max(0, v.hit - dt); v.pop = Math.max(0, v.pop - dt);
+  if (b.hp < v.hp - 0.01) { v.hit = 0.25; if (b.owner === 0) hitSfx(); if (b.type === 'keep' && b.owner === 0) addShake(3); if (Math.random() < 0.3) emit('fx_dust', cx + (Math.random() - 0.5) * 30, by - 20 - Math.random() * 20, { vy: -10, max: 0.6, size: 18, grow: 14, a: 0.7 }); } v.hp = b.hp; v.hit = Math.max(0, v.hit - dt); v.pop = Math.max(0, v.pop - dt);
   const id = buildingSprite(s, b); const sc = 1 + Math.sin((v.pop / 0.45) * Math.PI) * 0.14 * (v.pop > 0 ? 1 : 0); const jx = v.hit > 0 ? Math.sin(now * 70) * 2 : 0;
   if (b.type === 'cathedral') {
     spr(id, cx + jx, by, w, { sx: sc, sy: sc });
@@ -535,7 +539,7 @@ function drawCompany(s: State, c: Company, now: number, dt: number, detail: bool
     const ax = tx - v.x, ay = ty - v.y, al = Math.hypot(ax, ay) || 1; if (Math.abs(ax) > 2) v.face = ax > 0 ? 1 : -1; v.shot -= dt;
     if (ranged) { sqy = 1 + Math.sin(now * 9) * 0.03; if (v.shot <= 0) { v.shot = 0.75; const sp = 320; emit('fx_arrows', v.x, v.y - 18, { vx: ax / al * sp, vy: ay / al * sp, max: Math.min(0.9, al / sp), size: 22, rot: Math.atan2(ay, ax) + Math.PI / 4, a: 1 }); sfx.arrows(); } }
     else if (c.type === 'siege') { const cyc = (now * 0.7 + c.id * 0.3) % 1; rot = cyc < 0.15 ? -0.16 * (cyc / 0.15) : -0.16 * (1 - (cyc - 0.15) / 0.85); if (v.shot <= 0) { v.shot = 1.43; const T2 = Math.max(0.5, al / 260); emit('fx_stone', v.x, v.y - 30, { vx: ax / al * (al / T2), vy: ay / T2 - 0.5 * 420 * T2, g: 420, max: T2, size: 16, spin: 7 }); sfx.trebuchet(); sfx.impact(T2); } }
-    else { const l = Math.max(0, Math.sin(now * (c.type === 'knights' ? 7 : 9) + c.id)); lx = ax / al * l * 9; ly = ay / al * l * 9; if (detail && Math.random() < dt * 5) emit('fx_spark', v.x + ax * 0.5 + (Math.random() - 0.5) * 14, v.y + ay * 0.5 - 14, { max: 0.3, size: 10, spin: 9 }); if (al < TS * 1.6) { spr('clash', v.x + ax * 0.5, v.y + ay * 0.5 + 6, 30 + Math.sin(now * 16) * 6, { alpha: 0.85, rot: Math.sin(now * 5) * 0.3 }); sfx.clash(); } }
+    else { const l = Math.max(0, Math.sin(now * (c.type === 'knights' ? 7 : 9) + c.id)); lx = ax / al * l * 9; ly = ay / al * l * 9; if (detail && Math.random() < dt * 5) emit('fx_spark', v.x + ax * 0.5 + (Math.random() - 0.5) * 14, v.y + ay * 0.5 - 14, { max: 0.3, size: 10, spin: 9 }); if (al < TS * 1.6) { spr('clash', v.x + ax * 0.5, v.y + ay * 0.5 + 6, 30 + Math.sin(now * 16) * 6, { alpha: 0.85, rot: Math.sin(now * 5) * 0.3 }); clashSfx(); } }
   }
   const sel = c.owner === 0 && app.sel.includes(c.id), eyed = app.selE === c.id, pz = 1 / Math.max(0.55, app.cam.z);
   // the ring says whose they are and what they are to you: yours (blue; white and pulsing when selected), hostile (red), at peace (pale, dashed)

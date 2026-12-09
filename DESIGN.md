@@ -79,3 +79,5 @@ Known soft spots: three games in ten still run to the 60-minute limit; stone sti
 
 ## Art
 Every image is generated at build time by `scripts/generate-assets.mjs` from `art/manifest.json` using GPT Image 2.6 (key from `OPENAI_API_KEY`, never stored). All motion is coded in `src/render.ts`; there are no animation frames.
+
+- **Round 10 sound and pages**: trebuchet, impact, collapse and burn draw on their own sound budget (1.5 a second, burst 3) so clash and hit cannot starve them; clash and hit calls from render.ts are throttled to one per 250/300 ms. Toasts: a warn with a picture sounds the warning, plain info news is silent, gold or plunder news plays coins unless bad. A decision card or notice that arrives while the mission page is open closes the page (the card is otherwise unreachable and the realm stays paused); a notice identical to one already showing or queued is dropped. Opening or closing a sheet resets build-card scroll.
