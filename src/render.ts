@@ -116,13 +116,15 @@ export function knownRect(s: State): [number, number, number, number] {
 }
 /** Zoom that makes the explored land fill a window of this size. */
 export function fitKnown(s: State, vw: number, vh: number) { const [bw, bh] = knownBox(s); return Math.min(vw / bw, vh / bh); }
+/** Width in CSS px of the open right-hand panel on wide screens (0 when none): the camera may pan that much further east, so land behind the panel can be brought into the free map. */
+function panelW() { const de = document.documentElement; if (!de.classList.contains('wide')) return 0; const b = document.getElementById('bottom'), open = (document.getElementById('sheet')?.childElementCount ?? 0) > 0 || (document.getElementById('cmd')?.childElementCount ?? 0) > 0 || document.getElementById('event')?.style.display !== 'none'; return b && open ? Math.max(0, W - (b.getBoundingClientRect().left - (document.getElementById('app')?.getBoundingClientRect().left ?? 0))) : 0; }
 export function clampCam() {
   const s = app.s; if (!s) return; const c = app.cam; const big = W >= 600; // tablets and desktops: zoom in further, and never out to a small island in the fog
   let lo = 0.34; if (big) lo = Math.max(lo, Math.min(1, 0.85 * fitKnown(s, W - (W >= 900 ? 390 : 0), H)));
   c.z = Math.max(lo, Math.min(big ? 2 : 1.5, c.z));
   const mw = s.w * TS, mh = s.h * TS, vw = W / c.z, vh = H / c.z, pad = 3 * TS;
-  c.x = Math.max(-pad, Math.min(mw - vw + pad, c.x)); c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
-  if (big) { const [x0, y0, x1, y1] = knownRect(s), mx = vw * 0.18, my = vh * 0.18; /* the explored land always keeps a good part of the view: at most 18% of it may be unexplored on each side */ if (x1 >= x0) { const lx = (x0 - 1) * TS - mx, hx = (x1 + 2) * TS + mx - vw, ly = (y0 - 1) * TS - my, hy = (y1 + 2) * TS + my - vh; c.x = hx >= lx ? Math.max(lx, Math.min(hx, c.x)) : (lx + hx) / 2; c.y = hy >= ly ? Math.max(ly, Math.min(hy, c.y)) : (ly + hy) / 2; } }
+  const pw = big ? panelW() / c.z : 0; c.x = Math.max(-pad, Math.min(mw - vw + pad + pw, c.x)); c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
+  if (big) { const [x0, y0, x1, y1] = knownRect(s), mx = vw * 0.18, my = vh * 0.18; /* the explored land always keeps a good part of the view: at most 18% of it may be unexplored on each side */ if (x1 >= x0) { const lx = (x0 - 1) * TS - mx, hx = (x1 + 2) * TS + mx - vw + pw, ly = (y0 - 1) * TS - my, hy = (y1 + 2) * TS + my - vh; c.x = hx >= lx ? Math.max(lx, Math.min(hx, c.x)) : (lx + hx) / 2; c.y = hy >= ly ? Math.max(ly, Math.min(hy, c.y)) : (ly + hy) / 2; } }
 }
 const h2 = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 668265263 + k * 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 function region(x: number, y: number, k: number) { // smooth, patchy value for picking texture variants
