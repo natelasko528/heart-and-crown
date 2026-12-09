@@ -99,7 +99,7 @@ function endScreen(s: State) {
     <div class="panel parch">${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${won ? `Your reign lasted ${fmtTime(o.time)} and ended in the ${ERA_NAMES[k.era]}.` : lesson}</p>
     <div class="kv"><span>People</span><b>${k.pop}</b></div><div class="kv"><span>Buildings raised / lost</span><b>${k.stats.built} / ${k.stats.lost}</b></div><div class="kv"><span>Studies mastered</span><b>${k.techs.length}</b></div><div class="kv"><span>Enemy buildings razed</span><b>${k.stats.razed}</b></div><div class="kv"><span>Companies slain / lost</span><b>${k.stats.kills} / ${k.stats.losses}</b></div><div class="kv tot"><span>Prestige</span><b>${prestige(s, k)}</b></div>
     <label class="f">The chronicle of your reign</label><div class="timeline">${s.log.map(line).join('')}</div></div>
-    <div class="stack"><button class="btn go" data-s="again">Play again with a new strategy</button><button class="btn" data-s="title">Title</button></div>`, bg);
+    <div class="stack pin"><button class="btn go" data-s="again">Play again with a new strategy</button><button class="btn" data-s="title">Title</button></div>`, bg);
   (won ? sfx.fanfare : sfx.dirge)(); music.setState({ screen: 'end', won }); try { localStorage.removeItem(SAVE); } catch { }
 }
 screen.addEventListener('click', ev => {

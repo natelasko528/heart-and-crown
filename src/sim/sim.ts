@@ -46,7 +46,7 @@ export interface Kingdom {
   mkt?: Partial<Record<ResKey, number>>; feastAt?: number; tribRate?: number; plagueDead?: number; plagueCap?: number; tributary?: number; bribes?: number[] /* when its gold bought a garrison */; sellAbove?: number; civic?: Record<string, number>; ruins?: { type: BType; x: number; y: number }[]; plagues?: number; levyAt?: number; swordsAt?: number; road?: string; unrest?: number; works?: number[]; cathShort?: string; cathPace?: number; calFood?: number; plagueAcc?: number;
   buyStone?: boolean; buyAt?: number; endow?: boolean; siegeAt?: number; // idle gold: masons who buy stone, endowed scholars, hired trebuchet crews
   aidUntil?: number; rallyUntil?: number; rebuildUntil?: number; peakB?: number; grudge?: number; debt?: number; debtAt?: number; siteMul?: number; siteUntil?: number; siteWatch?: boolean; // after a razing: aid, a loyalty floor, no demands; the cathedral site's decisions
-  rq?: string[]; idleAt?: number; autoStudy?: string; // studies queued after the current one; since when the scholars have been idle; a study the scholars took up on their own
+  rq?: string[]; chosen?: boolean; idleAt?: number; autoStudy?: string; // studies queued after the current one; since when the scholars have been idle; a study the scholars took up on their own
 }
 /** A road's mid-game project on the map (src/sim/projects.ts): a lost manuscript to recover, the marble hill or a border hold to take and keep. owner: who has it (-1 none); cap/capBy: a capture under way. */
 export interface Project { id: number; kind: 'manuscript' | 'marble' | 'hold'; x: number; y: number; name: string; owner: number; cap?: number; capBy?: number; cont?: number; seen?: number; warnAt?: number; }
@@ -886,9 +886,9 @@ function studyQueue(s: State, k: Kingdom) {
   if (k.researching) { k.idleAt = undefined; return; }
   const av = availableTechs(k); if (!av.length) return;
   while (k.rq && k.rq.length) { const id = k.rq.shift()!; if (av.includes(id)) { setResearch(s, k, id); toast(s, 0, `Your scholars turn to ${TECH[id].name}, the next study in your queue.`, 'info'); return; } }
-  if (k.idleAt === undefined) { k.idleAt = s.time; return; } if (s.time - k.idleAt < (s.tut >= 0 ? 30 : 10)) return; // round 9: the tutorial used to hold the scholars idle for ever; now they wait 30 s for the player's choice there
+  if (k.idleAt === undefined) { k.idleAt = s.time; return; } if (k.id === 0 && !k.chosen) return; if (s.time - k.idleAt < (k.id === 0 ? 45 : s.tut >= 0 ? 30 : 10)) return; /* the first study is always the player's choice; later the scholars wait 45 s */ // round 9: the tutorial used to hold the scholars idle for ever; now they wait 30 s for the player's choice there
   // never a study that forbids another for good, never the last great work unasked; the road's own studies first, then the cheapest
-  const road = ((s as any).mis?.road ?? '') as string; const ok = av.filter(id => !TECH[id].excl && (!TECH[id].final || road === 'learning'));
+  const road = ((s as any).mis?.road ?? '') as string; const ok = av.filter(id => !TECH[id].excl && (!TECH[id].final || road === 'learning') && (k.id !== 0 || !/plague/i.test(TECH[id].desc)));
   const plague = k.calWarned && k.calamity === 'plague' && !countOf(s, k.id, 'infirmary') ? ['herbalism'] : []; // a plague on the roads: the infirmary's study first
   // the next age first on every road (an age opens everything else); the fallback never takes another road's signature study
   const adv = ok.filter(id => TECH[id].advance), foreign = Object.keys(SIGNATURE).filter(r => r !== road).flatMap(r => SIGNATURE[r]).filter(id => !(SIGNATURE[road] ?? []).includes(id));
@@ -901,6 +901,7 @@ function studyQueue(s: State, k: Kingdom) {
     if (need && any.length) { pick = any[0]; why = ` It is not a study of your road, but one more study of this age is needed to open the ${ERA_NAMES[k.era + 1]}.`; } }
   // round 9: scholars are never left idle: when nothing above fits (the Renaissance on a road whose signature studies are another's, or only one of a forbidding pair left) the cheapest study there is is taken, and the card says what it forbids
   if (!pick) { const rest = av.filter(id => !TECH[id].final || road === 'learning').sort((a, b2) => (TECH[a].excl ? 1 : 0) - (TECH[b2].excl ? 1 : 0) || techCost(s, a) - techCost(s, b2)); pick = rest[0]; if (pick && TECH[pick].excl) why = ` It forbids ${TECH[TECH[pick].excl!].name} for good if you finish it.`; else if (pick) why = ' Nothing else was open to you.'; }
+  if (k.id === 0 && pick && (TECH[pick].excl || /plague/i.test(TECH[pick].desc))) return; /* never a pick with a downside for the player: they wait for a choice */
   if (!pick) return; setResearch(s, k, pick); k.autoStudy = pick; k.idleAt = undefined;
   toast(s, 0, `Your idle scholars took up ${TECH[pick].name} on their own.${why} Open Learn to choose another; nothing is lost if you change it now.`, 'info');
 }
