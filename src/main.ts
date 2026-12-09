@@ -22,7 +22,7 @@ const SPEED = 'hc_speed'; const savedSpeed = () => { try { const v = +(localStor
 //      (hc_save_v1_unreadable, erased by "Delete all save data"), the title says so once, and a new realm can start.
 let saveNote = '';
 const SAVE_GONE = 'Your saved realm could not be read (it may be damaged, or from another version of the game), so it has been set aside. A new realm awaits.';
-function setAside(raw: string, why = SAVE_GONE) { try { localStorage.setItem(KEYS.unreadable, raw); localStorage.removeItem(SAVE); } catch { try { localStorage.removeItem(SAVE); } catch { } } saveNote = why; console.warn('save set aside:', why); }
+function setAside(raw: string, why = SAVE_GONE) { try { if (!localStorage.getItem(KEYS.unreadable)) localStorage.setItem(KEYS.unreadable, raw); /* keep the first set-aside copy: a later bad save never overwrites it */ localStorage.removeItem(SAVE); } catch { try { localStorage.removeItem(SAVE); } catch { } } saveNote = why; console.warn('save set aside:', why); }
 function looksLikeSave(j: any): boolean { const k = j?.kingdoms?.[0]; return !!k && typeof k.era === 'number' && Array.isArray(k.techs) && Array.isArray(j.buildings) && Array.isArray(j.companies) && typeof j.time === 'number' && typeof j.w === 'number' && typeof j.h === 'number' && j.w * j.h > 0; }
 function loadSave(): State | null {
   let raw: string | null = null; try { raw = localStorage.getItem(SAVE); } catch { return null; } if (!raw) return null;

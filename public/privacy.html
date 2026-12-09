@@ -31,7 +31,7 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
   <li><code>hc_speed</code>: the game speed you last chose, so a continued realm runs at the same speed.</li>
   <li><code>hc_selhint</code>: that you have seen the tip on selecting several companies.</li>
   <li><code>hc_tut_done</code>: that you have seen the tutorial.</li>
-  <li><code>hc_save_v1_unreadable</code>: only if a saved realm could not be read (for example after an update); it is kept so it is not lost silently.</li>
+  <li><code>hc_save_v1_unreadable</code>: only if a saved realm could not be read (for example after an update); it is kept so it is not lost silently. Only the first such copy is kept; later damaged saves are discarded.</li>
 </ul>
 <p>The web version also keeps a copy of the game's own files (code, pictures) in the browser's cache so it can be played offline. These are the game's files, not information about you.</p>
 
@@ -43,7 +43,7 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <p>The game contains no third-party advertising, analytics, crash-reporting or social SDKs, and shares no data with anyone. The native apps use Capacitor, an open-source runtime that shows the game and passes app events (such as going to the background) and vibration requests to it; it does not collect or send data.</p>
 
 <h2>Permissions</h2>
-<p>The game asks for no permissions that reveal anything about you: no location, contacts, camera, microphone or photos. On Android the app may vibrate briefly when you start a selection box, which you can turn off in Settings.</p>
+<p>The game asks for no permissions that reveal anything about you: no location, contacts, camera, microphone or photos. On phones the app may vibrate briefly when you select companies or give them orders, which you can turn off in Settings.</p>
 
 <h2>Children</h2>
 <p>Because the game collects no personal information from anyone, it collects none from children.</p>
@@ -55,6 +55,6 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <p>If the game ever starts collecting or sending data, this policy will be updated before that version is released, and the date above will change.</p>
 
 <h2>Contact</h2>
-<p>Questions about this policy: write to the developer at the contact address shown on the game's App Store or Google Play page.</p>
+<p>Questions about this policy: email the developer at <a href="mailto:natelasko@gmail.com">natelasko@gmail.com</a>.</p>
 </body>
 </html>
