@@ -1,7 +1,7 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
 import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE, ARMY, LOYALTY } from './data'; // tactics
 import { CIVIC_FX, CATH_START, FULL_GO } from './data';
-import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV } from './data';
+import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
 import { genMap } from './mapgen';
 
 export interface Building { id: number; type: BType; owner: number; x: number; y: number; hp: number; maxHp: number; prog: number; stage: number; shot?: number /* when a keep or tower last shot (drawn as arrows) */; hurtAt?: number /* last struck */; supp?: number /* a keep or tower whose wall-walk a volley has just swept shoots half as hard until then */; dmgBy?: Record<number, number> /* damage taken from each realm since it was last whole: who gets the credit */;
@@ -63,7 +63,7 @@ export interface State {
   rubble: { x: number; y: number; t: number }[]; tut: number; lastEvent: string; pace: number; limit: number; amb: { id: string; target: number; until?: number } | null; ambAt: number; evUsed?: string[]; ambLast: string; ambDone: number;
   camps?: Camp[]; campAt?: number; proj?: Project[]; projAt?: number; // the roads' mid-game projects (optional: older saves load)
   cev?: CombatEvent[]; // recent tactical events for the HUD (human games only): flanks, routs, abilities, losses
-  bounty?: { camp: number; until: number; gold: number } | null; bountyAt?: number; probeAt?: number; // things to fight without a war (human realm only)
+  quest?: { id: string; start: number; until: number; base: number; n: number } | null; questAt?: number; questI?: number; questDone?: number; /* round 13: the royal commission now running, when the next may start, which one is next, how many were met */ bounty?: { camp: number; until: number; gold: number } | null; bountyAt?: number; probeAt?: number; // things to fight without a war (human realm only)
   // diplomacy and exploration (optional, so older saves load): rival courts the human has met; why each rival feels as it does
   // about the human ([reason, change, time]); places worth finding in the fog; leagues bought off; Squire's guaranteed pressure
   met?: number[]; relLog?: Record<number, [string, number, number][]>; sites?: Site[]; coalPaid?: number; leagueAt?: number;
@@ -327,7 +327,7 @@ function finishUpgrade(s: State, b: Building) {
 /** Timber, stone and iron each stop at this: more with every age and every granary. */
 export function storeCap(s: State, k: Kingdom): number { return STORE.base[Math.min(3, k.era)] + STORE.perGranary * countOf(s, k.id, 'granary', true); }
 export const SELL_STEPS = [0, 300, 600, 1000]; // standing order: sell anything above this (0 = off)
-const RISES = new Set(['monument', 'bell', 'wing', 'siege', 'guildhall', 'aqueduct']);
+const RISES = new Set(['monument', 'bell', 'wing', 'siege', 'guildhall', 'aqueduct', 'charter_cathedral', 'charter_learning', 'charter_conquest']);
 export function civicCost(s: State, k: Kingdom, id: string): Cost { const d = CIVIC[id], n = k.civic?.[id] ?? 0, m = UPGRADE_PACE(s.pace) * (RISES.has(id) ? Math.pow(1.35, n) : 1), c: Cost = {}; for (const r of RES) if (d.cost[r]) c[r] = Math.round(d.cost[r]! * m / 5) * 5; return c; }
 /** '' if this great work can be raised now. */
 export function civicWhy(s: State, k: Kingdom, id: string): string {
@@ -344,6 +344,10 @@ export function buildCivic(s: State, k: Kingdom, id: string): string {
   if (id === 'garrison') { k.civic.garrison = 0; const p = guardTarget(s, k)!; const c = spawnCompany(s, k, 'militia'); c.stance = 1; c.proj = p.id; orderCompany(s, c, { kind: 'hold', tx: p.x, ty: p.y + 1, k: -1 }); c.proj = p.id; return `Hired guards march for ${p.name}. They hold it for you while they live.`; }
   k.rates = computeRates(s, k); return `${CIVIC[id].name}: done. ${CIVIC[id].desc}.`;
 }
+/** Round 13: gold that finishes a building still going up: `RUSH.share` of its listed cost for the part left, at least `RUSH.min`. */
+export function rushPrice(b: Building): number { const c = B[b.type].cost; let sum = 0; for (const r of RES) sum += c[r] ?? 0; return Math.max(RUSH.min, Math.round(sum * (1 - Math.max(0, b.prog)) * RUSH.share / 5) * 5); }
+export function rushWhy(s: State, k: Kingdom, b: Building): string { if (b.owner !== k.id || b.type === 'cathedral' || isDone(b)) return 'Nothing to hurry.'; const p = rushPrice(b); return k.res.gold >= p ? '' : `The artisans want ${p} gold.`; }
+export function rushBuilding(s: State, k: Kingdom, b: Building): string { const why = rushWhy(s, k, b); if (why) return why; k.res.gold -= rushPrice(b); b.prog = 1; k.stats.ups = (k.stats.ups ?? 0) + 1; k.rates = computeRates(s, k); return ''; }
 /** Buildings burned by raiders, rioters or war that can be raised again where they stood, and what that costs now. */
 export function ruinsInfo(s: State, k: Kingdom): { list: { type: BType; x: number; y: number }[]; cost: Cost } {
   const list = (k.ruins ?? []).filter(r => !s.bAt[r.y * s.w + r.x] && !canPlace(s, k, r.type, r.x, r.y)).sort((a, b) => ruinRank(a.type) - ruinRank(b.type)); /* producers first */ const cost: Cost = {}; const n: Record<string, number> = {}; const sh = ruinShare(s, k);
@@ -407,7 +411,7 @@ export function sellSurplus(s: State, k: Kingdom, g: ResKey): { lots: number; go
 export function fullUse(s: State, k: Kingdom, g: ResKey): { a: string; label: string } | undefined {
   const mkt = marketsOf(s, k) > 0, road = k.road ?? '';
   if (g === 'food') { if (!canFeast(s, k)) return { a: 'feast', label: 'Hold a feast' }; return mkt ? { a: 'sellsurplus:food', label: 'Sell some food' } : undefined; }
-  const work = Object.keys(CIVIC).find(id => id !== 'festival' && id !== 'garrison' && (CIVIC[id].road === '' || CIVIC[id].road === road || (CIVIC[id].road === '*' && (road === 'cathedral' || road === 'conquest'))) && !civicWhy(s, k, id));
+  const work = Object.keys(CIVIC).find(id => id !== 'festival' && id !== 'garrison' && !CIVIC[id].gold && (CIVIC[id].road === '' || CIVIC[id].road === road || (CIVIC[id].road === '*' && (road === 'cathedral' || road === 'conquest'))) && !civicWhy(s, k, id));
   if (work) return { a: 'civic:' + work, label: `Raise: ${CIVIC[work].name}` };
   return mkt && g !== 'gold' ? { a: 'sellsurplus:' + g, label: `Sell ${g}` } : undefined;
 }
@@ -458,7 +462,7 @@ export function gateReserve(s: State, k: Kingdom): { cost: Cost; label: string }
 /** One stage's bill, drawn by the masons as they work (the Road of the Spire pays 15% less). */
 export function stageBill(s: State, k: Kingdom): Cost { const m = s.pace * (k.road === 'cathedral' ? ROAD_PERK.spire.stage : 1), c: Cost = {}; for (const r of RES) if (CATHEDRAL.bill[r]) c[r] = Math.round(CATHEDRAL.bill[r]! * m / 5) * 5; return c; }
 /** Seconds a stage takes when the masons lack nothing (idle labourers make it shorter). */
-export const stageSecs = (s: State, k: Kingdom) => CATHEDRAL.stageTime * s.pace / (1 + ((k.rates?.labour ?? 1) - 1) * CATHEDRAL.labour) / (projOf(s, k.id, 'marble') ? 1.3 : 1) / (1 + 0.1 * (k.civic?.bell ?? 0)) / (siteMulNow(s, k) || 1); // marble from the hill: masons 30% faster; a site decision may speed or slow them for a while
+export const stageSecs = (s: State, k: Kingdom) => CATHEDRAL.stageTime * s.pace / (1 + ((k.rates?.labour ?? 1) - 1) * CATHEDRAL.labour) / (projOf(s, k.id, 'marble') ? 1.3 : 1) / (1 + 0.1 * (k.civic?.bell ?? 0)) / (1 + CHARTER.fx.cathedral * (k.civic?.charter_cathedral ?? 0)) / (siteMulNow(s, k) || 1); // marble from the hill: masons 30% faster; a site decision may speed or slow them for a while
 const pacedCost = (s: State, c?: Cost) => { if (!c) return undefined; const o: Cost = {}; for (const r of RES) if (c[r]) o[r] = Math.round(c[r]! * s.pace / 5) * 5; return o; };
 /** The gate rules in a sentence, for the site's placement and its first toast. */
 export const CATH_RULES = 'Its stages come free when 3 cottages stand within 3 tiles of the site (stage 2), a market within 3 (stage 3) and a monastery within 4 (stage 4).';
@@ -600,7 +604,7 @@ function idleGoldHint(s: State, k: Kingdom) {
     : road === 'learning' ? 'Endow your scholars in Learn: gold for faster study.'
     : road === 'conquest' ? `Hire sellswords${has(k, 'siege_engineering') ? ' or a trebuchet crew' : ''} at the keep: on the Road of the Sword they may go ${hireOver(k)} companies over the limit.`
     : 'Buy what runs short at a market, endow your scholars in Learn, or hire sellswords at the keep.';
-  toast(s, k.id, `Your treasury is idle: over ${g} gold. ${use} Tap the gold to see every use.`, 'warn', road === 'cathedral' && c ? c.x : k.hx, road === 'cathedral' && c ? c.y : k.hy, 'ico_gold', 'Idle gold');
+  toast(s, k.id, `Your treasury is idle: over ${g} gold. ${use} Tap the gold to see every use, or buy your road's royal charter in Realm.`, 'warn', road === 'cathedral' && c ? c.x : k.hx, road === 'cathedral' && c ? c.y : k.hy, 'ico_gold', 'Idle gold');
 }
 function masonsBuy(s: State, k: Kingdom) {
   const b = cathedralOf(s, k); if (!b || b.rest || b.stage >= CATHEDRAL_STAGES || s.time - (k.buyAt ?? -1e9) < IDLE_GOLD.buyGap || demandCardUp(s)) return; /* a demand's card is up: wait for the answer */
@@ -665,11 +669,11 @@ export const loyaltyFalling = (k: Kingdom) => k.rates.loyTarget < k.loyalty - LO
 /** One line for the news: loyalty now, the worst cause, and where to look. */
 export function loyaltyNudge(k: Kingdom): string { const d = loyaltyDrags(k, 1)[0]; return `Loyalty is ${Math.round(k.loyalty)} and ${loyaltyFalling(k) ? 'falling' : 'low'}${d ? `: ${d[0].toLowerCase()} costs ${Math.abs(Math.round(d[1]))}` : ''}. Below ${LOYALTY.riot} the people riot. Tap the heart at the top for what lifts it.`; }
 /** The army limit in companies: a base, 2 per FINISHED barracks (one still going up counts for nothing), 1 per age, +1 per barracks on the Road of the Sword; never above ARMY.max (+2 on the Sword road). Companies in training count against it. */
-export function armyCap(k: Kingdom, barracks: number): number { const sword = k.road === 'conquest'; return Math.min(ARMY.max + (sword ? ROAD_PERK.sword.maxExtra : 0), ARMY.base + ARMY.perBarracks * barracks + (sword ? Math.min(ROAD_PERK.sword.maxExtra, ROAD_PERK.sword.perBarracks * barracks) : 0) + ARMY.perAge * k.era); }
+export function armyCap(k: Kingdom, barracks: number): number { const sword = k.road === 'conquest', ch = sword ? (k.civic?.charter_conquest ?? 0) * CHARTER.fx.conquest : 0; return Math.min(ARMY.max + (sword ? ROAD_PERK.sword.maxExtra : 0) + ch, ARMY.base + ARMY.perBarracks * barracks + (sword ? Math.min(ROAD_PERK.sword.maxExtra, ROAD_PERK.sword.perBarracks * barracks) : 0) + ARMY.perAge * k.era + ch); }
 /** Everything the Army sheet and the refusals say about the limit: the sum, what raises it, and whether it is already as high as it goes. */
 export function armyInfo(s: State, k: Kingdom) {
   const done = countOf(s, k.id, 'barracks', true), going = countOf(s, k.id, 'barracks') - done, sword = k.road === 'conquest', raised = companiesOf(s, k.id).length, training = k.training.length;
-  const cap = k.rates.capCompanies, max = ARMY.max + (sword ? ROAD_PERK.sword.maxExtra : 0), perB = armyCap(k, done + 1) - armyCap(k, done) /* what one more finished barracks really adds, after the Sword-road and realm caps */;
+  const cap = k.rates.capCompanies, max = ARMY.max + (sword ? ROAD_PERK.sword.maxExtra + (k.civic?.charter_conquest ?? 0) * CHARTER.fx.conquest : 0), perB = armyCap(k, done + 1) - armyCap(k, done) /* what one more finished barracks really adds, after the Sword-road and realm caps */;
   const sum = `${ARMY.base} to start + ${ARMY.perBarracks} per finished barracks (${done}${sword ? `, +${ROAD_PERK.sword.perBarracks} more each on the Sword road, up to +${ROAD_PERK.sword.maxExtra}` : ''}) + ${ARMY.perAge} per age after the Dark Age (${k.era})`;
   const atMax = cap >= max, full = raised + training >= cap;
   const fix = atMax ? `That is the most any realm can field (${max}).` : going ? `${going} barracks ${going === 1 ? 'is' : 'are'} still being built and count once finished.` : perB > 0 ? `Another barracks adds ${perB}, and each new age adds ${ARMY.perAge}.` : `More barracks add nothing now; each new age adds ${ARMY.perAge}.`;
@@ -726,6 +730,7 @@ export function computeRates(s: State, k: Kingdom): Rates {
     // road perks and The Flowering's works
     if (k.road === 'learning') put('learning', 'Road of the Book', base * ROAD_PERK.book.learn);
     if (k.road === 'cathedral' && k.researching === 'cathedral_architecture') put('learning', 'Road of the Spire', base * (1 / ROAD_PERK.spire.arch - 1));
+    if (k.civic?.charter_learning) put('learning', `Charter of the scriptorium ×${k.civic.charter_learning}`, base * CHARTER.fx.learning * k.civic.charter_learning);
     if (k.civic?.wing) put('learning', `Library wings ×${k.civic.wing}`, base * 0.05 * k.civic.wing);
     { const mn = projOf(s, k.id, 'manuscript'); if (mn) put('learning', `Lost manuscripts ×${mn}`, base * mn * ((k.road ?? (k.human ? '' : k.ai.aim)) === 'learning' ? 0.1 : 0.05)); }
     if (wk[0] === 0) put('learning', 'The Great Library', base * 0.15); if (wk[2] === 0) put('learning', 'The Observatory', base * 0.2);

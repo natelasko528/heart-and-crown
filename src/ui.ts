@@ -12,7 +12,7 @@ import { buildingSprite, centerOn, placeTiles, clampCam, TS } from './render';
 import { sfx } from './audio';
 import { missionRefresh, missionGo, goWhere, resetMissionUI, togglePeek, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
 // the late-game economy: upgrades, the market exchange, feasts, the cathedral's stages, The Flowering's works
-import { sellSurplus, buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, SELL_STEPS, tributaryRate } from './sim/sim';
+import { sellSurplus, buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, SELL_STEPS, tributaryRate, rushPrice, rushBuilding } from './sim/sim';
 import { CIVIC, paceName, NOTICE_GAP } from './sim/data';
 import { masonKeep, UpOpt, upgradeAll, upgradeAllInfo, levyWhy, callLevy, swordsWhy, swordsType, hireSellswords } from './sim/sim';
 import { LEVY, SELLSWORDS, LABOUR, LOYALTY } from './sim/data';
@@ -21,6 +21,7 @@ import { ENDOW } from './sim/data';
 import { upgradeInfo, startUpgrade, tradeQuote, trade, canFeast, holdFeast, cathedralGate, cathedralStatus, cathedralEta, stageBill, stageSecs, pendingWork, chooseWork, workCost, cottageLoyDelta, sickCottages, tierDef } from './sim/sim';
 import { TIERS, TRADE_RES, FEAST, WORKS, CATH_STAGE_NAMES } from './sim/data';
 import { baseOutput } from './sim/missions';
+import * as M from './sim/missions';
 import { leagueForecast } from './sim/diplo';
 import * as D from './sim/diplo'; // diplomacy: moods, intents, leagues
 import { peaceVerdict, peacePrice, buyPeace, pactTerms, leaguePrice, buyOut, giftPrice, sendGift, stallPrice, stallWhy, stallProject, stallTarget, racing, projectOf, bribePrice, bribeWhy, bribeGarrison } from './sim/sim';
@@ -139,6 +140,8 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'upg': { const b = getB(s, app.selB); if (b) { const why = startUpgrade(s, k, b, +(arg ?? 2)); if (why) { sfx.deny(); say(why, 'warn'); } else sfx.place(); } break; }
       case 'upgall': { const b = getB(s, app.selB); if (b) { const n = upgradeAll(s, k, b.type, +arg); if (!n) { sfx.deny(); say('None could be upgraded: not enough resources.', 'warn'); } else { sfx.place(); say(`${n} ${n === 1 ? B[b.type].name.toLowerCase() : B[b.type].plural.toLowerCase()} ${n === 1 ? 'is' : 'are'} being specialised.`, 'good'); } } break; }
       case 'levy': { const b = getB(s, app.selB); const why = callLevy(s, k, b ?? undefined); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.horn(); say('Farmers and smiths take up spears: two companies of levies.', 'good'); } break; }
+      case 'questgive': { const why = M.questGive(s); if (why) { sfx.deny(); say(why, 'warn'); } else sfx.coins(); break; }
+      case 'rush': { const b = getB(s, app.selB); if (b) { const why = rushBuilding(s, k, b); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.coins(); sfx.place(); say(`The artisans work through the night: ${B[b.type].name} is finished.`, 'good'); } } break; }
       case 'civic': { const why = CIVIC[arg] ? civicWhy(s, k, arg) : 'Unknown work.'; if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.place(); say(buildCivic(s, k, arg), 'good'); } break; }
       case 'rebuild': { const n = rebuildRuins(s, k); if (n) { sfx.place(); say(`Masons and carpenters set to work on ${n} ${n === 1 ? 'ruin' : 'ruins'}.`, 'good'); } else { sfx.deny(); say('Nothing could be rebuilt: not enough resources.', 'warn'); } break; }
       case 'sellabove': { const i = SELL_STEPS.indexOf(k.sellAbove ?? 0); k.sellAbove = SELL_STEPS[(i + 1) % SELL_STEPS.length]; sfx.place(); break; }
@@ -721,7 +724,7 @@ function buildingSheet(s: State, k: Kingdom, b: any): string {
   body += nowLine(s, k, b);
   if (own) {
     if (b.type === 'cathedral') body = cathedralBlock(s, k, b) + body;
-    else if (!isDone(b)) body += `<p class="note">Under construction: ${Math.round(b.prog * 100)}%.</p>`;
+    else if (!isDone(b)) body += `<p class="note">Under construction: ${Math.round(b.prog * 100)}%.</p><div class="row" style="margin:4px 0"><button class="btn${k.res.gold >= rushPrice(b) ? ' go' : ''} wide" data-a="rush" id="rush" ${k.res.gold >= rushPrice(b) ? '' : 'disabled'}>Hire artisans to finish it now<small>${rushPrice(b)} gold${k.res.gold >= rushPrice(b) ? '' : ': not enough gold'}</small></button></div>`;
     else { body = (b.type === 'market' ? tradeRows(s, k, TRADE_RES, false) : '') + (TIERS[b.type as BType] ? upBlock(s, k, b) : '') + (b.type === 'keep' ? ruinsRow(s, k) + feastRow(s, k) + defenceRow(s, k, true, true, true) + tributaryRow(s, k) : b.type === 'market' ? defenceRow(s, k, false, true) : '') + body + (b.type === 'keep' ? civicBlock(s, k) : ''); // the primary action first, so it is never below the fold
       if (d.out || b.type === 'cottage') { const y = yieldAt(s, 0, b.type, b.x, b.y); body += y.parts.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span><b class="${v >= 0 ? 'p' : 'n'}">${v >= 0 ? '+' : '−'}${Math.abs(b.type === 'cottage' ? v : v * 60).toFixed(b.type === 'cottage' ? 0 : 1)}</b></div>`).join('') + `<p class="note">${b.type === 'cottage' ? 'Loyalty from this cottage\'s surroundings.' : `Base yield each minute, before staffing (${Math.round(k.rates.staff * 100)}%), loyalty and studies.`}</p>`; } }
     if ((b.type === 'keep' || b.type === 'barracks') && isDone(b)) body += `<div class="row" style="margin-top:8px"><button class="btn wide" data-a="rally" id="rally"><img src="${img('banner_0')}" width="24" height="24" alt="">${k.rally ? 'Move rally point' : 'Set rally point'}<small>where new companies muster</small></button>${k.rally ? '<button class="btn sm" data-a="rallyclr" id="rallyclr">Clear</button>' : ''}</div>`;
@@ -756,7 +759,7 @@ function tributaryRow(s: State, k: Kingdom): string { if (k.tributary === undefi
 function civicBlock(s: State, k: Kingdom): string {
   const road = k.road ?? ''; const ids = Object.keys(CIVIC).filter(id => CIVIC[id].road === '' || CIVIC[id].road === road || (CIVIC[id].road === '*' && (road === 'cathedral' || road === 'conquest')));
   const rows = ids.map(id => { const d = CIVIC[id], why = civicWhy(s, k, id), n = k.civic?.[id] ?? 0, c = civicCost(s, k, id);
-    return `<div class="row uprow"><span class="ln grow"><b>${d.name}</b>${d.max < 99 ? ` (${n}/${d.max})` : ''} · ${esc(d.desc)}${why && why !== 'Not enough resources.' ? `<span class="note" style="margin:0;color:#8a2a20">${esc(why)}</span>` : ''}</span><button class="btn${why ? '' : ' go'}" data-a="civic:${id}" id="civic-${id}" ${why ? 'disabled' : ''}>${n >= d.max ? 'Done' : id === 'garrison' ? 'Hire' : id === 'festival' ? 'Hold' : 'Build'}${n < d.max ? costHtml(k, c) : ''}</button></div>`; }).join('');
+    return `<div class="row uprow"><span class="ln grow"><b>${d.name}</b>${d.max < 99 ? ` (${n}/${d.max})` : ''} · ${esc(d.desc)}${why && why !== 'Not enough resources.' ? `<span class="note" style="margin:0;color:#8a2a20">${esc(why)}</span>` : ''}</span><button class="btn${why ? '' : ' go'}" data-a="civic:${id}" id="civic-${id}" ${why ? 'disabled' : ''}>${n >= d.max ? 'Done' : id === 'garrison' ? 'Hire' : id === 'festival' ? 'Hold' : d.gold ? 'Buy' : 'Build'}${n < d.max ? costHtml(k, c) : ''}</button></div>`; }).join('');
   return `<div class="upg" style="margin-top:8px"><span class="ln"><b>Great works</b>: where the stone, timber and iron go. Yards hold ${storeCap(s, k)} of each.</span>${rows}</div>`;
 }
 /** Defence the economy can buy: the levy (people and food) and sellswords (gold alone). */
@@ -781,6 +784,7 @@ function endowRow(s: State, k: Kingdom): string {
 function goldUses(s: State, k: Kingdom): string {
   const c = s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.stage < CATHEDRAL_STAGES); const rows: [string, string][] = [];
   if (c) rows.push(['cathedral', buyStoneRow(s, k)]); if (k.researching) rows.push(['learning', endowRow(s, k)]); rows.push(['conquest', defenceRow(s, k, false, true, true) + (() => { const f = s.kingdoms.find(o => o.alive && o.id !== k.id && s.war[k.id][o.id]); return `<p class="note" style="margin:2px 0">${f ? `At war: bribe ${esc(f.name)}'s garrison in Realm (${bribePrice(s, k, f)} gold): its levy, a company at home and part of its keep's strength.` : 'At war, you may bribe an enemy garrison in Realm.'}</p>`; })()]);
+  if (k.era >= 1 && k.road) rows.push([k.road, charterRow(s, k)]);
   rows.sort((a, b) => (b[0] === k.road ? 1 : 0) - (a[0] === k.road ? 1 : 0));
   return `<div class="upg" style="margin:0 0 6px"><span class="ln">${goldIdle(s, k) ? '<b style="color:#8a2a20">Gold is piling up.</b> Put it to work:' : '<b>Uses for gold</b>'}</span>${rows.map(r => r[1]).join('')}</div>`;
 }
@@ -864,7 +868,18 @@ function armyCompare(s: State, o: Kingdom): string {
 }
 function lockWhy(k: Kingdom, id: string) { const t = TECH[id]; if (t.advance) { const n = k.techs.filter(x => TECH[x].era === k.era && !TECH[x].advance).length; return `Master ${ADVANCE_NEEDS - n} more ${ADVANCE_NEEDS - n === 1 ? 'study' : 'studies'} of this age first.`; } if (t.req) return 'Needs ' + t.req.filter(r => !k.techs.includes(r)).map(r => TECH[r].name).join(', ') + '.'; return ''; }
 
+/** Round 13: the running commission and the road's charter (gold into something permanent), in the Realm sheet and the gold breakdown. */
+function charterRow(s: State, k: Kingdom): string {
+  const id = k.road ? 'charter_' + (k.road === 'cathedral' ? 'cathedral' : k.road === 'learning' ? 'learning' : 'conquest') : ''; const d = CIVIC[id]; if (!d) return '';
+  const why = civicWhy(s, k, id), n = k.civic?.[id] ?? 0, c = civicCost(s, k, id);
+  return `<button class="item${why ? '' : ' go'}" data-a="civic:${id}" id="charter-buy" style="min-height:48px;margin:4px 0" ${why && why !== 'Not enough resources.' ? 'disabled' : ''}><span class="t"><b>${d.name} (${n}/${d.max}) · ${n >= d.max ? 'done' : (c.gold ?? 0) + ' gold'}</b>${esc(d.desc[0].toUpperCase() + d.desc.slice(1))}.${why && why !== 'Not enough resources.' ? ` ${esc(why)}` : ''}</span></button>`;
+}
+function commissionBlock(s: State, k: Kingdom): string {
+  const q = M.questCard(s), ch = k.era >= 1 ? charterRow(s, k) : ''; if (!q && !ch) return '';
+  return `<label class="f" style="margin-top:0">Commissions and charters</label>${q ? `<div class="item" id="quest-card"><span class="t"><b>${esc(q.title)} · ${esc(q.txt)}</b>${esc(q.text)} Reward: ${esc(q.rw)}.</span>${q.give ? `<button class="btn${q.ok ? ' go' : ''}" data-a="questgive" id="questgive">Send</button>` : ''}</div>` : ''}${ch}`;
+}
 function realmSheet(s: State, k: Kingdom): string {
+  const comm = commissionBlock(s, k);
   const taxes = [['Light', 'tax_low', 'Less gold, +7 loyalty'], ['Fair', 'tax_mid', 'Balanced'], ['Heavy', 'tax_high', 'More gold, −12 loyalty']].map(([l, ic, h], i) => `<button data-a="tax:${i}" class="${k.tax === i ? 'on' : ''}"><img src="${img(ic)}" alt="">${l}<small>${h}</small></button>`).join('');
   const vb = (o: Kingdom) => { const v = victoryInfo(s, o); const b = (ic: string, f: number, cls: string) => `<div class="row" style="gap:4px"><img src="${img(ic)}" width="18" height="18" alt=""><div class="bar ${cls} grow" style="margin:0"><u style="width:${f * 100}%"></u></div></div>`; return b('vic_conquest', v.conquest, 'r') + b('vic_cathedral', v.cathedral, 'y') + b('vic_learning', v.learning, ''); };
   const btn = (act: string, icon: string, label: string, cls = '', id = '') => `<button class="btn wide${cls ? ' ' + cls : ''}" data-a="${act}"${id ? ` id="${id}"` : ''}>${icon ? `<img src="${img(icon)}" width="24" height="24" alt="">` : ''}${label}</button>`;
@@ -895,7 +910,7 @@ function realmSheet(s: State, k: Kingdom): string {
   const edicts = Object.keys(EDICTS).map(id => `<button class="item${k.edict === id ? ' sel' : ''}" data-a="edict:${id}" id="ed-${id}"><img class="ic" src="${img('ed_' + id)}" alt=""><span class="t"><b>${EDICTS[id].name}${k.edict === id ? ' · in force' : ''}</b>${EDICTS[id].desc}</span></button>`).join('');
   const lf = D.leagueForecast(s);
   const ls = s.difficulty > 0 && s.time > 360 && !s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? D.leagueStatus(s) : '';
-  return head('Realm', 'ui_realm') + `<label class="f" style="margin-top:0">Rival courts</label>${lf ? `<p class="league${s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? ' hot' : ''}" id="league">${esc(lf)}</p>` : ''}${ls ? `<p class="note" id="league-status" style="margin:0 0 6px">${esc(ls)}</p>` : ''}<div class="list">${rivals}</div>
+  return head('Realm', 'ui_realm') + comm + `<label class="f"${comm ? '' : ' style="margin-top:0"'}>Rival courts</label>${lf ? `<p class="league${s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? ' hot' : ''}" id="league">${esc(lf)}</p>` : ''}${ls ? `<p class="note" id="league-status" style="margin:0 0 6px">${esc(ls)}</p>` : ''}<div class="list">${rivals}</div>
     <label class="f">Your roads to victory</label><div class="item"><img class="ic" src="${img('banner_0')}" alt=""><span class="t">${vb(k)}<span class="note">Sword: rival keeps taken. Spire: cathedral stages. Book: the learning toward The Flowering.</span></span></div>
     <label class="f">Royal edict ${wait > 0 ? `<span class="note">· next change in ${wait}s</span>` : '<span class="note">· one at a time</span>'}</label><div class="list">${edicts}</div><label class="f">Taxes</label><div class="seg">${taxes}</div>
     <p class="note" style="margin-top:8px">If no one wins by the ${paceName(s.limit)} reign's limit, ${s.limit / 60}:00, prestige decides. ${rank}</p>`;

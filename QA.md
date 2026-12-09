@@ -47,3 +47,6 @@ Loyalty chip `#chip-loyalty` opens the loyalty panel: action buttons `#ly-tax`, 
 
 ## Round 12 selectors (mid-game pacing)
 Tracker row `#mo-road` (no road chosen, from 6:00: a tap takes the road named in it; gone once `mis.road` is set). Toast button `#toast-go` on the "larder is full" / "yards are full" toasts (`data-a` is `feast`, `civic:<id>` or `sellsurplus:<res>`). Keep sheet Great works rows for `guildhall` and `aqueduct`. The first cathedral stage raises a notice card titled "The first stone".
+
+## Round 13 selectors (gold sinks, commissions)
+Tracker rows `#mo-quest` (the running commission; a 'give' one pays when tapped) and `#mo-charter` (idle gold beside the road's charter; tap buys it). Realm sheet: `#quest-card`, `#questgive` (send the food), `#charter-buy` (also in the gold breakdown `#chip-gold`, and as `#civic-charter_<road>` in the keep's Great works). A building under construction shows `#rush` (hire artisans, `data-a="rush"`). `window.__hc.app.s.quest` is the running commission (`id`, `until`), `s.questI` the next one, `s.questDone` how many were met. `#selall` ("All in view") is now icon and label side by side, 106x44.
