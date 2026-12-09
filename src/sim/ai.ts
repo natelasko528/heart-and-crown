@@ -1,6 +1,6 @@
 // Rival rulers. They play by exactly the same rules and prices as the player.
 // Difficulty changes how they think (cadence, placement care, countering, ganging up on a leader), never their income.
-import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, WARS, ALLY, SNOW, AIM_MIX } from './data';
+import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, WARS, ALLY, SNOW, AIM_MIX, ANSWER } from './data';
 import { hostile, formationSlots, Company } from './sim';
 import { setEdict } from './sim';
 import { toast } from './sim';
@@ -13,7 +13,7 @@ import './sites';
 import './projects'; // the roads' mid-game projects
 
 // Against a human ruler only: once at war, how long they raid before they may storm the keep (seconds), so a first siege is seen coming.
-const HUMAN_SIEGE_DELAY = [600, 480, 150];
+const HUMAN_SIEGE_DELAY = [780, 480, 150];
 const D = [
   { interval: 7, sample: 1, army: 0.6, contain: false, counter: false, guard: 0, builds: 1, retreat: true, muster: true },
   { interval: 4, sample: 8, army: 1, contain: true, counter: false, guard: 1, builds: 1, retreat: true, muster: true },
@@ -39,9 +39,13 @@ const TECH_W: Record<string, Record<string, number>> = {
   learning: { scriptoria: 10, universities: 12, scholasticism: 11, printing_press: 12, the_flowering: 20, crop_rotation: 8, forestry: 7, masonry: 6, guilds: 8, folk_moots: 7, merchant_charter: 7, herbalism: 5, fletching: 5, banking: 7, fortification: 5 },
 };
 
+/** What the human is going for, as far as a rival can see (not in headless runs). */
+const humanOf = (s: State): Kingdom | null => { const h = s.kingdoms[0]; return !s.headless && h && h.human && h.alive ? h : null; };
+const humanSpire = (s: State): number => { const h = humanOf(s); const c = h && s.buildings.find(b => b.owner === 0 && b.type === 'cathedral'); return c ? c.stage + Math.max(0, c.prog) : 0; };
+const humanSword = (s: State): boolean => { const h = humanOf(s); return !!h && (h.road === 'conquest' || (h.stats.keeps ?? 0) > 0); };
 function think(s: State, k: Kingdom) {
   const d = D[s.difficulty]; k.ai.next = s.time + d.interval * (0.85 + rnd(s) * 0.3);
-  if (!k.ai.aim) { let r = rnd(s); const mix = AIMS[k.personality].map(([a, p]): [string, number] => k.personality === 'warlord' ? [a, a === 'conquest' ? AIM_MIX.warlordConquest[s.difficulty] : 1 - AIM_MIX.warlordConquest[s.difficulty]] : [a, p * (1 - AIM_MIX.otherConquest[s.difficulty])]); if (k.personality !== 'warlord') mix.push(['conquest', AIM_MIX.otherConquest[s.difficulty]]); for (const [a, p] of mix) { r -= p; if (r <= 0) { k.ai.aim = a; break; } } if (!k.ai.aim) k.ai.aim = 'learning'; }
+  if (!k.ai.aim) { let r = rnd(s); const mix = AIMS[k.personality].map(([a, p]): [string, number] => k.personality === 'warlord' ? [a, a === 'conquest' ? AIM_MIX.warlordConquest[s.difficulty] : 1 - AIM_MIX.warlordConquest[s.difficulty]] : [a, (k.personality === 'merchant' ? (a === 'cathedral' ? AIM_MIX.merchantCath[s.difficulty] : 1 - AIM_MIX.merchantCath[s.difficulty]) : p) * (1 - AIM_MIX.otherConquest[s.difficulty])]); if (k.personality !== 'warlord') mix.push(['conquest', AIM_MIX.otherConquest[s.difficulty]]); for (const [a, p] of mix) { r -= p; if (r <= 0) { k.ai.aim = a; break; } } if (!k.ai.aim) k.ai.aim = 'learning'; }
   research(s, k); for (let i = 0; i < d.builds; i++) build(s, k, d); military(s, k, d); diplomacy(s, k, d);
   const atWar = s.war[k.id].some(v => v);
   setEdict(s, k, k.rates.net.food < 0.05 ? 'harvest' : atWar && (k.personality === 'warlord' || k.ai.aim === 'conquest') && k.loyalty > 45 ? 'war' : k.ai.aim === 'learning' && !atWar ? 'scholars' : k.ai.aim === 'cathedral' && k.era >= 2 ? 'works' : k.personality === 'merchant' ? 'fairs' : 'none');
@@ -97,7 +101,7 @@ function build(s: State, k: Kingdom, d: typeof D[0]) {
   if (n('barracks') < barT) want.push('barracks');
   if (era >= 1 && !n('granary')) want.push('granary'); if (!n('infirmary')) want.push('infirmary');
   if (n('university') < (aim === 'learning' ? 4 : 2) && r.net.gold > 0.4) want.push('university');
-  if (d.guard && s.war[k.id].some(v => v) && n('tower') < 2) want.push('tower');
+  if (d.guard && (s.war[k.id].some(v => v) ? 2 : 0) + (humanSword(s) ? ANSWER.towers[s.difficulty] : 0) > n('tower') && (humanSword(s) ? n('tower') < ANSWER.towers[s.difficulty] : true)) want.push('tower');
   // a late cathedral is a hedge for prestige, never for a warlord bent on conquest (who must not win by the spire)
   if ((aim === 'cathedral' || (era >= 3 && k.res.stone > 500 && aim !== 'conquest')) && !n('cathedral')) want.unshift('cathedral');
   // save up for the cathedral instead of frittering stone away
@@ -115,7 +119,7 @@ function build(s: State, k: Kingdom, d: typeof D[0]) {
 // declares war with a reason and sends an announced wave soon after (not in the headless balance runs, which have no human)
 const PRESSURE_MIN = [0, 24, 16];
 function pressure(s: State, k: Kingdom, mins: number): boolean {
-  const h = s.kingdoms[0]; if (s.headless || s.difficulty === 0 || !h || !h.human || !h.alive || k.human || mins < PRESSURE_MIN[s.difficulty] || mins >= 35 || k.ai.pushAsk !== undefined || k.ai.pushPaid || (k.ai.wary && k.ai.wary.k === 0) || s.time < (h.rebuildUntil ?? 0)) return false; // from 35 minutes the final push (with its envoy's card) takes over
+  const h = s.kingdoms[0]; if (s.headless || s.difficulty === 0 || !h || !h.human || !h.alive || k.human || (mins < PRESSURE_MIN[s.difficulty] && humanSpire(s) < ANSWER.cathRaid[s.difficulty]) || mins >= 35 || k.ai.pushAsk !== undefined || k.ai.pushPaid || (k.ai.wary && k.ai.wary.k === 0) || s.time < (h.rebuildUntil ?? 0)) return false; // from 35 minutes the final push (with its envoy's card) takes over
   const warlike = (o: Kingdom) => o.personality === 'warlord' || o.ai.aim === 'conquest';
   if (s.kingdoms.some(o => o.alive && o.id !== 0 && s.war[o.id][0] && warlike(o))) return false; // a war with a peaceable merchant is no pressure
   const ok = (o: Kingdom) => o.alive && !o.human && warlike(o) && !s.pact[o.id][0] && s.time > s.truce[o.id][0] && !(o.ai.wed && s.rel[o.id][0] >= 0) && h.tributary !== o.id && companiesOf(s, o.id).length >= 3;
@@ -125,7 +129,7 @@ function pressure(s: State, k: Kingdom, mins: number): boolean {
 }
 // home-guard posts around the keep (offsets), and the size of a wave against a human realm by difficulty (0 = no waves)
 const RING: [number, number][] = [[0, 2], [2, 0], [-2, 0], [0, -2], [2, 2], [-2, 2], [2, -2], [-2, -2], [1, 3], [-3, 1], [3, -1], [-1, -3], [3, 2], [-3, -2]];
-const WAVE = [0, 5, 7]; const WAVE_GAP = [0, 270, 300]; // fewer, bigger waves: the next gathers this long (plus up to a minute) after one marches
+const WAVE = [0, 5, 7]; const WAVE_GAP = [0, 270, 240]; // fewer, bigger waves: the next gathers this long (plus up to a minute) after one marches
 // the armoury: a warlike or warring ruler with a full purse buys better arms, keeping a reserve
 function armoury(s: State, k: Kingdom, keen: boolean) {
   if (!keen || s.difficulty === 0 || k.era < 1) return;
@@ -145,13 +149,13 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   if (s.difficulty === 2 && k.era >= 1) desired = cap; // a King fields every company its barracks allow from the Feudal Age on
   if (mins < 3) desired = Math.min(desired, 1); if (underAttack) desired = cap; else if (atWar) desired = Math.max(desired, full);
   desired = Math.min(desired, cap);
-  armoury(s, k, atWar); // only a realm at war spends on its armoury (a warlord at peace saves for the war itself)
+  armoury(s, k, atWar || (humanSword(s) && s.difficulty > 0)); // only a realm at war (or facing a conquering human) spends on its armoury (a warlord at peace saves for the war itself)
   if (mine.length + k.training.length < desired && k.pop >= 8 && (k.res.food > 80 || underAttack)) {
     const opts = (['knights', 'archers', 'militia', 'siege'] as UType[]).filter(t => unlockedU(k, t) && (!U[t].barracks || countOf(s, k.id, 'barracks', true) > 0) && canAfford(k, costOfU(k, t)));
     if (opts.length) {
       let choice = opts[Math.floor(rnd(s) * opts.length)];
       const tgt = k.ai.target >= 0 ? companiesOf(s, k.ai.target) : [];
-      if (d.counter && tgt.length) { const cnt: Record<string, number> = {}; for (const c of tgt) cnt[c.type] = (cnt[c.type] ?? 0) + 1; const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+      if ((d.counter || rnd(s) < ANSWER.counter[s.difficulty]) && tgt.length) { const cnt: Record<string, number> = {}; for (const c of tgt) cnt[c.type] = (cnt[c.type] ?? 0) + 1; const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
         const ctr = ({ militia: 'archers', archers: 'knights', knights: 'militia', siege: 'knights' } as Record<string, UType>)[top]; if (opts.includes(ctr)) choice = ctr; }
       else if (s.difficulty > 0 && opts.includes('knights') && rnd(s) < 0.5) choice = 'knights';
       const engines = mine.filter(c => c.type === 'siege').length + k.training.filter(q => q.type === 'siege').length;
@@ -166,7 +170,7 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   }
   // the final push: a ruler bent on conquest, past 35 minutes with engines in hand, goes for a keep with everything it has (it does not sit out the clock)
   const enginesHeld = mine.filter(m => m.type === 'siege').length;
-  const push = warlike && mins >= 35 && enginesHeld >= 2 && s.difficulty > 0 && mine.length >= 5 && s.time >= (k.ai.rest ?? 0);
+  const push = warlike && mins >= ANSWER.push[s.difficulty] && enginesHeld >= 2 && s.difficulty > 0 && mine.length >= 5 && s.time >= (k.ai.rest ?? 0);
   // a push on the human realm is announced by an envoy first (a card with 2.5 minutes to answer: pay once, hire guards, call allies, or make ready)
   if (k.ai.pushAsk !== undefined && s.time >= (k.ai.pushWhen ?? 0) && !(s.event && s.event.id === 'lastpush' && s.event.data?.from === k.id)) { const v = s.kingdoms[k.ai.pushAsk]; k.ai.pushAsk = undefined;
     if (v && v.alive && !s.war[k.id][v.id] && s.time > s.truce[k.id][v.id]) { if (v.tributary === k.id) v.tributary = undefined; declareWar(s, k.id, v.id, v.tributary === undefined && k.ai.pushWhy ? k.ai.pushWhy : 'Their envoy rode home without the answer the court wanted.'); k.ai.target = v.id; } }
@@ -196,7 +200,7 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   const w = WAR[k.personality]; const home = (c: Company, i: number) => { if (c.order.kind !== 'hold' || Math.hypot(c.order.tx - k.hx, c.order.ty - k.hy) > 3.5) { const [x, y] = post(i); orderCompany(s, c, { kind: 'hold', tx: x, ty: y, k: -1 }); } };
   // against a human realm the war comes in waves (not in the headless balance runs)
   const waves = !!target && target.human && !s.headless && WAVE[s.difficulty] > 0;
-  const guards = underAttack ? mine.length : Math.min(mine.length, d.guard ? Math.ceil(mine.length * (target ? (push ? 0.12 : waves && s.difficulty === 2 ? Math.min(w.home, 0.2) : w.home) : 0.34)) : 0);
+  const guards0 = underAttack ? mine.length : Math.min(mine.length, d.guard ? Math.ceil(mine.length * (target ? (push ? 0.12 : waves && s.difficulty === 2 ? Math.min(w.home, 0.2) : w.home) : 0.34)) : 0); const guards = target && humanSword(s) && !underAttack ? Math.max(guards0, Math.min(mine.length, Math.ceil(mine.length * ANSWER.home[s.difficulty]))) : guards0;
   const homeFirst: UType = waves ? 'militia' : 'archers'; // the home guard is drawn first: bowmen, or spearmen when a wave must take every kind with it
   const sorted = mine.slice().sort((a, b) => (a.type === homeFirst ? -1 : 0) - (b.type === homeFirst ? -1 : 0));
   const need = s.difficulty === 0 ? 3 : 2;
@@ -276,7 +280,7 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
     // a human realm is raided first and stormed later: the first siege comes after a war that has been felt
     const siegeOk = !target.human || s.time - s.warSince[k.id][target.id] > (push ? Math.min(150, HUMAN_SIEGE_DELAY[s.difficulty]) : HUMAN_SIEGE_DELAY[s.difficulty]);
     if (kind === 'raid' || c.type === 'siege') {
-      const prio: BType[] = threat(s, target) > 0.3 ? ['cathedral', 'university', 'monastery'] : ['farm', 'market', 'lumber', 'mine', 'quarry', 'monastery', 'cottage'];
+      const prio: BType[] = threat(s, target) > 0.3 || (target.human && humanSpire(s) >= ANSWER.cathRaid[s.difficulty]) ? ['cathedral', 'university', 'monastery'] : ['farm', 'market', 'lumber', 'mine', 'quarry', 'monastery', 'cottage'];
       let best = null as null | { x: number; y: number }, bs = 1e9;
       for (const b of s.buildings) if (b.owner === target.id && b.type !== 'keep' && b.type !== 'wall') {
         const pi = prio.indexOf(b.type); const sc = Math.hypot(b.x - k.hx, b.y - k.hy) + (pi < 0 ? 30 : s.difficulty === 2 ? pi * 4 : 8) + (b.type === 'cathedral' ? -40 : 0);
@@ -329,11 +333,18 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0]) {
     } else if (k.ai.wary && (!L || L.id !== k.ai.wary.k || leagueWhy(s, k, L))) k.ai.wary = undefined;
   }
   // the same levers as the player: a court with gold to spare pays saboteurs to set back whoever leads the race (Knight and King)
-  if (s.difficulty > 0 && mins > 8 && s.time - (k.ai.sabAt ?? -1e9) > [0, 360, 240][s.difficulty]) { const L2 = leader(s);
+  if (s.difficulty > 0 && mins > 8 && s.time - (k.ai.sabAt ?? -1e9) > [0, 360, 100][s.difficulty]) { const L2 = leader(s);
     if (L2 && L2.id !== k.id && threat(s, L2) > threat(s, k) + 0.1 && !(L2.human && (k.ai.wed || s.pact[k.id][L2.id]) && s.rel[k.id][L2.id] >= 0) && !stallWhy(s, k, L2) && k.res.gold - stallPrice(s, k, L2) > 250) { k.ai.sabAt = s.time; stallProject(s, k, L2); } }
   if (s.difficulty === 0 && !s.headless && squire(s, k)) return;
   if (k.ai.pushAsk !== undefined) return; // its envoy's card is out: no other demand or war until the answer and the time it gave
   if (pressure(s, k, mins)) return;
+  { const h = humanOf(s); // round 16: rivals answer a human who goes for the sword: courts bind together, an ally under attack is answered, a second warlike court joins a war already on
+    if (h && s.difficulty > 0 && !s.war[k.id][0] && mins > 12) {
+      if (ANSWER.pact[s.difficulty] && humanSword(s) && s.time - (k.ai.pactAt ?? -1e9) > 120) { const o = others.find(x => x.id !== 0 && !s.pact[k.id][x.id] && !s.war[k.id][x.id] && s.rel[k.id][x.id] > -30); k.ai.pactAt = s.time; if (o) signPact(s, k.id, o.id); }
+      const ally = ANSWER.ally[s.difficulty] ? others.find(o => o.id !== 0 && s.pact[k.id][o.id] && s.war[o.id][0] && s.time - s.warSince[o.id][0] > 20) : undefined;
+      const pile = ANSWER.pile[s.difficulty] ? others.find(o => o.id !== 0 && s.war[o.id][0] && s.time - s.warSince[o.id][0] > ANSWER.pile[s.difficulty]) : undefined;
+      if ((ally || (pile && (k.personality === 'warlord' || k.ai.aim === 'conquest'))) && companiesOf(s, k.id).length >= 3 && s.time > s.truce[k.id][0] && !s.pact[k.id][0] && !(k.ai.wed && s.rel[k.id][0] >= 0) && h.tributary !== k.id && s.time >= (h.rebuildUntil ?? 0) && s.time > s.graceUntil && !(k.ai.wary && k.ai.wary.k === 0)) {
+        declareWar(s, k.id, 0, ally ? `${ally.name} called them to its side against you.` : 'They will not let you fight one court alone.'); k.ai.target = 0; return; } } }
   if (s.war[k.id].some(v => v)) return;
   const army = companiesOf(s, k.id).length; const power = strength(s, k.id);
   // never a realm under truce (tribute paid, peace made), a trade partner, or (for the human) a house joined by marriage in good standing

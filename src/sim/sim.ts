@@ -1,12 +1,12 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
 import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE, ARMY, LOYALTY } from './data'; // tactics
-import { CIVIC_FX, CATH_START, FULL_GO, RIVAL_KEEP } from './data';
+import { CIVIC_FX, CATH_START, FULL_GO, RIVAL_KEEP, EVENT_RULES, GATE, ECON16, LATE, RIVAL_LEARN, ANSWER, WITH_HUMAN } from './data';
 import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
 import { genMap } from './mapgen';
 
 export interface Building { id: number; type: BType; owner: number; x: number; y: number; hp: number; maxHp: number; prog: number; stage: number; shot?: number /* when a keep or tower last shot (drawn as arrows) */; hurtAt?: number /* last struck */; supp?: number /* a keep or tower whose wall-walk a volley has just swept shoots half as hard until then */; dmgBy?: Record<number, number> /* damage taken from each realm since it was last whole: who gets the credit */;
   // economy, all optional so older saves load: upgrade tier (1 if absent) and upgrade progress (0..1 while upgrading); plague (time fallen sick, or -1 once recovered); a cathedral whose masons rest
-  tier?: number; up?: number; upTo?: number; sick?: number; rest?: boolean; evAt?: number; evLast?: string; /* a cathedral: when its next site decision comes, and the last one */ }
+  gateAt?: number /* a keep: when the first blow fell on it whole */; tier?: number; up?: number; upTo?: number; sick?: number; rest?: boolean; evAt?: number; evLast?: string; /* a cathedral: when its next site decision comes, and the last one */ }
 // Orders. move: go there, ignoring foes unless struck. amove: go there, fighting anything hostile on the way. attack: a chosen company
 // (tt 'c') or outlaw lair (tt 'camp'), by id. patrol: walk between (tx,ty) and (px,py). guard: stand by a friendly building (id).
 export interface Order { kind: 'hold' | 'scout' | 'raid' | 'assault' | 'recall' | 'move' | 'amove' | 'attack' | 'patrol' | 'guard'; tx: number; ty: number; k: number; id?: number; tt?: 'c' | 'camp'; px?: number; py?: number; leg?: number; }
@@ -28,7 +28,7 @@ export interface Kingdom {
   techs: string[]; researching: string | null; rprog: number; keepId: number; hx: number; hy: number;
   weariness: number; loyBuff: number; famineUntil: number; plagueUntil: number; nextCalamity: number; calamity: string; calWarned: boolean;
   revoltT: number; starving: boolean; training: { type: UType; t: number }[]; rates: Rates;
-  ai: { next: number; aim: string; target: number; lastPeaceAsk: number; demand: number; paid?: number; fallUntil?: number; warOn?: number; rest?: number /* until when a realm that stormed a keep opens no new war on a rival (SNOW) */; waveGo?: { t: number; k: number } /* the wave now on the march: when and against whom */; campAt?: number; push?: number /* when its final push was declared */; pushAsk?: number /* the realm its envoy is waiting on */; pushWhen?: number /* the war comes no sooner than this */; pushWhy?: string; pushPaid?: boolean /* the human paid the host off (once) */; muster?: { x: number; y: number; t: number; k: number; go?: number };
+  ai: { pactAt?: number; next: number; aim: string; target: number; lastPeaceAsk: number; demand: number; paid?: number; fallUntil?: number; warOn?: number; rest?: number /* until when a realm that stormed a keep opens no new war on a rival (SNOW) */; waveGo?: { t: number; k: number } /* the wave now on the march: when and against whom */; campAt?: number; push?: number /* when its final push was declared */; pushAsk?: number /* the realm its envoy is waiting on */; pushWhen?: number /* the war comes no sooner than this */; pushWhy?: string; pushPaid?: boolean /* the human paid the host off (once) */; muster?: { x: number; y: number; t: number; k: number; go?: number };
     // diplomacy memory, all optional so older saves load: when the last tribute was paid; a marriage with the human house;
     // a league forming against a leader (who, since when); envoys sent to each realm and the war situation they saw; peace sold
     paidAt?: number; wed?: number; wary?: { k: number; at: number }; askAt?: Record<number, number>; askKey?: Record<number, string>; sold?: number;
@@ -60,7 +60,7 @@ export interface State {
   event: GameEvent | null; nextEventAt: number;
   over: null | { winner: number; type: string; time: number; why: string };
   difficulty: number; nextId: number; tutorial: boolean; headless: boolean; graceUntil: number;
-  rubble: { x: number; y: number; t: number }[]; tut: number; lastEvent: string; pace: number; limit: number; amb: { id: string; target: number; until?: number } | null; ambAt: number; evUsed?: string[]; ambLast: string; ambDone: number;
+  rubble: { x: number; y: number; t: number }[]; tut: number; lastEvent: string; pace: number; limit: number; amb: { id: string; target: number; until?: number } | null; ambAt: number; evUsed?: string[]; evStat?: Record<string, { n: number; t: number }>; gateAll?: boolean /* the siege bench: every keep has a gate phase */; ambLast: string; ambDone: number;
   camps?: Camp[]; campAt?: number; proj?: Project[]; projAt?: number; // the roads' mid-game projects (optional: older saves load)
   cev?: CombatEvent[]; // recent tactical events for the HUD (human games only): flanks, routs, abilities, losses
   quest?: { id: string; start: number; until: number; base: number; n: number } | null; questAt?: number; questHold?: number; questI?: number; questDone?: number; /* round 13: the royal commission now running, when the next may start, which one is next, how many were met */ bounty?: { camp: number; until: number; gold: number } | null; bountyAt?: number; probeAt?: number; // things to fight without a war (human realm only)
@@ -462,7 +462,9 @@ export function gateReserve(s: State, k: Kingdom): { cost: Cost; label: string }
 /** One stage's bill, drawn by the masons as they work (the Road of the Spire pays 15% less). */
 export function stageBill(s: State, k: Kingdom): Cost { const m = s.pace * (k.road === 'cathedral' ? ROAD_PERK.spire.stage : 1), c: Cost = {}; for (const r of RES) if (CATHEDRAL.bill[r]) c[r] = Math.round(CATHEDRAL.bill[r]! * m / 5) * 5; return c; }
 /** Seconds a stage takes when the masons lack nothing (idle labourers make it shorter). */
-export const stageSecs = (s: State, k: Kingdom) => CATHEDRAL.stageTime * s.pace / (1 + ((k.rates?.labour ?? 1) - 1) * CATHEDRAL.labour) / (projOf(s, k.id, 'marble') ? 1.3 : 1) / (1 + 0.1 * (k.civic?.bell ?? 0)) / (1 + CHARTER.fx.cathedral * (k.road === 'cathedral' ? (k.civic?.charter_cathedral ?? 0) : 0)) / (siteMulNow(s, k) || 1) * (k.human ? 1 : CATHEDRAL.rivalSlow[s.difficulty]); // marble from the hill: masons 30% faster; a site decision may speed or slow them for a while
+/** The late race (LATE in data.ts): 1 until the clock passes `from`, then up to 1.15 (Squire), 1.6 (Knight) or 1.8 (King). */
+export const lateMul = (s: State) => 1 + Math.min(LATE.max[s.difficulty], Math.max(0, (s.time - LATE.from) / 60 * LATE.per[s.difficulty]));
+export const stageSecs = (s: State, k: Kingdom) => CATHEDRAL.stageTime * s.pace / lateMul(s) / (1 + ((k.rates?.labour ?? 1) - 1) * CATHEDRAL.labour) / (projOf(s, k.id, 'marble') ? 1.3 : 1) / (1 + 0.1 * (k.civic?.bell ?? 0)) / (1 + CHARTER.fx.cathedral * (k.road === 'cathedral' ? (k.civic?.charter_cathedral ?? 0) : 0)) / (siteMulNow(s, k) || 1) * (k.human ? 1 : CATHEDRAL.rivalSlow[s.difficulty] * (s.headless ? 1 : WITH_HUMAN.slow[s.difficulty])); // marble from the hill: masons 30% faster; a site decision may speed or slow them for a while
 const pacedCost = (s: State, c?: Cost) => { if (!c) return undefined; const o: Cost = {}; for (const r of RES) if (c[r]) o[r] = Math.round(c[r]! * s.pace / 5) * 5; return o; };
 /** The gate rules in a sentence, for the site's placement and its first toast. */
 export const CATH_RULES = 'Its stages come free when 3 cottages stand within 3 tiles of the site (stage 2), a market within 3 (stage 3) and a monastery within 4 (stage 4).';
@@ -540,7 +542,7 @@ function siteEvents(s: State, b: Building) {
   const k = s.kingdoms[b.owner]; if (!k || !k.alive) return; if (b.evAt === undefined) { b.evAt = s.time + siteGap(s); return; } if (s.time < b.evAt) return;
   const human = k.human && !s.headless; if (human && (s.event || s.tut >= 0)) { b.evAt = s.time + 8; return; } /* another card is up: this one waits its turn */
   const ids = Object.keys(SITE_DEFS).filter(id => id !== b.evLast && s.time - (k.warn['ev_' + id] ?? -1e9) > 240 /* none comes twice in four minutes */ && (SITE_DEFS[id].stage === undefined || SITE_DEFS[id].stage === b.stage + 1) && (!SITE_DEFS[id].ok || SITE_DEFS[id].ok!(s, k, b)));
-  b.evAt = s.time + siteGap(s); if (!ids.length) return; const id = ids[Math.floor(rnd(s) * ids.length)], sd = SITE_DEFS[id]; b.evLast = id; k.warn['ev_' + id] = s.time;
+  b.evAt = s.time + siteGap(s); if (!ids.length) return; let id = ids[Math.floor(rnd(s) * ids.length)]; if (human && b.evLast !== 'site_raid' && rnd(s) < ANSWER.siteRaid[s.difficulty]) id = 'site_raid'; const sd = SITE_DEFS[id]; b.evLast = id; k.warn['ev_' + id] = s.time;
   const d = { ...sd.data(s, k, b), b: b.id, stage: b.stage + 1, dflt: sd.dflt };
   if (human) { if (offerEvent(s, id, d)) { s.event!.until = s.time + SITE_EV.card; s.nextEventAt = Math.max(s.nextEventAt, s.time + 75); } return; }
   const def = EVENTS[id]; let pick = sd.dflt, price: Cost | undefined;
@@ -644,6 +646,7 @@ export function aiEconomy(s: State, k: Kingdom) {
   if (marketsOf(s, k)) {
     const glut = 700 + 250 * k.era, purse = 200 + 100 * k.era; // sell a glut only while the purse is light: gold that sits unspent is no better than stone
     if (k.res.gold < purse) for (const g of TRADE_RES) { const full = g === 'food' ? k.res.food >= r.foodCap * 0.95 && r.net.food > 0 && k.pop >= r.popCap - 1 : k.res[g] > glut; /* a full larder is kept while it still draws settlers */ if (full && !trade(s, k, g, false)) break; }
+    if (k.res.gold > ECON16.buy + 150 * k.era) { const short = (['timber', 'stone'] as ResKey[]).filter(g => k.res[g] < 160).sort((a, b) => k.res[a] - k.res[b])[0]; if (short) trade(s, k, short, true); } // idle gold buys what is short
     if (cath && cath.prog >= 0 && k.cathShort && k.cathShort !== 'gold' && (k.cathPace ?? 1) < 0.7 && k.res.gold > 260) trade(s, k, k.cathShort as ResKey, true);
   }
   // yards nearly full: a great work for the realm's road, else a monument
@@ -695,8 +698,8 @@ export function computeRates(s: State, k: Kingdom): Rates {
   const famine = s.time < k.famineUntil ? (foodCap > 250 ? 0.7 : 0.4) : 1;
   const pacts = s.pact[k.id].reduce((a, b) => a + b, 0);
   const tmul: Record<string, number> = {
-    farm: (has(k, 'crop_rotation') ? 1.25 : 1) * famine, lumber: has(k, 'forestry') ? 1.25 : 1, quarry: has(k, 'masonry') ? 1.25 : 1, mine: 1,
-    market: (has(k, 'merchant_charter') ? 1.4 : 1) * (1 + 0.15 * pacts), monastery: has(k, 'scriptoria') ? 1.3 : 1, university: 1,
+    farm: (has(k, 'crop_rotation') ? 1.25 : 1) * famine, lumber: (has(k, 'forestry') ? 1.25 : 1) * ECON16.lumber, quarry: has(k, 'masonry') ? 1.25 : 1, mine: 1,
+    market: (has(k, 'merchant_charter') ? 1.4 : 1) * (has(k, 'guilds') ? ECON16.guilds : 1) * (1 + 0.15 * pacts), monastery: has(k, 'scriptoria') ? 1.3 : 1, university: 1,
   };
   const wk = k.works ?? []; if (wk[2] === 1) tmul.market *= 1.3; // The Observatory: teach the navigators
   const ups: Record<string, number> = {};
@@ -712,7 +715,7 @@ export function computeRates(s: State, k: Kingdom): Rates {
   if (ed === 'harvest') put('food', 'Harvest Edict', (sums.farm ?? 0) * 0.25);
   if (ed === 'works') { put('timber', 'Great Works', (sums.lumber ?? 0) * 0.2); put('stone', 'Great Works', (sums.quarry ?? 0) * 0.2); }
   if (ed === 'fairs') put('timber', 'Market Fairs', -(sums.lumber ?? 0) * 0.2);
-  put('food', 'Keep gardens', 0.4); put('timber', 'Keep woodlot', 0.25); put('gold', 'Keep tolls', 0.12); put('learning', 'Court scribes', 0.6);
+  put('food', 'Keep gardens', 0.4); put('timber', 'Keep woodlot', ECON16.woodlot); put('gold', 'Keep tolls', 0.12); put('learning', 'Court scribes', 0.6);
   put('food', `${k.pop} people eat`, -0.045 * k.pop);
   if (famine < 1 && !econCfg.legacy) put('food', 'Hard winter: cold hearths, hungry mouths', -0.045 * k.pop * ((foodCap > 250 ? CALAMITY.winter.eatGranary : CALAMITY.winter.eat) - 1));
   if (wk[1] === 1) put('gold', 'Painters\' commissions', 25 / 60);
@@ -832,7 +835,7 @@ function econ(s: State, k: Kingdom) {
   if (k.researching) {
     const unpaid = TECH[k.researching].era === 3 && k.res.gold <= 0;
     if (unpaid && throttled(s, k, 'patrons', 60)) toast(s, k.id, 'Your patrons are unpaid. Renaissance studies crawl at half speed until there is gold again.', 'warn');
-    k.rprog += r.learning * (unpaid ? 0.5 : 1) * DT; const t = TECH[k.researching]; if (t.final) flowerWorks(s, k);
+    k.rprog += r.learning * (unpaid ? 0.5 : 1) * lateMul(s) * (k.human ? 1 : RIVAL_LEARN[s.difficulty] * (s.headless ? 1 : WITH_HUMAN.learn[s.difficulty])) * DT; const t = TECH[k.researching]; if (t.final) flowerWorks(s, k);
     if (k.rprog >= techCost(s, k.researching)) {
       k.techs.push(k.researching); k.rprog = 0;
       if (t.advance) { k.era++; chronicle(s, `${k.name} entered the ${ERA_NAMES[k.era]}.`, 'era'); toast(s, k.id, ['', 'Stone keeps rise and lords swear oaths. Plague now travels the roads.', 'Castles, cathedrals and crowded towns. Keep your people content.', 'Printing, banking and patrons to be paid. The last race has begun.'][k.era], 'good', undefined, undefined, 'era_' + k.era, ERA_NAMES[k.era]); if (!k.human) toast(s, 0, `${k.name} entered the ${ERA_NAMES[k.era]}.`, 'info'); }
@@ -1008,6 +1011,7 @@ function hurtCamp(s: State, cp: Camp, dmg: number, by: number) {
 const lootText = (c: Cost) => RES.filter(r => c[r]).map(r => `+${c[r]} ${r}`).join(', ');
 function hurtBuilding(s: State, b: Building, dmg: number, by: number) {
   if (b.hp >= b.maxHp - 0.5) b.dmgBy = undefined; addDmg(b, by, dmg); // shares count from the moment it was last whole
+  if (b.type === 'keep' && by >= 0 && (s.kingdoms[b.owner].human || s.gateAll)) { if (b.hp >= b.maxHp * 0.99) { b.gateAt = s.time; const gk = s.kingdoms[b.owner]; if (gk.human && !s.headless) toast(s, b.owner, `The gate of your keep is under the ram. It will hold about ${GATE.secs} seconds: bring every company home and sally out.`, 'bad', b.x, b.y); } if (b.gateAt !== undefined && s.time - b.gateAt < GATE.secs) dmg *= GATE.mul; } // the gate phase
   b.hp -= dmg; b.hurtAt = s.time; const k = s.kingdoms[b.owner]; k.alarm = { x: b.x + 0.5, y: b.y + 0.5, t: s.time }; // troops standing nearby come to its defence
   if (throttled(s, k, 'atk' + b.id, 20)) toast(s, b.owner, by < 0 ? `Bandits are pillaging your ${B[b.type].name}!` : `Your ${B[b.type].name} is under attack!`, 'bad', b.x, b.y);
   if (b.type === 'keep' && b.hp > 0 && b.hp < b.maxHp * 0.6 && !k.levied) { k.levied = true; const lv = k.human ? [3, 3, 2][s.difficulty] : 2; for (let i = 0; i < lv; i++) spawnCompany(s, k, i === 2 && has(k, 'fletching') ? 'archers' : 'militia'); toast(s, k.id, `Smiths, farmers and millers take up spears to defend the keep. ${lv === 3 ? 'Three' : 'Two'} companies of levies join you.`, 'warn', k.hx, k.hy, 'ev_laststand', 'The people rise!'); }
@@ -1585,7 +1589,7 @@ export const EVENTS: Record<string, EventDef> = {
     { label: 'A blessing!', hint: '+8 loyalty for a while', run: (_s, k) => { k.loyBuff += 8; return 'Bells ring. The people take heart.'; } },
     { label: 'Let the monks study it', hint: 'A leap in your current study', run: (_s, k) => { k.rprog += 30 + k.era * 40; return 'Your scribes chart its path night after night.'; } }] },
   wolves: { title: 'Wolves at the fold', text: () => 'A hard-eyed pack is taking sheep at the edge of your fields.', choices: [
-    { label: 'Send soldiers', hint: 'A company takes wounds; +40 food', run: (s, k) => { const c = companiesOf(s, k.id)[0]; if (!c) { k.res.food = Math.max(0, k.res.food - 40); return 'You have no soldiers. The wolves feast. −40 food.'; } c.hp = Math.max(10, c.hp - 25); k.res.food += 40; return 'The pack is driven off and there is venison besides.'; } },
+    { label: 'Send soldiers', hint: 'A company takes wounds; +40 food', why: (s, k) => companiesOf(s, k.id).length ? '' : 'You have no soldiers to send.', run: (s, k) => { const c = companiesOf(s, k.id)[0]; if (!c) { k.res.food = Math.max(0, k.res.food - 40); return 'You have no soldiers. The wolves feast. −40 food.'; } c.hp = Math.max(10, c.hp - 25); k.res.food += 40; return 'The pack is driven off and there is venison besides.'; } },
     { label: 'Bear the losses', hint: '−40 food', run: (_s, k) => { k.res.food = Math.max(0, k.res.food - 40); return 'The shepherds mutter, but the wolves move on.'; } }] },
   scholar: { title: 'A wandering scholar', text: () => 'A learned traveller with a donkey-load of scrolls asks for a season\'s bed and board.', ok: (_s, k) => !!k.researching, choices: [
     { label: 'Host him', cost: { food: 30, gold: 20 }, hint: 'A big leap in your current study', run: (_s, k) => { k.rprog += 45 + k.era * 55; return 'He teaches your scribes things they had never dreamed of.'; } },
@@ -1684,7 +1688,11 @@ function eventWeight(id: string, s: State, k: Kingdom): number {
     default: return 1;
   }
 }
-export function offerEvent(s: State, id: string, data: any = {}) { if (s.headless || s.event) return false; s.event = { id, until: s.time + 45, data }; return true; }
+/** Does the card offer a choice the realm can take now (no unmet 'why', cost within the stores)? Every card must, or it is not drawn. */
+export function eventTakeable(s: State, k: Kingdom, id: string, data: any = {}): boolean {
+  const d = EVENTS[id]; return !!d && d.choices.some(c => { const cost = c.costFn ? c.costFn(data) : c.cost; return !(c.why && c.why(s, k, data)) && (!cost || canAfford(k, cost)); });
+}
+export function offerEvent(s: State, id: string, data: any = {}) { if (s.headless || s.event || !eventTakeable(s, s.kingdoms[0], id, data)) return false; s.event = { id, until: s.time + 45, data }; return true; }
 export function resolveEvent(s: State, idx: number): string {
   const e = s.event; if (!e) return ''; const def = EVENTS[e.id], k = s.kingdoms[0], ch = def.choices[idx]; s.event = null;
   if (!ch) return ''; { const why = ch.why ? ch.why(s, k, e.data) : ''; if (why) { s.event = e; return why; } } const cost = ch.costFn ? ch.costFn(e.data) : ch.cost; if (cost) { if (!canAfford(k, cost)) { s.event = e; return 'You cannot afford that.'; } pay(k, cost); }
@@ -1794,7 +1802,9 @@ export function step(s: State) {
   if (s.tick % 5 === 0) {
     if (!s.headless) { reveal(s);
       // a siege should be seen coming: warn while the enemy is still on the march
-      const hk = s.kingdoms[0]; if (hk.alive) { const near = s.companies.find(c => c.owner !== 0 && s.war[0][c.owner] && Math.hypot(c.x - hk.hx, c.y - hk.hy) < 10); if (near && throttled(s, hk, 'sighted', 90)) toast(s, 0, `Enemy banners sighted: ${s.kingdoms[near.owner].name} is marching on your lands. Call your companies home.`, 'bad', Math.floor(near.x), Math.floor(near.y)); } }
+      const hk = s.kingdoms[0]; if (hk.alive) { const foes = s.companies.filter(c => c.owner !== 0 && c.owner >= 0 && s.war[0][c.owner]); const eng = foes.filter(c => c.type === 'siege' && Math.hypot(c.x - hk.hx, c.y - hk.hy) < GATE.engines), host = foes.filter(c => Math.hypot(c.x - hk.hx, c.y - hk.hy) < GATE.hostNear);
+        if ((eng.length || host.length >= GATE.host) && throttled(s, hk, 'engines', GATE.gap)) { const f = eng[0] ?? host[0]; toast(s, 0, eng.length ? `Siege engines sighted: ${eng.length} trebuchet${eng.length > 1 ? 's' : ''} of ${s.kingdoms[f.owner].name} ${Math.round(Math.hypot(f.x - hk.hx, f.y - hk.hy))} tiles from your keep. The gate holds only ${GATE.secs} seconds once the blows fall: bring your companies home, mend the walls.` : `A host of ${host.length} companies of ${s.kingdoms[f.owner].name} is within ${GATE.hostNear} tiles of your keep. Call your companies home.`, 'bad', Math.floor(f.x), Math.floor(f.y)); }
+        const near = s.companies.find(c => c.owner !== 0 && s.war[0][c.owner] && Math.hypot(c.x - hk.hx, c.y - hk.hy) < 10); if (near && throttled(s, hk, 'sighted', 90)) toast(s, 0, `Enemy banners sighted: ${s.kingdoms[near.owner].name} is marching on your lands. Call your companies home.`, 'bad', Math.floor(near.x), Math.floor(near.y)); } }
     for (const k of s.kingdoms) for (const o of s.kingdoms) if (k.id !== o.id && s.pact[k.id][o.id]) s.rel[k.id][o.id] = Math.min(100, s.rel[k.id][o.id] + 0.05); else if (k.id !== o.id && !s.war[k.id][o.id] && s.rel[k.id][o.id] < 0) s.rel[k.id][o.id] += 0.03;
     checkVictory(s);
   }
@@ -1806,12 +1816,12 @@ export function step(s: State) {
     // nothing interrupts the steward: decision cards and calamities wait until the tutorial is over
     if (s.tut >= 0) { s.nextEventAt = Math.max(s.nextEventAt, s.time + 50); const hk = s.kingdoms[0]; hk.nextCalamity = Math.max(hk.nextCalamity, s.time + 150); }
     if (!s.event && s.time >= s.nextEventAt) {
-      const k = s.kingdoms[0]; const pool = EVENT_POOL.filter(id => !EVENTS[id].ok || EVENTS[id].ok!(s, k));
+      const k = s.kingdoms[0]; const stat = s.evStat ?? (s.evStat = {}); const pool = EVENT_POOL.filter(id => (!EVENTS[id].ok || EVENTS[id].ok!(s, k)) && (stat[id]?.n ?? 0) < (EVENT_RULES.caps[id] ?? 99) && s.time - (stat[id]?.t ?? -1e9) >= EVENT_RULES.gap && eventTakeable(s, k, id));
       let used = s.evUsed ?? (s.evUsed = []); let ids = pool.filter(id => !used.includes(id));
       if (!ids.length) { used = s.evUsed = []; ids = pool.filter(id => id !== s.lastEvent); } // the whole pool has been seen: shuffle again
       const peers = s.kingdoms.filter(o => o.alive && o.id !== 0 && !s.war[0][o.id] && (s.met ?? []).includes(o.id)); /* envoys come from courts you have met */ if (!peers.length) ids = ids.filter(id => id !== 'wedding' && id !== 'heir');
-      if (ids.length) { const ws = ids.map(id => eventWeight(id, s, k)); let r = rnd(s) * ws.reduce((a, b) => a + b, 0); let pick = ids[ids.length - 1]; for (let n = 0; n < ids.length; n++) { r -= ws[n]; if (r <= 0) { pick = ids[n]; break; } }
-        offerEvent(s, pick, { from: peers.length ? peers[Math.floor(rnd(s) * peers.length)].id : 0, m: 1 + k.era }); used.push(pick); s.lastEvent = pick; }
+      if (ids.length) { const ws = ids.map(id => eventWeight(id, s, k) * (EVENT_RULES.kin.some(f => f.includes(id) && f.includes(s.lastEvent)) ? EVENT_RULES.kinMul : 1)); let r = rnd(s) * ws.reduce((a, b) => a + b, 0); let pick = ids[ids.length - 1]; for (let n = 0; n < ids.length; n++) { r -= ws[n]; if (r <= 0) { pick = ids[n]; break; } }
+        offerEvent(s, pick, { from: peers.length ? peers[Math.floor(rnd(s) * peers.length)].id : 0, m: 1 + k.era }); used.push(pick); s.lastEvent = pick; const st = stat[pick] ?? (stat[pick] = { n: 0, t: 0 }); st.n++; st.t = s.time; }
       s.nextEventAt = s.time + 130 + rnd(s) * 70;
     }
   }

@@ -4,7 +4,7 @@ import { newGame, step, placeBuilding, declareWar, orderCompany, getB, canPlace,
 import '../src/sim/ai';
 import { U, UType } from '../src/sim/data';
 function run(label: string, army: UType[], o: { dry?: boolean; cap?: number; works?: number; towers?: number; garrison?: UType[]; fort?: boolean; era?: number; gun?: boolean; walls?: number; mail?: number } = {}): any {
-  const s = newGame({ seed: 4242, size: 'small', difficulty: 1, tutorial: false, headless: true }); const d = s.kingdoms[0], a = s.kingdoms[1]; for (const k of s.kingdoms) k.ai.next = 1e9;
+  const s = newGame({ seed: 4242, size: 'small', difficulty: 1, tutorial: false, headless: true }); const d = s.kingdoms[0], a = s.kingdoms[1]; for (const k of s.kingdoms) k.ai.next = 1e9; s.gateAll = !process.env.NOGATE;
   a.era = o.era ?? 2; if (o.gun) { d.era = 3; d.techs.push('gunnery'); } if (o.walls) (d.arms ??= {}).walls = o.walls; if (o.mail) (a.arms ??= {}).mail = o.mail; if (o.fort) { d.techs.push('fortification'); const kb = getB(s, d.keepId)!; kb.hp *= 1.6; kb.maxHp *= 1.6; }
   let t = o.towers ?? 0; for (let r = 1; r <= 2 && t > 0; r++) for (let dy = -r; dy <= r && t > 0; dy++) for (let dx = -r; dx <= r && t > 0; dx++) if (!canPlace(s, d, 'tower', d.hx + dx, d.hy + dy)) { placeBuilding(s, d, 'tower', d.hx + dx, d.hy + dy, true); t--; }
   const mk = (owner: number, type: UType, x: number, y: number) => { const c = { id: s.nextId++, owner, type, x, y, hp: U[type].hp, maxHp: U[type].hp, order: { kind: 'hold' as const, tx: d.hx, ty: d.hy + 1, k: -1 }, path: [], repath: 0, fight: 0 }; s.companies.push(c); return c; };

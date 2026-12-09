@@ -124,8 +124,8 @@ const CHAPTERS: ChapterDef[] = [
     return list; } },
   { title: 'Prosper', intro: 'A village becomes a realm when it studies, trades and outgrows its first age.', reward: { gold: 150 }, objs: () => [
     build('monastery', 'monastery', 1, 'Build a monastery', 'A monastery doubles your learning, so every study and every age comes sooner. It likes quiet woods and water.'),
-    age('feudal', 1, 'A new age unlocks markets, iron, granaries and better troops. Master three studies, then Swear the Oaths.'),
-    study('guilds', 'guilds', 'Guilds unlock markets. Gold pays soldiers, universities and cathedral masons.'),
+    age('feudal', 1, 'A new age unlocks iron, granaries and better troops. Master three studies, then Swear the Oaths.'),
+    study('guilds', 'guilds', 'Guilds make every market earn 20% more. Gold pays soldiers, universities and cathedral masons.'),
     build('market', 'market', 1, 'Build a market', 'A market earns gold from every cottage touching it.'),
     { id: 'ring', label: 'Ring a market with 3 cottages', why: 'Each cottage touching a market adds gold, and cottages beside a market are happier.', cur: c => bestMarketRing(c.s), target: 3, step: c => { const m = c.s.buildings.find(b => b.owner === 0 && b.type === 'market'); if (!m) return buildStep(c, 'market'); const r = buildStep(c, 'cottage'); return { where: r.where, hint: `Place cottages on the tiles touching your market. ${r.hint}` }; } },
     { id: 'pop26', label: 'Grow to 26 people', why: 'More people means more workers, more taxes and a bigger army.', cur: c => c.k.pop, target: 26, step: c => c.k.pop >= c.k.rates.popCap ? buildStep(c, 'cottage') : c.k.rates.net.food < 0.05 ? buildStep(c, 'farm') : { where: { chip: 'pop' }, hint: `Settlers are arriving: ${c.k.pop} of ${c.k.rates.popCap} beds are filled.` } },
