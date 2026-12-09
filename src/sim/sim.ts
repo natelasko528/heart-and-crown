@@ -462,7 +462,7 @@ export function gateReserve(s: State, k: Kingdom): { cost: Cost; label: string }
 /** One stage's bill, drawn by the masons as they work (the Road of the Spire pays 15% less). */
 export function stageBill(s: State, k: Kingdom): Cost { const m = s.pace * (k.road === 'cathedral' ? ROAD_PERK.spire.stage : 1), c: Cost = {}; for (const r of RES) if (CATHEDRAL.bill[r]) c[r] = Math.round(CATHEDRAL.bill[r]! * m / 5) * 5; return c; }
 /** Seconds a stage takes when the masons lack nothing (idle labourers make it shorter). */
-export const stageSecs = (s: State, k: Kingdom) => CATHEDRAL.stageTime * s.pace / (1 + ((k.rates?.labour ?? 1) - 1) * CATHEDRAL.labour) / (projOf(s, k.id, 'marble') ? 1.3 : 1) / (1 + 0.1 * (k.civic?.bell ?? 0)) / (1 + CHARTER.fx.cathedral * (k.civic?.charter_cathedral ?? 0)) / (siteMulNow(s, k) || 1); // marble from the hill: masons 30% faster; a site decision may speed or slow them for a while
+export const stageSecs = (s: State, k: Kingdom) => CATHEDRAL.stageTime * s.pace / (1 + ((k.rates?.labour ?? 1) - 1) * CATHEDRAL.labour) / (projOf(s, k.id, 'marble') ? 1.3 : 1) / (1 + 0.1 * (k.civic?.bell ?? 0)) / (1 + CHARTER.fx.cathedral * (k.road === 'cathedral' ? (k.civic?.charter_cathedral ?? 0) : 0)) / (siteMulNow(s, k) || 1); // marble from the hill: masons 30% faster; a site decision may speed or slow them for a while
 const pacedCost = (s: State, c?: Cost) => { if (!c) return undefined; const o: Cost = {}; for (const r of RES) if (c[r]) o[r] = Math.round(c[r]! * s.pace / 5) * 5; return o; };
 /** The gate rules in a sentence, for the site's placement and its first toast. */
 export const CATH_RULES = 'Its stages come free when 3 cottages stand within 3 tiles of the site (stage 2), a market within 3 (stage 3) and a monastery within 4 (stage 4).';
@@ -730,7 +730,7 @@ export function computeRates(s: State, k: Kingdom): Rates {
     // road perks and The Flowering's works
     if (k.road === 'learning') put('learning', 'Road of the Book', base * ROAD_PERK.book.learn);
     if (k.road === 'cathedral' && k.researching === 'cathedral_architecture') put('learning', 'Road of the Spire', base * (1 / ROAD_PERK.spire.arch - 1));
-    if (k.civic?.charter_learning) put('learning', `Charter of the scriptorium ×${k.civic.charter_learning}`, base * CHARTER.fx.learning * k.civic.charter_learning);
+    if (k.civic?.charter_learning && k.road === 'learning') put('learning', `Charter of the scriptorium ×${k.civic.charter_learning}`, base * CHARTER.fx.learning * k.civic.charter_learning);
     if (k.civic?.wing) put('learning', `Library wings ×${k.civic.wing}`, base * 0.05 * k.civic.wing);
     { const mn = projOf(s, k.id, 'manuscript'); if (mn) put('learning', `Lost manuscripts ×${mn}`, base * mn * ((k.road ?? (k.human ? '' : k.ai.aim)) === 'learning' ? 0.1 : 0.05)); }
     if (wk[0] === 0) put('learning', 'The Great Library', base * 0.15); if (wk[2] === 0) put('learning', 'The Observatory', base * 0.2);
