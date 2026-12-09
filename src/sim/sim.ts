@@ -412,7 +412,7 @@ export function fullUse(s: State, k: Kingdom, g: ResKey): { a: string; label: st
   const mkt = marketsOf(s, k) > 0, road = k.road ?? '';
   if (g === 'food') { if (!canFeast(s, k)) return { a: 'feast', label: 'Hold a feast' }; return mkt ? { a: 'sellsurplus:food', label: 'Sell some food' } : undefined; }
   const work = Object.keys(CIVIC).find(id => id !== 'festival' && id !== 'garrison' && !CIVIC[id].gold && (CIVIC[id].road === '' || CIVIC[id].road === road || (CIVIC[id].road === '*' && (road === 'cathedral' || road === 'conquest'))) && !civicWhy(s, k, id));
-  if (work) return { a: 'civic:' + work, label: `Raise: ${CIVIC[work].name}` };
+  if (work) return { a: 'civic:' + work, label: /^(Raise|Hold|Build|Endow|Found)\b/.test(CIVIC[work].name) ? CIVIC[work].name : `Raise ${CIVIC[work].name.toLowerCase()}` };
   return mkt && g !== 'gold' ? { a: 'sellsurplus:' + g, label: `Sell ${g}` } : undefined;
 }
 // ---- feasts: a full larder becomes loyalty

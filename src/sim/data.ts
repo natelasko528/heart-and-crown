@@ -350,7 +350,7 @@ export const RUSH = { share: 0.6, min: 30 } as const;
 export interface QuestDef { id: string; at: number; len: number; kind: 'give' | 'count' | 'trades' | 'built'; type?: BType; n: number; cost?: Cost; reward: Cost; loy: number; title: string; text: string; pic: string; }
 export const QUESTS: QuestDef[] = [
   { id: 'harvest', at: 480, len: 180, kind: 'give', n: 1, cost: { food: 250 }, reward: { gold: 140, timber: 60 }, loy: 8, title: 'Harvest fair', text: 'The valley holds its harvest fair. Send 250 food to the stalls and the people will remember it.', pic: 'ev_harvest' },
-  { id: 'bishop', at: 690, len: 210, kind: 'count', type: 'monastery', n: 2, reward: { gold: 160, stone: 80 }, loy: 12, title: 'The bishop visits', text: 'The bishop rides to your realm and will bless a land with at least two monasteries.', pic: 'ev_relic' },
+  { id: 'bishop', at: 690, len: 210, kind: 'count', type: 'monastery', n: 2, reward: { gold: 160, stone: 80 }, loy: 12, title: 'The bishop visits', text: 'The bishop rides to your realm and will bless your land if a new monastery rises for his visit (two at the least).', pic: 'ev_relic' },
   { id: 'fair', at: 930, len: 180, kind: 'trades', n: 4, reward: { gold: 120, stone: 100, iron: 40 }, loy: 0, title: 'The merchants\' fair', text: 'Merchants gather at your market. Make four trades, buying or selling, before they pack their wagons.', pic: 'ev_merchant' },
   { id: 'pilgrims', at: 1140, len: 180, kind: 'built', type: 'cottage', n: 4, reward: { food: 150, gold: 80 }, loy: 6, title: 'Pilgrims on the road', text: 'A company of pilgrims asks for lodging. Raise four new cottages and they will settle.', pic: 'ev_wanderers' },
 ];
