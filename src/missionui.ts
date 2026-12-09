@@ -94,7 +94,7 @@ export function nowLine(s: State, k: Kingdom, b: Building) { const t = M.buildin
 // ---------- phones: the objective rows stay folded under the one-line header, and peek when something changes or when asked ----------
 const PEEK_NEWS_MS = 4500, PEEK_ASKED_MS = 8000; const ROAD_PEEK_EVERY_MS = 180000; let lastQuest = '', roadPeekAt = -1e9, peekUntil = 0, askedUntil = 0, peekKey = '', peekHooked = false;
 /** the ▾ in the header: show the objectives for a few seconds, or fold them again */
-export function togglePeek() { const now = performance.now(), open = now < Math.max(peekUntil, askedUntil); peekUntil = askedUntil = open ? 0 : now + PEEK_ASKED_MS; app.ui++; }
+export function togglePeek() { const now = performance.now(), open = !!document.getElementById('mis')?.classList.contains('peek'); peekUntil = askedUntil = open ? 0 : now + PEEK_ASKED_MS; app.ui++; }
 function peekCheck(el: HTMLElement, s: State, mode: string, html: string) {
   const now = performance.now();
   if (!peekHooked) { peekHooked = true; document.getElementById('c')?.addEventListener('pointerdown', () => { peekUntil = 0; askedUntil = 0; }); } // a touch on the map folds it away
