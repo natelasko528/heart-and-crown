@@ -5,7 +5,8 @@ import { State, Kingdom, Building, isDone, AMB, ambReward, fmtTime } from './sim
 import { B, STYLES, ERA_NAMES, CATHEDRAL_STAGES, Personality, paceName } from './sim/data';
 import * as M from './sim/missions';
 import { floatText, ping } from './render';
-import { openTab, closeSheet, centreTile, say } from './ui';
+import { openTab, closeSheet, centreTile, say, startPlace, showPlaceGoal } from './ui';
+import { unlockedB, costOfB, canAfford } from './sim/sim';
 import { sfx } from './audio';
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -25,6 +26,7 @@ export function goWhere(w: M.Where, said: string) {
   if (w.panel) { openPage(); return; }
   if (w.act === 'buystone') { const k = app.s?.kingdoms[0]; if (k && !k.buyStone) { k.buyStone = true; say('"Buy stone when short" is on: the masons buy stone at your market whenever it holds them back. You can switch it off in the cathedral\'s sheet.', 'good'); sfx.place(); } } // round 9: the toggle sat below the fold of the cathedral sheet; the row switches it on itself
   placeAim = w.aim ? { t: w.aim, until: performance.now() + 120000 } : null;
+  if (w.place) { const k = app.s?.kingdoms[0]; if (k && unlockedB(k, w.place.type) && canAfford(k, costOfB(app.s!, k, w.place.type))) { const near: [number, number] = w.place.near === 'keep' ? [k.hx, k.hy] : w.place.near; closeSheet(); centreTile(near[0], near[1]); ping(near[0], near[1]); startPlace(w.place.type); app.goal = { type: w.place.type, near, within: w.place.within, label: w.place.label }; guide = null; showPlaceGoal(); const text = said.trim(); lastSaid = { text, at: performance.now() }; say(text, 'info'); app.ui++; return; } }
   if (w.tile) { closeSheet(); centreTile(w.tile[0], w.tile[1]); ping(w.tile[0], w.tile[1]); }
   else if (w.tab) { if (app.tab !== w.tab || app.place || app.selB || app.breakdown || app.order) { closeSheet(); openTab(w.tab); } }
   else if (w.chip) { closeSheet(); app.breakdown = w.chip; }
@@ -46,7 +48,7 @@ const VERDICT: Record<string, string> = { ahead: 'You lead', even: 'Even', behin
 const lastCur: Record<string, number> = {}, tickAt: Record<string, number> = {}; let lastHtml = '', lastChapter = -1, chapterFlash = 0;
 function objRow(o: M.ObjView, first: boolean, now: number) {
   const key = o.id; const v = o.cur + o.frac; if (lastCur[key] !== undefined && v > lastCur[key] + 0.004 && o.target > 1) tickAt[key] = now; lastCur[key] = v;
-  return `<button class="mobj${o.urgent ? ' urgent' : ''}${now - (tickAt[key] ?? -9999) < 1600 ? ' tick' : ''}" data-a="mgo:${o.id}" id="mo-${o.id}"><span class="mk">${o.urgent ? '!' : first ? '➤' : '○'}</span><span class="l">${esc(o.label)}</span>${o.txt ? `<b>${esc(o.txt)}</b>` : ''}<i>Show ›</i><u style="width:${pct(o.frac)}%"></u></button>`;
+  return `<button class="mobj${o.urgent ? ' urgent' : ''}${now - (tickAt[key] ?? -9999) < 1600 ? ' tick' : ''}" data-a="mgo:${o.id}" id="mo-${o.id}"><span class="mk">${o.urgent ? '!' : first ? '➤' : '○'}</span><span class="l">${esc(o.label)}</span>${o.txt ? `<b>${esc(o.txt)}</b>` : ''}<i>Show me ›</i><u style="width:${pct(o.frac)}%"></u></button>`;
 }
 function race3(r: M.Race) { return `<span class="race3" aria-hidden="true">${r.roads.map(x => `<span><img src="${img(M.ROADS[x.road].icon)}" alt=""><u><u class="me" style="width:${pct(x.me)}%"></u><u class="rv" style="width:${pct(x.rival)}%"></u></u></span>`).join('')}</span>`; }
 /** mode: full = header and objectives; mini = one tappable row; line = one line of text that takes no touches (placing, orders, open sheets). */

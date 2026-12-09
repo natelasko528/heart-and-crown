@@ -4,7 +4,7 @@ import './sim/ai';
 import { DT, B, ERA_NAMES } from './sim/data';
 import { initRender, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { initUI, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect, hoverAt, isWide, cardNow } from './ui';
+import { initUI, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
@@ -206,6 +206,7 @@ function frameBody(t: number) {
   if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
   if (!screen.classList.contains('on')) draw(dt, t / 1000); // nothing to paint behind a full-screen page
   if (s && screen.classList.contains('on') && screen.querySelector('[data-s="mis-close"]')) { const ck = cardNow(); if (ck && ck !== pageCard) backToRealm(); }   // a decision card or notice arrived behind the mission page: bring the map and the card back
+  if (s) keepArrow(s, screen.classList.contains('on') || !!s.over);
   if (s) { uiT += dt; if (uiT > 0.25 || lastUi !== app.ui) { uiT = 0; lastUi = app.ui; refresh(); } saveT += dt; if (saveT > 5) { saveT = 0; save(); } musT += dt; if (musT > 1 && !s.over) { musT = 0; music.setState(musicState(s)); }
     if (s.over && !endShown) { endShown = true; setTimeout(() => endScreen(s), 900); } }
 }

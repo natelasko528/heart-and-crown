@@ -32,7 +32,7 @@ export const B: Record<BType, BDef> = {
   mine: { name: 'Iron Mine', plural: 'Mines', desc: 'Digs iron from a hill. Nearby cottages hate the noise.', cost: { timber: 50, stone: 30 }, time: 12, hp: 320, workers: 3, era: 1, tech: 'iron_working', on: 'hill', out: 'iron' },
   market: { name: 'Market', plural: 'Markets', desc: 'Earns gold from every cottage around it. Walls beside it choke the trade roads. A fourth market and beyond earn half.', cost: { timber: 60, stone: 40 }, time: 14, hp: 320, workers: 2, era: 1, tech: 'guilds', on: 'land', out: 'gold' },
   monastery: { name: 'Monastery', plural: 'Monasteries', desc: 'Produces learning. Loves quiet woods and water; hates mines, quarries and barracks.', cost: { timber: 50, stone: 40 }, time: 14, hp: 350, workers: 2, era: 0, on: 'land', out: 'learning' },
-  barracks: { name: 'Barracks', plural: 'Barracks', desc: 'Lets you field 2 more companies and train better troops.', cost: { timber: 60, stone: 30 }, time: 12, hp: 420, workers: 1, era: 0, on: 'land' },
+  barracks: { name: 'Barracks', plural: 'Barracks', desc: 'Each finished barracks lets you field 2 more companies (limit: 2 to start, +2 per barracks, +1 per age, at most 14) and trains better troops.', cost: { timber: 60, stone: 30 }, time: 12, hp: 420, workers: 1, era: 0, on: 'land' },
   wall: { name: 'Wall', plural: 'Walls', desc: 'Blocks enemy companies until broken. Cheap, but strangles nearby markets.', cost: { stone: 20 }, time: 5, hp: 520, workers: 0, era: 0, tech: 'masonry', on: 'land' },
   tower: { name: 'Watchtower', plural: 'Watchtowers', desc: 'Sees far and shoots attackers within 3 tiles.', cost: { stone: 45, timber: 30 }, time: 10, hp: 480, workers: 0, era: 0, tech: 'masonry', on: 'land' },
   granary: { name: 'Granary', plural: 'Granaries', desc: 'Stores 250 more food, and in a hard winter less of it spoils and the fields suffer less.', cost: { timber: 50, stone: 20 }, time: 10, hp: 320, workers: 0, era: 0, on: 'land' },
@@ -85,6 +85,12 @@ export const NEED_TEXT: Record<string, string> = {
 export const TRADE = { price: { food: 0.3, timber: 0.4, stone: 0.5, iron: 0.85 } as Partial<Record<ResKey, number>>, spread: 2, lot: 50, drop: 0.9, rise: 1.1, recover: 25 } as const;
 export const TRADE_RES: ResKey[] = ['food', 'timber', 'stone', 'iron'];
 // A feast turns a full larder into loyalty.
+// The army limit in companies: base, per finished barracks, per age (the Feudal Age on), and the most there can ever be (the Sword road may add `ROAD_PERK.sword.maxExtra`).
+// A watchtower counts as beside the keep when it stands closer than this many tiles (the Sword road's home-guard step and the placement highlight use it).
+export const TOWER_NEAR = 3.6;
+export const ARMY = { base: 2, perBarracks: 2, perAge: 1, max: 14 } as const;
+// Loyalty: below `low` the realm gets a nudge (and the loyalty chip warns), `riot` is where rioters start burning buildings, `fall` is how fast it must be sinking per minute to count as falling.
+export const LOYALTY = { low: 40, riot: 25, fall: 2, nudgeGap: 150 } as const;
 export const FEAST = { food: 150, loy: 10, gap: 120 } as const;
 // Idle people become labourers: every idle person speeds building, upgrading and the cathedral's masons, up to a limit.
 export const LABOUR = { per: 0.04, max: 0.4, settle: 10, idleLoy: 0.4, idleLoyMax: 10 } as const; // settlers stop coming once `settle` people are without work; idle hands past that cost loyalty

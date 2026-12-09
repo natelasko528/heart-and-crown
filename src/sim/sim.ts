@@ -1,5 +1,5 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
-import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE } from './data'; // tactics
+import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE, ARMY, LOYALTY } from './data'; // tactics
 import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV } from './data';
 import { genMap } from './mapgen';
 
@@ -562,7 +562,7 @@ export function callLevy(s: State, k: Kingdom, at?: Building): string {
   const why = levyWhy(s, k); if (why) return why; pay(k, LEVY.cost); k.pop -= LEVY.people; k.levyAt = s.time; const cs: Company[] = [];
   for (let i = 0; i < LEVY.companies; i++) cs.push(spawnCompany(s, k, 'militia')); if (at && at.type !== 'keep') orderGroup(s, cs, 'guard', at.x, at.y, { id: at.id }); return '';
 }
-export function swordsWhy(s: State, k: Kingdom): string { const w = (k.swordsAt ?? -1e9) + SELLSWORDS.gap - s.time; if (w > 0) return `No more sellswords on the road for ${Math.ceil(w)}s.`; if (armyOver(s, k)) return `Your army is ${hireOver(k)} over its limit already. Each barracks fields 2 more companies.`; if (k.res.gold < SELLSWORDS.gold) return `They want ${SELLSWORDS.gold} gold.`; return ''; }
+export function swordsWhy(s: State, k: Kingdom): string { const w = (k.swordsAt ?? -1e9) + SELLSWORDS.gap - s.time; if (w > 0) return `No more sellswords on the road for ${Math.ceil(w)}s.`; if (armyOver(s, k)) return `Your army is ${hireOver(k)} over its limit already. ${armyInfo(s, k).fix}`; if (k.res.gold < SELLSWORDS.gold) return `They want ${SELLSWORDS.gold} gold.`; return ''; }
 export const swordsType = (k: Kingdom): UType => has(k, 'fletching') ? 'archers' : 'militia';
 /** Hired men may take the army this many companies over its limit (more on the Road of the Sword). */
 export const hireOver = (k: Kingdom) => SELLSWORDS.over + (k.road === 'conquest' ? SELLSWORDS.roadOver : 0);
@@ -642,6 +642,23 @@ export function aiEconomy(s: State, k: Kingdom) {
 }
 
 // ---------- economy ----------
+/** The loyalty parts that pull it down now, worst first (name and points). */
+export function loyaltyDrags(k: Kingdom, n = 4): [string, number][] { return k.rates.parts.loyalty.filter(p => p[1] < -0.05).sort((a, b) => a[1] - b[1]).slice(0, n); }
+/** Is loyalty sinking toward a lower target (more than LOYALTY.fall below where it stands)? */
+export const loyaltyFalling = (k: Kingdom) => k.rates.loyTarget < k.loyalty - LOYALTY.fall;
+/** One line for the news: loyalty now, the worst cause, and where to look. */
+export function loyaltyNudge(k: Kingdom): string { const d = loyaltyDrags(k, 1)[0]; return `Loyalty is ${Math.round(k.loyalty)} and ${loyaltyFalling(k) ? 'falling' : 'low'}${d ? `: ${d[0].toLowerCase()} costs ${Math.abs(Math.round(d[1]))}` : ''}. Below ${LOYALTY.riot} the people riot. Tap the heart at the top for what lifts it.`; }
+/** The army limit in companies: a base, 2 per FINISHED barracks (one still going up counts for nothing), 1 per age, +1 per barracks on the Road of the Sword; never above ARMY.max (+2 on the Sword road). Companies in training count against it. */
+export function armyCap(k: Kingdom, barracks: number): number { const sword = k.road === 'conquest'; return Math.min(ARMY.max + (sword ? ROAD_PERK.sword.maxExtra : 0), ARMY.base + ARMY.perBarracks * barracks + (sword ? Math.min(ROAD_PERK.sword.maxExtra, ROAD_PERK.sword.perBarracks * barracks) : 0) + ARMY.perAge * k.era); }
+/** Everything the Army sheet and the refusals say about the limit: the sum, what raises it, and whether it is already as high as it goes. */
+export function armyInfo(s: State, k: Kingdom) {
+  const done = countOf(s, k.id, 'barracks', true), going = countOf(s, k.id, 'barracks') - done, sword = k.road === 'conquest', raised = companiesOf(s, k.id).length, training = k.training.length;
+  const cap = k.rates.capCompanies, max = ARMY.max + (sword ? ROAD_PERK.sword.maxExtra : 0), perB = armyCap(k, done + 1) - armyCap(k, done) /* what one more finished barracks really adds, after the Sword-road and realm caps */;
+  const sum = `${ARMY.base} to start + ${ARMY.perBarracks} per finished barracks (${done}${sword ? `, +${ROAD_PERK.sword.perBarracks} more each on the Sword road, up to +${ROAD_PERK.sword.maxExtra}` : ''}) + ${ARMY.perAge} per age after the Dark Age (${k.era})`;
+  const atMax = cap >= max, full = raised + training >= cap;
+  const fix = atMax ? `That is the most any realm can field (${max}).` : going ? `${going} barracks ${going === 1 ? 'is' : 'are'} still being built and count once finished.` : perB > 0 ? `Another barracks adds ${perB}, and each new age adds ${ARMY.perAge}.` : `More barracks add nothing now; each new age adds ${ARMY.perAge}.`;
+  return { cap, max, raised, training, done, going, perB, sum, atMax, full, fix, free: Math.max(0, cap - raised - training) };
+}
 export function computeRates(s: State, k: Kingdom): Rates {
   const parts: Record<string, [string, number][]> = { food: [], timber: [], stone: [], iron: [], gold: [], learning: [], loyalty: [], pop: [] };
   const sums: Record<string, number> = {}; const cnt: Record<string, number> = {};
@@ -719,7 +736,7 @@ export function computeRates(s: State, k: Kingdom): Rates {
   parts.pop.push(['Homes', cap]); parts.pop.push(['Jobs to fill', -need]); if (idle) parts.pop.push([`Idle hands, now labourers (building +${Math.round((labour - 1) * 100)}% faster)`, idle]);
   return {
     net: { food: sum('food'), timber: sum('timber'), stone: sum('stone'), iron: sum('iron'), gold: sum('gold') }, learning: sum('learning'),
-    popCap: cap, need, staff, loyTarget: Math.max(0, Math.min(100, sum('loyalty'))), foodCap, capCompanies: Math.min(14 + (k.road === 'conquest' ? ROAD_PERK.sword.maxExtra : 0) /* round 7: the Sword road's barracks field more than the usual limit */, 2 + 2 * barracks + (k.road === 'conquest' ? Math.min(ROAD_PERK.sword.maxExtra, ROAD_PERK.sword.perBarracks * barracks) : 0) + k.era) /* +1 per age from the Feudal Age (GDD 3.5); the Road of the Sword: +1 per barracks */, parts, idle, labour, endow: endowG,
+    popCap: cap, need, staff, loyTarget: Math.max(0, Math.min(100, sum('loyalty'))), foodCap, capCompanies: armyCap(k, barracks) /* the army limit: see armyCap */, parts, idle, labour, endow: endowG,
   };
 }
 
@@ -787,7 +804,7 @@ function econ(s: State, k: Kingdom) {
   k.loyalty += Math.sign(r.loyTarget - k.loyalty) * Math.min(Math.abs(r.loyTarget - k.loyalty), 1.2 * DT);
   k.weariness = Math.max(0, k.weariness - 0.06 * DT); k.loyBuff = Math.max(0, k.loyBuff - 0.05 * DT);
   // unrest
-  if (k.loyalty < 35 && throttled(s, k, 'unrest', 45)) { if (k.loyalty < 25) toast(s, k.id, 'Mobs are burning buildings. Lower taxes, feed them, or hold a tourney.', 'bad', undefined, undefined, 'ev_revolt', 'Revolt!'); else toast(s, k.id, 'Loyalty is failing. Below 25 the people will revolt.', 'bad'); }
+  if (k.loyalty < 35 && throttled(s, k, 'unrest', 45)) { if (k.loyalty < 25) toast(s, k.id, 'Mobs are burning buildings. Tap the heart at the top: it says what is pulling loyalty down and what lifts it.', 'bad', undefined, undefined, 'ev_revolt', 'Revolt!'); else toast(s, k.id, loyaltyNudge(k), 'bad'); } else if (k.human && (k.loyalty < LOYALTY.low || (loyaltyFalling(k) && k.loyalty < 60)) && throttled(s, k, 'loynudge', LOYALTY.nudgeGap)) toast(s, k.id, loyaltyNudge(k), 'warn');
   if (k.loyalty < 25) { k.revoltT += DT; if (k.revoltT > 22) { k.revoltT = 0; const own = s.buildings.filter(b => b.owner === k.id && b.type !== 'keep' && b.type !== 'cathedral'); if (own.length) { const b = own[Math.floor(rnd(s) * own.length)]; toast(s, k.id, `Rioters burned a ${B[b.type].name}.`, 'bad', b.x, b.y); k.stats.lost++; removeBuilding(s, b); } } } else k.revoltT = 0;
   // research
   if (k.researching) {
@@ -870,7 +887,7 @@ function studyQueue(s: State, k: Kingdom) {
 export function trainCompany(s: State, k: Kingdom, type: UType): string {
   if (!unlockedU(k, type)) return 'Not yet discovered';
   if (U[type].barracks && countOf(s, k.id, 'barracks', true) === 0) return 'Needs a barracks';
-  if (companiesOf(s, k.id).length + k.training.length >= k.rates.capCompanies) return 'Company limit reached. Build barracks.';
+  { const ai = armyInfo(s, k); if (ai.full) return `Company limit reached: ${ai.raised + ai.training} of ${ai.cap}${ai.training ? ` (${ai.training} in training)` : ''}. ${ai.fix}`; }
   if (k.pop < 5) return 'Too few people to recruit';
   const c = costOfU(k, type); if (!canAfford(k, c)) return 'Not enough resources';
   pay(k, c); k.pop -= 2; k.training.push({ type, t: U[type].time }); return '';
