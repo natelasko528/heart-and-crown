@@ -79,3 +79,4 @@ Known soft spots: three games in ten still run to the 60-minute limit; stone sti
 
 ## Art
 Every image is generated at build time by `scripts/generate-assets.mjs` from `art/manifest.json` using GPT Image 2.6 (key from `OPENAI_API_KEY`, never stored). All motion is coded in `src/render.ts`; there are no animation frames.
+- **Phone HUD diet, round 10**: under 600 px the top is three slim rows (chips 44, era/study/clock 26, one mission line 26; hit areas stay 44 px tall by overlapping the rows) so the map keeps about 76% of a 360x640 screen and 82% of 412x892 with the nav. Objective rows peek only on news or on the header's ▾, news is one line at a time with a `+N` chip, battles show at most two chips, speed is one pill that opens on tap, and an eye button (`#hud`) fades the top bars for a clean map. Wider layouts are untouched.
