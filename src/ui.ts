@@ -1,6 +1,6 @@
 // HUD and bottom sheets. Everything you act with sits in the lower part of the screen.
 import { app, img, Tab, isFine, inputText, inputHtml } from './app';
-import { B, BType, BUILD_ORDER, U, UNIT_ORDER, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, STANCES, STANCE_DESC, OUTLAW } from './sim/data';
+import { B, BType, BUILD_ORDER, U, UNIT_ORDER, SEL_HINT_MS, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, STANCES, STANCE_DESC, OUTLAW } from './sim/data';
 import { Company, Camp, Building, hostile, orderGroup, formationSlots, canReach, spawnTutorialBandit } from './sim/sim';
 import { weigh, fortFire, keepTogether, queueStudy, RQ_MAX, buyArms, armsWhy, armsTier, armsCost } from './sim/sim'; // combat: battle odds, group pace, study queue, armoury
 import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T } from './sim/data';
@@ -158,7 +158,8 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'gomarket': { const m = s.buildings.find(b => b.owner === 0 && b.type === 'market' && isDone(b)); if (m) { app.selB = m.id; app.breakdown = ''; centreTile(m.x, m.y); } break; }
       case 'tech': { if (!availableTechs(k).includes(arg)) { sfx.deny(); say(`${TECH[arg]?.name ?? 'That study'} cannot be started yet: ${lockWhy(k, arg) || (TECH[arg]?.excl && k.techs.includes(TECH[arg].excl!) ? 'you chose its rival for good.' : 'it is not open to you now.')}`, 'warn'); break; } // round 9: a locked study used to be a dead button that did nothing, silently
         const key = 'tech:' + arg; if (k.researching && k.researching !== arg && k.rprog > techCost(s, k.researching) * 0.1 && k.autoStudy !== k.researching && !isArmed(key)) arm(key); else { armed = null; if (setResearch(s, k, arg)) sfx.done(); } break; }
-      case 'train': { const r = trainCompany(s, k, arg as UType); if (r) { sfx.deny(); say(r, 'warn'); } else sfx.place(); break; }
+      case 'train': { const w = unitPath(s, k, arg as UType); if (w) { sfx.tap(); goUnitPath(w); break; } const r = trainCompany(s, k, arg as UType); if (r) { sfx.deny(); say(r, 'warn'); } else sfx.place(); break; }
+      case 'unitgo': { const w = unitPath(s, k, arg as UType); if (w) { sfx.tap(); goUnitPath(w); } break; }
       case 'arms': { const r = buyArms(s, k, arg); if (r) { sfx.deny(); say(r, 'warn'); } else { sfx.done(); say(`${ARMS[arg].name}: tier ${armsTier(k, arg)} for the whole army.`, 'good'); } break; }
       case 'rq': { if (queueStudy(k, arg)) { sfx.place(); const lf = TECH[arg].final ? D.leagueForecast(s) : ''; if (lf) say(`The Flowering is queued. Beware: ${lf}`, 'bad'); } else if ((k.rq ?? []).length >= RQ_MAX && !(k.rq ?? []).includes(arg)) { sfx.deny(); say(`The queue holds ${RQ_MAX} studies after the current one.`, 'warn'); } else sfx.tap(); break; }
       case 'selc': { const mine = companiesOf(s, 0); if (+arg === -1) setSel(app.sel.length === mine.length ? [] : mine.map(c => c.id)); else { const on = app.sel.includes(+arg); setSel(on ? app.sel.filter(i => i !== +arg) : [...app.sel, +arg]); const c = mine.find(c => c.id === +arg); if (c && !on) centreTile(Math.floor(c.x), Math.floor(c.y)); } app.order = null; break; }
@@ -168,7 +169,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'selall': selectInView(s); break;
       case 'askyes': if (app.ask && performance.now() - app.ask.at > 500) confirmWar(s); break;
       case 'askno': app.ask = null; break;
-      case 'selarmy': { const ids = companiesOf(s, 0).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
+      case 'selarmy': selectArmy(s); break;
       case 'selidle': { const ids = idleCos(s).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
       case 'selbox': app.boxNext = !app.boxNext; if (app.boxNext) say('Drag on the map to draw a box around your companies.', 'info'); break;
       case 'selkind': { const ids = companiesOf(s, 0).filter(c => c.type === arg).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
@@ -220,13 +221,18 @@ export const selected = (s: State): Company[] => s.companies.filter(c => c.owner
 let selAt = 0;
 /** An order mark on the map, with a short buzz under the finger (the vibration setting). */
 const orderMark = (fx: number, fy: number, kind: 'move' | 'atk' | 'guard') => { markAt(fx, fy, kind); haptic(kind === 'atk' ? 18 : 10); };
-export function setSel(ids: number[]) { if (ids.length) haptic(8); selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
+const SELHINT = 'hc_selhint'; let selHintUntil = 0;
+/** Once, the first time the player takes command outside the tutorial: a line over the command bar on how to take more than one company. */
+function selHint() { const s = app.s; if (!s || s.tut >= 0) return; try { if (localStorage.getItem(SELHINT)) return; localStorage.setItem(SELHINT, '1'); } catch { return; } selHintUntil = performance.now() + SEL_HINT_MS; }
+const selHintLine = () => performance.now() < selHintUntil && app.sel.length === 1 ? `<div class="inf hint" id="selhint">${isFine() ? 'Tip: Shift+click adds a company, Shift+drag draws a box, Ctrl+A takes the whole army, double-click takes all of its kind.' : 'Tip: tap <b>+ Add</b> for more companies, or hold the map and drag a box. Double-tap picks all of its kind.'}</div>` : '';
+export function setSel(ids: number[]) { if (ids.length) { haptic(8); selHint(); } selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
 const scr = (c: { x: number; y: number }) => [(c.x * TS - app.cam.x) * app.cam.z, (c.y * TS - app.cam.y) * app.cam.z];
 function inView(s: State) { const f = freeWindow(); return companiesOf(s, 0).filter(c => { const [x, y] = scr(c); return x > 0 && x < f.w && y > f.top - 6 && y < f.bottom + 6; }); }
 function selectInView(s: State) {
   const mine = companiesOf(s, 0); if (!mine.length) { sfx.deny(); say('You have no companies yet. Raise some in the Army tab.', 'warn'); return; }
   const v = inView(s); if (v.length) { setSel(v.map(c => c.id)); sfx.muster(); } else { setSel(mine.map(c => c.id)); sfx.muster(); say(`None of your companies are in view, so all ${mine.length} are selected.`, 'info'); } app.tab = ''; app.selB = 0;
 }
+export function selectArmy(s: State) { const ids = companiesOf(s, 0).map(c => c.id); if (ids.length) { setSel(ids); app.tab = ''; app.selB = 0; sfx.muster(); } else { sfx.deny(); say('You have no companies yet. Raise some in the Army tab.', 'warn'); } }
 /** Drag-box from a long press: every company of yours inside it. */
 export function boxSelect(s: State, x0: number, y0: number, x1: number, y1: number) {
   const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
@@ -398,7 +404,7 @@ function cmdBar(s: State): string {
   // a thin line saying what is under command, then one row of icons; Patrol and Scout wait behind More
   if (sel.length && !app.order) { const st = sel[0].stance ?? 0; const mixed = sel.some(c => (c.stance ?? 0) !== st);
     const more = moreOpen ? `<div class="bts one">${btn('patrol', 'Patrol', '⇄')}${btn('scout', 'Scout', 'ord_scout')}${btn('speedcycle', `Speed ${app.speed || 1}×`, '⏩')}${btn('autoab', `Auto skills: ${autoSkills(s, s.kingdoms[0]) ? 'on' : 'off'}`, '✦', autoSkills(s, s.kingdoms[0]) ? 'on' : '')}<button data-a="addmode" id="sel-add" class="${addMode ? 'on' : ''}" aria-label="Add companies by tapping"><span class="g">+</span>${addMode ? 'Adding: tap more' : 'Add by tapping'}</button></div>` : '';
-    return `<div class="crow">${kindChips(s, sel)}<button data-a="speed:t" id="cmd-pause" aria-label="Pause or resume" title="Pause or resume (Space)">${app.speed ? '❚❚' : '▶'}<small>${app.speed ? app.speed + '×' : 'paused'}</small></button></div><div class="inf top"><span class="inf thin">${selLine(s, sel)}</span></div>${more}<div class="bts one">${btn('amove', 'Advance', 'ord_raid')}${btn('stop', 'Stop', 'ord_hold')}${btn('recall', 'Retreat', 'ord_recall')}${btn('stance', mixed ? 'Stance' : ['Attack', 'Defend', 'Hold'][st], mixed ? '◐' : ['⚔', '⛨', '✋'][st], 'on')}${abilityBtn(s, sel)}${btn('more', addMode ? '+ On' : moreOpen ? 'Less' : 'More', moreOpen ? '▾' : '▸', moreOpen || addMode ? 'on' : '')}<button data-a="desel" id="cmd-x" aria-label="Deselect" title="Deselect (Esc)"><span class="g">✕</span>Deselect</button></div>`; }
+    return `${selHintLine()}<div class="crow">${kindChips(s, sel)}<button data-a="speed:t" id="cmd-pause" aria-label="Pause or resume" title="Pause or resume (Space)">${app.speed ? '❚❚' : '▶'}<small>${app.speed ? app.speed + '×' : 'paused'}</small></button></div><div class="inf top"><span class="inf thin">${selLine(s, sel)}</span></div>${more}<div class="bts one">${btn('amove', 'Advance', 'ord_raid')}${btn('stop', 'Stop', 'ord_hold')}${btn('recall', 'Retreat', 'ord_recall')}${btn('stance', mixed ? 'Stance' : ['Attack', 'Defend', 'Hold'][st], mixed ? '◐' : ['⚔', '⛨', '✋'][st], 'on')}${abilityBtn(s, sel)}${btn('more', addMode ? '+ On' : moreOpen ? 'Less' : 'More', moreOpen ? '▾' : '▸', moreOpen || addMode ? 'on' : '')}<button data-a="desel" id="cmd-x" aria-label="Deselect" title="Deselect (Esc)"><span class="g">✕</span>Deselect</button></div>`; }
   if (app.selE && !sel.length) { const e = s.companies.find(c => c.id === app.selE), cp = s.camps?.find(c => c.id === app.selE); const n = companiesOf(s, 0).length;
     // one line and two small buttons; a tap on the map closes it
     const row = (txt: string, label: string) => `<div class="inf one"><span>${txt}</span><button data-a="atkall" id="e-attack" class="war" ${n ? '' : 'disabled'}>${n ? label : 'No army'}</button><button data-a="eclose" id="e-close" aria-label="Close">✕</button></div>`;
@@ -422,7 +428,7 @@ function selLine(s: State, sel: Company[]): string {
   const ground = sel.some(c => onHillRanged(s, c)) ? ' · ▲ hill' : sel.some(c => terrainOf(s, c) === T.FOREST) ? ' · ♣ forest' : sel.some(c => terrainOf(s, c) === T.FORD) ? ' · ≈ ford' : ''; /* one row: the ground in a word (its meaning is on the battle chip and in the Army sheet) */
   const routed = sel.filter(c => c.route !== undefined).length, low = sel.some(c => c.route === undefined && (c.mor ?? 100) < 50);
   const lead = (Object.keys(cnt) as UType[]).filter(t => t !== 'siege').sort((a, b) => cnt[b] - cnt[a])[0]; const vs = lead ? counterShort(lead) : '';
-  return `${sel.length > 1 ? `<b>${sel.length} companies</b> · ${esc(what)}` : `<b>${esc(what)}</b>`} · ${hp}% · ${doing}${waiting}${routed ? ` · <b class="w">${routed} routing</b>` : low ? ' · <b class="w">shaken</b>' : ''}${ground}${vs ? ' · ' + vs : ''}${addMode ? ' · <b>tap companies to add them</b>' : ''}`;
+  return `${sel.length > 1 ? `<b>${sel.length} selected</b> · ${esc(what)}` : `<b>${esc(what)}</b> · 1 selected`} · ${hp}% · ${doing}${waiting}${routed ? ` · <b class="w">${routed} routing</b>` : low ? ' · <b class="w">shaken</b>' : ''}${ground}${vs ? ' · ' + vs : ''}${addMode ? ' · <b>tap companies to add them</b>' : ''}`;
 }
 /** Companies standing with nothing to do (holding ground, not in a fight). */
 const idleCos = (s: State) => companiesOf(s, 0).filter(c => c.order.kind === 'hold' && s.time - c.fight > 3);
@@ -430,6 +436,7 @@ const idleCos = (s: State) => companiesOf(s, 0).filter(c => c.order.kind === 'ho
 function kindChips(s: State, sel: Company[]): string {
   const mine = companiesOf(s, 0), all: Record<string, number> = {}; for (const c of mine) all[c.type] = (all[c.type] ?? 0) + 1; const cnt: Record<string, number> = {}; for (const c of sel) cnt[c.type] = (cnt[c.type] ?? 0) + 1;
   const kinds = (Object.keys(all) as UType[]).filter(t => !(cnt[t] === all[t] && sel.length === all[t])); const chips: string[] = [];
+  if (!isFine()) chips.push(`<button data-a="addmode" id="seladd" class="kchip${addMode ? ' on' : ''}" aria-pressed="${addMode}">+ Add</button>`);
   if (!isFine()) chips.push(`<button data-a="selbox" id="selbox" class="kchip${app.boxNext ? ' on' : ''}" aria-pressed="${app.boxNext}">▢ Box</button>`);
   if (mine.length > sel.length) chips.push(`<button data-a="selarmy" id="selarmy" class="kchip">All army <i>${mine.length}</i></button>`);
   const idle = idleCos(s); if (idle.some(c => !app.sel.includes(c.id))) chips.push(`<button data-a="selidle" id="selidle" class="kchip">Idle <i>${idle.length}</i></button>`);
@@ -841,11 +848,28 @@ function worksBlock(s: State, k: Kingdom): string {
   return `${choose}<div class="works"><span><b>The Flowering's works</b>${f ? ` · ${Math.floor(f * 100)}% studied` : ''}</span>${list}</div>`;
 }
 
+/** Why a kind of company cannot be raised yet and the one next step (a study, an age, a barracks), or null when it can. */
+interface UnitPath { text: string; btn: string; tab: 'learn' | 'build'; sel: string }
+function unitPath(s: State, k: Kingdom, t: UType): UnitPath | null {
+  const d = U[t];
+  if (d.tech && !has(k, d.tech)) {
+    let id = d.tech; const need = (x: string): string | null => { const r = TECH[x].req?.find(q => !has(k, q)); return r ? need(r) ?? r : null; }; const pre = need(id); if (pre) id = pre;
+    const T = TECH[id], eraNeed = Math.max(T.era, TECH[d.tech].era), chain = id !== d.tech ? `${T.name}, then ${TECH[d.tech].name}` : T.name;
+    if (eraNeed > k.era) { const adv = Object.keys(TECH).find(x => TECH[x].advance && TECH[x].era === k.era && !has(k, x)); return { text: `${d.name}: study ${chain} (${ERA_NAMES[eraNeed]}). Advance an age first.`, btn: 'Open Learn', tab: 'learn', sel: adv ? '#tech-' + adv : '#nav-learn' }; }
+    return { text: `${d.name}: study ${chain} (${T.cost} learning).`, btn: 'Open Learn', tab: 'learn', sel: '#tech-' + id };
+  }
+  if (d.barracks && countOf(s, 0, 'barracks', true) === 0) return { text: `${d.name}: build a barracks (timber and stone).`, btn: 'Build barracks', tab: 'build', sel: '#card-barracks' };
+  return null;
+}
+function goUnitPath(w: UnitPath) { goWhere({ tab: w.tab, sel: w.sel }, w.text); }
 const ORDER_TEXT: Record<string, string> = { hold: 'Holding ground', scout: 'Scouting', raid: 'Raiding', assault: 'Assaulting a keep', recall: 'Marching home' };
 function armySheet(s: State, k: Kingdom): string {
   const mine = companiesOf(s, 0), cap = k.rates.capCompanies; const selAll = mine.length > 0 && app.sel.length === mine.length; const sel = mine.some(c => app.sel.includes(c.id));
-  const train = UNIT_ORDER.map(t => { const d = U[t], un = unlockedU(k, t), c = costOfU(k, t); const needB = d.barracks && countOf(s, 0, 'barracks', true) === 0;
-    return `<button class="card${!un || needB ? ' lock' : ''}${un && !canAfford(k, c) ? ' poor' : ''}" data-a="train:${t}" id="train-${t}" ${un && !needB ? '' : 'disabled'}><img class="sp" src="${img(t)}" alt=""><b>${d.name}</b>${un ? (needB ? '<small>Needs a barracks</small>' : costHtml(k, c)) : `<small>Needs ${TECH[d.tech!].name}</small>`}</button>`; }).join('');
+  let paths = UNIT_ORDER.map(t => ({ t, w: unitPath(s, k, t) })).filter(x => x.w) as { t: UType; w: UnitPath }[];
+  { const bar = paths.filter(x => x.w.tab === 'build'); if (bar.length > 1) paths = [...paths.filter(x => x.w.tab !== 'build'), { t: bar[0].t, w: { ...bar[0].w, text: `${bar.map(x => U[x.t].name).join(', ')}: build a barracks (timber and stone).` } }]; } /* one row for the barracks, not one per unit */
+  const train = UNIT_ORDER.map(t => { const d = U[t], un = unlockedU(k, t), c = costOfU(k, t); const needB = d.barracks && countOf(s, 0, 'barracks', true) === 0; const lock = !un || needB;
+    return `<button class="card${lock ? ' lock' : ''}${!lock && !canAfford(k, c) ? ' poor' : ''}" data-a="train:${t}" id="train-${t}" ${lock ? 'aria-disabled="true"' : ''}><img class="sp" src="${img(t)}" alt=""><b>${d.name}</b>${lock ? (un ? '<small>Needs a barracks</small>' : `<small>Needs ${TECH[d.tech!].name}</small>`) : costHtml(k, c)}</button>`; }).join('');
+  const why = paths.length ? `<div class="unitwhy" id="unitwhy">${paths.map(({ t, w }) => `<button class="uw" id="why-${t}" data-a="unitgo:${t}"><span>${esc(w.text)}</span><b id="go-${t}">${w.btn} ›</b></button>`).join('')}</div>` : '';
   const q = k.training.length ? `<p class="note">Training ${U[k.training[0].type].name}: ${Math.ceil(k.training[0].t)}s${k.training.length > 1 ? ` (+${k.training.length - 1} waiting)` : ''}</p>` : '';
   const sts = ['', ' · defensive', ' · holding fire'];
   const rows = mine.map(c => `<button class="item${app.sel.includes(c.id) ? ' sel' : ''}" data-a="selc:${c.id}" id="co-${c.id}"><img class="ic" src="${img(c.type)}" alt=""><span class="t"><b>${U[c.type].name}</b>${ORDER_NOW[c.order.kind] ?? ''}${sts[c.stance ?? 0]}${s.time - c.fight < 2 ? ' · <b style="display:inline;color:#b3312a">fighting</b>' : ''}<div class="bar ${c.hp / c.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${c.hp / c.maxHp * 100}%"></u></div></span></button>`).join('');
@@ -858,7 +882,7 @@ function armySheet(s: State, k: Kingdom): string {
   // the armoury: realm-wide upgrades bought with gold, iron, timber or stone
   const arms = ARMS_ORDER.map(id => { const d = ARMS[id], t = armsTier(k, id), c = armsCost(k, id), why = armsWhy(k, id); const pips = d.tiers.map((_, i) => i < t ? '●' : '○').join('');
     return `<button class="item${why && why !== 'Not enough resources' ? ' lock' : ''}" data-a="arms:${id}" id="arms-${id}" ${why ? 'disabled' : ''}><span class="t"><b>${d.name} <span class="pips">${pips}</span></b>${d.desc} ${t ? `Now +${Math.round(d.per * t * 100)}%${id === 'mail' ? ' less harm' : ''}.` : `+${Math.round(d.per * 100)}% a tier.`}${why && why !== 'Not enough resources' ? `<br><i>${esc(why)}</i>` : ''}</span>${c ? costHtml(k, c) : ''}</button>`; }).join('');
-  return head(`Army ${mine.length + k.training.length}/${cap}`, 'ui_army') + (mine.length > 1 ? `<div class="tabs"><button data-a="selc:-1" id="selall-sheet" class="${selAll ? 'on' : ''}">${selAll ? 'Deselect all' : `Select all ${mine.length} companies`}</button></div>` : '') /* at the top, where it is always in reach (lower down it scrolled under the nav) */ + `${capBox}<div class="cards fit" id="traincards">${train}</div>${q}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div><label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div><p class="note">Spears beat knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Stances: aggressive troops chase what they see, defensive ones fight what comes near and fall back to heal, hold-fire troops wait for your word.</p>`;
+  return head(`Army ${mine.length + k.training.length}/${cap}`, 'ui_army') + (mine.length > 1 ? `<div class="tabs"><button data-a="selc:-1" id="selall-sheet" class="${selAll ? 'on' : ''}">${selAll ? 'Deselect all' : `Select all ${mine.length} companies`}</button></div>` : '') /* at the top, where it is always in reach (lower down it scrolled under the nav) */ + `${capBox}<div class="cards fit" id="traincards">${train}</div>${why}${q}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div><label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div><p class="note">Spears beat knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Stances: aggressive troops chase what they see, defensive ones fight what comes near and fall back to heal, hold-fire troops wait for your word.</p>`;
 }
 
 function learnSheet(s: State, k: Kingdom): string {

@@ -4,7 +4,7 @@ import './sim/ai';
 import { DT, B, ERA_NAMES } from './sim/data';
 import { initRender, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { initUI, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect, hoverAt, isWide, cardNow, keepArrow } from './ui';
+import { initUI, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
@@ -157,7 +157,7 @@ cv.addEventListener('pointermove', e => {
 });
 const up = (e: PointerEvent) => { const had = ptr.has(e.pointerId); ptr.delete(e.pointerId); clearTimeout(lpT); const L = lasso ? app.lasso : null; if (L) app.boxNext = false; lasso = false; app.lasso = null; const mouse = e.pointerType === 'mouse'; if (mouse) cv.style.cursor = ''; if (!had || !app.s) return;
   if (L && Math.abs(L.x1 - L.x0) + Math.abs(L.y1 - L.y0) > 28) { noteMapTap(e.clientX, e.clientY); boxSelect(app.s, L.x0, L.y0, L.x1, L.y1); refresh(); return; } // a press that never moved is still a tap
-  if (ptr.size === 0 && !multi && moved < (mouse ? 6 : 12) && performance.now() - downAt < 4000) { const r = cv.getBoundingClientRect(); noteMapTap(e.clientX, e.clientY); if (mouse && mbtn === 2) rightClick(e.clientX - r.left, e.clientY - r.top); else if (!mouse || mbtn === 0) tap(e.clientX - r.left, e.clientY - r.top, mouse && e.shiftKey); } };
+  if (ptr.size === 0 && !multi && moved < (mouse ? 6 : 12) && performance.now() - downAt < 4000) { const r = cv.getBoundingClientRect(); noteMapTap(e.clientX, e.clientY); if (mouse && mbtn === 2) rightClick(e.clientX - r.left, e.clientY - r.top); else if (!mouse || mbtn === 0) tap(e.clientX - r.left, e.clientY - r.top, mouse && (e.shiftKey || e.ctrlKey || e.metaKey)); } };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); clearTimeout(lpT); lasso = false; app.lasso = null; });
 // the wheel zooms at the cursor; a trackpad pinch arrives as a wheel with Ctrl held and small steps
 cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY; zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? 0.012 : 0.0016))); clampCam(); hideTip(); }, { passive: false });
@@ -179,6 +179,7 @@ const held = new Set<string>(); const PAN: Record<string, [number, number]> = { 
 const press = (sel: string) => { const el = document.querySelector(sel) as HTMLElement | null; if (el && !el.hasAttribute('disabled')) el.click(); };
 const typing = (t: EventTarget | null) => { const el = t as HTMLElement | null; return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable); };
 addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !typing(e.target) && app.s && !screen.classList.contains('on')) { e.preventDefault(); if (!e.repeat) selectArmy(app.s); refresh(); return; } // Ctrl+A: the whole army
   if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return; const key = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase(), pageOn = screen.classList.contains('on');
   if (key === 'escape') { if (!e.repeat && androidBack()) e.preventDefault(); return; }
   if (!app.s || pageOn) return;
