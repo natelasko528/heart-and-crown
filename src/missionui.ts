@@ -2,9 +2,9 @@
 // and the cause-and-effect feedback when a building starts doing something. State logic is in sim/missions.ts.
 import { app, img } from './app';
 import { State, Kingdom, Building, isDone, AMB, ambReward, fmtTime } from './sim/sim';
-import { B, STYLES, ERA_NAMES, CATHEDRAL_STAGES, Personality, paceName } from './sim/data';
+import { B, STYLES, ERA_NAMES, CATHEDRAL_STAGES, Personality, paceName, BType } from './sim/data';
 import * as M from './sim/missions';
-import { floatText, ping } from './render';
+import { floatText, ping, placeTiles } from './render';
 import { openTab, closeSheet, centreTile, say, startPlace, showPlaceGoal } from './ui';
 import { unlockedB, costOfB, canAfford, civicWhy, buildCivic } from './sim/sim';
 import { sfx } from './audio';
@@ -29,7 +29,10 @@ export function goWhere(w: M.Where, said: string) {
   if (w.act?.startsWith('charter:')) { const s = app.s, k = s?.kingdoms[0]; if (s && k) { const why = civicWhy(s, k, w.act.slice(8)); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.place(); say(buildCivic(s, k, w.act.slice(8)), 'good'); } } return; }
   if (w.act?.startsWith('road:')) { const s = app.s; if (s) { M.chooseRoad(s, w.act.slice(5) as M.Road); sfx.good(); } return; } // round 12: the road nudge takes the road itself
   placeAim = w.aim ? { t: w.aim, until: performance.now() + 120000 } : null;
-  if (w.place) { const k = app.s?.kingdoms[0]; if (k && unlockedB(k, w.place.type) && canAfford(k, costOfB(app.s!, k, w.place.type))) { const near: [number, number] = w.place.near === 'keep' ? [k.hx, k.hy] : w.place.near; closeSheet(); centreTile(near[0], near[1]); ping(near[0], near[1]); startPlace(w.place.type); app.goal = { type: w.place.type, near, within: w.place.within, label: w.place.label }; guide = null; showPlaceGoal(); const text = said.trim(); lastSaid = { text, at: performance.now() }; say(text, 'info'); app.ui++; return; } }
+  // round 15: a build objective starts placement itself (valid tiles lit) when the building is unlocked, affordable and has a free tile; otherwise it opens the Build sheet as before
+  const cm = !w.place && w.tab === 'build' && w.sel ? /^#card-(\w+)$/.exec(w.sel) : null; const bt = cm ? cm[1] as BType : null;
+  const wp = w.place ?? (bt && B[bt] && app.s && placeTiles(app.s, bt).list.length ? { type: bt, near: (w.aim ?? 'keep') as 'keep' | [number, number], within: 99, label: `Where the ${B[bt].name.toLowerCase()} goes` } : undefined);
+  if (wp) { const k = app.s?.kingdoms[0]; if (k && unlockedB(k, wp.type) && canAfford(k, costOfB(app.s!, k, wp.type))) { const near: [number, number] = wp.near === 'keep' ? [k.hx, k.hy] : wp.near; closeSheet(); centreTile(near[0], near[1]); ping(near[0], near[1]); startPlace(wp.type); app.goal = { type: wp.type, near, within: wp.within, label: wp.label }; guide = null; showPlaceGoal(); const text = said.trim(); lastSaid = { text, at: performance.now() }; say(text, 'info'); app.ui++; return; } }
   if (w.tile) { closeSheet(); centreTile(w.tile[0], w.tile[1]); ping(w.tile[0], w.tile[1]); }
   else if (w.tab) { if (app.tab !== w.tab || app.place || app.selB || app.breakdown || app.order) { closeSheet(); openTab(w.tab); } }
   else if (w.chip) { closeSheet(); app.breakdown = w.chip; }

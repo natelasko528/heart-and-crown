@@ -203,6 +203,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'settings': actions.settings?.(); break;
       case 'about': actions.about?.(); break;
       case 'mgo': missionGo(s, arg); break;
+      case 'tuttoggle': tutFold = !tutFold; break;
       case 'tutnext': s.tut++; if (s.tut === STEPS.length - 1) closeSheet(); if (s.tut >= STEPS.length - 1) setSel([]); /* the mission tracker opens fully once nobody is under command */ break;
       case 'evopen': closeSheet(); app.order = null; app.selE = 0; /* your army stays selected */ cardForced = true; cardForcedAt = performance.now(); forcedNotice = s.event ? null : notice; if (app.speed) { speedBeforeCard = app.speed; app.speed = 0; } break; // the pill always opens the card, and the realm waits while you read it
       case 'tutskip': s.tut = -1; break;
@@ -362,6 +363,8 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
       const cur = s.companies.find(o => o.id === app.sel[0])!; const pile = companiesOf(s, 0).filter(o => Math.hypot(o.x - cur.x, o.y - cur.y) < 0.7 || Math.hypot(o.x - c.x, o.y - c.y) < 0.7).sort((a, b) => a.id - b.id); const nx = pile[(pile.indexOf(cur) + 1) % pile.length]; setSel([nx.id]); lastOwnTap = { id: nx.id, at: now }; }
     else { setSel(am ? (app.sel.includes(c.id) ? app.sel.filter(i => i !== c.id) : [...app.sel, c.id]) : [c.id]); lastOwnTap = { id: c.id, at: now }; } // a tap takes command of that company alone; with "+ Add" on, it joins or leaves the selection
     app.tab = ''; app.selB = 0; app.breakdown = ''; return; }
+  if (s.tut === 0 && (hit.b || hit.own || hit.camp)) { sfx.deny(); say('The steward is speaking. Tap his Go on button first.', 'warn'); return; } // round 15: a tap that did nothing now says why
+  if (s.tut === TUT_MARCH && sel.length && hit.b && hit.b.owner === 0) { sfx.deny(); ping(Math.floor(sel[0].x), Math.floor(sel[0].y), 1); say('Not a building. Tap open grass near your men and they will march there.', 'warn'); return; }
   if (sel.length) {
     if (hit.other) { attackCompanyOrAsk(s, sel, hit.other); return; }
     if (hit.camp) { attackCamp(s, sel, hit.camp); return; }
@@ -941,8 +944,9 @@ function buildStep(type: BType, why: string, where: string) {
     if (listOpen('build')) return [`${why} Choose <b>${n}</b>.`, '#card-' + type];
     return [`${why} Tap <b>Build</b>, then choose <b>${n}</b>.`, '#nav-build']; };
 }
+const TUT_MARCH = 9; // the step that asks for a tap on open ground
 const STEPS: Step[] = [
-  { text: 'Welcome, my lord. Your mission: make this hamlet the greatest realm in the valley before your rivals do. I am your steward. First the basics; it will take three minutes.', mood: 'advisor_happy' },
+  { text: 'Welcome, my lord. Make this hamlet the greatest realm in the valley before your rivals do. I am your steward: the basics take three minutes.', mood: 'advisor_happy' },
   { text: () => [isFine() ? 'Drag the map with the mouse to look around (the right or middle button drags too, and the arrow keys or W A S D move it). Scroll the wheel to zoom.' : 'Drag the map with one thumb to look around. Pinch with two fingers to zoom.', ''], done: () => app.flags.moved > 140 },
   { text: buildStep('farm', 'Your people must eat.', 'Glowing tiles are your land; the number is the food a farm would grow there each minute. <b>Tap the greenest tile.</b>'), done: s => countOf(s, 0, 'farm') > 0 },
   { text: buildStep('lumber', 'Now timber.', 'Tap a glowing tile. The more forest beside it, the more timber it cuts.'), done: s => countOf(s, 0, 'lumber') > 0 },
@@ -966,14 +970,24 @@ const STEPS: Step[] = [
   { text: 'Chapter 1 carries on from here. The banner shows your next objectives; <b>tap one and I will show you where to act</b>. The buttons at the lower right pause or speed up time. Your rivals will leave you in peace for a few minutes. Rule well, my lord.', glow: '#speed', mood: 'advisor_happy' },
 ];
 let glowing: Element[] = [];
-let selKey = ''; let tutB = false, tutFocus = -1; // the tutorial's bandit scout has been placed; the camera has been brought to the troops
+let tutSeen = -2, tutFold = false, tutGlow = ''; let selKey = ''; let tutB = false, tutFocus = -1; // the tutorial's bandit scout has been placed; the camera has been brought to the troops
 function tutorial(s: State, k: Kingdom) {
   const el = $('tut'); for (const g of glowing) g.classList.remove('pulse'); glowing = [];
   if (s.tut < 0 || s.tut >= STEPS.length || s.over) { if (s.tut >= STEPS.length) s.tut = -1; el.className = 'parch'; last.tut = ''; return; }
   let st = STEPS[s.tut]; while (st.done && st.done(s, k)) { s.tut++; sfx.done(); if (s.tut >= STEPS.length) { s.tut = -1; el.className = 'parch'; return; } st = STEPS[s.tut]; }
   const [text, glow] = typeof st.text === 'function' ? st.text(s, k) : [st.text, st.glow ?? ''];
   // with a sheet or the placement bar open the card shrinks to a strip, so it never hides what it is talking about
-  el.className = 'parch on' + (s.tut > 0 || app.tab || app.selB || app.breakdown || app.place || app.order || app.sel.length ? ' mini' : '');
-  set('tut', `<img src="${img(st.mood ?? 'advisor')}" alt=""><div class="t"><span class="who">Steward · ${s.tut + 1} of ${STEPS.length}</span>${text}<div class="row">${st.done ? '' : `<button class="btn go" data-a="tutnext">${s.tut === STEPS.length - 1 ? 'Begin my reign' : 'Go on'}</button>`}<button class="skip" data-a="tutskip">Skip tutorial</button></div></div>`);
+  if (s.tut !== tutSeen) { tutSeen = s.tut; tutFold = false; }
+  const fin = s.tut === STEPS.length - 1, over = fin && $('screen').classList.contains('on'); // round 15: the closing card rides above the mission page that the step before it opened, so "Begin my reign" can be reached
+  el.className = 'parch on' + (s.tut > 0 || app.tab || app.selB || app.breakdown || app.place || app.order || app.sel.length ? ' mini' : '') + (tutFold ? ' fold' : '') + (over ? ' over' : '');
+  set('tut', `<button class="tpic" data-a="tuttoggle" aria-label="${tutFold ? 'Show the steward' : 'Hide the steward'}"><img src="${img(st.mood ?? 'advisor')}" alt=""></button><div class="t"><span class="who">Steward · ${s.tut + 1} of ${STEPS.length}</span>${text}<div class="row">${st.done ? '' : `<button class="btn go" data-a="tutnext">${s.tut === STEPS.length - 1 ? 'Begin my reign' : 'Go on'}</button>`}<button class="skip" data-a="tutskip">Skip tutorial</button></div></div>`);
   if (glow) for (const sel of glow.split(',')) { const g = document.querySelector(sel); if (g) { g.classList.add('pulse'); glowing.push(g); } }
+  tutPlace(el, glow);
+}
+/** Round 15: on a phone the steward sits under the top bar, unless that would cover the control it points at (then it rides just above the bottom row); never both. */
+function tutPlace(el: HTMLElement, glow: string) {
+  el.classList.remove('lo'); if (el.classList.contains('over') || !matchMedia('(max-width:599px)').matches || !glow || el.classList.contains('fold')) return;
+  const tg = glow.split(',').map(x => document.querySelector(x)).filter(Boolean) as HTMLElement[]; if (!tg.length) return;
+  const hit = (r: DOMRect) => tg.some(g => { const q = g.getBoundingClientRect(); return q.width > 0 && q.bottom > r.top && q.top < r.bottom && q.right > r.left && q.left < r.right; });
+  if (!hit(el.getBoundingClientRect())) return; el.classList.add('lo'); if (hit(el.getBoundingClientRect())) el.classList.remove('lo');
 }

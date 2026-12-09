@@ -2,7 +2,7 @@ import { app, img, inputHtml } from './app';
 import { newGame, step, State, canPlace, prestige, fmtTime, victoryInfo, companiesOf } from './sim/sim';
 import './sim/ai';
 import { DT, B, ERA_NAMES } from './sim/data';
-import { initRender, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug } from './render';
+import { initRender, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
 import { initUI, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway } from './audio';
@@ -52,7 +52,7 @@ let pageCard = '';
 function missionPage() { const s = app.s; if (!s) return; pageCard = cardNow(); const y = screen.classList.contains('on') ? screen.scrollTop : 0; show(missionPageHtml(s), 'screen_chronicle'); screen.scrollTop = y; }
 function backToRealm() { hide(); app.ui++; refresh(); }
 setMissionPage(missionPage);
-function start(s: State) { app.s = s; endShown = false; app.speed = 1; closeSheet(); resetVisuals(); resetUI(); app.flags = { moved: 0, breakdown: false, realm: false }; app.cam.z = innerWidth < 500 ? 1.15 : isWide() && innerWidth >= 1280 ? 1.05 : 0.95; const k = s.kingdoms[0]; centerOn(k.hx, k.hy); hide(); refresh(); music.setState(musicState(s)); }
+function start(s: State) { app.s = s; endShown = false; app.speed = 1; closeSheet(); resetVisuals(); resetUI(); app.flags = { moved: 0, breakdown: false, realm: false }; app.cam.z = innerWidth < 500 ? 1.15 : isWide() && innerWidth >= 1280 ? 1.05 : 0.95; if (innerWidth >= 600) app.cam.z = Math.max(1, Math.min(1.9, 1.4 * fitKnown(s, innerWidth - (innerWidth >= 900 ? 390 : 0), innerHeight - 110))); /* tablets and desktops: the known land fills the view */ const k = s.kingdoms[0]; centerOn(k.hx, k.hy); hide(); refresh(); music.setState(musicState(s)); }
 
 // what the score should know about the realm: war, danger close to home, calamity
 function musicState(s: State) {
@@ -161,7 +161,7 @@ const up = (e: PointerEvent) => { const had = ptr.has(e.pointerId); ptr.delete(e
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); clearTimeout(lpT); lasso = false; app.lasso = null; });
 // the wheel zooms at the cursor; a trackpad pinch arrives as a wheel with Ctrl held and small steps
 cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY; zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? 0.012 : 0.0016))); clampCam(); hideTip(); }, { passive: false });
-function zoomAt(px: number, py: number, f: number) { const c = app.cam, z0 = c.z, z1 = Math.max(0.34, Math.min(1.5, z0 * f)); const wx = px / z0 + c.x, wy = py / z0 + c.y; c.z = z1; c.x = wx - px / z1; c.y = wy - py / z1; }
+function zoomAt(px: number, py: number, f: number) { const c = app.cam, z0 = c.z, z1 = Math.max(0.34, Math.min(innerWidth >= 600 ? 2 : 1.5, z0 * f)); const wx = px / z0 + c.x, wy = py / z0 + c.y; c.z = z1; c.x = wx - px / z1; c.y = wy - py / z1; }
 function tap(px: number, py: number, add = false) {
   const s = app.s!; const [fx, fy] = screenToTile(px, py); const tx = Math.floor(fx), ty = Math.floor(fy); if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return; sfx.tap();
   if (app.place) { const why = canPlace(s, s.kingdoms[0], app.place.type, tx, ty); if (!why) { app.place.x = tx; app.place.y = ty; } else if (performance.now() - lastWhy > 900) { lastWhy = performance.now(); say(`Can't build there: ${why.toLowerCase()}.`, 'warn'); sfx.deny(); } app.ui++; refresh(); return; }

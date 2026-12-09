@@ -156,7 +156,7 @@ button.toast{color:var(--ink);gap:8px;text-align:left;border-left:5px solid var(
 /* phone diet: while troops are selected the command bar takes the nav bar's place, and nothing else stacks on the map */
 #cmd .kchips{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 0 3px}#cmd .kchips::-webkit-scrollbar{display:none}#cmd .kchip{flex:none;font:700 12.5px system-ui,sans-serif;padding:3px 11px;min-height:44px;border-radius:15px;background:#f3e2b8;color:#3a2616;box-shadow:inset 0 0 0 1px #b08a4a}#cmd .kchip i{font-style:normal;opacity:.7}#cmd .kchip.on{background:#ffd24a;box-shadow:inset 0 0 0 2px #7a5a10}
 #app.selmode nav{padding:2px 3px calc(var(--sab) + 2px);border-top:1px solid #7b5a27}#app.selmode nav button{height:44px;flex-direction:row;gap:5px;font-size:12px}#app.selmode nav button img{width:24px;height:24px}#app.selmode #cmd{margin:0;border-radius:12px 12px 0 0;padding-bottom:4px} /* commanding: a slim nav row stays in reach under the command bar */
-#app.selmode #toasts .toast:not(.bad):not(.battle):not(#evpill){display:none}
+#app.selmode #toasts .toast:not(.bad):not(.warn):not(.battle):not(#evpill){display:none}
 /* ---- reading a fight (combat pass): the battle chip, what is under command, a one-row command bar, ordinary news top right ---- */
 #app.selmode #mis:not(.peek) .mobj{display:none} /* while commanding, only the one-line mission banner stays */
 #toasts .toast:not(.bad):not(.battle):not(button){align-self:flex-end;max-width:72%;font-size:13px;padding:5px 9px;opacity:.94}
@@ -374,6 +374,62 @@ button.toast.more{position:absolute;right:0;top:0;width:54px;min-height:44px;pad
 #home.lost{background:var(--gold);box-shadow:0 0 0 3px #fff3b0,0 2px 8px #0008;animation:pulse 1.1s infinite}#home.lost span{color:#2b1d10}
 #keepar{position:absolute;z-index:7;width:64px;height:56px;margin:-28px 0 0 -32px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:14px;background:#120b06e6;border:2px solid #f3c95a;box-shadow:0 2px 10px #000a;color:#fff3d3;font:700 12.5px system-ui,sans-serif;line-height:1}
 #keepar[hidden]{display:none}#keepar .ar{display:block;font-size:22px;line-height:22px;color:#f3c95a;transition:transform .1s}
+/* ---- round 15: calmer phones (compact steward and decision cards, news row, scroll hint), readable tablets and desktops ---- */
+#screen .scrollcue{position:sticky;bottom:0;height:28px;flex:none;margin:0 -16px;pointer-events:none;z-index:3;display:flex;align-items:center;justify-content:center;background:#120b06;border-top:1px solid #5a4020;color:#f3c95a;font:700 12.5px system-ui,sans-serif;transition:opacity .2s}
+#screen .scrollcue span{position:static;height:auto;padding:0;background:none;display:block}
+#screen .scrollcue.off{opacity:0}
+.chip i{font-size:11.5px}
+#tut .tpic{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:10px;align-self:flex-start}
+#tut .tpic img{width:40px;height:40px}
+#tut.mini .tpic img{width:34px;height:34px}
+#tut.fold{right:auto;padding:3px;gap:0}#tut.fold .t{display:none}
+#tut.over{z-index:30;top:auto;bottom:calc(var(--sab) + 10px)}
+@media (max-width:599px){
+  #tut{padding:5px 8px;gap:7px;align-items:center;border-width:1.5px}
+  #tut .t{font-size:13px;line-height:1.28}#tut .t .who{display:none}
+  #tut .row{display:flex;gap:8px;align-items:center;margin-top:1px}
+  #tut .btn{min-height:44px;margin-top:0;padding:4px 14px}
+  #tut .skip{display:block}#tut.mini .skip{display:none}
+  #tut .tpic{align-self:center}
+  #tut.lo{top:auto;bottom:calc(var(--botH,120px) + 6px)}
+  #tut.over{left:8px;right:8px}
+  #app:has(#mis.peek .mobj) #toasts{top:calc(var(--topH,92px) + var(--tutH,0px) + 62px)}
+  #app:has(#mis.peek .mobj+.mobj) #toasts{top:calc(var(--topH,92px) + var(--tutH,0px) + 118px)}
+  #toasts:has(.more){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:4px;align-items:start}
+  #toasts:has(.more)>*{grid-column:1/-1;justify-self:start;max-width:100%}
+  #toasts:has(.more)>:first-child:not(.more){grid-column:1}
+  #toasts:has(.more)>.more{grid-column:2;grid-row:1;position:static;width:54px;justify-self:end}
+  #toasts:has(.more) .toast:first-child:not(.more){padding-right:11px}
+  .toast .tx{-webkit-line-clamp:2}.toast.open .tx{-webkit-line-clamp:unset}
+  #event .pic,#event .pic.tall{height:34px;background-position:center 30%}
+  #event .pic h3{font-size:15px;padding:12px 10px 4px}
+  #event p{margin:5px 10px 3px;font-size:13px;line-height:1.28}
+  #event .ch{padding:0 6px 6px;gap:5px}
+  #event .ch .btn{flex:1 1 40%;min-height:44px;padding:3px 8px;font-size:13.5px}
+  #event .ch .btn small{font-size:11.5px}
+  .capbox .cm{display:none}
+  #sheet::after{content:"";display:block;position:sticky;bottom:-8px;height:16px;margin:-16px -10px -8px;background:linear-gradient(#f1e2bd00,#f1e2bdf0);pointer-events:none}
+}
+html.tab #chips .chip b,html.wide #chips .chip b{font-size:16px}
+html.tab .chip,html.wide .chip{height:54px}html.tab .chip img,html.wide .chip img{width:26px;height:26px}
+html.tab .chip i,html.wide .chip i{font-size:12px}
+html.tab #strip,html.wide #strip{font-size:15px}html.tab #strip .study div,html.wide #strip .study div,html.tab #strip .era,html.wide #strip .era{font-size:15px}
+html.tab #strip .clock,html.wide #strip .clock{font-size:15px}
+html.tab .mhead .t>b,html.wide .mhead .t>b,html.tab .mobj .l,html.wide .mobj .l{font-size:15px}
+html.tab .mhead .rc,html.wide .mhead .rc,html.tab .mline,html.wide .mline,html.tab .mobj b,html.wide .mobj b,html.tab .mobj i,html.wide .mobj i,html.tab .mhead em,html.wide .mhead em,html.tab .mhead .rc b,html.wide .mhead .rc b{font-size:14px}
+html.tab .toast,html.wide .toast,html.tab #toasts .toast:not(.bad):not(.battle):not(button),html.wide #toasts .toast:not(.bad):not(.battle):not(button),html.tab button.toast.more,html.wide button.toast.more{font-size:15px}
+html.tab .toast.battle,html.wide .toast.battle{font-size:15px}
+html.tab #event p,html.wide #event p{font-size:15px}html.tab #event .pic h3,html.wide #event .pic h3{font-size:19px}
+html.tab #tut .t,html.wide #tut .t{font-size:15px}html.tab #tut.mini .t,html.wide #tut.mini .t{font-size:15px}html.tab #tut .btn,html.wide #tut .btn{font-size:15px}
+html.tab #cmd .inf,html.wide #cmd .inf,html.tab #cmd .inf.thin,html.wide #cmd .inf.thin{font-size:14px}html.tab #cmd .bts button,html.wide #cmd .bts button{font-size:13px}
+html.wide #mis,html.wide #tut,html.wide #toasts{width:420px}
+html.wide #screen .shade>:not(.scrollcue){max-width:760px}
+html.wide #screen .shade:has(.mcols)>:not(.scrollcue){max-width:1000px}
+html.wide #screen .item .t,html.tab #screen .item .t{font-size:15px}html.wide #screen .item .t b,html.tab #screen .item .t b{font-size:17px}
+html.wide #screen .item .go,html.wide #screen .item em,html.tab #screen .item .go,html.tab #screen .item em{font-size:14px}
+html.wide #screen .panel,html.tab #screen .panel{font-size:15px}html.wide #screen label.f,html.tab #screen label.f{font-size:14px}
+html.wide #screen .btn,html.tab #screen .btn{font-size:17px}
+html.wide #screen .seg button,html.tab #screen .seg button{font-size:15px}
 </style>
 <!-- boot:start (engine: loading screen, preloads; keep this block together) -->
 <link rel="preload" as="image" href="assets/img/screen_title.webp" fetchpriority="high">
