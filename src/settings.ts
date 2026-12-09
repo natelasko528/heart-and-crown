@@ -38,6 +38,7 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
   return `<div class="mbar"><button class="btn sm skipb" data-s="set-close">Close ›</button></div><h1 style="font-size:30px">Settings</h1>
     ${o.note ? `<div class="panel parch"><p style="margin:0">${esc(o.note)}</p></div>` : ''}
     <div class="panel parch"><div class="list">
+      <button class="item" data-s="about" id="set-about"><span class="t"><b>About and privacy ›</b>Credits, version and the privacy policy.</span></button>
       ${toggle('sound', 'Sound', 'Music and effects. Off silences everything.', st.sound)}
       ${vol('music', 'Music volume', st.music, !st.sound)}${vol('sfx', 'Sound effects volume', st.sfxVol, !st.sound)}
       ${hasVib ? toggle('haptics', 'Vibration', 'A short buzz when a long press starts a selection box.', st.haptics !== false) : ''}
@@ -49,7 +50,7 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
          <div class="row"><button class="btn grow" data-s="del-no" id="del-no">Cancel</button><button class="btn grow" data-s="del-yes" id="del-yes" style="background:linear-gradient(#e2685c,#b3312a);color:#fff3d3;border-color:#6d1a14">Delete all</button></div>`
       : `<p class="note" style="margin:0 0 8px">Your realm and settings are kept only on this device.</p><button class="btn" data-s="del-ask" id="del-ask" style="width:100%">Delete all save data</button>`}
     </div>
-    <div class="stack"><button class="btn" data-s="about" id="set-about">About and privacy</button><button class="btn go" data-s="set-close">${o.inGame ? 'Back to the realm' : 'Done'}</button></div>`;
+    <div class="stack"><button class="btn go" data-s="set-close">${o.inGame ? 'Back to the realm' : 'Done'}</button></div>`;
 }
 
 export function aboutHtml(inGame: boolean) {

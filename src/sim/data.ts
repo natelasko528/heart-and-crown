@@ -113,7 +113,7 @@ export const CIVIC: Record<string, CivicDef> = {
   festival: { name: 'Hold a festival', road: '', cost: { food: 200, timber: 120, gold: 60 }, max: 99, desc: '+14 loyalty for a while' },
   bell: { name: 'Bell tower', road: 'cathedral', cost: { stone: 400, timber: 200, iron: 60 }, max: 2, desc: 'cathedral masons +10% each' },
   wing: { name: 'Library wing', road: 'learning', cost: { stone: 300, timber: 250 }, max: 3, desc: 'learning +5% each' },
-  siege: { name: 'Siege works', road: 'conquest', cost: { timber: 300, iron: 150 }, max: 2, desc: 'your troops hit keeps +10% each' },
+  siege: { name: 'Siege works', road: 'conquest', cost: { timber: 300, iron: 150 }, max: 2, desc: 'your troops hit keeps +20% each' },
   garrison: { name: 'Hire guards for your project', road: '*', cost: { gold: 120, stone: 150 }, max: 99, desc: 'a company of hired guards holds the hill or a fort for you (over the army limit)' },
 };
 // The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
@@ -153,7 +153,7 @@ export const U: Record<UType, UDef> = {
   // outlaws: never trained by anyone; they belong to no realm (owner -1) and are hostile to all
   bandits: { name: 'Bandits', desc: 'Outlaws from a camp in the wilds. They pillage farms and stores and run from a real fight.', cost: {}, time: 0, hp: 80, atk: 6, bld: 4, speed: 1.2, range: 1.1, food: 0, gold: 0, barracks: false, outlaw: true },
   brigands: { name: 'Brigands', desc: 'Bowmen squatting in old ruins. They guard what they have stolen.', cost: {}, time: 0, hp: 60, atk: 6, bld: 2, speed: 1.1, range: 2.2, food: 0, gold: 0, barracks: false, outlaw: true },
-  siege: { name: 'Trebuchet', desc: 'Smashes walls and keeps from afar. Helpless against any troops.', cost: { timber: 110, iron: 50, gold: 80 }, time: 20, hp: 120, atk: 2, bld: 20, speed: 0.6, range: 3.2, food: 0.08, gold: 0.09, tech: 'siege_engineering', barracks: true },
+  siege: { name: 'Trebuchet', desc: 'Smashes walls and keeps from afar. Helpless against any troops.', cost: { timber: 110, iron: 50, gold: 80 }, time: 20, hp: 120, atk: 2, bld: 20, speed: 0.6, range: 5, food: 0.08, gold: 0.09, tech: 'siege_engineering', barracks: true },
 };
 export const UNIT_ORDER: UType[] = ['militia', 'archers', 'knights', 'siege'];
 // damage multiplier attacker -> defender
@@ -184,6 +184,7 @@ export const COMBAT = {
   dmg: 0.45, fire: 0.53, siegePace: 0.7, // fire: keeps and towers (was 0.7); siegePace: everything around a keep or tower (engines on walls, blows in bowshot of a tower) goes at 70%, so a siege lasts long enough for walls, volleys and repositioning to tell
   formUp: 8,                    // your assault waits this far from the keep until its trebuchets have caught up
   hitToast: 20,                 // seconds between "your companies are under attack" alerts
+  scoutWary: 6.5, scoutHome: 0.75, // round 7: a scout turns away from hostile companies and lairs this near, and goes home to mend below this share of its strength
   scoutFlee: 0.5,               // scouts break off and ride home below this share of their strength
   fieldHeal: 1.6,               // hp a second a battered company of yours recovers at its field rally (beside the keep: 2.5)
 } as const;
@@ -289,3 +290,34 @@ export const PERSONALITY_BLURB: Record<Personality, string> = {
   expansionist: 'An expansionist. Grows wide, studies hard, strikes when far ahead.',
   merchant: 'A merchant prince. Loves pacts and gold, and builds toward a cathedral.',
 };
+
+// round 7, wars: a new war on the human gathers its first wave `first` s after the declaration; a wave `late` s past its time marches with whatever is ready (2+);
+// a warning that came to nothing for `stale` s is given again; a wave beaten back regroups and comes again within `regroup` s
+export const WARS = { wave: { first: 20, late: 75, stale: 240, regroup: 150, run: 240, spent: 30 } } as const;
+// round 7: what makes a planned conquest achievable. works: each Siege works (great work, Sword road) adds this much to every blow on a keep.
+// reach: trebuchets throw this far, beyond the fire of a keep (3.3 tiles) or a tower (3.6)
+export const SIEGE = { works: 0.2, reach: 5 } as const;
+// round 7: the road may be chosen from the mission page once the realm reaches chapter 3 (Prosper) or this many seconds have passed,
+// so the Sword perk (cheaper companies) comes before the army is built
+export const ROAD_OPEN = 240;
+// round 7: the name of a reign from its time limit (the limit is a cap: a Short reign usually ends near 30 minutes, under a 40-minute limit)
+export const paceName = (limit: number) => (Object.values(PACE).find(p => p.limit === limit)?.name ?? 'Standard').toLowerCase();
+// round 7: saboteurs' price never outruns the buyer's purse for long: at most `incomeMins` minutes of the player's gross gold income,
+// but never below `floor` + `floorEra` per age of the court struck (stallPrice in sim.ts)
+export const STALL = { floor: 150, floorEra: 60, incomeMins: 3 } as const;
+// round 7: a gold sink for the Sword road (any realm at war): bribe the garrison of a court you are at war with. Its keep's levy will not answer,
+// up to `desert` companies within `home` tiles of its keep desert, and the gate is left unbarred: the keep loses `hp` of its full strength (never
+// below `floorHp`; it mends as any building does). Price (`gold` + `perEra` x its age) x pace, `rise` dearer for each bribe of yours in the last
+// `decay` seconds; one court can be bribed again after `gap` seconds.
+export const BRIBE = { gold: 160, perEra: 70, rise: 0.35, decay: 300, gap: 150, desert: 1, home: 6, hp: 0.15, floorHp: 0.35 } as const;
+// round 7: the courts' 'move to contain' notice comes only once the leader is this far (a Flowering begun is half; a cathedral past stage 3), and not again for gap s
+export const ALLY = { minLead: 0.6, gap: 600 } as const;
+// round 7: the steward's row (full homes, or stores that fill with nothing to use them) rides behind the chapter's own next objective, and leads once the stall has lasted this long (s)
+// round 8: after a ruler stormed a keep it does not open another war on a rival court (nor start the late push) for this many seconds, by difficulty (Squire, Knight, King); a war already declared runs on
+export const SNOW = { rest: [0, 1080, 0] } as const;
+export const STEWARD_AFTER = 150;
+// round 8: seconds between one announcement card closing and the next ordinary one opening (the loan due notice and a calamity warning no longer come back to back), and the earliest a deserters offer comes without a rival met
+export const NOTICE_GAP = 25;
+export const EVENT_GATE = { deserters: 480 } as const;
+// round 8: the road's own bottleneck (masons short of a resource, patrons unpaid) shows after this many seconds, and outranks a 'stall a rival' row unless that rival is at RIVAL_CLOSE of winning
+export const BOTTLENECK = { after: 40, pace: 0.8, rivalClose: 0.8 } as const;

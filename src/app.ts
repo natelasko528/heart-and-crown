@@ -13,11 +13,18 @@ export const app = {
   ask: null as null | { k: number; what: 'c' | 'b'; id: number; at: number }, // an attack that would start a war, waiting for a deliberate yes
   lasso: null as null | { x0: number; y0: number; x1: number; y1: number }, // drag-box after a long press, in canvas pixels
   order: null as null | { kind: 'hold' | 'raid' | 'assault' | 'amove' | 'patrol' | 'rally' | 'volley'; x?: number; y?: number }, // a command waiting for a tap on the map
+  hover: null as null | { x: number; y: number; ok: boolean }, // mouse only: the tile under the pointer (outlined on the map)
   breakdown: '',
   settings: { sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: true }, // saved as hc_settings (src/settings.ts)
   flags: { moved: 0, breakdown: false, realm: false } as { moved: number; breakdown: boolean; realm: boolean; marched?: boolean },
   ui: 0, // bump to force a UI refresh
 };
+/** True with a mouse or trackpad as the main pointer: the words say Click instead of Tap (read each time, a hybrid may change). */
+export const isFine = () => typeof matchMedia === 'function' && (matchMedia('(pointer: fine)').matches || (!matchMedia('(pointer: coarse)').matches && !navigator.maxTouchPoints)); // some desktop browsers report no pointer at all: no touch screen then means a mouse
+/** UI text for the pointer in use: "Tap to pick" stays on a touch screen, a mouse reads "Click to pick". */
+export function inputText(t: string): string { return isFine() ? t.replace(/\bTap\b/g, 'Click').replace(/\btap\b/g, 'click').replace(/\bTapping\b/g, 'Clicking').replace(/\btapping\b/g, 'clicking').replace(/\btapped\b/g, 'clicked').replace(/\btaps\b/g, 'clicks').replace(/\bTaps\b/g, 'Clicks').replace(/\bdouble tap\b/g, 'double-click') : t; }
+/** The same for a piece of HTML: only text between tags is changed, never an attribute or an id. */
+export const inputHtml = (h: string) => isFine() && /ap/.test(h) ? h.replace(/>([^<]+)</g, (_m, t: string) => '>' + inputText(t) + '<') : h;
 // ---- engine: art versioning. The build fills __HC_ART__ with a content hash per file, so every art URL changes when
 //      its file changes and /assets can be cached for a year (see vite.config.ts, vercel.json). Dev serves plain paths.
 declare const __HC_ART__: Record<string, string> | undefined;

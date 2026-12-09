@@ -65,10 +65,11 @@ export async function initRender(canvas: HTMLCanvasElement, onProgress?: (f: num
 // If frames run long the cap steps down by itself; after six seconds at full frame rate it tries one step back up. A step
 // up that does not hold (slow again within ten seconds) sets a ceiling for the rest of the realm, so it cannot oscillate.
 const SCALE_MAX = 2;
+const MAX_PX = 3.2e6; let pxD = 2; // backing-store pixel budget: a big window on a 2x screen paints at fewer than 2 pixels per point (a 1440x900 window at 1.5x), so desktops and iPads keep their frame rate. Phones are far below it.
 let lowFx = false; let scaleCap = SCALE_MAX, scaleCeil = SCALE_MAX, slowFor = 0, fastFor = 0, probeUntil = 0, frameMs = 16, autoScale = true;
 export function resetScale() { scaleCap = scaleCeil = SCALE_MAX; slowFor = fastFor = 0; probeUntil = 0; frameMs = 16; if (cv) resize(); }
 function resize() {
-  const r = cv.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; const d = Math.min(scaleCap, devicePixelRatio || 1);
+  const r = cv.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; pxD = Math.max(1, Math.sqrt(MAX_PX / (r.width * r.height))); const d = Math.min(scaleCap, devicePixelRatio || 1, pxD);
   const bw = Math.round(r.width * d), bh = Math.round(r.height * d); W = r.width; H = r.height; dpr = d;
   if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; } clampCam();
 }
@@ -89,7 +90,7 @@ function watchFrameTime(_dt: number) {
   else if (slowFor > 1.5 && scaleCap <= 1 && !lowFx) { lowFx = true; slowFor = -3; fastFor = 0; frameMs = 30; } /* at one pixel per point and still slow: fewer particles, no cloud shadows, a slower veil first */
   else if (slowFor > 3 && scaleCap === 1 && lowFx && frameMs > 50) { scaleCap = 0.75; slowFor = -4; fastFor = 0; frameMs = 30; resize(); } /* only then, and only when it stays under 20 fps, a last step below one pixel per point */
   else if (fastFor > 6 && lowFx && scaleCap >= 1) { lowFx = false; fastFor = 0; } // full effects back once frames are fast again
-  else if (fastFor > 6 && !farNow && scaleCap < scaleCeil && dpr < (devicePixelRatio || 1)) { /* no probing up while zoomed out: each step re-paints every chunk */ scaleCap = Math.min(scaleCeil, scaleCap + 0.5); fastFor = 0; slowFor = -2.5; probeUntil = now + 10000; resize(); }
+  else if (fastFor > 6 && !farNow && scaleCap < scaleCeil && dpr < Math.min(devicePixelRatio || 1, pxD)) { /* no probing up while zoomed out: each step re-paints every chunk */ scaleCap = Math.min(scaleCeil, scaleCap + 0.5); fastFor = 0; slowFor = -2.5; probeUntil = now + 10000; resize(); }
 }
 export const renderDebug = { /** QA: median ms of n synchronous frames (battle FPS checks) */ benchDraw(n: number, tick?: () => void) { const t: number[] = []; let now = performance.now() / 1000; for (let i = 0; i < n; i++) { if (tick && i % 8 === 0) tick(); const a = performance.now(); now += 1 / 60; draw(1 / 60, now); ctx.getImageData(0, 0, 1, 1); t.push(performance.now() - a); } t.sort((x, y) => x - y); return +t[Math.floor(n / 2)].toFixed(2); }, get scale() { return dpr; }, get frameMs() { return frameMs; }, get chunks() { return [gChunks.size, fChunks.size, Math.round(chunkBytes / 1048576)]; }, get cap() { return [scaleCap, scaleCeil]; }, setScale(cap: number, auto = false) { scaleCap = scaleCeil = cap; autoScale = auto; slowFor = fastFor = 0; resize(); } };
 export const viewSize = () => [W, H];
@@ -759,6 +760,7 @@ function drawOverlays(s: State, now: number) {
     if (w < 8 && h < 8) { ctx.beginPath(); ctx.arc(x, y, 26 * pz, 0, 7); ctx.stroke(); } }
   const b = app.selB ? getB(s, app.selB) : undefined;
   if (b) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 3.5; ctx.setLineDash([10, 6]); ctx.lineDashOffset = now * 20; ctx.beginPath(); roundRect(ctx, b.x * TS + 1, b.y * TS + 1, TS - 2, TS - 2, 10); ctx.stroke(); ctx.setLineDash([]); }
+  if (app.hover && !app.lasso) { const h = app.hover; ctx.strokeStyle = app.place ? (h.ok ? '#8dff7a' : '#ff6a5a') : '#fff'; ctx.globalAlpha = app.place ? 0.9 : 0.75; ctx.lineWidth = 3; ctx.beginPath(); roundRect(ctx, h.x * TS + 2, h.y * TS + 2, TS - 4, TS - 4, 9); ctx.stroke(); ctx.globalAlpha = 1; } // mouse hover: the tile under the pointer
   if (app.order && app.order.kind === 'amove') { ctx.fillStyle = `rgba(255,82,64,${0.05 + Math.sin(now * 4) * 0.02})`; ctx.fillRect(app.cam.x, app.cam.y, W / app.cam.z, H / app.cam.z); }
   void U;
 }
@@ -771,6 +773,6 @@ function drawMissionFx(dt: number, now: number) {
   if (pingAt) { if (performance.now() > pingAt.until) pingAt = null; else { const cx = (pingAt.x + 0.5) * TS, cy = (pingAt.y + 0.5) * TS, ph = (now * 1.2) % 1; ctx.lineWidth = 4 / Math.max(0.6, z); ctx.strokeStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(cx, cy, TS * 0.62, 0, 7); ctx.stroke(); ctx.globalAlpha = 1 - ph; ctx.beginPath(); ctx.arc(cx, cy, TS * (0.62 + ph * 0.9), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     const by = cy - TS * 0.8 - Math.abs(Math.sin(now * 4)) * 10; ctx.fillStyle = '#ffd24a'; ctx.strokeStyle = '#000c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx, by + 14); ctx.lineTo(cx - 12, by - 6); ctx.lineTo(cx + 12, by - 6); ctx.closePath(); ctx.stroke(); ctx.fill(); } }
   for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.life += dt; if (f.life > 2.6) { floats.splice(i, 1); continue; }
-    const k = f.life / 2.6, y = f.y - 46 * (1 - (1 - k) * (1 - k)); ctx.globalAlpha = k < 0.75 ? 1 : (1 - k) / 0.25; ctx.font = `700 ${Math.round(16 / Math.max(0.7, z))}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4 / Math.max(0.7, z); ctx.strokeStyle = '#000d'; ctx.strokeText(f.text, f.x, y); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, y); ctx.globalAlpha = 1; }
+    const k = f.life / 2.6, y = f.y - 46 * (1 - (1 - k) * (1 - k)); ctx.globalAlpha = k < 0.75 ? 1 : (1 - k) / 0.25; ctx.font = `700 ${Math.round(16 / Math.max(0.7, z))}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4 / Math.max(0.7, z); ctx.strokeStyle = '#000d'; const hw = ctx.measureText(f.text).width / 2 + 8 / z, fx = Math.max(app.cam.x + hw, Math.min(app.cam.x + W / z - hw, f.x)) /* round 7: a label near the edge of the screen stays whole */; ctx.strokeText(f.text, fx, y); ctx.fillStyle = f.col; ctx.fillText(f.text, fx, y); ctx.globalAlpha = 1; }
 }
 export function resetVisuals() { floats.length = 0; pingAt = null; dropChunks(); resetScale(); cvis.clear(); bvis.clear(); parts.length = 0; visT = -1; placeCache.key = ''; }

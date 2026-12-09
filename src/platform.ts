@@ -18,7 +18,8 @@ export function registerServiceWorker(idle: () => boolean) {
   const takeOver = (reg: ServiceWorkerRegistration) => {
     const w = reg.waiting; if (!w || !navigator.serviceWorker.controller) return; // first install: nothing to replace
     if (performance.now() - launched > 15000 || !idle()) return;                  // too late for this launch: next one
-    let done = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!done && idle()) { done = true; location.reload(); } });
+    // once the takeover is asked for, always reload: the new worker drops the old build's cache, so the old page must not stay
+    let done = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!done) { done = true; location.reload(); } });
     w.postMessage('hc-skip-waiting');
   };
   const go = () => navigator.serviceWorker.register('sw.js', { scope: './' }).then(takeOver, e => console.warn('offline play unavailable', e));
