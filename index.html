@@ -344,11 +344,11 @@ nav button .dot{top:2px}
 #app.hudoff:not(.busy):not(.cardup) #top{opacity:0;pointer-events:none;transform:translateY(-10px)}
 #app.hudoff:not(.busy):not(.cardup) #toasts .toast:not(.bad):not(.battle){display:none}
 .toast[data-a^="tx:"],.toast[data-a]{min-height:44px}
-.toast .tx{-webkit-line-clamp:1}.toast.open .tx{-webkit-line-clamp:unset}
+.toast .tx{-webkit-line-clamp:2} /* two lines, so a sentence is not cut in the middle; tap opens the rest */.toast.open .tx{-webkit-line-clamp:unset}
 #toasts .toast:not(.bad):not(.battle):not(button){max-width:80%;padding:4px 10px;font-size:13px}
 button.toast{padding:3px 10px;font-size:12.5px}button.toast img{width:30px;height:30px}
 button.toast>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-button.toast.more{position:absolute;right:0;top:0;width:54px;min-height:44px;padding:0;text-align:center;align-self:auto;font-size:12px;opacity:1;z-index:2;background:#e8d29a}
+button.toast.more{position:absolute;right:4px;top:0;width:54px;min-height:44px;padding:0;text-align:center;align-self:auto;font-size:12px;opacity:1;z-index:2;background:#e8d29a}
 .toast.more .mw{display:none}
 #toasts:has(.more) .toast:first-child:not(.more){padding-right:60px}
 .toast.battle{min-height:44px}
@@ -418,7 +418,7 @@ button.toast.more{position:absolute;right:0;top:0;width:54px;min-height:44px;pad
 }
 html.tab #chips .chip b,html.wide #chips .chip b{font-size:16px}
 html.tab .chip,html.wide .chip{height:54px}html.tab .chip img,html.wide .chip img{width:26px;height:26px}
-html.tab .chip i,html.wide .chip i{font-size:12px}
+html.tab .chip i,html.wide .chip i{font-size:12px;line-height:1;top:4px;right:4px;padding:1px 3px;border-radius:5px;background:#0007} /* the rate label sits inside the chip, on a dark plate, never on its edge */
 html.tab #strip,html.wide #strip{font-size:15px}html.tab #strip .study div,html.wide #strip .study div,html.tab #strip .era,html.wide #strip .era{font-size:15px}
 html.tab #strip .clock,html.wide #strip .clock{font-size:15px}
 html.tab .mhead .t>b,html.wide .mhead .t>b,html.tab .mobj .l,html.wide .mobj .l{font-size:15px}
