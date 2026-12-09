@@ -63,7 +63,7 @@ export interface State {
   rubble: { x: number; y: number; t: number }[]; tut: number; lastEvent: string; pace: number; limit: number; amb: { id: string; target: number; until?: number } | null; ambAt: number; evUsed?: string[]; ambLast: string; ambDone: number;
   camps?: Camp[]; campAt?: number; proj?: Project[]; projAt?: number; // the roads' mid-game projects (optional: older saves load)
   cev?: CombatEvent[]; // recent tactical events for the HUD (human games only): flanks, routs, abilities, losses
-  quest?: { id: string; start: number; until: number; base: number; n: number } | null; questAt?: number; questI?: number; questDone?: number; /* round 13: the royal commission now running, when the next may start, which one is next, how many were met */ bounty?: { camp: number; until: number; gold: number } | null; bountyAt?: number; probeAt?: number; // things to fight without a war (human realm only)
+  quest?: { id: string; start: number; until: number; base: number; n: number } | null; questAt?: number; questHold?: number; questI?: number; questDone?: number; /* round 13: the royal commission now running, when the next may start, which one is next, how many were met */ bounty?: { camp: number; until: number; gold: number } | null; bountyAt?: number; probeAt?: number; // things to fight without a war (human realm only)
   // diplomacy and exploration (optional, so older saves load): rival courts the human has met; why each rival feels as it does
   // about the human ([reason, change, time]); places worth finding in the fog; leagues bought off; Squire's guaranteed pressure
   met?: number[]; relLog?: Record<number, [string, number, number][]>; sites?: Site[]; coalPaid?: number; leagueAt?: number;

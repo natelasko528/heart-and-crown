@@ -41,7 +41,7 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
       <button class="item" data-s="about" id="set-about"><span class="t"><b>About and privacy ›</b>Credits, version and the privacy policy.</span></button>
       ${toggle('sound', 'Sound', 'Music and effects. Off silences everything.', st.sound)}
       ${vol('music', 'Music volume', st.music, !st.sound)}${vol('sfx', 'Sound effects volume', st.sfxVol, !st.sound)}
-      ${hasVib ? toggle('haptics', 'Vibration', 'A short buzz when a long press starts a selection box.', st.haptics !== false) : ''}
+      ${hasVib ? toggle('haptics', 'Vibration', 'A short buzz when you select a company, give an order or start a selection box.', st.haptics !== false) : ''}
       ${toggle('shake', 'Screen shake', 'The map shakes when your keep is struck. Turn off for reduced motion.', st.shake !== false)}
     </div>
     <label class="f">Saved data</label>
