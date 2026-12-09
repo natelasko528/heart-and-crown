@@ -1,6 +1,7 @@
 // Human-seat measurement run: seat 0 is a "competent human" (the AI brain plus an event policy) in a NON-headless game,
 // so decision cards, ambitions, tribute and the human-only rules all fire.
 //   npx tsx scripts/measure.ts [games] [difficulty] [pace] [humanAim|""] [verbose]
+// humanAim is cathedral, conquest or learning (the road the stand-in commits to: aiEconomy gives it that road with the first age), or siegehuman (scripted conqueror); empty: the AI picks its own aim.
 import { newGame, step, prestige, victoryInfo, aiHook, resolveEvent, EVENTS, canAfford, getB, companiesOf, trainCompany, orderCompany, strength, unlockedU } from '../src/sim/sim';
 import '../src/sim/ai';
 import * as SIM from '../src/sim/sim';

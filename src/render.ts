@@ -100,8 +100,19 @@ export const renderDebug = { /** QA: median ms of n synchronous frames (battle F
 export const viewSize = () => [W, H];
 export function screenToTile(px: number, py: number): [number, number] { return [(px / app.cam.z + app.cam.x) / TS, (py / app.cam.z + app.cam.y) / TS]; }
 export function centerOn(tx: number, ty: number, bias = 0.42) { app.cam.x = (tx + 0.5) * TS - W / app.cam.z / 2; app.cam.y = (ty + 0.5) * TS - H * bias / app.cam.z; clampCam(); }
+/** Round 15: the box (in pixels at zoom 1) around everything the player has explored, padded by one tile each side; cached for two game seconds. */
+let kbKey = '', kbW = 0, kbH = 0;
+export function knownBox(s: State): [number, number] {
+  const key = s.seed + ':' + Math.floor(s.time / 2); if (key === kbKey) return [kbW, kbH]; kbKey = key;
+  let x0 = s.w, y0 = s.h, x1 = -1, y1 = -1; for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (s.explored[y * s.w + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  kbW = (Math.max(0, x1 - x0 + 1) + 2) * TS; kbH = (Math.max(0, y1 - y0 + 1) + 2) * TS; return [kbW, kbH];
+}
+/** Zoom that makes the explored land fill a window of this size. */
+export function fitKnown(s: State, vw: number, vh: number) { const [bw, bh] = knownBox(s); return Math.min(vw / bw, vh / bh); }
 export function clampCam() {
-  const s = app.s; if (!s) return; const c = app.cam; c.z = Math.max(0.34, Math.min(1.5, c.z));
+  const s = app.s; if (!s) return; const c = app.cam; const big = W >= 600; // tablets and desktops: zoom in further, and never out to a small island in the fog
+  let lo = 0.34; if (big) lo = Math.max(lo, Math.min(1, 0.7 * fitKnown(s, W - (W >= 900 ? 390 : 0), H)));
+  c.z = Math.max(lo, Math.min(big ? 2 : 1.5, c.z));
   const mw = s.w * TS, mh = s.h * TS, vw = W / c.z, vh = H / c.z, pad = 3 * TS;
   c.x = Math.max(-pad, Math.min(mw - vw + pad, c.x)); c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
 }

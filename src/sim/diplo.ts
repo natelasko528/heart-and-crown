@@ -1,12 +1,12 @@
 // Reading the rival courts: who leads the race and how soon they could win, who would join a league against a leader and
 // why (or why not), how each ruler feels about you and what they are doing now. Pure state reads, no DOM, no changes.
 import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs } from './sim';
-import { B, U, FORT_MUL, CATHEDRAL_STAGES, ERA_NAMES } from './data';
+import { B, U, FORT_MUL, CATHEDRAL_STAGES, ERA_NAMES, LEAGUE } from './data';
 
-/** A league against a leader forms at this share of the way to victory (cathedral stages, or The Flowering begun). */
-export const CONTAIN = 0.45;
+/** A league against a leader forms at this share of the way to victory (cathedral stages, or The Flowering begun): by difficulty (LEAGUE in data.ts). */
+export const containAt = (s: State) => LEAGUE.at[s.difficulty];
 /** Seconds between a league's warning to a human leader and its march, by difficulty (Squire never forms one). */
-export const WARN_LEAD = [0, 90, 60];
+export const WARN_LEAD = [0, 120, 60];
 export const LEAGUE_TRUCE = 180;
 /** When a court arming against the human may actually march: the warning's lead time, and no sooner than three minutes after
  *  another court declared on the human (declareWar spaces declarations on the human realm that way). */
@@ -21,7 +21,7 @@ const CONTAINS = [false, true, true];
 export const met = (s: State, id: number) => (s.met ?? []).includes(id);
 /** The realm leading the race, if it is far enough along for the others to unite against it. */
 export function leader(s: State): Kingdom | null {
-  let best: Kingdom | null = null, bv = CONTAIN - 1e-9;
+  let best: Kingdom | null = null, bv = containAt(s) - 1e-9;
   for (const k of s.kingdoms) if (k.alive) { const v = threat(s, k); if (v > bv) { bv = v; best = k; } }
   return best;
 }
@@ -59,14 +59,14 @@ export function leagueForecast(s: State): string {
   const wary = s.kingdoms.filter(o => o.alive && o.ai.wary && o.ai.wary.k === 0);
   if (wary.length) { const at = Math.min(...wary.map(o => marchAt(s, o))); return `${names(wary)} ${wary.length > 1 ? 'march' : 'marches'} on you in ${fmtTime(Math.max(0, at - s.time))} to stop your ${projectOf(s, me)}, unless you pay them off.`; }
   const th = threat(s, me); const c = s.buildings.find(b => b.owner === 0 && b.type === 'cathedral');
-  const near = th < CONTAIN && (has(me, 'printing_press') || me.researching === 'printing_press' || (!!c && c.stage >= 1));
+  const near = th < containAt(s) && (has(me, 'printing_press') || me.researching === 'printing_press' || (!!c && c.stage >= 1));
   const lead = leader(s);
-  if (!near && !(th >= CONTAIN && lead && lead.id === 0)) return '';
+  if (!near && !(th >= containAt(s) && lead && lead.id === 0)) return '';
   const list = leagueAgainstMe(s), join = list.filter(x => x.joins).map(x => x.k), stay = list.filter(x => !x.joins);
   if (!join.length && stay.every(x => s.war[x.k.id][0])) return ''; // everyone is at war with you already: nothing to forecast
   const what = c && c.stage >= 1 ? (c.stage >= 2 ? `funding cathedral stage ${c.stage + 1}` : 'raising your cathedral past stage 2') : 'beginning The Flowering';
   const j = join.length ? `${names(join)} will turn on you (${join.map(o => joinWhy(o, me)).join('; ')})` : stay.some(x => !s.war[x.k.id][0] && (x.k.ai.wed || s.pact[x.k.id][0])) ? 'no court will turn on you yet' : 'no court will turn on you';
-  const head = th >= CONTAIN ? `You lead the race: ${j}.` : `Once you lead the race (${what}), ${j}.`;
+  const head = th >= containAt(s) ? `You lead the race: ${j}.` : `Once you lead the race (${what}), ${j}.`;
   const st = stay.length ? ` ${stay.map(x => `${x.k.name}: ${x.why.toLowerCase()}.`).join(' ')}` : '';
   return `${head}${st}`;
 }
@@ -77,7 +77,7 @@ export function leagueStatus(s: State): string {
   const wary = s.kingdoms.filter(o => o.alive && o.ai.wary && o.ai.wary.k === 0);
   if (wary.length) { const at = Math.min(...wary.map(o => marchAt(s, o))); return `A league is forming: ${names(wary)} ${wary.length > 1 ? 'march' : 'marches'} in ${fmtTime(Math.max(0, at - s.time))}.`; }
   const th = threat(s, me), L = leader(s);
-  if (th < CONTAIN) return 'No league is forming against you: you are not near victory yet (a league forms once The Flowering is begun or your cathedral is past stage 2, and you lead).';
+  if (th < containAt(s)) return 'No league is forming against you: you are not near victory yet (a league forms once you lead and are 70% of the way on Knight, 45% on King: The Flowering well begun or the cathedral at stage 3 or 4).';
   if (L && L.id !== 0) return `No league is forming against you: ${L.name} is nearer victory (its ${projectText(s, L)} against your ${projectText(s, me)}), so the courts move against it first.`;
   if (s.time < 360) return 'No league is forming against you: it is too early in the reign.';
   const list = leagueAgainstMe(s), join = list.filter(x => x.joins).map(x => x.k);

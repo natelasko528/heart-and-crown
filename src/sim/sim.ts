@@ -1,6 +1,6 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
 import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE, ARMY, LOYALTY } from './data'; // tactics
-import { CIVIC_FX, CATH_START, FULL_GO } from './data';
+import { CIVIC_FX, CATH_START, FULL_GO, RIVAL_KEEP } from './data';
 import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
 import { genMap } from './mapgen';
 
@@ -246,7 +246,7 @@ export function canPlace(s: State, k: Kingdom, type: BType, x: number, y: number
 }
 export function placeBuilding(s: State, k: Kingdom, type: BType, x: number, y: number, free = false): Building | null {
   if (!free) { if (!unlockedB(k, type) || canPlace(s, k, type, x, y)) return null; const c = costOfB(s, k, type); if (!canAfford(k, c)) return null; pay(k, c); }
-  const hpMul = (type === 'keep' || type === 'wall' || type === 'tower') && has(k, 'fortification') ? 1.6 : 1;
+  const hpMul = ((type === 'keep' || type === 'wall' || type === 'tower') && has(k, 'fortification') ? 1.6 : 1) * (type === 'keep' && !s.headless && k.id !== 0 ? RIVAL_KEEP[s.difficulty] : 1);
   const b: Building = { id: s.nextId++, type, owner: k.id, x, y, hp: B[type].hp * hpMul, maxHp: B[type].hp * hpMul, prog: free ? 1 : 0, stage: 0 };
   s.buildings.push(b); s.bAt[y * s.w + x] = b.id; cache.delete(s); k.stats.built++;
   if (type === 'cathedral') { chronicle(s, `${k.name} laid the first stone of a Great Cathedral.`, 'wonder'); if (!k.human) toast(s, 0, `${k.name} has begun a Great Cathedral!`, 'warn', x, y);
@@ -450,7 +450,7 @@ export const demandCardUp = (s: State) => !!s.event && ['tribute', 'lastpush', '
 /** What an optional sink (endowed scholars, bought stone) leaves in store: what the masons hold, and the host's whole price. */
 export const sinkKeep = (s: State, k: Kingdom, r: ResKey) => Math.max(masonHold(s, k, r), (MASON_KEEP[r] ?? 0) + (demandPurse(s, k, true)[r] ?? 0));
 /** What the masons keep back: wages and the tribute purse (masonKeep), and while they build, the price of the next stage's cheapest paid way, so the gate can be paid the moment the stage is done. */
-const masonHold = (s: State, k: Kingdom, r: ResKey) => masonKeep(s, k, r) + (gateReserve(s, k)?.cost[r] ?? 0);
+const masonHold = (s: State, k: Kingdom, r: ResKey) => { const h = masonKeep(s, k, r) + (gateReserve(s, k)?.cost[r] ?? 0); return r === 'gold' ? Math.min(h, CATHEDRAL.holdGold) : h; }; // gold: the masons never hold back more than this, so a tribute purse cannot stall them for good
 /** The next stage's cheapest paid way, put aside by the masons while they build the stage before it (nothing once its city task is done, or while they wait at a gate). */
 export function gateReserve(s: State, k: Kingdom): { cost: Cost; label: string } | null {
   if (econCfg.legacy || !k.human || s.headless) return null; /* the player's masons (rivals fund their gates their own way) */ const b = cathedralOf(s, k); if (!b || b.prog < 0 || b.stage + 1 >= CATHEDRAL_STAGES) return null; const g = CATH_GATES[b.stage + 1]; if (!g) return null;
@@ -462,7 +462,7 @@ export function gateReserve(s: State, k: Kingdom): { cost: Cost; label: string }
 /** One stage's bill, drawn by the masons as they work (the Road of the Spire pays 15% less). */
 export function stageBill(s: State, k: Kingdom): Cost { const m = s.pace * (k.road === 'cathedral' ? ROAD_PERK.spire.stage : 1), c: Cost = {}; for (const r of RES) if (CATHEDRAL.bill[r]) c[r] = Math.round(CATHEDRAL.bill[r]! * m / 5) * 5; return c; }
 /** Seconds a stage takes when the masons lack nothing (idle labourers make it shorter). */
-export const stageSecs = (s: State, k: Kingdom) => CATHEDRAL.stageTime * s.pace / (1 + ((k.rates?.labour ?? 1) - 1) * CATHEDRAL.labour) / (projOf(s, k.id, 'marble') ? 1.3 : 1) / (1 + 0.1 * (k.civic?.bell ?? 0)) / (1 + CHARTER.fx.cathedral * (k.road === 'cathedral' ? (k.civic?.charter_cathedral ?? 0) : 0)) / (siteMulNow(s, k) || 1); // marble from the hill: masons 30% faster; a site decision may speed or slow them for a while
+export const stageSecs = (s: State, k: Kingdom) => CATHEDRAL.stageTime * s.pace / (1 + ((k.rates?.labour ?? 1) - 1) * CATHEDRAL.labour) / (projOf(s, k.id, 'marble') ? 1.3 : 1) / (1 + 0.1 * (k.civic?.bell ?? 0)) / (1 + CHARTER.fx.cathedral * (k.road === 'cathedral' ? (k.civic?.charter_cathedral ?? 0) : 0)) / (siteMulNow(s, k) || 1) * (k.human ? 1 : CATHEDRAL.rivalSlow[s.difficulty]); // marble from the hill: masons 30% faster; a site decision may speed or slow them for a while
 const pacedCost = (s: State, c?: Cost) => { if (!c) return undefined; const o: Cost = {}; for (const r of RES) if (c[r]) o[r] = Math.round(c[r]! * s.pace / 5) * 5; return o; };
 /** The gate rules in a sentence, for the site's placement and its first toast. */
 export const CATH_RULES = 'Its stages come free when 3 cottages stand within 3 tiles of the site (stage 2), a market within 3 (stage 3) and a monastery within 4 (stage 4).';
@@ -640,14 +640,14 @@ export function aiEconomy(s: State, k: Kingdom) {
   if (!k.road && k.era >= 1 && k.ai.aim && k.human) k.road = k.ai.aim;
   const pw = pendingWork(k); if (pw >= 0 && chooseWork(s, k, pw, 0)) chooseWork(s, k, pw, 1);
   const r = k.rates; if (!r) return; const cath = cathedralOf(s, k);
-  if (k.res.food >= r.foodCap * 0.95 && k.loyalty < 45 && k.pop >= r.popCap - 1) holdFeast(s, k); // a remedy for a restless realm, not a way to squeeze heavier taxes
+  if (k.res.food >= r.foodCap * 0.95 && k.loyalty < FEAST.below && k.pop >= r.popCap - 1) holdFeast(s, k); // a remedy for a restless realm, not a way to squeeze heavier taxes
   if (marketsOf(s, k)) {
     const glut = 700 + 250 * k.era, purse = 200 + 100 * k.era; // sell a glut only while the purse is light: gold that sits unspent is no better than stone
     if (k.res.gold < purse) for (const g of TRADE_RES) { const full = g === 'food' ? k.res.food >= r.foodCap * 0.95 && r.net.food > 0 && k.pop >= r.popCap - 1 : k.res[g] > glut; /* a full larder is kept while it still draws settlers */ if (full && !trade(s, k, g, false)) break; }
     if (cath && cath.prog >= 0 && k.cathShort && k.cathShort !== 'gold' && (k.cathPace ?? 1) < 0.7 && k.res.gold > 260) trade(s, k, k.cathShort as ResKey, true);
   }
   // yards nearly full: a great work for the realm's road, else a monument
-  { const cap = storeCap(s, k); if ((['timber', 'stone', 'iron'] as ResKey[]).some(g => k.res[g] > cap * 0.85)) { const road = k.ai.aim; const w = road === 'cathedral' ? 'bell' : road === 'learning' ? 'wing' : 'siege'; if (!civicWhy(s, k, w)) buildCivic(s, k, w); else if (!civicWhy(s, k, 'monument')) buildCivic(s, k, 'monument'); } }
+  { const cap = storeCap(s, k); if ((['timber', 'stone', 'iron'] as ResKey[]).some(g => k.res[g] > cap * STORE.useAt)) { const road = k.ai.aim; const w = road === 'cathedral' ? 'bell' : road === 'learning' ? 'wing' : 'siege'; if (!civicWhy(s, k, w)) buildCivic(s, k, w); else if (!civicWhy(s, k, 'monument')) buildCivic(s, k, 'monument'); } }
   if (s.buildings.some(b => b.owner === k.id && b.up !== undefined)) return; // one upgrade at a time
   // only out of a real surplus, so new buildings (monasteries, universities, the cathedral) are never starved by upgrades; the realm's aim decides what comes first
   const spare = k.pop - r.need, homesFull = k.pop >= r.popCap - 2, keep: Cost = { timber: 160 + 110 * k.era, stone: 160 + 110 * k.era + (k.ai.aim === 'cathedral' ? 250 : 0), gold: 120 + 120 * k.era, iron: 60 };
@@ -970,7 +970,7 @@ export function findPath(s: State, owner: number, sx: number, sy: number, tx: nu
       if (d >= 4) { if (s.terrain[y * w + nx] === T.WATER || s.terrain[ny * w + x] === T.WATER) continue; c *= 1.41; }
       const nd = dist[i] + c; if (nd < dist[j]) { dist[j] = nd; prev[j] = i; push(j); } }
   }
-  if (prev[goal] < 0) return []; const path: number[] = []; for (let i = goal; i !== start; i = prev[i]) path.push(i); return path.reverse();
+  if (prev[goal] < 0) return []; const path: number[] = []; for (let i = goal; i !== start; i = prev[i]) { if (i < 0 || path.length > n) return []; path.push(i); } return path.reverse();
 }
 function hurtCompany(s: State, c: Company, dmg: number, by: number, src?: Company) {
   const k = c.owner >= 0 ? s.kingdoms[c.owner] : null; let flanked = false;
