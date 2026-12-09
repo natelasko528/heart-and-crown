@@ -120,6 +120,8 @@ export const CIVIC: Record<string, CivicDef> = {
   bell: { name: 'Bell tower', road: 'cathedral', cost: { stone: 400, timber: 200, iron: 60 }, max: 2, desc: 'cathedral masons +10% each' },
   wing: { name: 'Library wing', road: 'learning', cost: { stone: 300, timber: 250 }, max: 3, desc: 'learning +5% each' },
   siege: { name: 'Siege works', road: 'conquest', cost: { timber: 300, iron: 150 }, max: 2, desc: 'your troops hit keeps +20% each' },
+  guildhall: { name: 'Guildhall', road: '', cost: { stone: 450, timber: 250, gold: 300 }, max: 3, desc: '+15 gold a minute each' },
+  aqueduct: { name: 'Stone aqueduct', road: '', cost: { stone: 650, timber: 200 }, max: 2, desc: '+10 homes each, and the town stays healthier' },
   garrison: { name: 'Hire guards for your project', road: '*', cost: { gold: 120, stone: 150 }, max: 99, desc: 'a company of hired guards holds the hill or a fort for you (over the army limit)' },
 };
 // The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
@@ -321,7 +323,15 @@ export const ALLY = { minLead: 0.6, gap: 600 } as const;
 // round 7: the steward's row (full homes, or stores that fill with nothing to use them) rides behind the chapter's own next objective, and leads once the stall has lasted this long (s)
 // round 8: after a ruler stormed a keep it does not open another war on a rival court (nor start the late push) for this many seconds, by difficulty (Squire, Knight, King); a war already declared runs on
 export const SNOW = { rest: [0, 1080, 0] } as const;
-export const STEWARD_AFTER = 150;
+export const STEWARD_AFTER = 90;
+// round 12: what the civic works give besides their price: a Guildhall `gold` a minute, an aqueduct `homes`; new works cost ×1.35 more each
+export const CIVIC_FX = { guildhall: { gold: 15 }, aqueduct: { homes: 10 } } as const;
+// round 12: the road nudge. From `at` seconds, with no road chosen, a row at the top of the tracker names the road your stores point to and one tap takes it; `share` of the yard (stone, iron) or `gold` idle makes it say why
+export const ROAD_NUDGE = { at: 360, share: 0.3, gold: 400 } as const;
+// round 12: the first stone of the cathedral is an event: a card, and this much loyalty (for a while) for the people who watch it laid
+export const CATH_START = { loy: 10 } as const;
+// round 12: a full larder or full yards becomes a toast with one button; `lots` is the most lots sold in one tap, down to `keep` of the cap
+export const FULL_GO = { lots: 8, keep: 0.5 } as const;
 // round 8: seconds between one announcement card closing and the next ordinary one opening (the loan due notice and a calamity warning no longer come back to back), and the earliest a deserters offer comes without a rival met
 export const NOTICE_GAP = 25;
 export const EVENT_GATE = { deserters: 480 } as const;

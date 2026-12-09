@@ -12,7 +12,7 @@ import { buildingSprite, centerOn, placeTiles, clampCam, TS } from './render';
 import { sfx } from './audio';
 import { missionRefresh, missionGo, goWhere, resetMissionUI, togglePeek, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
 // the late-game economy: upgrades, the market exchange, feasts, the cathedral's stages, The Flowering's works
-import { buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, SELL_STEPS, tributaryRate } from './sim/sim';
+import { sellSurplus, buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, SELL_STEPS, tributaryRate } from './sim/sim';
 import { CIVIC, paceName, NOTICE_GAP } from './sim/data';
 import { masonKeep, UpOpt, upgradeAll, upgradeAllInfo, levyWhy, callLevy, swordsWhy, swordsType, hireSellswords } from './sim/sim';
 import { LEVY, SELLSWORDS, LABOUR, LOYALTY } from './sim/data';
@@ -147,6 +147,7 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
       case 'siegehire': { const why = hireSiege(s, k); if (why) { sfx.deny(); say(why, 'warn'); } else sfx.coins(); break; }
       case 'buystone': k.buyStone = !k.buyStone; sfx.place(); say(k.buyStone ? 'The masons will buy stone at the market whenever they run short.' : 'The masons will make do with your own stone.', 'info'); break;
       case 'endow': k.endow = !k.endow; k.rates = computeRates(s, k); sfx.place(); say(k.endow ? `Your scholars are endowed: +${Math.round(ENDOW.share * 100)}% learning while the gold lasts.` : 'The endowment ends.', 'info'); break;
+      case 'sellsurplus': { const g = arg as ResKey; const r = sellSurplus(s, k, g); if (r.why) { sfx.deny(); say(r.why, 'warn'); } else { sfx.coins(); say(`Sold ${r.lots} lots of ${g} for ${r.gold} gold.`, 'good'); } break; }
       case 'sell': case 'buy': { const why = trade(s, k, arg as ResKey, a === 'buy'); if (why) { sfx.deny(); say(why, 'warn'); } else sfx.coins(); break; }
       case 'feast': { const why = holdFeast(s, k); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.good(); say(`The whole realm feasts: −${FEAST.food} food, +${FEAST.loy} loyalty for a while.`, 'good'); } break; }
       case 'work': { const [wi, wo] = arg.split(',').map(Number); const why = chooseWork(s, k, wi, wo); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.done(); say(`${WORKS[wi].name}: ${WORKS[wi].opts[wo].label.toLowerCase()}. ${WORKS[wi].opts[wo].hint}.`, 'good'); } break; }
@@ -548,7 +549,7 @@ export function refresh() {
     if (ts.kind === 'bad' && /under attack!|are pillaging your|were destroyed\./.test(ts.text) && currentBattles(s).length) { hitLog.push({ t: s.time, lost: /destroyed/.test(ts.text) }); continue; }
     const q = ts.kind === 'bad' ? badQ : liveToasts, dup = [...liveToasts, ...badQ].find(x => x.text === ts.text);
     // at most two lines (the rest shows on a tap); a toast with a place jumps there on a second tap
-    const mk = (n: number) => `<div class="toast ${ts.kind}${openToast.has(ts.n) ? ' open' : ''}" data-a="tx:${ts.n}"><span class="tx">${esc(ts.text)}${n > 1 ? ` <b class="cnt">×${n}</b>` : ''}</span>${ts.x !== undefined ? '<i>›</i>' : ''}</div>`; toastAt.set(ts.n, ts.x !== undefined ? [ts.x, ts.y!] : null); toastMk.set(ts.n, mk);
+    const mk = (n: number) => `<div class="toast ${ts.kind}${openToast.has(ts.n) ? ' open' : ''}" data-a="tx:${ts.n}"><span class="tx">${esc(ts.text)}${n > 1 ? ` <b class="cnt">×${n}</b>` : ''}</span>${ts.x !== undefined ? '<i>›</i>' : ''}${ts.go ? `<button class="tgo" data-a="${ts.go.a}" id="toast-go">${esc(ts.go.label)}</button>` : ''}</div>`; toastAt.set(ts.n, ts.x !== undefined ? [ts.x, ts.y!] : null); toastMk.set(ts.n, mk);
     if (dup) { dup.cnt = (dup.cnt ?? 1) + 1; dup.at = performance.now(); dup.html = mk(dup.cnt); continue; }
     q.push({ n: ts.n, at: performance.now(), bad: ts.kind === 'bad', text: ts.text, html: mk(1) }); sfx.toast(ts); }
   // what is open decides how much room everything else may take

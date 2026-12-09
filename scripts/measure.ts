@@ -43,6 +43,7 @@ for (let g = 0; g < games; g++) {
   while (!s.over && s.tick < 60000) {
     step(s);
     if (h.alive && s.time >= h.ai.next) { aiHook(s, h); S.aiEconomy?.(s, h); PJ.aiProjects?.(s, h); // the stand-in also feasts, trades, upgrades and chooses works
+      if (process.env.SINKS) for (const id of ['guildhall', 'aqueduct', 'monument']) if (!S.civicWhy(s, h, id) && h.era >= 2) S.buildCivic(s, h, id); // round 12: a player who spends on the new great works
       if (process.env.IDLE_GOLD !== '0' && S.goldIdle?.(s, h)) { if (h.researching) h.endow = true; if (s.buildings.some((b: any) => b.owner === 0 && b.type === 'cathedral')) h.buyStone = true; if (h.ai.aim === 'conquest' && !S.siegeHireWhy(s, h)) S.hireSiege(s, h); } /* idle gold: the uses a player is pointed to (IDLE_GOLD=0 to compare without) */
       // scripted human conqueror: the AI brain runs the town; this runs the war the way a focused player would:
       // gather 3 trebuchets and escorts at home, then throw everything at the weakest keep, and never accept peace.
