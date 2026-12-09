@@ -522,6 +522,49 @@ export const SFX: Record<string, Fx> = {
 SFX.victory = SFX.fanfare; SFX.defeat = SFX.dirge;
 
 // ------------------------------------------------------------------------------------------------
+// Recorded effects (CC0 audio in public/assets/sfx, origins in LICENSES.md there). Decoded lazily after the first
+// user gesture; an event plays one of its samples (random pick, a little pitch and level variation, a voice cap per
+// event so a big battle cannot clip). Anything not decoded (yet, or at all) falls back to the synthesised recipe.
+// ------------------------------------------------------------------------------------------------
+interface SampleDef { n: number; strip: 'ui' | 'fx'; g: number; rate: number; vary: number; pan: number; max: number; duck?: [number, number] }
+const SD = (n: number, strip: 'ui' | 'fx', g: number, max: number, rate = 0.05, vary = 0.15, pan = 0, duck?: [number, number]): SampleDef => ({ n, strip, g, rate, vary, pan, max, duck });
+const SAMPLES: Record<string, SampleDef> = {
+  tap: SD(3, 'ui', 0.8, 3, 0.06, 0.2), deny: SD(2, 'ui', 0.85, 2, 0.03), place: SD(4, 'ui', 0.85, 3, 0.06, 0.2), done: SD(2, 'ui', 0.8, 2, 0.03), good: SD(2, 'ui', 0.85, 2, 0.03),
+  study: SD(3, 'ui', 0.9, 2), coins: SD(4, 'ui', 0.85, 2, 0.05, 0.2), card: SD(3, 'ui', 0.9, 2), ambition: SD(1, 'ui', 0.85, 1, 0),
+  warn: SD(2, 'ui', 0.95, 2, 0.02, 0.05, 0, [0.6, 1.2]), bad: SD(2, 'ui', 1, 2, 0.02, 0.05, 0, [0.5, 1.6]), muster: SD(2, 'ui', 1, 2, 0.03, 0.1, 0, [0.6, 1.4]),
+  built: SD(3, 'fx', 0.9, 2, 0.03, 0.1, 0.1),
+  clash: SD(8, 'fx', 0.9, 4, 0.1, 0.3, 0.35), hit: SD(3, 'fx', 0.9, 3, 0.08, 0.2, 0.2), arrows: SD(4, 'fx', 0.9, 3, 0.08, 0.25, 0.35), trebuchet: SD(2, 'fx', 1, 2, 0.04, 0.1, 0.15),
+  impact: SD(3, 'fx', 1, 2, 0.08, 0.15, 0.2), burn: SD(4, 'fx', 0.7, 2, 0.05, 0.3, 0.3), collapse: SD(4, 'fx', 1, 2, 0.06, 0.1, 0.2),
+};
+const sampleBuf = new Map<string, AudioBuffer>(), sampleVoices: Record<string, number> = {}, samplePick: Record<string, number> = {}; let samplesAsked = false, sampleFails = 0, samplePlays = 0;
+const decodeBuf = (c: AudioContext, data: ArrayBuffer) => new Promise<AudioBuffer>((res, rej) => { try { const p = c.decodeAudioData(data, res, rej); if (p && p.catch) p.catch(rej); } catch (err) { rej(err); } });
+function loadSamples(c: AudioContext) {
+  if (samplesAsked) return; samplesAsked = true;
+  const ids: string[] = []; for (const [k, d] of Object.entries(SAMPLES)) for (let i = 1; i <= d.n; i++) ids.push(k + '_' + i);
+  const lane = async () => {
+    for (let id; (id = ids.shift()) !== undefined;) {
+      try { const r = await fetch('assets/sfx/' + id + '.mp3'); if (!r.ok) throw new Error(String(r.status)); sampleBuf.set(id, await decodeBuf(c, await r.arrayBuffer())); } catch { sampleFails++; }
+    }
+  };
+  void Promise.all([lane(), lane(), lane()]);
+}
+/** Play one recorded variant of an effect. False when none is ready, so the caller can use the synth recipe. */
+function playSample(e: Engine, name: string, t: number): boolean {
+  const d = SAMPLES[name]; if (!d) return false;
+  const have: AudioBuffer[] = []; for (let i = 1; i <= d.n; i++) { const b = sampleBuf.get(name + '_' + i); if (b) have.push(b); }
+  if (!have.length) return false;
+  if ((sampleVoices[name] ?? 0) >= d.max) return true;   // enough of these already sounding: drop quietly
+  let k = Math.floor(e.rand() * have.length); if (have.length > 1 && k === samplePick[name]) k = (k + 1) % have.length; samplePick[name] = k;
+  const c = e.ctx, src = c.createBufferSource(), g = c.createGain(); src.buffer = have[k];
+  src.playbackRate.value = 1 + (e.rand() * 2 - 1) * d.rate; g.gain.value = d.g * (1 - d.vary * e.rand());
+  let n: AudioNode = src; src.connect(g); n = g;
+  if (d.pan > 0 && c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = (e.rand() * 2 - 1) * d.pan; n.connect(pn); n = pn; }
+  n.connect(S(e, d.strip)); if (d.duck) e.duck(t, d.duck[0], d.duck[1]);
+  sampleVoices[name] = (sampleVoices[name] ?? 0) + 1; src.onended = () => { sampleVoices[name]--; try { n.disconnect(); } catch { /* ignore */ } };
+  src.start(t); samplePlays++; return true;
+}
+
+// ------------------------------------------------------------------------------------------------
 // Live wrapper: one AudioContext, created and resumed on the first user gesture, suspended while hidden.
 // ------------------------------------------------------------------------------------------------
 let actx: AudioContext | null = null, live: Engine | null = null, unlocked = false, wanted: MusicState | null = null, dead = false;
@@ -543,7 +586,7 @@ function pump() {
 function unlock() {
   if (dead) return; unlocked = true;
   try {
-    if (!actx) { const AC: typeof AudioContext | undefined = window.AudioContext || (window as any).webkitAudioContext; if (!AC) { dead = true; return; } actx = new AC({ latencyHint: 'interactive' }); live = new Engine(actx); if (wanted) live.setState(wanted); setInterval(pump, 80); }
+    if (!actx) { const AC: typeof AudioContext | undefined = window.AudioContext || (window as any).webkitAudioContext; if (!AC) { dead = true; return; } actx = new AC({ latencyHint: 'interactive' }); live = new Engine(actx); if (wanted) live.setState(wanted); setInterval(pump, 80); loadSamples(actx); }
     if (actx.state !== 'running' && !hidden() && settings().on) { const p = actx.resume(); if (p && p.then) p.then(pump, () => { }); }
   } catch { dead = true; actx = null; live = null; }
 }
@@ -555,17 +598,20 @@ if (hasWin) {
 // repeats do not tick like a clock) and a ceiling on battle sounds per second.
 const GAP: Record<string, number> = { tap: 0.05, deny: 0.2, place: 0.12, done: 0.2, good: 0.5, built: 0.45, study: 0.8, coins: 0.5, card: 1, warn: 1.2, bad: 1.6, ambition: 1, horn: 1.1, muster: 1, age: 3, fanfare: 4, dirge: 4, clash: 0.24, arrows: 0.3, trebuchet: 0.55, impact: 0.4, hit: 0.32, burn: 1.5, collapse: 0.55 };
 const WORLD = new Set(['clash', 'arrows', 'trebuchet', 'impact', 'hit', 'burn', 'collapse', 'built']);
-const nextOk: Record<string, number> = {}; let battleBudget = 0, battleT = 0, lastCard = '';
+const nextOk: Record<string, number> = {}; let battleBudget = 0, battleT = 0, rareBudget = 0, rareT = 0, lastCard = '';
+// trebuchet, impact, collapse and burn are rare and tell the story of a siege: they draw on their own budget so clash and hit cannot starve them
+const RARE = new Set(['trebuchet', 'impact', 'collapse', 'burn']);
 function fire(name: string, delay = 0) {
   const st = settings(); if (!st.on || st.sfx <= 0 || !unlocked || !live || !actx || actx.state === 'closed') return;
   try {
     const now = actx.currentTime, world = WORLD.has(name);
     if (world) { const s = app.s; if (!s || s.over || app.speed <= 0) return; }   // the field falls silent while the game is paused or over
     if (now < (nextOk[name] ?? 0)) return;
-    if (world && name !== 'built') { battleBudget = Math.min(3, battleBudget + (now - battleT) * 4); battleT = now; if (battleBudget < 1) return; battleBudget -= 1; }
+    if (RARE.has(name)) { rareBudget = Math.min(3, rareBudget + (now - rareT) * 1.5); rareT = now; if (rareBudget < 1) return; rareBudget -= 1; }
+    else if (world && name !== 'built') { battleBudget = Math.min(3, battleBudget + (now - battleT) * 4); battleT = now; if (battleBudget < 1) return; battleBudget -= 1; }
     nextOk[name] = now + (GAP[name] ?? 0.1) * (world ? 1 + Math.random() * 1.2 : 1);
     const strip = live.sfxRack.strip('fx'); if (world) strip.gain.setTargetAtTime(0.45 + 0.55 * clamp((app.cam.z - 0.34) / 0.8, 0, 1), now, 0.05);   // the field is quieter from high above
-    SFX[name](live, now + 0.008 + delay);
+    const t0 = now + 0.008 + delay; if (!playSample(live, name, t0)) SFX[name](live, t0);
   } catch { /* ignore */ }
 }
 const fx = (name: string) => () => fire(name);
@@ -580,10 +626,10 @@ export const sfx = {
   /** Pick the sound for a toast from its kind, picture and wording. */
   toast: (ts: { kind: string; pic?: string; text: string }) => {
     const p = ts.pic || '', t = ts.text;
-    if (p.startsWith('era_')) return fire('age'); if (p === 'ev_laststand') return fire('horn'); if (p) return fire(ts.kind === 'bad' ? 'bad' : 'good');
-    if (/^Ambition fulfilled/.test(t)) return fire('ambition'); if (/mastered/.test(t)) return fire('study'); if (ts.kind === 'good' && /plunder|gold/.test(t)) return fire('coins');
+    if (p.startsWith('era_')) return fire('age'); if (p === 'ev_laststand') return fire('horn'); if (p) return fire(ts.kind === 'bad' ? 'bad' : ts.kind === 'warn' ? 'warn' : 'good');
+    if (/^Ambition fulfilled/.test(t)) return fire('ambition'); if (/mastered/.test(t)) return fire('study'); if (/plunder|gold/i.test(t) && ts.kind !== 'bad') return fire('coins');
     if (/ready for orders/.test(t)) return fire('muster'); if (/declared war on you/.test(t)) return fire('horn'); if (/under attack/.test(t)) return fire('warn');
-    fire(ts.kind === 'bad' ? 'bad' : ts.kind === 'warn' ? 'warn' : ts.kind === 'good' ? 'done' : 'tap');
+    if (ts.kind === 'bad') fire('bad'); else if (ts.kind === 'warn') fire('warn'); else if (ts.kind === 'good') fire('done');   // plain news stays silent: a stray click sounded like a misfire
   },
 };
 /** The app went to the background (true) or came back (false): silence everything at once, resume on return. */
@@ -592,7 +638,7 @@ export const music = {
   /** Tell the score what is happening. Cheap; call it as often as you like, the engine debounces and crossfades. */
   setState(s: MusicState) { wanted = { ...s }; try { live?.setState(s); } catch { /* ignore */ } },
   /** For QA: what the live engine is doing. */
-  info() { return { unlocked, ctx: actx ? actx.state : 'none', time: actx ? actx.currentTime : 0, ...(live ? live.info() : {}) }; },
+  info() { return { unlocked, ctx: actx ? actx.state : 'none', time: actx ? actx.currentTime : 0, samples: sampleBuf.size, sampleFails, samplePlays, ...(live ? live.info() : {}) }; },
 };
 export const __test = { PIECES, buildPass };
 if (hasWin) (window as any).__hcAudio = { Engine, SFX, VOICES, PIECES, validateScore, scoreSeconds, music, sfx, ctx: () => actx };

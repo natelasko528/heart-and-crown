@@ -10,7 +10,7 @@ import { currentBattles } from './render';
 import { EventDef, State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU, canAfford, canPlace, yieldAt, placeBuilding, demolish, fundCathedral, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, declareWar, proposePeace, proposePact, EVENTS, resolveEvent, victoryInfo, prestige, strength, fmtTime, countOf, toast, isDone, has, techCost, setEdict, AMB, ambReward } from './sim/sim';
 import { buildingSprite, centerOn, placeTiles, clampCam, TS } from './render';
 import { sfx } from './audio';
-import { missionRefresh, missionGo, goWhere, resetMissionUI, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
+import { missionRefresh, missionGo, goWhere, resetMissionUI, togglePeek, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
 // the late-game economy: upgrades, the market exchange, feasts, the cathedral's stages, The Flowering's works
 import { buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, SELL_STEPS, tributaryRate } from './sim/sim';
 import { CIVIC, paceName, NOTICE_GAP } from './sim/data';
@@ -40,6 +40,8 @@ function evChoice(s: State, k: Kingdom, c: EventDef['choices'][number], i: numbe
   return `<button class="btn" data-a="ev:${i}" ${off ? 'disabled' : ''}>${esc(c.label)}${cost && RES.some(r => cost[r]) ? costHtml(k, cost) : ''}<small>${esc(why || (short.length ? `You are short of ${short.join(' and ')}.` : c.hint))}</small></button>`;
 }
 function costHtml(k: Kingdom, c: Cost) { const p = RES.filter(r => c[r]).map(r => `<span class="${k.res[r] < c[r]! ? 'no' : ''}"><img src="${img(ICON[r])}" alt="${r}">${c[r]}</span>`).join(''); return `<div class="cost">${p || '<span>Free</span>'}</div>`; }
+const SPEED_OPEN_MS = 3500, SPEED_PICK_MS = 900; let speedTimer = 0; // phones: the speed pill is one button until it is tapped, then it opens for a moment
+function foldSpeed() { const sp = $('speed'), was = sp.classList.contains('open'); sp.classList.add('open'); clearTimeout(speedTimer); speedTimer = window.setTimeout(() => sp.classList.remove('open'), was ? SPEED_PICK_MS : SPEED_OPEN_MS); }
 export function say(text: string, kind = 'info', x?: number, y?: number) { const s = app.s; if (s) toast(s, 0, inputText(text), kind, x, y); }
 const rulerIdx = (k: Kingdom) => Math.max(1, STYLES.findIndex(x => x.color === k.color));
 
@@ -75,8 +77,8 @@ function focusPlace(s: State) {
 }
 function keepTileVisible(tx: number, ty: number) { const f = freeWindow(), z = app.cam.z, m = TS * z * 0.75; const sx = ((tx + 0.5) * TS - app.cam.x) * z, sy = ((ty + 0.5) * TS - app.cam.y) * z; let dx = 0, dy = 0; if (sx < m) dx = sx - m; else if (sx > f.w - m) dx = sx - (f.w - m); if (sy < f.top + m) dy = sy - (f.top + m); else if (sy > f.bottom - m) dy = sy - (f.bottom - m); if (dx || dy) { app.cam.x += dx / z; app.cam.y += dy / z; clampCam(); } }
 
-export function openTab(t: Tab) { const showing = app.tab === t && !app.breakdown && !app.selB && !app.place && !app.order; app.tab = showing ? '' : t; app.place = null; app.selB = 0; app.order = null; app.breakdown = ''; app.ask = null; if (t !== 'army') app.selC = 0; if (t === 'realm') app.flags.realm = true; app.ui++; }
-export function closeSheet() { app.tab = ''; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
+export function openTab(t: Tab) { const showing = app.tab === t && !app.breakdown && !app.selB && !app.place && !app.order; app.tab = showing ? '' : t; if (app.tab !== t || !showing) for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.order = null; app.breakdown = ''; app.ask = null; if (t !== 'army') app.selC = 0; if (t === 'realm') app.flags.realm = true; app.ui++; }
+export function closeSheet() { app.tab = ''; for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
 
 export function initUI(actions: { quit: () => void; save: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
   $('nav').innerHTML = ([['build', 'Build', 'B'], ['army', 'Army', 'T'], ['learn', 'Learn', 'L'], ['realm', 'Realm', 'R'], ['menu', 'Menu', 'M']] as [Tab, string, string][]).map(([t, l, key]) => `<button data-a="tab:${t}" id="nav-${t}" title="${l} (${key})"><img src="${img('ui_' + t)}" alt="">${l}</button>`).join('');
@@ -106,7 +108,9 @@ export function initUI(actions: { quit: () => void; save: () => void; missions?:
     switch (a) {
       case 'tab': openTab(arg as Tab); break;
       case 'close': closeSheet(); break;
-      case 'speed': app.speed = arg === 't' ? (app.speed ? 0 : lastSpeed) : +arg; if (app.speed) lastSpeed = app.speed; break;
+      case 'speed': app.speed = arg === 't' ? (app.speed ? 0 : lastSpeed) : +arg; if (app.speed) lastSpeed = app.speed; if (arg !== 't') foldSpeed(); break;
+      case 'hud': $('app').classList.toggle('hudoff'); break;
+      case 'mispeek': togglePeek(); break;
       case 'home': centreTile(k.hx, k.hy); break;
       case 'chip': app.breakdown = app.breakdown === arg ? '' : arg; app.flags.breakdown = true; app.place = null; app.order = null; app.selB = 0; break;
       case 'build': app.place = app.place?.type === arg ? null : { type: arg as BType, x: -1, y: -1 }; placeInfo = false; builtHere = 0; app.order = null; app.selB = 0; app.breakdown = ''; break;
@@ -414,6 +418,8 @@ interface Notice { at: number; born: number; pillAt?: number; title: string; htm
 let notice: Notice | null = null, noticeEnd = -1e9; const noticeQ: Notice[] = []; /* round 8: when the last card closed; the next ordinary one waits NOTICE_GAP s (an urgent one does not) */ // announcements wait their turn; none is dropped unread
 interface LiveToast { n: number; at: number; html: string; bad?: boolean; text?: string; cnt?: number }
 let shownToast = 0; const liveToasts: LiveToast[] = [], badQ: LiveToast[] = [];
+/** Which decision card or notice is waiting right now ('' for none); the mission page closes when a new one arrives. */
+export const cardNow = () => app.s?.event ? 'e' + app.s.event.id + app.s.event.until : notice ? 'n' + notice.born : '';
 let cardAt = 0, cardKey = '', floatTapAt = 0; // when the decision card or notice now on screen first appeared; when a floating button was last tapped
 const openToast = new Set<number>(), toastAt = new Map<number, [number, number] | null>(), toastMk = new Map<number, (n: number) => string>(); let folded = 0, lastFold = 0; const foldAt: number[] = []; // toasts: opened to full text; where each points; folded count
 let lastSimT = -1, cardForced = false, speedBeforeCard = 0, cardForcedAt = 0; let forcedNotice: Notice | null = null; // the notice tapped open from its pill: it stays open until answered
@@ -519,7 +525,7 @@ export function refresh() {
   const dot = (id: string, on: boolean) => { const el = $('nav-' + id); const has2 = !!el.querySelector('.dot'); if (on && !has2) el.insertAdjacentHTML('beforeend', '<span class="dot"></span>'); else if (!on && has2) el.querySelector('.dot')!.remove(); };
   dot('learn', !k.researching && availableTechs(k).length > 0); dot('army', companiesOf(s, 0).some(c => s.time - c.fight < 2)); dot('build', !!s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.prog === -1));
   // toasts: the same news twice in a row is one toast with a count; ordinary news sits top right, bad news top left
-  for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; if (ts.pic) { noticeQ.push({ at: performance.now(), born: performance.now(), urgent: ts.kind === 'bad', title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; }
+  for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; if (ts.pic) { const same = (n: Notice | null) => !!n && n.title === (ts.title ?? 'News') && n.html.includes(esc(ts.text)); if (same(notice) || noticeQ.some(same)) continue; noticeQ.push({ at: performance.now(), born: performance.now(), urgent: ts.kind === 'bad', title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; }
     // while a battle chip is up, "under attack" and "destroyed" news is counted on the chip instead of stacking toasts over the fight
     // raids: every "under attack", "pillaging", "riding for", "burned" about your buildings becomes one sticky alert until the raid is over
     { const m = /your ([A-Z][\w' ]*?)(?: is under attack| to the ground|[.!,])/.exec(ts.text); if (m && ts.x !== undefined && /is under attack!|are pillaging your|riding for your|burned your|probing your border/.test(ts.text)) { raidLog.push({ t: s.time, x: ts.x, y: ts.y!, name: m[1].toLowerCase() }); continue; } }
@@ -545,7 +551,7 @@ export function refresh() {
   // old toasts expire; when there are too many, only ordinary news is dropped. Bad news (an attack, a fire) waits in line until it has been shown.
   for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) ? 10000 : 6500)) liveToasts.splice(i, 1);
   // never more than two on screen: bad news waits its turn, ordinary news is folded into a "+N" (tap it to see what is waiting)
-  { void maxT; void lastFold; const room = currentBattles(s).length ? 0 : s.event || notice ? (raidLog.some(r => s.time - r.t <= 25) ? 0 : 1) : 2; /* one toast at most while a decision card or notice is up */ /* in a fight only the chip shows: other news waits behind "+N" */
+  { void maxT; void lastFold; const phone = matchMedia('(max-width:599px)').matches; const room = currentBattles(s).length ? 0 : s.event || notice ? (raidLog.some(r => s.time - r.t <= 25) || phone ? 0 : 1) : phone ? 1 : 2; /* phones: one line of news at a time, none beside the decision pill */ /* one toast at most while a decision card or notice is up */ /* in a fight only the chip shows: other news waits behind "+N" */
     while (liveToasts.length > room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); }
     while (room && badQ.length && liveToasts.length >= room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); } // bad news (yards full, a fire) takes the place of ordinary news rather than waiting behind it until it goes stale
     while (liveToasts.length < room && badQ.length) { const b = badQ.shift()!; b.at = now; liveToasts.push(b); }
@@ -571,7 +577,7 @@ export function refresh() {
   else { evEl.style.display = 'none'; last.event = ''; }
   { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
   if (toastMk.size > 150) for (const key of [...toastMk.keys()]) if (key < shownToast - 60) { toastMk.delete(key); toastAt.delete(key); openToast.delete(key); }
-  const more = badQ.length + folded; set('toasts', battleChip(s) + raidChip(s) + selChip(s) + pill + liveToasts.map(x => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore">+${more} more</button>` : ''));
+  const more = badQ.length + folded; set('toasts', battleChip(s) + raidChip(s) + selChip(s) + pill + liveToasts.map(x => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore">+${more}<span class="mw"> more</span></button>` : ''));
   // direct command: the bar, and the select-all / deselect buttons beside the map
   set('cmd', app.place ? '' : cmdBar(s));
   { const sk = app.sel.join(','); if (sk !== selKey && performance.now() - selAt > 520) { // after a pause, so a double tap is not spoilt by the camera moving under it

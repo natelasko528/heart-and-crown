@@ -58,7 +58,7 @@ export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
   const chap = p.ch < M.CHAPTER_COUNT ? `${p.ch + 1} · ${esc(p.title)}` : esc(p.title);
   if (mode === 'line') return `<div class="mline v-${r.verdict}" data-a="mis" id="mis-line" role="button"><img src="${img('ui_goal')}" alt=""><span>${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap}</span>${(() => { const u = o && o.urgent ? o : M.activeObjectives(s, 4, false).find(x => x.urgent); return u ? `<button class="mshow" data-a="mgo:${u.id}" id="mline-go">Show ›</button>` : `<i>${VERDICT[r.verdict]}</i>`; })()}</div>`; /* in a war the line keeps a Show › for the defence (the most pressing objective) */
   if (mode === 'mini') return `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${race3(r)}<span class="chev">☰</span></button>`;
-  return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${note ? (note.urgent ? `<b class="ralert">! ${esc(note.text)}</b>` : `<b class="rnote">${esc(note.text)}</b>`) : `<u class="dot"></u>${esc(r.headline)}`}</span></span>${race3(r)}<span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
+  return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${note ? (note.urgent ? `<b class="ralert">! ${esc(note.text)}</b>` : `<b class="rnote">${esc(note.text)}</b>`) : `<u class="dot"></u>${esc(r.headline)}`}</span></span>${race3(r)}<span class="pk" data-a="mispeek" id="mis-peek" role="button" aria-label="Show or hide the objectives">▾</span><span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
 }
 
 // ---------- cause and effect ----------
@@ -83,6 +83,20 @@ function applyGains() {
 /** One line for a building's info sheet: what it is doing for you at this moment. */
 export function nowLine(s: State, k: Kingdom, b: Building) { const t = M.buildingNow(s, k, b); return t ? `<p class="nowline"><img src="${img('ui_goal')}" alt=""><span>${esc(t)}</span></p>` : ''; }
 
+
+// ---------- phones: the objective rows stay folded under the one-line header, and peek when something changes or when asked ----------
+const PEEK_NEWS_MS = 4500, PEEK_ASKED_MS = 8000; let peekUntil = 0, peekKey = '', peekHooked = false;
+/** the ▾ in the header: show the objectives for a few seconds, or fold them again */
+export function togglePeek() { const now = performance.now(); peekUntil = now < peekUntil ? 0 : now + PEEK_ASKED_MS; app.ui++; }
+function peekCheck(el: HTMLElement, s: State, mode: string, html: string) {
+  const now = performance.now();
+  if (!peekHooked) { peekHooked = true; document.getElementById('c')?.addEventListener('pointerdown', () => { peekUntil = 0; }); } // a touch on the map folds it away
+  const urgent = (html.match(/mobj urgent" data-a="mgo:(\w+)"/g) ?? []).join(','), key = urgent + '|' + M.race(s).verdict + '|' + M.chapterProgress(s).done;
+  if (key !== peekKey) { if (peekKey && (urgent || /behind|danger/.test(key))) peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS); peekKey = key; }
+  if (now < chapterFlash || Object.values(tickAt).some(t => now - t < 1600)) peekUntil = Math.max(peekUntil, now + PEEK_NEWS_MS);
+  el.classList.toggle('peek', mode === 'full' && now < peekUntil);
+}
+
 /** Called from ui.refresh() four times a second. */
 export function missionRefresh(s: State, k: Kingdom, st: { busy: boolean; mapMode: boolean; card: boolean }) {
   const el = document.getElementById('mis'); if (!el) return;
@@ -90,9 +104,10 @@ export function missionRefresh(s: State, k: Kingdom, st: { busy: boolean; mapMod
   const tutBanner = s.tut >= 0 && !app.tab && !app.selB && !app.breakdown; // the tutorial points at the banner: a skirmish of your scouts must not fold it away
   const mode = s.over || !k.alive || st.mapMode || (st.busy && !tutBanner) ? 'line' : s.tut >= 0 ? 'mini' : app.selC ? 'line' : st.card ? 'mini' : 'full'; // one line of text whenever the map is being worked on
   const html = trackerHtml(s, mode); if (html !== lastHtml) { lastHtml = html; el.innerHTML = html; }
+  peekCheck(el, s, mode, html);
   feedback(s, k); applyGains(); applyGuide(s);
 }
-export function resetMissionUI() { guide = null; lit = []; lastHtml = ''; lastChapter = -1; chapterFlash = 0; mflags.opened = false; for (const o of [lastCur, tickAt, gains]) for (const key of Object.keys(o)) delete (o as any)[key]; }
+export function resetMissionUI() { guide = null; lit = []; lastHtml = ''; lastChapter = -1; chapterFlash = 0; peekUntil = 0; peekKey = ''; mflags.opened = false; for (const o of [lastCur, tickAt, gains]) for (const key of Object.keys(o)) delete (o as any)[key]; }
 
 // ---------- full-screen pages (shown by main.ts in #screen; buttons use data-s) ----------
 const RIVAL_PLAN: Record<Personality, string> = {

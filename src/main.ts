@@ -4,7 +4,7 @@ import './sim/ai';
 import { DT, B, ERA_NAMES } from './sim/data';
 import { initRender, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { initUI, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect, hoverAt, isWide } from './ui';
+import { initUI, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect, hoverAt, isWide, cardNow } from './ui';
 import { sfx, music, audioAway } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
@@ -48,7 +48,8 @@ function hide() { screen.classList.remove('on'); screen.innerHTML = ''; }
 // ---- missions: the briefing before the map appears, and the mission page (both pause the realm while they are open) ----
 let pending: State | null = null; // a new realm waiting behind its briefing
 function briefing(s: State, fresh: boolean) { show(briefingHtml(s, fresh), 'screen_newgame'); }
-function missionPage() { const s = app.s; if (!s) return; const y = screen.classList.contains('on') ? screen.scrollTop : 0; show(missionPageHtml(s), 'screen_chronicle'); screen.scrollTop = y; }
+let pageCard = '';
+function missionPage() { const s = app.s; if (!s) return; pageCard = cardNow(); const y = screen.classList.contains('on') ? screen.scrollTop : 0; show(missionPageHtml(s), 'screen_chronicle'); screen.scrollTop = y; }
 function backToRealm() { hide(); app.ui++; refresh(); }
 setMissionPage(missionPage);
 function start(s: State) { app.s = s; endShown = false; app.speed = 1; closeSheet(); resetVisuals(); resetUI(); app.flags = { moved: 0, breakdown: false, realm: false }; app.cam.z = innerWidth < 500 ? 1.15 : isWide() && innerWidth >= 1280 ? 1.05 : 0.95; const k = s.kingdoms[0]; centerOn(k.hx, k.hy); hide(); refresh(); music.setState(musicState(s)); }
@@ -204,6 +205,7 @@ function frameBody(t: number) {
   const dt = Math.min(0.1, (t - lastT) / 1000 || 0); lastT = t; const s = app.s; keyPan(dt);
   if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
   if (!screen.classList.contains('on')) draw(dt, t / 1000); // nothing to paint behind a full-screen page
+  if (s && screen.classList.contains('on') && screen.querySelector('[data-s="mis-close"]')) { const ck = cardNow(); if (ck && ck !== pageCard) backToRealm(); }   // a decision card or notice arrived behind the mission page: bring the map and the card back
   if (s) { uiT += dt; if (uiT > 0.25 || lastUi !== app.ui) { uiT = 0; lastUi = app.ui; refresh(); } saveT += dt; if (saveT > 5) { saveT = 0; save(); } musT += dt; if (musT > 1 && !s.over) { musT = 0; music.setState(musicState(s)); }
     if (s.over && !endShown) { endShown = true; setTimeout(() => endScreen(s), 900); } }
 }
