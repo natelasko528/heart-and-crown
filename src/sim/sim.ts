@@ -250,7 +250,7 @@ export function placeBuilding(s: State, k: Kingdom, type: BType, x: number, y: n
   const b: Building = { id: s.nextId++, type, owner: k.id, x, y, hp: B[type].hp * hpMul, maxHp: B[type].hp * hpMul, prog: free ? 1 : 0, stage: 0 };
   s.buildings.push(b); s.bAt[y * s.w + x] = b.id; cache.delete(s); k.stats.built++;
   if (type === 'cathedral') { chronicle(s, `${k.name} laid the first stone of a Great Cathedral.`, 'wonder'); if (!k.human) toast(s, 0, `${k.name} has begun a Great Cathedral!`, 'warn', x, y);
-    else if (!econCfg.legacy) toast(s, k.id, `The site is laid. ${CATH_RULES} Otherwise each is paid for.`, 'info', x, y, undefined, 'The cathedral\'s stages'); }
+    else if (!econCfg.legacy) toast(s, k.id, `The site is laid. ${CATH_RULES} Otherwise each is paid for.`, 'info', x, y, undefined, 'The cathedral\'s stages'); if (k.human) { k.loyBuff += CATH_START.loy; toast(s, k.id, `The first stone of the Great Cathedral is laid. The whole valley comes to watch: +${CATH_START.loy} loyalty for a while. Four stages remain, and every rival court will count the days.`, 'good', x, y, 'ev_masons', 'The first stone'); } }
   return b;
 }
 export function demolish(s: State, b: Building) { if (b.type !== 'keep') removeBuilding(s, b, true); }
@@ -481,7 +481,6 @@ export function fundCathedral(s: State, k: Kingdom, opt?: number): boolean {
   for (const i of opt !== undefined ? [opt] : g.opts.map((_, j) => j)) { const o = g.opts[i]; if (!o || o.why) continue;
     if (o.cost) pay(k, o.cost); if (o.learn) k.rprog = Math.max(0, k.rprog - o.learn); if (o.loy) k.loyBuff += o.loy; b.prog = 0;
     toast(s, k.id, `${g.name}: done. The masons begin stage ${g.stage} of ${CATHEDRAL_STAGES}, ${CATH_STAGE_NAMES[g.stage - 1].toLowerCase()}.`, 'good', b.x, b.y);
-    if (k.human && g.stage === 1) { k.loyBuff += CATH_START.loy; chronicle(s, `${k.name} laid the first stone of the Great Cathedral.`, 'wonder'); toast(s, k.id, `The first stone of the Great Cathedral is laid. The whole valley comes to watch: +${CATH_START.loy} loyalty for a while. Four stages remain, and every rival court will count the days.`, 'good', b.x, b.y, 'ev_masons', 'The first stone'); }
     return true; }
   return false;
 }
