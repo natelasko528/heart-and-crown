@@ -1,6 +1,6 @@
 // Rival rulers. They play by exactly the same rules and prices as the player.
 // Difficulty changes how they think (cadence, placement care, countering, ganging up on a leader), never their income.
-import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, WARS, ALLY, SNOW } from './data';
+import { B, BType, U, UType, TECH, T, CATHEDRAL_STAGES, COMBAT, WARS, ALLY, SNOW, AIM_MIX } from './data';
 import { hostile, formationSlots, Company } from './sim';
 import { setEdict } from './sim';
 import { toast } from './sim';
@@ -13,7 +13,7 @@ import './sites';
 import './projects'; // the roads' mid-game projects
 
 // Against a human ruler only: once at war, how long they raid before they may storm the keep (seconds), so a first siege is seen coming.
-const HUMAN_SIEGE_DELAY = [600, 360, 150];
+const HUMAN_SIEGE_DELAY = [600, 480, 150];
 const D = [
   { interval: 7, sample: 1, army: 0.6, contain: false, counter: false, guard: 0, builds: 1, retreat: true, muster: true },
   { interval: 4, sample: 8, army: 1, contain: true, counter: false, guard: 1, builds: 1, retreat: true, muster: true },
@@ -41,7 +41,7 @@ const TECH_W: Record<string, Record<string, number>> = {
 
 function think(s: State, k: Kingdom) {
   const d = D[s.difficulty]; k.ai.next = s.time + d.interval * (0.85 + rnd(s) * 0.3);
-  if (!k.ai.aim) { let r = rnd(s); for (const [a, p] of AIMS[k.personality]) { r -= p; if (r <= 0) { k.ai.aim = a; break; } } if (!k.ai.aim) k.ai.aim = 'learning'; }
+  if (!k.ai.aim) { let r = rnd(s); const mix = AIMS[k.personality].map(([a, p]): [string, number] => k.personality === 'warlord' ? [a, a === 'conquest' ? AIM_MIX.warlordConquest[s.difficulty] : 1 - AIM_MIX.warlordConquest[s.difficulty]] : [a, p * (1 - AIM_MIX.otherConquest[s.difficulty])]); if (k.personality !== 'warlord') mix.push(['conquest', AIM_MIX.otherConquest[s.difficulty]]); for (const [a, p] of mix) { r -= p; if (r <= 0) { k.ai.aim = a; break; } } if (!k.ai.aim) k.ai.aim = 'learning'; }
   research(s, k); for (let i = 0; i < d.builds; i++) build(s, k, d); military(s, k, d); diplomacy(s, k, d);
   const atWar = s.war[k.id].some(v => v);
   setEdict(s, k, k.rates.net.food < 0.05 ? 'harvest' : atWar && (k.personality === 'warlord' || k.ai.aim === 'conquest') && k.loyalty > 45 ? 'war' : k.ai.aim === 'learning' && !atWar ? 'scholars' : k.ai.aim === 'cathedral' && k.era >= 2 ? 'works' : k.personality === 'merchant' ? 'fairs' : 'none');
@@ -88,7 +88,7 @@ function build(s: State, k: Kingdom, d: typeof D[0]) {
   if (homes < 14 || r.need + 3 + soldiers > homes) want.push('cottage');
   // do not keep cutting what is already rotting in the yard
   if (r.net.timber < 0.7 + 0.35 * era && k.res.timber < 700) want.push('lumber');
-  if (mins > 1.2 && r.net.stone < 0.4 + 0.3 * era + (aim === 'cathedral' && era >= 2 ? 0.9 : 0) && k.res.stone < (aim === 'cathedral' ? 1800 : 400)) want.push('quarry');
+  if (mins > 1.2 && r.net.stone < 0.4 + 0.3 * era + (aim === 'cathedral' && era >= 2 ? 1.4 : 0) && k.res.stone < (aim === 'cathedral' ? 1800 : 400)) want.push('quarry');
   const monTarget = (aim === 'learning' ? 3 : 2) + era;
   if (mins > 2 && n('monastery') < monTarget) want.push('monastery');
   if (r.net.iron < (aim === 'conquest' ? 0.5 : 0.25) + (aim === 'cathedral' && era >= 2 ? 0.2 : 0) && k.res.iron < 500) want.push('mine');

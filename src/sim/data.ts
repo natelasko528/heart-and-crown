@@ -5,7 +5,7 @@ export const RES: ResKey[] = ['food', 'timber', 'stone', 'iron', 'gold'];
 export type Cost = Partial<Record<ResKey, number>>;
 export const DT = 0.2; // fixed simulation step, seconds
 export const MATCH_LIMIT = 45 * 60;
-export const PACE = { short: { pace: 0.85, limit: 40 * 60, name: 'Short' }, standard: { pace: 1.5, limit: 60 * 60, name: 'Standard' }, long: { pace: 2.6, limit: 110 * 60, name: 'Long' } } as const;
+export const PACE = { short: { pace: 0.85, limit: 40 * 60, name: 'Short' }, standard: { pace: 1.5, limit: 50 * 60, name: 'Standard' }, long: { pace: 2.6, limit: 110 * 60, name: 'Long' } } as const;
 export const EDICTS: Record<string, { name: string; desc: string }> = {
   none: { name: 'No edict', desc: 'The realm runs as it will.' },
   harvest: { name: 'Harvest Edict', desc: 'Farms +25%. Learning −20%.' },
@@ -91,7 +91,7 @@ export const TOWER_NEAR = 3.6;
 export const ARMY = { base: 2, perBarracks: 2, perAge: 1, max: 14 } as const;
 // Loyalty: below `low` the realm gets a nudge (and the loyalty chip warns), `riot` is where rioters start burning buildings, `fall` is how fast it must be sinking per minute to count as falling.
 export const LOYALTY = { low: 40, riot: 25, fall: 2, nudgeGap: 150 } as const;
-export const FEAST = { food: 150, loy: 10, gap: 120 } as const;
+export const FEAST = { food: 150, loy: 10, gap: 120, below: 70 } as const; // below: a realm with a full larder holds a feast when its loyalty is under this
 // Idle people become labourers: every idle person speeds building, upgrading and the cathedral's masons, up to a limit.
 export const LABOUR = { per: 0.04, max: 0.4, settle: 10, idleLoy: 0.4, idleLoyMax: 10 } as const; // settlers stop coming once `settle` people are without work; idle hands past that cost loyalty
 // a call-up of the levy from the keep or the cathedral: two companies of spearmen at once, paid in people and food, once in a while
@@ -109,7 +109,7 @@ export const RUIN_FIRST: Partial<Record<string, number>> = { lumber: 0, farm: 1,
 // the Spire's late stages: from stage `from` + 1 on, a decision at the site every `gap` seconds while the masons work (rivals answer by themselves); `card`: seconds to answer before the default comes to pass
 export const SITE_EV = { from: 2, gap: [60, 90], card: 50 } as const;
 // storage: timber, stone and iron stop piling up at a cap that grows with the age and with every granary (its yard stores goods too)
-export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300 } as const;
+export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300, useAt: 0.6 } as const; // useAt: a ruler turns a yard that is this full into a great work
 // tribute: the warlord's price stops climbing after this many payments; a tributary pays a fixed sum a minute instead; walls and towers make him think twice
 export const TRIBUTE = { capPaid: 3, tributary: { share: 0.15, floor: [20, 40, 60, 80], loy: 6 }, tower: 3, wall: 0.4, wallMax: 12 } as const;
 // great works: a late sink for stone, timber and iron. Costs rise ×1.35 with each one built (and with the pace). road '' is open to all
@@ -118,8 +118,8 @@ export const CIVIC: Record<string, CivicDef> = {
   monument: { name: 'Raise a monument', road: '', cost: { stone: 350, timber: 150 }, max: 6, desc: '+25 prestige each' },
   festival: { name: 'Hold a festival', road: '', cost: { food: 200, timber: 120, gold: 60 }, max: 99, desc: '+14 loyalty for a while' },
   bell: { name: 'Bell tower', road: 'cathedral', cost: { stone: 400, timber: 200, iron: 60 }, max: 2, desc: 'cathedral masons +10% each' },
-  wing: { name: 'Library wing', road: 'learning', cost: { stone: 300, timber: 250 }, max: 3, desc: 'learning +5% each' },
-  siege: { name: 'Siege works', road: 'conquest', cost: { timber: 300, iron: 150 }, max: 2, desc: 'your troops hit keeps +20% each' },
+  wing: { name: 'Library wing', road: 'learning', cost: { stone: 450, timber: 200 }, max: 3, desc: 'learning +5% each' },
+  siege: { name: 'Siege works', road: 'conquest', cost: { stone: 300, timber: 200, iron: 200 }, max: 2, desc: 'your troops hit keeps +20% each' },
   guildhall: { name: 'Guildhall', road: '', cost: { stone: 450, timber: 250, gold: 300 }, max: 3, desc: '+15 gold a minute each' },
   aqueduct: { name: 'Stone aqueduct', road: '', cost: { stone: 650, timber: 200 }, max: 2, desc: '+10 homes each, and the town stays healthier' },
   charter_cathedral: { name: 'Charter of the masons\' guild', road: 'cathedral', cost: { gold: 350 }, max: 3, desc: 'cathedral masons +8% each, for good', gold: true },
@@ -129,16 +129,16 @@ export const CIVIC: Record<string, CivicDef> = {
 };
 // The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
 // (multiplied by the match pace), so every quarry speeds them; idle labourers help them at half their usual effect. Stages 2 to 5 each ask for something first.
-export const CATHEDRAL = { site: { stone: 120, timber: 60, gold: 80 } as Cost, bill: { stone: 1000, timber: 240, gold: 220, iron: 70 } as Cost, // mostly stone: the stone pile is what raises a cathedral
-   stageTime: 125, labour: 0.5 } as const;
+export const CATHEDRAL = { site: { stone: 120, timber: 60, gold: 80 } as Cost, bill: { stone: 700, timber: 240, gold: 120, iron: 160 } as Cost, // mostly stone: the stone pile is what raises a cathedral
+   stageTime: 110, labour: 0.5, holdGold: 150, rivalSlow: [1.2, 1, 1] } as const; // holdGold: the most gold the player's masons ever hold back; rivalSlow: a rival's stage takes this much longer, by difficulty (Squire courts build slowly)
 export interface StageGate { name: string; text: string; opts: { label: string; cost?: Cost; learning?: number; hint: string; need?: string; loy?: number }[]; }
 export const CATH_STAGE_NAMES = ['Foundations', 'The masons\' lodge', 'Windows of coloured glass', 'A relic for the altar', 'Consecration'];
 // each stage asks for a city task (free once it stands) or a payment; `near` counts your buildings of a kind within `r` tiles of the site
 export const CATH_GATES: (StageGate | null)[] = [null,
   { name: 'The masons\' lodge', text: 'The masons need lodgings near the site.', opts: [{ label: 'House the masons', need: 'cottage:3:3', hint: 'Free once 3 of your cottages stand within 3 tiles of the cathedral' }, { label: 'Raise a lodge hut', cost: { timber: 160, stone: 60 }, hint: 'Pay for a hut on the site' }] },
   { name: 'Windows of coloured glass', text: 'The windows want glass.', opts: [{ label: 'Glass from a nearby market', need: 'market:1:3', loy: 4, hint: 'Free once one of your markets stands within 3 tiles of the site. +4 loyalty for a while' }, { label: 'Plain glass', cost: { stone: 160, timber: 100 }, hint: 'Your own glaziers, from sand and firewood' }] },
-  { name: 'A relic for the altar', text: 'An altar needs a relic.', opts: [{ label: 'Lent by a monastery', need: 'monastery:1:4', hint: 'Free once a monastery of yours stands within 4 tiles of the site' }, { label: 'Buy one from a pilgrim', cost: { gold: 150 }, hint: 'A bone of a saint, they say' }] },
-  { name: 'Consecration', text: 'The last stage is consecrated with a feast.', opts: [{ label: 'A great feast', cost: { food: 220, gold: 60 }, loy: 10, hint: 'The whole realm eats: +10 loyalty for a while' }, { label: 'A quiet mass', cost: { gold: 200 }, hint: 'Gold for the bishop instead' }] },
+  { name: 'A relic for the altar', text: 'An altar needs a relic.', opts: [{ label: 'Lent by a monastery', need: 'monastery:1:4', hint: 'Free once a monastery of yours stands within 4 tiles of the site' }, { label: 'Buy one from a pilgrim', cost: { gold: 100 }, hint: 'A bone of a saint, they say' }] },
+  { name: 'Consecration', text: 'The last stage is consecrated with a feast.', opts: [{ label: 'A great feast', cost: { food: 220, gold: 40 }, loy: 10, hint: 'The whole realm eats: +10 loyalty for a while' }, { label: 'A quiet mass', cost: { gold: 120 }, hint: 'Gold for the bishop instead' }] },
 ];
 // The Flowering is studied in four parts. At each mark a named work is finished and the realm chooses what to make of it.
 export interface WorkDef { at: number; name: string; desc: string; opts: { label: string; cost?: Cost; hint: string }[]; }
@@ -325,6 +325,12 @@ export const BRIBE = { gold: 160, perEra: 70, rise: 0.35, decay: 300, gap: 150, 
 export const ALLY = { minLead: 0.6, gap: 600 } as const;
 // round 7: the steward's row (full homes, or stores that fill with nothing to use them) rides behind the chapter's own next objective, and leads once the stall has lasted this long (s)
 // round 8: after a ruler stormed a keep it does not open another war on a rival court (nor start the late push) for this many seconds, by difficulty (Squire, Knight, King); a war already declared runs on
+// a league against a race leader forms once the leader is this share of the way to victory, by difficulty (Squire never; Knight 0.7, King 0.45: the harder court gangs up earlier)
+export const LEAGUE = { at: [1, 0.7, 0.45] } as const;
+// the share of full hit points a rival's keep has against the human, by difficulty (Squire 0.65: a first keep falls in minutes, not a quarter hour)
+export const RIVAL_KEEP = [0.65, 1, 1] as const;
+// how a court picks its private aim, by difficulty: the share of warlords that go for conquest (the rest build a cathedral), and the share of other courts that turn to conquest (Squire: fewer wars; King: peaceable courts join the war on a builder)
+export const AIM_MIX = { warlordConquest: [0.7, 0.9, 0.9], otherConquest: [0, 0, 0.25] } as const;
 export const SNOW = { rest: [0, 1080, 0] } as const;
 export const STEWARD_AFTER = 90;
 // round 12: what the civic works give besides their price: a Guildhall `gold` a minute, an aqueduct `homes`; new works cost ×1.35 more each
