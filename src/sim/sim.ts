@@ -1,5 +1,6 @@
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
 import { TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE, ARMY, LOYALTY } from './data'; // tactics
+import { CIVIC_FX, CATH_START, FULL_GO } from './data';
 import { B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV } from './data';
 import { genMap } from './mapgen';
 
@@ -55,7 +56,7 @@ export interface State {
   terrain: number[]; bAt: number[]; buildings: Building[]; companies: Company[]; kingdoms: Kingdom[];
   war: number[][]; pact: number[][]; rel: number[][]; warSince: number[][]; truce: number[][];
   explored: number[]; log: { t: number; text: string; kind: string }[];
-  toasts: { n: number; t: number; text: string; kind: string; x?: number; y?: number; pic?: string; title?: string }[]; toastN: number;
+  toasts: { n: number; t: number; text: string; kind: string; x?: number; y?: number; pic?: string; title?: string; go?: { a: string; label: string } }[]; toastN: number;
   event: GameEvent | null; nextEventAt: number;
   over: null | { winner: number; type: string; time: number; why: string };
   difficulty: number; nextId: number; tutorial: boolean; headless: boolean; graceUntil: number;
@@ -86,9 +87,9 @@ export const fmtTime = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor
 /** Are these two owners enemies? Outlaws (owner -1) are hostile to every realm; realms only when at war. */
 export const hostile = (s: State, a: number, b: number) => a !== b && (a < 0 || b < 0 || !!s.war[a][b]);
 const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-export function toast(s: State, k: number, text: string, kind = 'info', x?: number, y?: number, pic?: string, title?: string) {
+export function toast(s: State, k: number, text: string, kind = 'info', x?: number, y?: number, pic?: string, title?: string, go?: { a: string; label: string }) {
   if (s.headless || k !== 0) return;
-  s.toasts.push({ n: ++s.toastN, t: s.time, text, kind, x, y, pic, title }); if (s.toasts.length > 40) s.toasts.shift();
+  s.toasts.push({ n: ++s.toastN, t: s.time, text, kind, x, y, pic, title, go }); if (s.toasts.length > 40) s.toasts.shift();
 }
 export function chronicle(s: State, text: string, kind = 'note') { s.log.push({ t: s.time, text, kind }); if (s.log.length > 400) s.log.splice(1, 1); }
 function throttled(s: State, k: Kingdom, key: string, gap: number) { if ((k.warn[key] ?? -1e9) + gap > s.time) return false; k.warn[key] = s.time; return true; }
@@ -249,7 +250,7 @@ export function placeBuilding(s: State, k: Kingdom, type: BType, x: number, y: n
   const b: Building = { id: s.nextId++, type, owner: k.id, x, y, hp: B[type].hp * hpMul, maxHp: B[type].hp * hpMul, prog: free ? 1 : 0, stage: 0 };
   s.buildings.push(b); s.bAt[y * s.w + x] = b.id; cache.delete(s); k.stats.built++;
   if (type === 'cathedral') { chronicle(s, `${k.name} laid the first stone of a Great Cathedral.`, 'wonder'); if (!k.human) toast(s, 0, `${k.name} has begun a Great Cathedral!`, 'warn', x, y);
-    else if (!econCfg.legacy) toast(s, k.id, `The site is laid. ${CATH_RULES} Otherwise each is paid for.`, 'info', x, y, undefined, 'The cathedral\'s stages'); }
+    else if (!econCfg.legacy) toast(s, k.id, `The site is laid. ${CATH_RULES} Otherwise each is paid for.`, 'info', x, y, undefined, 'The cathedral\'s stages'); if (k.human) { k.loyBuff += CATH_START.loy; toast(s, k.id, `The first stone of the Great Cathedral is laid. The whole valley comes to watch: +${CATH_START.loy} loyalty for a while. Four stages remain, and every rival court will count the days.`, 'good', x, y, 'ev_masons', 'The first stone'); } }
   return b;
 }
 export function demolish(s: State, b: Building) { if (b.type !== 'keep') removeBuilding(s, b, true); }
@@ -326,7 +327,7 @@ function finishUpgrade(s: State, b: Building) {
 /** Timber, stone and iron each stop at this: more with every age and every granary. */
 export function storeCap(s: State, k: Kingdom): number { return STORE.base[Math.min(3, k.era)] + STORE.perGranary * countOf(s, k.id, 'granary', true); }
 export const SELL_STEPS = [0, 300, 600, 1000]; // standing order: sell anything above this (0 = off)
-const RISES = new Set(['monument', 'bell', 'wing', 'siege']);
+const RISES = new Set(['monument', 'bell', 'wing', 'siege', 'guildhall', 'aqueduct']);
 export function civicCost(s: State, k: Kingdom, id: string): Cost { const d = CIVIC[id], n = k.civic?.[id] ?? 0, m = UPGRADE_PACE(s.pace) * (RISES.has(id) ? Math.pow(1.35, n) : 1), c: Cost = {}; for (const r of RES) if (d.cost[r]) c[r] = Math.round(d.cost[r]! * m / 5) * 5; return c; }
 /** '' if this great work can be raised now. */
 export function civicWhy(s: State, k: Kingdom, id: string): string {
@@ -395,6 +396,20 @@ export function trade(s: State, k: Kingdom, r: ResKey, buy: boolean): string {
   if (buy) { if (k.res.gold < q.gold) return `A lot of ${q.lot} ${r} costs ${q.gold} gold.`; if (r === 'food' && k.res.food + q.lot > k.rates.foodCap) return 'The larder has no room for it.'; if (r !== 'food' && k.res[r] + q.lot > storeCap(s, k)) return 'Your yards have no room for it.'; k.res.gold -= q.gold; k.res[r] += q.lot; }
   else { if (k.res[r] < q.lot) return `You need ${q.lot} ${r} to sell a lot.`; k.res[r] -= q.lot; k.res.gold += q.gold; }
   (k.mkt ??= {})[r] = (k.mkt[r] ?? 0) + (buy ? 1 : -1); k.stats.trades = (k.stats.trades ?? 0) + 1; return '';
+}
+/** Round 12: sell lots of a full store down to FULL_GO.keep of its cap (at most FULL_GO.lots); returns the gold it fetched and the lots sold. */
+export function sellSurplus(s: State, k: Kingdom, g: ResKey): { lots: number; gold: number; why: string } {
+  const cap = g === 'food' ? k.rates.foodCap : storeCap(s, k), lot = tradeLot(k); let lots = 0, gold = 0, why = '';
+  while (lots < FULL_GO.lots && k.res[g] - lot >= cap * FULL_GO.keep) { const q = tradeQuote(s, k, g, false).gold; why = trade(s, k, g, false); if (why) break; lots++; gold += q; }
+  return { lots, gold, why: lots ? '' : why || 'There is nothing above half the store to sell.' };
+}
+/** Round 12: the one button a "store is full" toast carries: a feast for food, else a great work you can pay for, else selling the surplus at a market. */
+export function fullUse(s: State, k: Kingdom, g: ResKey): { a: string; label: string } | undefined {
+  const mkt = marketsOf(s, k) > 0, road = k.road ?? '';
+  if (g === 'food') { if (!canFeast(s, k)) return { a: 'feast', label: 'Hold a feast' }; return mkt ? { a: 'sellsurplus:food', label: 'Sell some food' } : undefined; }
+  const work = Object.keys(CIVIC).find(id => id !== 'festival' && id !== 'garrison' && (CIVIC[id].road === '' || CIVIC[id].road === road || (CIVIC[id].road === '*' && (road === 'cathedral' || road === 'conquest'))) && !civicWhy(s, k, id));
+  if (work) return { a: 'civic:' + work, label: `Raise: ${CIVIC[work].name}` };
+  return mkt && g !== 'gold' ? { a: 'sellsurplus:' + g, label: `Sell ${g}` } : undefined;
 }
 // ---- feasts: a full larder becomes loyalty
 export function canFeast(s: State, k: Kingdom): string { const w = (k.feastAt ?? -1e9) + FEAST.gap - s.time; if (w > 0) return `The people are still full from the last feast. Again in ${Math.ceil(w)}s.`; if (k.res.food < FEAST.food) return `A feast needs ${FEAST.food} food.`; return ''; }
@@ -465,7 +480,8 @@ export function fundCathedral(s: State, k: Kingdom, opt?: number): boolean {
   const b = cathedralOf(s, k); if (!b) return false; const g = cathedralGate(s, k, b); if (!g) return false;
   for (const i of opt !== undefined ? [opt] : g.opts.map((_, j) => j)) { const o = g.opts[i]; if (!o || o.why) continue;
     if (o.cost) pay(k, o.cost); if (o.learn) k.rprog = Math.max(0, k.rprog - o.learn); if (o.loy) k.loyBuff += o.loy; b.prog = 0;
-    toast(s, k.id, `${g.name}: done. The masons begin stage ${g.stage} of ${CATHEDRAL_STAGES}, ${CATH_STAGE_NAMES[g.stage - 1].toLowerCase()}.`, 'good', b.x, b.y); return true; }
+    toast(s, k.id, `${g.name}: done. The masons begin stage ${g.stage} of ${CATHEDRAL_STAGES}, ${CATH_STAGE_NAMES[g.stage - 1].toLowerCase()}.`, 'good', b.x, b.y);
+    return true; }
   return false;
 }
 const cathUnderFire = (s: State, b: Building) => b.hp < b.maxHp * 0.6 || s.time - (b.hurtAt ?? -1e9) < 15;
@@ -687,6 +703,7 @@ export function computeRates(s: State, k: Kingdom): Rates {
   { const ex: Record<string, [number, string]> = {}; let hosp = 0;
     for (const b of mine) { const e = tierDef(b)?.extra; if (!e) continue; const nm = tierDef(b)!.name; if (e.gold) ex[nm] = [(ex[nm]?.[0] ?? 0) + e.gold, 'gold']; if (e.iron) ex[nm] = [(ex[nm]?.[0] ?? 0) + e.iron, 'iron']; if (e.foodCap) foodCap += e.foodCap; if (e.loyalty) hosp += e.loyalty; }
     for (const [nm, [v, r]] of Object.entries(ex)) put(r, `${nm}s`, v / 60 * staff); if (hosp) put('loyalty', 'Hospices', Math.min(6, hosp)); }
+  { const gh = k.civic?.guildhall ?? 0, aq = k.civic?.aqueduct ?? 0; if (gh) put('gold', `Guildhalls ×${gh}`, gh * CIVIC_FX.guildhall.gold / 60); if (aq) cap += aq * CIVIC_FX.aqueduct.homes; }
   const ed = k.edict;
   if (ed === 'harvest') put('food', 'Harvest Edict', (sums.farm ?? 0) * 0.25);
   if (ed === 'works') { put('timber', 'Great Works', (sums.lumber ?? 0) * 0.2); put('stone', 'Great Works', (sums.quarry ?? 0) * 0.2); }
@@ -776,13 +793,13 @@ function econ(s: State, k: Kingdom) {
   for (const key of RES) k.res[key] = Math.max(0, k.res[key] + r.net[key] * DT);
   // a full larder: food above the cap is lost, so say so once, and let it draw settlers faster (or be eaten at a feast, or sold)
   const larderFull = k.res.food >= r.foodCap - 0.5;
-  if (k.res.food > r.foodCap && r.net.food > 0.02 && !k.warn.foodwaste) { k.warn.foodwaste = s.time; toast(s, k.id, 'The larder is full and food is going to waste. Hold a feast (tap the bread), sell it at a market, or build a granary. A full larder also draws settlers faster.', 'warn'); }
+  if (k.res.food > r.foodCap && r.net.food > 0.02 && !k.warn.foodwaste) { k.warn.foodwaste = s.time; toast(s, k.id, 'The larder is full and food is going to waste. Hold a feast, sell it at a market, or build a granary. A full larder also draws settlers faster.', 'warn', undefined, undefined, undefined, undefined, k.human ? fullUse(s, k, 'food') : undefined); }
   k.res.food = Math.min(k.res.food, r.foodCap);
   if (!econCfg.legacy) { // standing orders at the market sell what piles up; the yards hold only so much
     if (k.sellAbove && (s.tick + k.id) % 25 === 11) for (const g of TRADE_RES) { const top = g === 'food' ? Math.min(k.sellAbove, r.foodCap - 40) : k.sellAbove; if (k.res[g] > top + tradeLot(k) && !trade(s, k, g, false)) break; }
     if (k.buyStone && (s.tick + k.id) % 5 === 2) masonsBuy(s, k);
     if (k.human && !s.headless && (s.tick + k.id) % 25 === 4) idleGoldHint(s, k);
-    const cap = storeCap(s, k); for (const g of ['timber', 'stone', 'iron'] as ResKey[]) if (k.res[g] > cap) { k.res[g] = cap; if (r.net[g] > 0 && (k.warn['full' + g] === undefined || s.time - k.warn['full' + g] > 240)) { k.warn['full' + g] = s.time; toast(s, k.id, `Your yards are full: ${g} is going to waste (${cap} is all you can store). A granary stores goods too; a standing order at the market sells the surplus; great works at the keep spend it.`, 'bad'); } } }
+    const cap = storeCap(s, k); for (const g of ['timber', 'stone', 'iron'] as ResKey[]) if (k.res[g] > cap) { k.res[g] = cap; if (r.net[g] > 0 && (k.warn['full' + g] === undefined || s.time - k.warn['full' + g] > 240)) { k.warn['full' + g] = s.time; toast(s, k.id, `Your yards are full: ${g} is going to waste (${cap} is all you can store). A granary stores goods too; a standing order at the market sells the surplus; great works at the keep spend it.`, 'bad', undefined, undefined, undefined, undefined, k.human ? fullUse(s, k, g) : undefined); } } }
   if (k.mkt) for (const g of TRADE_RES) { const p = k.mkt[g]; if (p) k.mkt[g] = Math.abs(p) <= DT / TRADE.recover ? 0 : p - Math.sign(p) * DT / TRADE.recover; } // prices recover
   if (k.unrest) k.unrest = Math.max(0, k.unrest - 0.05 * DT);
   if (k.grudge) k.grudge = Math.max(0, k.grudge - 0.05 * DT);

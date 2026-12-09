@@ -44,3 +44,6 @@ Top is three slim rows (resource chips, era/study/clock, one mission line). The 
 
 ## Round 11 selectors
 Loyalty chip `#chip-loyalty` opens the loyalty panel: action buttons `#ly-tax`, `#ly-feast`, `#ly-festival`, `#ly-edict`, `#ly-farm`, `#ly-alms`, `#ly-mon`, `#ly-cot`, `#ly-idle`, `#ly-peace` (the top three that apply are shown). Army sheet `#capbox` ("Companies 3/5", the limit's sum, what blocks training). Home button `#home` now reads "Keep" and gets class `lost` while the keep is off screen; `#keepar` is the edge arrow (hidden while the keep is in view, tap = centre). Tracker rows say "Show me ›"; the watchtower row starts placement with `app.goal` set (`window.__hc.app.goal`), the lit tiles are drawn on the canvas.
+
+## Round 12 selectors (mid-game pacing)
+Tracker row `#mo-road` (no road chosen, from 6:00: a tap takes the road named in it; gone once `mis.road` is set). Toast button `#toast-go` on the "larder is full" / "yards are full" toasts (`data-a` is `feast`, `civic:<id>` or `sellsurplus:<res>`). Keep sheet Great works rows for `guildhall` and `aqueduct`. The first cathedral stage raises a notice card titled "The first stone".

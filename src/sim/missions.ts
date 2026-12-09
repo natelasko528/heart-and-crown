@@ -2,7 +2,7 @@
 // ("who is winning, and what should I do about it"). Pure state logic, no DOM. Progress lives in state.mis as plain data,
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
 import { State, Kingdom, Building, countOf, companiesOf, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
-import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK, TOWER_NEAR } from './data';
+import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK, TOWER_NEAR, ROAD_NUDGE } from './data';
 import { storeCap, canUpgradeNow, civicWhy, goldIdle, setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef, armyInfo } from './sim';
 import { etas, etaRange, leagueForecast, names, leagueAgainstMe, WARN_LEAD, marchAt } from './diplo';
 import { meetNearest } from './sites';
@@ -10,7 +10,7 @@ import { projectView } from './projects';
 
 export type Road = 'conquest' | 'cathedral' | 'learning';
 /** Where to act: a tab to open, controls to light (first selector that exists wins), a map tile to show, a resource chip, or the mission page. */
-export interface Where { tab?: 'build' | 'army' | 'learn' | 'realm'; sel?: string; tile?: [number, number]; aim?: [number, number] /* placement starts at the free tile nearest this */; chip?: string; panel?: boolean; act?: 'buystone' /* a tap on the row does the thing itself */; place?: { type: BType; near: 'keep' | [number, number]; within: number; label: string } /* centre there, start placing, light the tiles that count */; }
+export interface Where { tab?: 'build' | 'army' | 'learn' | 'realm'; sel?: string; tile?: [number, number]; aim?: [number, number] /* placement starts at the free tile nearest this */; chip?: string; panel?: boolean; act?: string /* 'buystone' or 'road:<road>': a tap on the row does the thing itself */; place?: { type: BType; near: 'keep' | [number, number]; within: number; label: string } /* centre there, start placing, light the tiles that count */; }
 export interface MissionState { v: 1; ch: number; road: Road | ''; done: string[]; skipped: string[]; chDone: number[]; base: Record<string, number>; since: Record<string, number>; alert: { k: number; road: Road; level: number; goal?: string } | null; }
 declare module './sim' { interface State { mis?: MissionState } }
 
@@ -252,9 +252,9 @@ export function activeObjectives(s: State, max: number, noRace = false): ObjView
   // only when more homes would help: few idle hands, food rising, no enemy near the keep (a besieged or starving realm has other work)
   // round 7: a cathedral stage waiting on a city task, then the steward (full homes, or stores that fill and nothing to use them)
   // the steward leads only once the stall has lasted STEWARD_AFTER s; before that it rides behind the chapter's own next objective
-  let stew: ObjView | null = null; { const gp = gatePin(s); if (gp) out.push(pinView(gp)); if (bn && !out.some(x => x.id === 'short')) out.push(pinView(bn)); const sp = stewardPin(s); if (sp) { ms.since['~steward'] ??= s.time; stew = pinView(sp); if (s.time - ms.since['~steward'] > STEWARD_AFTER) { out.push(stew); stew = null; } } else delete ms.since['~steward']; }
+  let stew: ObjView | null = null; { const rp = roadPin(s); if (rp) out.push(pinView(rp)); const gp = gatePin(s); if (gp) out.push(pinView(gp)); if (bn && !out.some(x => x.id === 'short')) out.push(pinView(bn)); const sp = stewardPin(s); if (sp) { ms.since['~steward'] ??= s.time; stew = pinView(sp); if (s.time - ms.since['~steward'] > STEWARD_AFTER) { out.push(stew); stew = null; } } else delete ms.since['~steward']; }
   /* a short screen (noRace): the chapter or road objective leads; the race, a calamity and the project ride in the header (headerNote) */
-  if (noRace) { const first = chapterObjectives(s).find(o => !o.done && !o.skipped && !o.opt) ?? chapterObjectives(s).find(o => !o.done && !o.skipped); if (first && !out.some(x => x.id === 'gate' || x.id === 'steward' || x.id === 'homes' || x.id === 'idle' || x.id === 'short')) out.unshift(first); else if (stew && !out.length) out.push(stew); if (projRow && out.length < 2) out.push(projRow); return out.slice(0, Math.max(max, 1)); }
+  if (noRace) { const first = chapterObjectives(s).find(o => !o.done && !o.skipped && !o.opt) ?? chapterObjectives(s).find(o => !o.done && !o.skipped); if (first && !out.some(x => x.id === 'road' || x.id === 'gate' || x.id === 'steward' || x.id === 'homes' || x.id === 'idle' || x.id === 'short')) out.unshift(first); else if (stew && !out.length) out.push(stew); if (projRow && out.length < 2) out.push(projRow); return out.slice(0, Math.max(max, 1)); }
   { const cap = Math.max(max, r.alert || r.danger ? 2 : 1), pend = chapterObjectives(s).filter(o => !o.done && !o.skipped), first = pend.filter(o => !o.opt).slice(0, 1);
     for (const o of first) if (out.length < cap) out.push(o); if (stew && out.length < cap) out.push(stew); if (projRow && out.length < cap) out.push(projRow); for (const o of pend) { if (out.length >= cap) break; if (!out.includes(o)) out.push(o); } }
   return out.slice(0, Math.max(max, r.alert || r.danger ? 2 : 1));
@@ -266,6 +266,7 @@ export function headerNote(s: State): { text: string; urgent: boolean; id: strin
   const lg = leagueRow(s); if (lg && lg.urgent) return { text: `${lg.label} · ${lg.txt}`, urgent: true, id: 'league' };
   const p = prepRow(s); if (p) return { text: p.label, urgent: !!p.urgent, id: 'prep' };
   if (r.danger) return { text: `${r.danger.goal} · ${r.danger.note}`, urgent: false, id: 'danger' };
+  const rp = roadPin(s); if (rp) return { text: rp.label, urgent: false, id: 'road' };
   const pv = projectView(s); if (pv && !s.over) return { text: pv.urgent ? `${pv.label}${pv.txt ? ` · ${pv.txt}` : ''}` : `Bonus: ${pv.label[0].toLowerCase()}${pv.label.slice(1)}` /* round 8: a calm project is a bonus beside the chapter count (no n/m of its own, which read as the chapter's missing step) */, urgent: !!pv.urgent, id: 'proj' };
   return null;
 }
@@ -338,6 +339,16 @@ function bottleneckPin(s: State): Pin | null {
 }
 /** A rival's alert that the player's own bottleneck outranks: anything short of the rival being close to winning. */
 const alertYields = (a: { frac: number } | null) => !!a && a.frac < BOTTLENECK.rivalClose;
+/** Round 12: no road chosen, the stores pointing at one: the row says which, and a tap takes it. */
+function roadPin(s: State): Pin | null {
+  const k = s.kingdoms[0], r = k.rates, ms = ensure(s); if (!r || s.over || ms.road || ms.ch === 3 || s.time < ROAD_NUDGE.at || !roadOpen(s) || s.tut >= 0) return null;
+  if (s.companies.some(c => c.owner !== 0 && (c.owner < 0 || s.war[0][c.owner]) && Math.hypot(c.x - k.hx, c.y - k.hy) < 10)) return null;
+  const yard = storeCap(s, k), st = k.res.stone / yard, ir = k.res.iron / yard, gd = k.res.gold;
+  const [road, label]: [Road | '', string] = st >= ROAD_NUDGE.share && st >= ir ? ['cathedral', 'You have the stone to begin the cathedral: choose the Road of the Spire'] : gd >= ROAD_NUDGE.gold ? ['learning', `${Math.floor(gd)} gold lies idle: choose the Road of the Book and put it to work`] : ir >= ROAD_NUDGE.share ? ['conquest', 'Iron is piling up: choose the Road of the Sword'] : ['', 'Choose your road to victory: spire, book or sword'];
+  const why = 'Three roads lead to victory and a realm that dithers is overtaken. A road gives a perk at once, a project on the map and a goal for every store that fills.';
+  if (!road) return { id: 'road', label, why, txt: '', frac: 0, hint: 'Open your mission and choose a road.', where: { panel: true } };
+  return { id: 'road', label, why, txt: '', frac: 0, hint: `Tap this row to take it. ${ROADS[road].win} Perk: ${ROAD_PERK_TEXT[road]}`, where: { act: 'road:' + road } };
+}
 /** The steward: when homes are full or the stores fill, the one next thing that would use them (more homes, the next age, an upgrade, a great work, a sale). */
 function stewardPin(s: State): Pin | null {
   const k = s.kingdoms[0], r = k.rates, ms = ensure(s); if (!r || s.over || s.time < 600 || !ms.done.includes('study1') || s.tut >= 0) return null;
@@ -368,7 +379,7 @@ export function objectiveStep(s: State, id: string): { label: string; why: strin
   if (id === 'prep') { const k = s.kingdoms[0], c = { s, k, ms }; const cov = infirmaryCover(s);
     const st = k.calamity === 'plague' ? (countOf(s, 0, 'infirmary', true) ? (cov.out && cov.far ? { where: { tile: cov.far }, hint: `${cov.out} of your ${cov.all} cottages lie more than 4 tiles from any infirmary, like this one. A second infirmary among them would protect them; the rest are covered.` } : { where: { chip: 'pop' }, hint: 'Every cottage lies within 4 tiles of an infirmary: plague rarely catches there and mends twice as fast. Nothing more to build; the People panel will count the sick.' }) : buildStep(c, 'infirmary')) : countOf(s, 0, 'granary', true) > 0 ? { where: { chip: 'food' }, hint: 'Your granary is ready: it keeps most of the larder safe. Keep the farms working and the people will come through.' } : k.res.food >= (k.calFood ?? CALAMITY.winter.readyFood) ? { where: { chip: 'food' }, hint: 'Your larder is full enough: the people will come through, and they will trust your stores. A granary would keep even more of it safe.' } : k.rates.net.food > 0.1 ? { where: { chip: 'food' }, hint: 'Your farms are filling the larder. A granary keeps more of it safe through the frost.' } : buildStep(c, 'granary');
     return { label: k.calamity === 'plague' ? 'Prepare for the plague' : 'Prepare for the winter', why: k.calamity === 'plague' ? PREP_WHY.plague : PREP_WHY.famine, hint: st.hint, where: st.where }; }
-  if (id === 'gate' || id === 'steward' || id === 'homes' || id === 'short') { const p = id === 'gate' ? gatePin(s) : id === 'short' ? bottleneckRaw(s) : stewardPin(s); if (p) return { label: p.label, why: p.why, hint: p.hint, where: p.where }; }
+  if (id === 'road' || id === 'gate' || id === 'steward' || id === 'homes' || id === 'short') { const p = id === 'road' ? roadPin(s) : id === 'gate' ? gatePin(s) : id === 'short' ? bottleneckRaw(s) : stewardPin(s); if (p) return { label: p.label, why: p.why, hint: p.hint, where: p.where }; }
   if (id === 'homes') return { label: 'Build cottages', why: HOMES_WHY, hint: 'Open Build, choose Cottage, and place it beside a market or monastery if you can.', where: { tab: 'build', sel: '#card-cottage' } };
   if (id === 'alert' || id === 'danger') { const a = id === 'alert' ? race(s).alert : race(s).danger; return a ? { label: a.goal, why: a.why, hint: a.hint, where: a.where } : null; }
   if (id === 'league') { const r = leagueRow(s); return r ? { label: r.label, why: LEAGUE_WHY, hint: `${r.why} Realm shows each court's mood and what holds it back.`, where: { tab: 'realm' } } : null; }
