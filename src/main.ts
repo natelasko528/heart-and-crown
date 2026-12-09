@@ -172,7 +172,7 @@ function rightClick(px: number, py: number) {
   if (!app.sel.length) return; const [fx, fy] = screenToTile(px, py); if (fx < 0 || fy < 0 || fx >= s.w || fy >= s.h) return; sfx.tap(); mapTap(s, fx, fy, true); app.ui++; refresh();
 }
 // ---- keyboard (desktop and tablets with a keyboard): Space pause, 1 2 3 speed, B build, T or Shift+A army, L learn, R realm, M menu,
-//      Esc closes what is open (then the menu), arrows and W A S D pan, + and - zoom, H home, Enter confirms a placement ----
+//      Esc closes what is open (then the menu), arrows and W A S D pan, + and - zoom, H home, Enter confirms a placement or the steward's Go on ----
 const held = new Set<string>(); const PAN: Record<string, [number, number]> = { arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0], arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1] };
 const press = (sel: string) => { const el = document.querySelector(sel) as HTMLElement | null; if (el && !el.hasAttribute('disabled')) el.click(); };
 const typing = (t: EventTarget | null) => { const el = t as HTMLElement | null; return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable); };
@@ -185,7 +185,7 @@ addEventListener('keydown', e => {
   else if (key === '1' || key === '2' || key === '3') { if (!e.repeat) press(`[data-a="speed:${key}"]`); }
   else if (tabs[key] && !e.repeat) { press('#nav-' + tabs[key]); e.preventDefault(); }
   else if (key === 'h' && !e.repeat) press('#home');
-  else if (key === 'enter' && app.place && app.place.x >= 0) { e.preventDefault(); press('#confirm'); }
+  else if (key === 'enter' && !e.repeat && (app.place ? app.place.x >= 0 : !!document.querySelector('#tut [data-a="tutnext"]'))) { e.preventDefault(); press(app.place ? '#confirm' : '#tut [data-a="tutnext"]'); } // Enter: confirm the chosen tile, or carry on with the steward
   else if (key === '+' || key === '=' || key === '-' || key === '_') { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, key === '+' || key === '=' ? 1.15 : 1 / 1.15); clampCam(); }
   else if (PAN[key]) { e.preventDefault(); held.add(key); }
 });
