@@ -185,6 +185,12 @@
   #app #traincards .card {min-height:98px;padding:3px 1px 4px}
   #app #traincards .card img.sp {height:40px;width:40px}
   #app #traincards .card small {font:12px/1.08 Georgia,serif;overflow-wrap:anywhere}
+  #app #traincards .cost {gap:2px clamp(6px,2.5vw,12px)}
+  #app #sheet #fleet-build {padding-block:3px;min-height:50px}
+  #app #sheet #fleet-build>img {height:40px;width:40px}
+  #app #sheet #fleet-build .cost {gap:2px 9px}
+  #app #sheet .fleet-list+.note {margin-block:5px 8px;line-height:1.25;text-wrap:balance}
+  #app #sheet:has(#fleet-build:only-child)::after {display:none}
   #app #sheet[data-panel="menu"] .item .ic {width:32px;height:32px}
   #app #sheet .list {gap:4px}
   #app #sheet .item {min-height:48px;gap:8px;padding:7px 8px}

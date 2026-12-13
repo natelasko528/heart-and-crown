@@ -18,9 +18,9 @@ On phones, swipe through **Build** or use the arrows beside the page count. A di
 
 Choose **Menu → Save and leave**, then **Continue your reign** on the title screen to return. The game also saves about every five seconds. A save belongs to the current browser and device. The 2D and 3D views share it.
 
-If saving fails, **Keep playing** returns to the map. Free up space or restore site storage permissions and choose **Try saving again** when offered. **Leave without saving** discards progress since the last successful save.
+If **Saving your realm** stays on screen, another tab may be busy. **Keep playing** cancels the pending exit and returns to the map. If saving fails, the same button lets you continue playing. Free up space or restore site storage permissions and choose **Try saving again** when offered. **Leave without saving** discards progress since the last successful save.
 
-If another tab changed the save, keep playing in the tab with the latest realm. The older tab cannot replace it. To load the shared save there, leave without saving and use **Continue your reign**. Close extra tabs before deleting or replacing a realm.
+If another tab changed the save, keep playing in the tab with the latest realm. The older tab cannot replace it. To load the shared save there, leave without saving and use **Continue your reign**. Close extra tabs before deleting or replacing a realm. If **Delete all** changes to **Waiting…**, tap **Cancel** to stop the request before it runs.
 
 ## Marching through cover
 

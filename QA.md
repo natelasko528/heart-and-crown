@@ -29,8 +29,9 @@ Run `npm run build` first. Each browser job needs an unused local port and its o
 | --- | --- |
 | `PHONES=1 PORT=4781 OUT=/tmp/hc/phones node scripts/qa.mjs scripts/layout.mjs` | Check four phone sizes from 320×568 to 430×932. On the narrowest phone, check every Build page in both directions and verify that the arrows stop at the ends. In a long Menu, More reaches the bottom and Top returns to the first item. |
 | `VW=360 VH=740 DPR=1 PORT=4782 OUT=/tmp/hc/harbor npm run test:river` | In 2D the test taps the center of Build Harbor twice. Only the timber and stone cost should apply. Watch the gold count and check that no demolition prompt opens. Correcting an invalid order should clear its warning. |
-| `PORT=4783 npm run test:storage` | Check offline recovery, denied and full storage, reload before autosave, concurrent tabs, cancellation under a delayed lock, damaged recovery data, stale saves and deletion. Web Locks and the IndexedDB fallback each need one winning write and one conflict. |
-| `npm run test:campaign -- --full` | Simulate nine campaigns across all sizes and difficulties and exercise all four endings. |
+| `PORT=4783 npm run test:storage` | Check offline recovery, full or denied storage, interrupted departures, damaged recovery records and stale tabs. Confirm that Cancel, Back and leaving Settings stop a delayed deletion. Erase must clear both the save and the revision. |
+| `SAVE_RACES=35 PORT=4784 npm run test:storage` | Run 35 pairs of competing saves with Web Locks and 35 without. Both tabs must agree on the winner’s checkpoint, and the other tab must show a conflict. |
+| `npm run test:campaign -- --full` | Simulate nine campaigns across all sizes and difficulties. Test all four endings and verify that serialized checkpoints can resume every 1,500 ticks. |
 
 Set `OLD_SAVE` to an absolute path to a previous v1 game snapshot to test that file in an isolated browser. Without that variable the script generates a v1 fixture. The test intentionally changes its own browser storage.
 

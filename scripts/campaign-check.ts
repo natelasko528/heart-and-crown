@@ -8,6 +8,7 @@ import { baseOutput, chapterObjectives, chooseRoad, endReport, missionState, rac
 import { aiProjects } from '../src/sim/projects';
 import { leagueStatus } from '../src/sim/diplo';
 import '../src/sim/ai';
+import { canResume, looksLikeSave } from '../src/sim/checkpoint';
 
 function verifyState(s: State) {
   for (const k of s.kingdoms) {
@@ -57,6 +58,7 @@ function fullCampaigns() {
         verifyState(s);
         const old = race(s).headline;
         s = JSON.parse(JSON.stringify(s));
+        assert(looksLikeSave(s) && canResume(s), `Cannot restore ${seed} at tick ${s.tick}`);
         assert.equal(race(s).headline, old);
       }
       const k = s.kingdoms[0];

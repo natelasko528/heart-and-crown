@@ -10,7 +10,9 @@ import { replaceContents, coverHud } from './focus';
 import { app, img, inputHtml } from './app';
 import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf } from './sim/sim';
 import './sim/ai';
-import { DT, B, U, RES, ERA_NAMES } from './sim/data';
+import { DT, ERA_NAMES } from './sim/data';
+import { canResume, looksLikeSave } from './sim/checkpoint';
+import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
 import { centreTile, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
@@ -40,33 +42,7 @@ function failure(message: string) {
   saveError = message;
   return false;
 }
-// All writers to this origin use the same lock. Compare only after taking it,
-// so simultaneous departures from the same checkpoint cannot both succeed.
-async function withSaveLock<T>(write: () => T): Promise<T> {
-  if (navigator.locks) return navigator.locks.request(SAVE, write);
-  // Older webviews can serialize tabs with a readwrite transaction. Its
-  // object store stays empty, and all player data stays in localStorage.
-  return new Promise<T>((resolve, reject) => {
-    const open = indexedDB.open('hc_coordination', 1);
-    open.onupgradeneeded = () => open.result.createObjectStore('gate');
-    open.onerror = () => reject(open.error);
-    open.onblocked = () => {
-      open.onsuccess = () => open.result.close();
-      reject(new Error('Save coordination unavailable'));
-    };
-    open.onsuccess = () => {
-      const db = open.result;
-      try {
-        const tx = db.transaction('gate', 'readwrite');
-        tx.onabort = () => reject(tx.error);
-        tx.objectStore('gate').get(SAVE).onsuccess = () => {
-          try { resolve(write()); } catch (e) { reject(e); }
-        };
-      } catch (e) { reject(e); }
-      finally { db.close(); }
-    };
-  });
-}
+const { observe: observeSave, write: withSaveLock } = checkpointLock(SAVE);
 // Browsers can discard queued Web Lock callbacks during reload or tab close.
 // Stage a per-document exit snapshot synchronously. Replay only against the
 // exact checkpoint this tab opened, under the same lock as a normal save.
@@ -139,7 +115,7 @@ async function save(exiting = false, departure?: symbol) {
       saveError = '';
       return true;
     });
-  } catch { return failure(UNAVAILABLE); }
+  } catch (e) { return failure(e instanceof CheckpointChanged ? CONFLICT : UNAVAILABLE); }
   finally {
     // The journal is only for callbacks that never ran. Once a live tab knows
     // the outcome, its own retry or discard must remain authoritative.
@@ -192,32 +168,8 @@ function setAside(raw: string) {
     if (note) note.textContent = SAVE_GONE + ' A recovery copy was set aside.';
   }).catch(() => { /* A failed copy leaves the original in its slot. */ });
 }
-function looksLikeSave(s: State): boolean {
-  if (!Number.isSafeInteger(s.w) || !Number.isSafeInteger(s.h) || s.w < 1 || s.h < 1 || !Number.isFinite(s.time) || !Number.isSafeInteger(s.tick)) return false;
-  const cells = s.w * s.h;
-  if (![s.terrain, s.bAt, s.explored].every(a => Array.isArray(a) && a.length === cells && a.every(Number.isFinite))) return false;
-  const ks = s.kingdoms;
-  if (!Array.isArray(ks) || !ks.length || !ks.every((k, i) => k?.id === i && typeof k.name === 'string'
-    && Number.isInteger(k.era) && !!ERA_NAMES[k.era] && Array.isArray(k.techs) && Array.isArray(k.training)
-    && k.rates && k.stats && k.warn && RES.every(r => Number.isFinite(k.res?.[r])))) return false;
-  if (![s.war, s.warSince, s.pact, s.truce, s.rel].every(a => Array.isArray(a) && a.length === ks.length && a.every(row => Array.isArray(row) && row.length === ks.length))) return false;
-  if (s.camps !== undefined && (!Array.isArray(s.camps) || !s.camps.every(c => c && (c.kind === 'camp' || c.kind === 'ruin')
-    && [c.id, c.x, c.y, c.hp, c.maxHp, c.next, c.gar].every(Number.isFinite)))) return false;
-  const vessel=(v:string)=>v==='cutter'||v==='barge';
-  if(s.ships!==undefined&&(!Array.isArray(s.ships)||!s.ships.every(v=>v&&Number.isSafeInteger(v.id)&&vessel(v.type)
-    &&Number.isInteger(v.owner)&&ks[v.owner]&&Number.isSafeInteger(v.home)&&[v.x,v.y,v.hp,v.maxHp,v.cargo,v.heading].every(Number.isFinite)
-    &&v.x>=0&&v.x<s.w&&v.y>=0&&v.y<s.h&&v.maxHp>0
-    &&Array.isArray(v.path)&&v.path.every(i=>Number.isSafeInteger(i)&&i>=0&&i<cells)
-    &&v.order&&Number.isInteger(v.order.tx)&&Number.isInteger(v.order.ty)
-    &&['move','patrol','trade','hold','return'].includes(v.order.kind))))return false;
-  return Array.isArray(s.buildings) && s.buildings.every(b => b && Number.isInteger(b.owner) && ks[b.owner] && typeof b.type === 'string' && Object.prototype.hasOwnProperty.call(B, b.type)
-      && (b.launch===undefined || (b.type==='harbor' && b.launch && vessel(b.launch.type) && Number.isFinite(b.launch.t))))
-    && Array.isArray(s.companies) && s.companies.every(c => c?.order && Number.isInteger(c.owner) && (c.owner === -1 || ks[c.owner]) && typeof c.type === 'string' && Object.prototype.hasOwnProperty.call(U, c.type))
-    && Array.isArray(s.log) && s.log.every(line => line && typeof line.text === 'string' && typeof line.kind === 'string' && Number.isFinite(line.t))
-    && Array.isArray(s.toasts) && s.toasts.every(t => t && typeof t.text === 'string' && typeof t.kind === 'string' && Number.isFinite(t.n))
-    && Array.isArray(s.rubble) && s.rubble.every(r => r && [r.x, r.y, r.t].every(Number.isFinite));
-}
 function loadSave(): Save | null {
+  observeSave();
   let raw: string | null;
   try { raw = checkpoint = localStorage.getItem(SAVE); } catch { saveNote = UNAVAILABLE; return null; }
   if (raw === null) return null;
@@ -231,13 +183,6 @@ function loadSave(): Save | null {
   if (j.over) return null;
   if (raw === failedProbe || !looksLikeSave(j)) { setAside(raw); return null; }
   return j;
-}
-function canResume(sv: Save) {
-  try {
-    const probe = JSON.parse(JSON.stringify(sv)) as State;
-    for (let i = 0; i < 3; i++) step(probe);
-    return true;
-  } catch { return false; }
 }
 /** Continue only after a trial run on a copy. Never let a damaged save strand the title screen. */
 function continueSave(sv: Save) {
@@ -411,14 +356,20 @@ screen.addEventListener('click', async ev => {
   }
   else if (a === 'del-no') { delAsk = 0; settingsPage(true); }
   else if (a === 'del-yes' && delAsk > 0 && performance.now() - delAsk > 300) {
-    delAsk = 0;
     const inGame = !!app.s, expected = eraseSnapshot;
+    // Only this confirmation can authorize its queued erase. Cancel, Back
+    // and navigation all remove the original button, even on re-opening.
+    el.setAttribute('disabled', '');
+    el.textContent = 'Waiting…';
     const result = await withSaveLock(() => {
+      if (!screen.contains(el)) return 'cancelled';
       if (localStorage.getItem(SAVE) !== expected) return 'changed';
       if (!deleteAllData()) return 'failed';
       app.s = null; pending = null; checkpoint = null; opts.tutorial = true;
       return 'deleted';
-    }).catch(() => 'failed');
+    }).catch(e => e instanceof CheckpointChanged ? 'changed' : 'failed');
+    if (!screen.contains(el)) return;
+    delAsk = 0;
     if (result !== 'deleted') {
       setNote = result === 'changed'
         ? 'Your save changed while this question was open. Nothing was deleted. Review the new save before trying again.'
@@ -618,7 +569,7 @@ addEventListener('blur', () => held.clear());
 /** Held pan keys move the map in the frame loop: about 900 screen pixels a second, double with Shift. */
 function keyPan(dt: number) { if (!held.size || !app.s || screen.classList.contains('on')) return; let vx = 0, vy = 0; for (const k of held) { const d = PAN[k]; if (d) { vx += d[0]; vy += d[1]; } } if (!vx && !vy) return; const v = (shiftDown ? 1800 : 900) * dt / app.cam.z; pan(vx*v*app.cam.z,vy*v*app.cam.z); app.flags.moved += Math.abs(vx * v) + Math.abs(vy * v); clampCam(); }
 let shiftDown = false; addEventListener('keydown', e => { shiftDown = e.shiftKey; }); addEventListener('keyup', e => { shiftDown = e.shiftKey; });
-void B; void viewSize;
+void viewSize;
 
 // ---- main loop: fixed-step simulation, rendering every frame ----
 let lastT = 0, acc = 0, uiT = 0, saveT = 0, lastUi = -1, musT = 0;
@@ -658,7 +609,14 @@ function frameBody(t: number) {
 //      after longer it stays paused until the player resumes it, so no raid lands unseen.
 let awayAt = 0, speedAway = -1;
 initLifecycle({
-  background() { if (!screen.querySelector('[data-s="save-back"]')) void save(true); audioAway(true); awayAt = performance.now(); if (app.s && !app.s.over && app.speed > 0) { speedAway = app.speed; app.speed = 0; app.ui++; } },
+  background() {
+    // A reload can interrupt a pending departure. Stage its checkpoint too,
+    // unless a failed save is already waiting for a retry or discard decision.
+    if (!screen.querySelector('[data-s="save-discard"]')) void save(true);
+    audioAway(true);
+    awayAt = performance.now();
+    if (app.s && !app.s.over && app.speed > 0) { speedAway = app.speed; app.speed = 0; app.ui++; }
+  },
   foreground() { audioAway(false); const s = app.s; if (s && speedAway > 0 && app.speed === 0) { if (performance.now() - awayAt < 5000) app.speed = speedAway; else say('Paused while you were away. Tap Resume to carry on.', 'info'); app.ui++; } speedAway = -1; lastT = 0; },
   back: androidBack,
 });

@@ -1,4 +1,4 @@
-// Settings, the About page and "delete all save data". Everything the game keeps lives in localStorage under hc_*
+// Settings, the About page and "delete all save data". Player data lives in localStorage under hc_*
 // keys on this device (see public/privacy.html); nothing is sent anywhere.
 import { view } from './world/view';
 import { app } from './app';
@@ -25,7 +25,7 @@ export function loadSettings() {
 }
 export function saveSettings() { try { localStorage.setItem(KEYS.settings, JSON.stringify(app.settings)); } catch { /* private mode / full */ } }
 
-/** Remove all local game data, including the Hall of Reigns and recovery copy. */
+/** Clear local game data. The enclosing transaction also clears the save revision. */
 export function deleteAllData() {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('hc_')) localStorage.removeItem(k); } catch { return false; }
   const st = app.settings as typeof app.settings & { musicWas?: number }; delete st.musicWas; Object.assign(st, DEFAULTS());

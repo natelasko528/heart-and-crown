@@ -2,7 +2,7 @@
 
 **Recommendation — continue closed playtesting.** The web build is playable. Public launch still needs real player sessions, hardware profiling, native checks and store preparation.
 
-## Five rounds of playtesting
+## Six rounds of playtesting
 
 Each round had three fresh agents, separate game copies and isolated Chromium sessions. The visual reviewer inspected screenshots without source access. The interaction reviewer played through the tutorial, fleet orders and replay using browser input. The save reviewer tested failures and read the persistence code. Reviewers did not see previous scores or the target. The lowest score determined the round result. Passing required complete evidence, at least 9/10 in each category and no unresolved blockers.
 
@@ -13,20 +13,34 @@ Each round had three fresh agents, separate game copies and isolated Chromium se
 | 3 | `976c0e684103` | 9 | 9 | 7 | 7 |
 | 4 | `f1cd9511359b` | 9 | 9 | 8 | 8 |
 | 5 | `cc939b7df281` | 9 | 9 | 6 | 6 |
+| 6 | `2887bc6dbb80` | 9 | 9 | 6 | 6 |
 
-**The five rounds did not meet the 9/10 threshold.** The two failures from the last review passed targeted retests on build `2887bc6dbb80`. The table records the blind scores before each set of repairs.
+**Round six scored 6/10 and missed the 9/10 target.** It tested [the build that shipped after round five](https://github.com/natelasko528/heart-and-crown/commit/937c55f3ad2f8bb77f29eeffd206397994bf692c). The two earlier failure cases passed. Additional tests exposed two more ways to lose a save. Targeted retests of the repairs are separate from the blind scores.
 
-### What changed
+### Round six findings
+
+- **Visual UX, 9/10.** All eight requested screens fit at 320×568, 390×844 and 1280×800. The reviewer checked scroll endpoints and all five Build pages. After review, the phone Fleet panel exposed 32 more pixels of the river at 320×568. Army cards gained more room between costs.
+- **Interaction, 9/10.** Two 390×844 journeys covered all 14 tutorial steps, invalid order recovery, trade, paused save and reload, report, history and replay. Four canceled demolition prompts left the harbor intact. Two quick taps queued one cutter at a cost of 45 timber and 20 gold. One demolition prompt took 548 ms to appear. Repeats took 46–92 ms.
+- **Save integrity, 6/10.** The reviewer reproduced deletion after cancellation while the browser was waiting for another tab. A second test replaced the first map site in a recovery copy with a null value. The trial simulation stopped at three ticks. The fourth tick crashed after the recovery copy had already replaced the good save.
+
+### Repair checks for build `0b93a9300e10`
+
+- Cancel, Back and closing Settings invalidate the original deletion request. Opening another prompt does not revive the previous request. The save and the active game survived the delay.
+- Recovery validates map objects and exercises a full simulation second on a copy, including less frequent updates. Tests injected damaged sites, camps, projects and combat records. The original save stayed byte-for-byte identical and playable. Nine campaigns reached chapter five while testing restoration at regular intervals.
+- Reloading while Save and leave was pending previously returned tick 7 instead of tick 20. The game now stages that checkpoint on page exit. The reload test recovered tick 20.
+- In a separate two-tab stress test, 7 of 40 deliberately simultaneous pairs initially reported two successful saves. The browser could delay updates between tabs even when their callbacks were serialized. The game now compares a shared revision in an IndexedDB transaction. With the repair, all 70 pairs had one successful writer, a conflict warning for the other tab and the winning checkpoint on disk. Half ran with Web Locks disabled. These deliberately forced races cannot establish how often players encounter a conflict.
+
+### Changes in rounds one through five
 
 1. The opening briefing gained room for its controls. Menu and Build gained navigation cues. A repeat tap could buy instant construction for 40 gold after building a harbor. The same two taps now pay for one harbor and leave the gold intact. Concurrent saves check their starting checkpoint under a shared lock.
 2. A slower repeat tap could reach the demolition prompt. New harbor actions now ignore rapid repeat taps. Choosing a valid patrol, trade or building target clears the old warning. Closing or reloading between autosaves can recover a pending checkpoint. A tab with an old save cannot erase a newer one.
 3. Temporary recovery data could restore a turn the player had explicitly discarded. It is now cleared on failed writes and discard. Long desktop panels gained navigation cues.
-4. Players can leave without saving when the browser denies storage and there is no pending recovery copy. A page count tracks the phone Build cards. The empty Fleet panel no longer suggests scrolling through blank space. Browsers without Web Locks coordinate saves through an empty IndexedDB store.
+4. Players can leave without saving when the browser denies storage and there is no pending recovery copy. A page count tracks the phone Build cards. The empty Fleet panel no longer suggests scrolling through blank space. This version introduced an empty IndexedDB store for browsers without Web Locks. Round six added the shared revision.
 5. A delayed exit returned a player to the title with tick 7 saved after play had resumed to tick 23. The exit now pauses the game, and returning to play cancels the pending departure. The retest advanced from tick 11 to 17 and then persisted tick 17. A second test injected a broken recovery record with a null camp. The game now checks a recovery candidate on a copy before replacing the last good save. The original checkpoint remained identical and playable.
 
 ### Coverage and limits
 
-The final visual review covered 34 screens including scroll endpoints across 320×568, 390×844 and 1280×800. The interaction review completed the 14-step tutorial, invalid order recovery, trade, a paused save and reload, end report and replay. Canceling harbor placement spent nothing. Retrying cost only 50 timber and 15 stone. Sampled controls responded in 13–243 ms and entering the valley took 1.3 seconds in that session.
+The fifth visual review covered 34 screens including scroll endpoints across 320×568, 390×844 and 1280×800. The interaction review completed the 14-step tutorial, invalid order recovery, trade, a paused save and reload, end report and replay. Canceling harbor placement spent nothing. Retrying cost only 50 timber and 15 stone. Sampled controls responded in 13–243 ms and entering the valley took 1.3 seconds in that session.
 
 On the 320-pixel phone, the Build arrows reached all 15 cards across five pages and returned to the starting page. Additional checks included 44 phone layouts, 48 camera angles, 468 generated maps with 1,716 starts and nine campaigns reaching chapter five. The 3D river journey used software WebGL and checked the rendered harbor, cutter and barge, a save during trade and the payout on return. See the [QA harness](../QA.md) for the repeatable checks and the [field guide](FIELD-GUIDE.md) for player instructions.
 

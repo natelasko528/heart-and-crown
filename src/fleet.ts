@@ -35,9 +35,9 @@ function vesselRow(v:Ship) {
 export function fleetSheet(s:State,cost:CostHtml) {
   const k=s.kingdoms[0], docks=s.buildings.filter(b=>!b.owner && b.type==='harbor');
   const ships=s.ships?.filter(v=>!v.owner)??[];
-  const build=`<button id="fleet-build" class="item fleet-row" data-a="build:harbor"><img src="${img('harbor')}" alt=""><span class="grow"><b>Build a harbor</b>${cost(k,costOfB(s,k,'harbor'))}</span>›</button>`;
+  const build=`<button id="fleet-build" class="item fleet-row" data-a="build:harbor"><img src="${img('harbor')}" alt=""><span class="grow"><b>Build a harbor</b><small>Two berths</small></span>${cost(k,costOfB(s,k,'harbor'))}›</button>`;
   return `<div class="fleet-list">${ships.map(vesselRow).join('')}${docks.map((b,i)=>`<button class="item fleet-row" data-a="dock:${b.id}"><img src="${img('harbor')}" alt=""><span class="grow"><b>Harbor ${i+1}</b><small>${!isDone(b)?Math.round(b.prog*100)+'% built':b.launch?SHIPS[b.launch.type].name+' in '+Math.ceil(b.launch.t)+'s':shipCount(s,b)+' of 2 berths in use'}</small></span>›</button>`).join('')}${build}</div>
-    <p class="note">Choose river water next to a bank in your lands. Each harbor supports two vessels. Cutters scout and patrol. Barges earn gold when they return home.</p>`;
+    <p class="note">Choose water by your riverbank. Cutters patrol. Barges bring gold home.</p>`;
 }
 export function harborPanel(s:State, b:Building, cost:CostHtml) {
   const k=s.kingdoms[0], count=shipCount(s,b);

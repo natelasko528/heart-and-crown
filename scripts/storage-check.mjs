@@ -40,6 +40,16 @@ try {
   const title = () => visible('[data-s="new"]');
   const quit = async () => { await tap('#nav-menu'); await tap('[data-a="quit"]'); };
   const begin = async () => { await action('new'); await action('tut:0'); await action('start'); };
+  const holdCheckpoint = () => run(() => new Promise(held => {
+    navigator.locks.request('hc_save_v1', () => new Promise(release => {
+      window.releaseCheckpoint = release;
+      held();
+    }));
+  }));
+  const releaseCheckpoint = () => run(() => {
+    window.releaseCheckpoint();
+    return navigator.locks.request('hc_save_v1', () => {});
+  });
   const saveRaw = async raw => {
     await run(raw => localStorage.setItem('hc_save_v1', raw), raw);
     await page.reload();
@@ -64,12 +74,7 @@ try {
   // A pending departure must not return a player to the title after they
   // cancel it, resume, and advance the simulation while the lock is busy.
   const startingTick = await run(() => window.__hc.app.s.tick);
-  await run(() => new Promise(held => {
-    navigator.locks.request('hc_save_v1', () => new Promise(release => {
-      window.releaseCheckpoint = release;
-      held();
-    }));
-  }));
+  await holdCheckpoint();
   await quit();
   await visible('[data-s="save-back"]');
   await page.keyboard.press('Escape');
@@ -78,10 +83,7 @@ try {
   await page.waitForFunction(t => window.__hc.app.s.tick > t + 3, {}, startingTick);
   await tap('#clock');
   const resumedTick = await run(() => window.__hc.app.s.tick);
-  await run(() => {
-    window.releaseCheckpoint();
-    return navigator.locks.request('hc_save_v1', () => {});
-  });
+  await releaseCheckpoint();
   await wait(200);
   assert.equal(await run(() => window.__hc.app.s?.tick), resumedTick);
   assert.equal(await speed(), 0);
@@ -234,68 +236,75 @@ try {
   await title();
   console.log('PASS  A stale tab cannot silently undo a deletion in a second tab');
 
+  const races = Number(process.env.SAVE_RACES ?? 1);
+  assert.ok(Number.isSafeInteger(races) && races > 0);
   for (const fallback of [false, true]) {
-    // Queue two genuine departures behind the same origin lock to make
-    // concurrent writes reproducible without relying on browser scheduler timing.
     await saveRaw(JSON.stringify(saved));
     const peer = await browser.newPage();
     await peer.goto(url);
-    await peer.click('[data-s="continue"]');
-    await peer.waitForFunction(() => !!window.__hc.app.s);
-    await peer.click('#nav-menu');
+    await peer.waitForSelector('[data-s="continue"]');
     await page.bringToFront();
-    await action('continue');
-    await map();
-    await tap('#nav-menu');
     const players = [page, peer];
     if (fallback) await Promise.all(players.map(p => p.evaluate(() => {
       Object.defineProperty(navigator, 'locks', {configurable:true, value:undefined});
     })));
-    if (!fallback) await run(() => new Promise(start => {
-      navigator.locks.request('hc_save_v1', () => new Promise(release => {
-        window.unlockForTest = release;
-        start();
+    // Reuse the sessions so each round starts from the previous winner.
+    // A browser may deliver a storage event after a writer releases its lock.
+    for (let pair = 1; pair <= races; pair++) {
+      await Promise.all(players.map(async p => {
+        await p.evaluate(() => document.querySelector('[data-s="continue"]').click());
+        await p.waitForFunction(() => !!window.__hc.app.s, {polling:50});
+        await p.evaluate(() => document.querySelector('#nav-menu').click());
       }));
-    }));
-    const ticks = await Promise.all(players.map((p, j) => p.evaluate(j => {
-      const {app, step} = window.__hc;
-      for (let i=0; i<=j; i++) step(app.s);
-      document.querySelector('[data-a="quit"]').click();
-      return app.s.tick;
-    }, j)));
-    assert.notEqual(ticks[0], ticks[1]);
-    if (!fallback) await run(() => window.unlockForTest());
-    const results = await Promise.all(players.map(async p => {
-      await p.waitForFunction(() => document.querySelector('[data-s="new"],[data-s="save-discard"]'), {polling:50});
-      return p.evaluate(() => !!document.querySelector('[data-s="new"]'));
-    }));
-    assert.equal(results.filter(Boolean).length, 1);
-    const winner = results.indexOf(true);
-    assert.equal((await snapshot()).tick, ticks[winner]);
-    await players[1-winner].evaluate(() => document.querySelector('[data-s="save-discard"]').click());
+      if (!fallback) await holdCheckpoint();
+      const ticks = await Promise.all(players.map((p, j) => p.evaluate(j => {
+        const {app, step} = window.__hc;
+        for (let i = 0; i <= j; i++) step(app.s);
+        document.querySelector('[data-a="quit"]').click();
+        return app.s.tick;
+      }, j)));
+      assert.notEqual(ticks[0], ticks[1]);
+      if (!fallback) await releaseCheckpoint();
+      const results = await Promise.all(players.map(async p => {
+        await p.waitForFunction(() => document.querySelector('[data-s="new"],[data-s="save-discard"]'), {polling:50});
+        return p.evaluate(() => !!document.querySelector('[data-s="new"]'));
+      }));
+      assert.equal(results.filter(Boolean).length, 1, 'Expected one successful save in pair ' + pair);
+      const winner = results.indexOf(true);
+      const other = players[1-winner];
+      await other.waitForFunction(() => document.body.innerText.includes('The save changed in another window'));
+      for (const p of players) {
+        await p.waitForFunction(t => JSON.parse(localStorage.hc_save_v1)?.tick === t, {polling:40}, ticks[winner]);
+      }
+      await other.evaluate(() => document.querySelector('[data-s="save-discard"]').click());
+    }
     await peer.close();
     await title();
-    console.log('PASS  Simultaneous saves yield one durable checkpoint and one conflict', fallback ? 'IndexedDB' : 'Web Locks');
+    console.log('PASS  Only one save succeeded per pair', fallback ? 'without Web Locks' : 'with Web Locks', races);
   }
 
   const base = JSON.stringify(saved);
-  await run(base => {
-    const original = JSON.parse(base);
-    localStorage.hc_save_v1 = base;
-    const next = JSON.stringify({...original, tick:original.tick + 1, camps:[null]});
-    localStorage.hc_exit_test = JSON.stringify({base, next});
-  }, base);
-  await page.reload();
-  await title();
-  assert.equal(await run(() => localStorage.hc_save_v1), base);
-  assert.equal(await run(() => localStorage.getItem('hc_exit_test')), null);
+  for (const field of ['camps', 'sites', 'proj', 'cev']) {
+    await run((base, field) => {
+      const original = JSON.parse(base);
+      localStorage.hc_save_v1 = base;
+      const records = original[field]?.slice() ?? [];
+      records[0] = null;
+      const next = JSON.stringify({...original, tick:original.tick + 1, [field]:records});
+      localStorage.hc_exit_test = JSON.stringify({base, next});
+    }, base, field);
+    await page.reload();
+    await title();
+    assert.equal(await run(() => localStorage.hc_save_v1), base, 'Damaged recovery field ' + field);
+    assert.equal(await run(() => localStorage.getItem('hc_exit_test')), null);
+  }
   await action('continue');
   await map();
   assert.equal(await run(() => window.__hc.app.s.tick), saved.tick);
   await quit();
   await title();
   console.log('PASS  Corrupt exit data cannot displace a playable checkpoint');
-  const bad = ['{','null', ...[{v:2}, {terrain:[]}, {kingdoms:[null]}, {camps:[null]}, {rubble:[null]}, {log:[null]}, {toasts:[null]}]
+  const bad = ['{','null', ...[{v:2}, {terrain:[]}, {kingdoms:[null]}, {camps:[null]}, {sites:[null]}, {rubble:[null]}, {log:[null]}, {toasts:[null]}]
     .map(change => JSON.stringify({...saved,...change}))];
   for (const raw of bad) {
     await saveRaw(raw);
@@ -305,6 +314,58 @@ try {
     assert.equal(await run(() => localStorage.getItem('hc_save_v1')), raw === '{' ? null : raw);
   }
   console.log('PASS  Damaged and newer saves preserved with an occupied recovery slot');
+  // Reload while a save-and-leave request is still waiting for storage.
+  // Navigation destroys this document's lock holder and the pending callback.
+  await saveRaw(base);
+  await action('continue');
+  await map();
+  await holdCheckpoint();
+  const interrupted = await run(() => {
+    const {step, app} = window.__hc;
+    for (let i = 0; i < 13; i++) step(app.s);
+    return app.s.tick;
+  });
+  await quit();
+  await visible('[data-s="save-back"]');
+  await page.reload();
+  await title();
+  assert.equal((await snapshot()).tick, interrupted);
+  await action('continue');
+  await map();
+  assert.equal(await run(() => window.__hc.app.s.tick), interrupted);
+  assert.equal(await speed(), 0);
+  console.log('PASS  Reload during a delayed departure restores the pending checkpoint');
+
+  // Cancel and re-open before the lock clears. The first erase request must
+  // never attach itself to a new confirmation, even for the exact same save.
+  await tap('#nav-menu');
+  await tap('#menu-settings');
+  for (const cancel of ['button', 'escape', 'close']) {
+    await holdCheckpoint();
+    await tap('#del-ask');
+    await wait(400);
+    await tap('#del-yes');
+    await page.waitForFunction(() => document.querySelector('#del-yes')?.disabled);
+    if (cancel === 'close') {
+      await action('set-close');
+      await map();
+    } else {
+      if (cancel === 'button') await tap('#del-no');
+      else await page.keyboard.press('Escape');
+      await tap('#del-ask');
+    }
+    await releaseCheckpoint();
+    assert.equal((await snapshot()).tick, interrupted);
+    assert.equal(await run(() => window.__hc.app.s?.tick), interrupted);
+    if (cancel !== 'close') {
+      assert.equal(await run(() => document.querySelector('#del-yes')?.disabled), false);
+      await tap('#del-no');
+    } else await map();
+  }
+  console.log('PASS  Cancel, Back and leaving Settings invalidate queued deletions');
+  if (!await run(() => window.__hc.app.tab === 'menu')) await tap('#nav-menu');
+  await tap('[data-a="quit"]');
+  await title();
   // A reload before the five-second autosave must retain the unsaved tick.
   await saveRaw(JSON.stringify(saved));
   await action('continue');
@@ -356,6 +417,18 @@ try {
   await tap('#del-yes');
   await page.waitForFunction(() => !localStorage.getItem('hc_save_v1'));
   assert.deepEqual(await run(() => Object.keys(localStorage).filter(k => k.startsWith('hc_'))), []);
+  const revisionCount = await run(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('hc_coordination');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const count = db.transaction('gate').objectStore('gate').count();
+      count.onsuccess = () => resolve(count.result);
+      count.onerror = () => reject(count.error);
+      db.close();
+    };
+  }));
+  assert.equal(revisionCount, 0, 'Erase must clear the shared revision');
   assert.deepEqual(uncached, []);
   assert.deepEqual(errors, []);
   console.log('PASS  v1 resume, stale erase protection, delete cancellation and erasure, zero runtime errors');
