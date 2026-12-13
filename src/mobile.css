@@ -136,6 +136,13 @@
 }
 
 .study-era,.shelf-controls {display:none}
+#sheet h2 #sheet-scroll:not([hidden]) {
+  margin-left:auto;min-height:44px;min-width:72px;
+  font:700 14px Georgia,serif;color:#27506a;
+}
+#sheet h2 .fleet-open~#sheet-scroll:not([hidden]) {margin-left:0;min-width:55px}
+#sheet h2 #sheet-scroll:not([hidden])+.x {margin-left:0;border-left:1px solid #a7834e55}
+#app #sheet .shelf-controls button:disabled {opacity:.32;cursor:default}
 .capbox .ok .capacity-fix {display:inline}
 @media (max-width:599px) {
   #app #sheet {
@@ -151,6 +158,7 @@
   #app #sheet h2 .x {width:44px;margin-right:-3px;flex:none}
   #app #sheet .study-era {display:inline;color:#71502d;font:normal italic 13px Georgia,serif}
   #app #sheet h2 .shelf-controls {display:flex;margin-left:auto;align-items:center}
+  #app #sheet #shelf-page {min-width:44px;text-align:center;font:600 13px system-ui;color:#513a20}
   #app #sheet .shelf-controls button {
     font:normal 25px/1 Georgia,serif;color:#563512;
     width:44px;height:44px;border-left:1px solid #a7834e40
@@ -182,6 +190,11 @@
   #app #sheet .item {min-height:48px;gap:8px;padding:7px 8px}
   #app #sheet .item .t {font:13px/1.26 Georgia,serif}
   #app #sheet .item .t>b {font-size:15px}
+}
+@media (max-width:346px) {
+  #app #cards .card.lock {padding-inline:6px;gap:2px}
+  #app #cards .lock img.sp {width:36px;height:36px}
+  #app #cards .lock :is(b,small) {max-width:100%;text-wrap:balance;white-space:normal}
 }
 @media (min-width:410px) and (max-width:599px) {
   #app #cards {--count:4}
@@ -245,4 +258,9 @@
     transform:rotate(var(--direction)) translateY(-21px);
     clip-path:polygon(50% 0,100% 100%,50% 78%,0 100%);background:#fff0a4;pointer-events:none
   }
+}
+
+#app #clock.paused span::before {
+  content:"";border:5px solid transparent;border-left:8px solid currentColor;
+  border-right:0;width:0;height:0;margin-right:5px
 }

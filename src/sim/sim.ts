@@ -689,7 +689,7 @@ export function armyInfo(s: State, k: Kingdom) {
   const cap = k.rates.capCompanies, max = ARMY.max + (sword ? ROAD_PERK.sword.maxExtra + (k.civic?.charter_conquest ?? 0) * CHARTER.fx.conquest : 0), perB = armyCap(k, done + 1) - armyCap(k, done) /* what one more finished barracks really adds, after the Sword-road and realm caps */;
   const sum = `${ARMY.base} to start + ${ARMY.perBarracks} per finished barracks (${done}${sword ? `, +${ROAD_PERK.sword.perBarracks} more each on the Sword road, up to +${ROAD_PERK.sword.maxExtra}` : ''}) + ${ARMY.perAge} per age after the Dark Age (${k.era})`;
   const atMax = cap >= max, full = raised + training >= cap;
-  const fix = atMax ? `That is the most any realm can field (${max}).` : going ? `${going} barracks ${going === 1 ? 'is' : 'are'} still being built and count once finished.` : perB > 0 ? `Another barracks adds ${perB}, and each new age adds ${ARMY.perAge}.` : `More barracks add nothing now; each new age adds ${ARMY.perAge}.`;
+  const fix = atMax ? `That is the most any realm can field (${max}).` : going ? `${going} barracks ${going === 1 ? 'is' : 'are'} still being built and count once finished.` : perB > 0 ? `Barracks +${perB} · New age +${ARMY.perAge}.` : `More barracks add nothing now; each new age adds ${ARMY.perAge}.`;
   return { cap, max, raised, training, done, going, perB, sum, atMax, full, fix, free: Math.max(0, cap - raised - training) };
 }
 // Keep the projected output on a building's card aligned with the treasury.

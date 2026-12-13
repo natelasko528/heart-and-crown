@@ -1,10 +1,40 @@
 # Hearth & Crown · 13 December 2026
 
-**Recommendation — continue closed playtesting.** The web build is playable. Public launch still needs real player sessions, hardware profiling, native checks and store preparation. Changes are based on f87285e.
+**Recommendation — continue closed playtesting.** The web build is playable. Public launch still needs real player sessions, hardware profiling, native checks and store preparation.
+
+## Five rounds of playtesting
+
+Each round had three fresh agents, separate game copies and isolated Chromium sessions. The visual reviewer inspected screenshots without source access. The interaction reviewer played through the tutorial, fleet orders and replay using browser input. The save reviewer tested failures and read the persistence code. Reviewers did not see previous scores or the target. The lowest score determined the round result. Passing required complete evidence, at least 9/10 in each category and no unresolved blockers.
+
+| Round | Web build | Visual UX | Interaction | Save integrity | Lowest |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | `81e0c36ea317` | 8 | 7 | 6 | 6 |
+| 2 | `946f32a3f047` | 9 | 9 | 7 | 7 |
+| 3 | `976c0e684103` | 9 | 9 | 7 | 7 |
+| 4 | `f1cd9511359b` | 9 | 9 | 8 | 8 |
+| 5 | `cc939b7df281` | 9 | 9 | 6 | 6 |
+
+**The five rounds did not meet the 9/10 threshold.** The two failures from the last review passed targeted retests on build `2887bc6dbb80`. The table records the blind scores before each set of repairs.
+
+### What changed
+
+1. The opening briefing gained room for its controls. Menu and Build gained navigation cues. A repeat tap could buy instant construction for 40 gold after building a harbor. The same two taps now pay for one harbor and leave the gold intact. Concurrent saves check their starting checkpoint under a shared lock.
+2. A slower repeat tap could reach the demolition prompt. New harbor actions now ignore rapid repeat taps. Choosing a valid patrol, trade or building target clears the old warning. Closing or reloading between autosaves can recover a pending checkpoint. A tab with an old save cannot erase a newer one.
+3. Temporary recovery data could restore a turn the player had explicitly discarded. It is now cleared on failed writes and discard. Long desktop panels gained navigation cues.
+4. Players can leave without saving when the browser denies storage and there is no pending recovery copy. A page count tracks the phone Build cards. The empty Fleet panel no longer suggests scrolling through blank space. Browsers without Web Locks coordinate saves through an empty IndexedDB store.
+5. A delayed exit returned a player to the title with tick 7 saved after play had resumed to tick 23. The exit now pauses the game, and returning to play cancels the pending departure. The retest advanced from tick 11 to 17 and then persisted tick 17. A second test injected a broken recovery record with a null camp. The game now checks a recovery candidate on a copy before replacing the last good save. The original checkpoint remained identical and playable.
+
+### Coverage and limits
+
+The final visual review covered 34 screens including scroll endpoints across 320×568, 390×844 and 1280×800. The interaction review completed the 14-step tutorial, invalid order recovery, trade, a paused save and reload, end report and replay. Canceling harbor placement spent nothing. Retrying cost only 50 timber and 15 stone. Sampled controls responded in 13–243 ms and entering the valley took 1.3 seconds in that session.
+
+On the 320-pixel phone, the Build arrows reached all 15 cards across five pages and returned to the starting page. Additional checks included 44 phone layouts, 48 camera angles, 468 generated maps with 1,716 starts and nine campaigns reaching chapter five. The 3D river journey used software WebGL and checked the rendered harbor, cutter and barge, a save during trade and the payout on return. See the [QA harness](../QA.md) for the repeatable checks and the [field guide](FIELD-GUIDE.md) for player instructions.
+
+Browser tests used emulated devices and accelerated long simulation waits. The storage failures were deliberately induced. These checks do not measure how often a failure occurs in everyday play. Physical devices, abrupt OS termination and human play sessions remain open.
 
 ## Woodlands, highlands and fleets
 
-The [3D game](https://heart-and-crown.vercel.app/?view=3d) and [2D game](https://heart-and-crown.vercel.app/?view=2d) share build `81e0c36ea317` on Vercel. The [field guide](FIELD-GUIDE.md) explains terrain speeds, visibility, harbor placement, patrols and trade. Existing realms keep their maps. For a repeatable river start, use a small map with seed 1739 and place a harbor two tiles south of the keep.
+The previous Vercel checks for the [3D game](https://heart-and-crown.vercel.app/?view=3d) and [2D game](https://heart-and-crown.vercel.app/?view=2d) used build `81e0c36ea317`. The [field guide](FIELD-GUIDE.md) explains terrain speeds, visibility, harbor placement, patrols and trade. Existing realms keep their maps. For a repeatable river start, use a small map with seed 1739 and place a harbor two tiles south of the keep.
 
 - **Production checks** included 31 byte-for-byte file comparisons and an offline launch from the live service worker, with 366 cached files including all six shipyard assets. At 390 × 844 in Chromium, the public site completed a harbor build, both launches, patrol and trade orders, a save during a voyage, reload and a single payout on return in each view. The 3D check also read back the rendered harbor, cutter and barge.
 - **Visibility and motion** checks covered 48 camera angles, changes in elevation, moving formations, ships and hidden units. In a dense scene all 83 trees and 13 rocks stayed in place. An unseen hostile formation produced the same frame as an empty tile. Both views passed pause, resume, damage and reduced-motion checks.

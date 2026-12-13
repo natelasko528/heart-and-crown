@@ -34,6 +34,35 @@ export function dismissTools(){
   }
   return false;
 }
+export function syncSheetControls() {
+  const tray = el('sheet');
+  const more = el('sheet-scroll') as HTMLButtonElement | null;
+  if (more) {
+    const atEnd = tray.scrollTop + tray.clientHeight >= tray.scrollHeight - 3;
+    // On narrow screens Army has a dedicated Details button and Build pages horizontally.
+    const specialized = phone.matches && ['army','build'].includes(tray.dataset.panel ?? '');
+    // Ignore bottom padding and the fade when the final line is already visible.
+    const end = tray.lastElementChild!.getBoundingClientRect().bottom + tray.scrollTop;
+    more.hidden = specialized || tray.scrollHeight <= tray.clientHeight + 3 ||
+      end <= tray.getBoundingClientRect().bottom + 1;
+    const label = atEnd ? 'Top ↑' : 'More ↓';
+    if (more.textContent !== label) more.textContent = label;
+  }
+  const row = el('cards');
+  if (row && phone.matches) {
+    const [prev, next] = tray.querySelectorAll<HTMLButtonElement>('.shelf-controls button');
+    if (prev) prev.disabled = row.scrollLeft <= 1;
+    if (next) next.disabled = row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
+    const count = el('shelf-page');
+    if (count && row.clientWidth) {
+      const perPage = Number(getComputedStyle(row).getPropertyValue('--count')) || 3;
+      const pages = Math.ceil(row.childElementCount / perPage);
+      const current = next?.disabled ? pages : Math.min(pages, 1 + Math.round(row.scrollLeft / row.clientWidth));
+      const text = current + ' / ' + pages;
+      if (count.textContent !== text) count.textContent = text;
+    }
+  }
+}
 export function initMobile(){
   for(const name of ['build','army','learn','realm','menu','home','armyall','boxq','hud','camera-toggle','hide-hud']){
     const button=el(['build','army','learn','realm','menu'].includes(name)?'nav-'+name:name);
@@ -51,6 +80,8 @@ export function initMobile(){
     if(!target.closest('#speed'))el('speed').classList.remove('open');
   },true);
   const tray = el('sheet');
+  new ResizeObserver(syncSheetControls).observe(tray);
+  tray.addEventListener('scroll', syncSheetControls, {capture:true,passive:true});
   tray.addEventListener('scroll', ()=>tray.classList.toggle('scrolled',tray.scrollTop>16),{passive:true});
   el('app').addEventListener('click',e=>{
     if((e.target as Element).closest('#hide-hud,#hud')){

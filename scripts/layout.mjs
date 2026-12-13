@@ -124,9 +124,29 @@ export default async function layout({ page, tapSel, wait, audit, ff, drag, stat
       return r.left >= bounds.left - 1 && r.right <= bounds.right + 1;
     }).map(button => button.id);
   });
-  await inspect('Build', '#card-farm', [previous, forward], sizes, async () => {
+  await inspect('Build', '#card-farm', [previous, forward], sizes, async width => {
     const initial = await visibleBuildings();
     assert.ok(initial.includes('card-farm'), 'The first shelf should include the farm');
+    assert.ok(await page.$eval(previous, el => el.disabled), 'Previous is inactive on the first shelf');
+    if (width === 320) {
+      const all = await page.$$eval('#cards button', buttons => buttons.map(el => el.id));
+      const pages = Math.ceil(all.length / initial.length);
+      const readPage = () => page.$eval('#shelf-page', el => el.textContent);
+      const seen = new Set(initial);
+      for (let i = 2; i <= pages; i++) {
+        await press(forward);
+        assert.equal(await readPage(), i + ' / ' + pages);
+        for (const card of await visibleBuildings()) seen.add(card);
+      }
+      assert.deepEqual([...seen], all, 'All buildings can be brought fully into view');
+      assert.ok(await page.$eval(forward, el => el.disabled), 'Next is inactive on the last shelf');
+      for (let i = pages - 1; i > 0; i--) {
+        await press(previous);
+        assert.equal(await readPage(), i + ' / ' + pages);
+      }
+      assert.deepEqual(await visibleBuildings(), initial);
+      return;
+    }
     await press(forward);
     const advanced = await visibleBuildings();
     assert.ok(advanced.some(id => !initial.includes(id)), 'Next must reveal new buildings');
@@ -141,6 +161,20 @@ export default async function layout({ page, tapSel, wait, audit, ff, drag, stat
     const buttons = await page.$$eval('#sheet .menu-grid button.item', els =>
       els.filter(el => el.clientWidth && (el.clientHeight<44 || el.clientWidth<44)).map(el => el.id));
     assert.deepEqual(buttons, [], 'Menu button smaller than 44px');
+    const overflows = await page.$eval('#sheet', el => el.scrollHeight > el.clientHeight + 3 &&
+      el.lastElementChild.getBoundingClientRect().bottom + el.scrollTop > el.getBoundingClientRect().bottom + 1);
+    const more = '#sheet-scroll';
+    assert.equal(await page.$eval(more, el => !el.hidden), overflows, 'Only long menus need a scroll cue');
+    if (overflows) {
+      // This button stays pinned. scrollIntoView would move the panel away
+      // from the bottom and change Top back to More before the tap.
+      for (let i = 0; i < 4 && await page.$eval(more, el => el.textContent.includes('More')); i++) {
+        assert.ok(await tapSel(more, {wait:400}));
+      }
+      await page.waitForFunction(() => document.getElementById('sheet-scroll').textContent.includes('Top'), {timeout:3500});
+      assert.ok(await tapSel(more, {wait:400}));
+      await page.waitForFunction(() => document.getElementById('sheet').scrollTop <= 1, {timeout:3500});
+    }
   });
   if (!desktop) {
     await press('#menu-skip');

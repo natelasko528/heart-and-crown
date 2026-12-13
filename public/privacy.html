@@ -32,7 +32,9 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
   <li><code>hc_speed</code>: the game speed you last chose, so a continued realm runs at the same speed.</li>
   <li><code>hc_selhint</code>: that you have seen the tip on selecting several companies.</li>
   <li><code>hc_tut_done</code> records that you entered a new realm, so future games can skip the tutorial by default.</li>
-  <li><code>hc_save_v1_unreadable</code> keeps the first unreadable save, if space permits. Later unreadable saves are discarded. If there is no room for a recovery copy, the original stays in the save slot until replaced or deleted.</li>
+  <li>Browsers without Web Locks use an empty IndexedDB store named <code>gate</code> in <code>hc_coordination</code> to take turns saving across tabs. It holds no player data.</li>
+  <li><code>hc_exit_*</code> temporarily holds the previous and outgoing checkpoints so a reload or closed tab can finish saving. This entry is cleared after saving or checking the next launch.</li>
+  <li><code>hc_save_v1_unreadable</code> keeps the first unreadable save, if space permits. When that slot is occupied or storage is full, a different unreadable save stays in its original slot until you replace or delete it. Saves from newer game versions also stay in place.</li>
 </ul>
 <p>The web version also keeps a copy of the game's own files (code, pictures) in the browser's cache so it can be played offline. You can check offline availability under About and privacy.</p>
 

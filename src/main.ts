@@ -13,7 +13,7 @@ import './sim/ai';
 import { DT, B, U, RES, ERA_NAMES } from './sim/data';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { centreTile, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
+import { centreTile, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
@@ -40,30 +40,130 @@ function failure(message: string) {
   saveError = message;
   return false;
 }
-function save() {
+// All writers to this origin use the same lock. Compare only after taking it,
+// so simultaneous departures from the same checkpoint cannot both succeed.
+async function withSaveLock<T>(write: () => T): Promise<T> {
+  if (navigator.locks) return navigator.locks.request(SAVE, write);
+  // Older webviews can serialize tabs with a readwrite transaction. Its
+  // object store stays empty, and all player data stays in localStorage.
+  return new Promise<T>((resolve, reject) => {
+    const open = indexedDB.open('hc_coordination', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('gate');
+    open.onerror = () => reject(open.error);
+    open.onblocked = () => {
+      open.onsuccess = () => open.result.close();
+      reject(new Error('Save coordination unavailable'));
+    };
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction('gate', 'readwrite');
+        tx.onabort = () => reject(tx.error);
+        tx.objectStore('gate').get(SAVE).onsuccess = () => {
+          try { resolve(write()); } catch (e) { reject(e); }
+        };
+      } catch (e) { reject(e); }
+      finally { db.close(); }
+    };
+  });
+}
+// Browsers can discard queued Web Lock callbacks during reload or tab close.
+// Stage a per-document exit snapshot synchronously. Replay only against the
+// exact checkpoint this tab opened, under the same lock as a normal save.
+const EXIT_PREFIX = 'hc_exit_';
+const exitKey = EXIT_PREFIX + crypto.getRandomValues(new Uint32Array(4)).join('-');
+let pendingExit: string | null = null;
+function clearExit(payload: string | null) {
+  // If storage was denied before a copy was staged, discarding needs no storage access.
+  if (payload === null || payload !== pendingExit) return;
+  localStorage.removeItem(exitKey);
+  pendingExit = null;
+}
+function snapshot(s: State) {
+  const [w, h] = viewSize(), [x, y] = screenToTile(w / 2, h / 2);
+  const speed = app.speed || (speedAway > 0 ? speedAway : resumeSpeed());
+  const resume = { x, y, z: app.cam.z, yaw:view.target, tilt:view.tilt, paused: !app.speed && speedAway < 0, speed };
+  return JSON.stringify({ ...s, resume });
+}
+async function recoverExit() {
+  try {
+    const keys = Object.keys(localStorage).filter(k => k.startsWith(EXIT_PREFIX));
+    if (!keys.length) return;
+    await withSaveLock(() => {
+      for (const key of keys) {
+        const pending = localStorage.getItem(key);
+        if (pending === null) continue;
+        try {
+          const {base, next} = JSON.parse(pending);
+          const s = JSON.parse(next);
+          // Recovery replaces the last known checkpoint. Apply the same
+          // simulation probe as Continue before allowing that replacement.
+          if (s?.v === 1 && !s.over && looksLikeSave(s) && canResume(s) && localStorage.getItem(SAVE) === base) {
+            localStorage.setItem(SAVE, next);
+          }
+        } catch (e) {
+          if (!(e instanceof SyntaxError || e instanceof TypeError)) throw e;
+        }
+        localStorage.removeItem(key);
+      }
+    });
+  } catch { saveNote = 'Could not recover your last session. Check device storage and reload to try again.'; }
+}
+async function save(exiting = false, departure?: symbol) {
   const s = app.s;
   if (!s) return true;
+  let staged: string | null = null;
   try {
-    if (localStorage.getItem(SAVE) !== checkpoint) return failure(CONFLICT);
-    if (s.over) {
-      localStorage.removeItem(SAVE);
-      checkpoint = null;
-    } else {
-      const [w, h] = viewSize(), [x, y] = screenToTile(w / 2, h / 2);
-      const speed = app.speed || (speedAway > 0 ? speedAway : resumeSpeed());
-      const resume = { x, y, z: app.cam.z, yaw:view.target, tilt:view.tilt, paused: !app.speed && speedAway < 0, speed };
-      const raw = JSON.stringify({ ...s, resume });
-      localStorage.setItem(SAVE, raw);
-      checkpoint = raw;
-      try { localStorage.setItem(SPEED, String(speed)); } catch { /* legacy key, speed is in the snapshot */ }
+    const next = s.over ? null : snapshot(s);
+    if (exiting && next && next !== checkpoint && localStorage.getItem(SAVE) === checkpoint) {
+      try {
+        const payload = JSON.stringify({base:checkpoint, next});
+        localStorage.setItem(exitKey, payload);
+        pendingExit = staged = payload;
+      } catch { /* A normal update may still fit when no room remains for a second copy. */ }
     }
+    return await withSaveLock(() => {
+      // The lock callback is synchronous. Free the temporary copy now so it
+      // cannot take up the space needed to grow an existing save.
+      clearExit(staged);
+      if (app.s !== s || (departure && departure !== leaving)) return false;
+      const current = localStorage.getItem(SAVE);
+      if (current !== checkpoint && !(staged && current === next)) return failure(CONFLICT);
+      if (next === null) localStorage.removeItem(SAVE);
+      else localStorage.setItem(SAVE, next);
+      checkpoint = next;
+      if (next) {
+        try { localStorage.setItem(SPEED, String(app.speed || resumeSpeed())); } catch { /* legacy setting */ }
+      }
+      if (saveError && next) say('Realm saved.', 'good');
+      saveError = '';
+      return true;
+    });
   } catch { return failure(UNAVAILABLE); }
-  if (saveError && !s.over) say('Realm saved.', 'good');
-  saveError = '';
-  return true;
+  finally {
+    // The journal is only for callbacks that never ran. Once a live tab knows
+    // the outcome, its own retry or discard must remain authoritative.
+    if (staged !== null) {
+      try { clearExit(staged); }
+      catch { /* Check again before allowing an explicit discard. */ }
+    }
+  }
 }
-function saveAndLeave() {
-  if (save()) { title(); return; }
+let leaving: symbol | undefined;
+async function saveAndLeave() {
+  if (leaving || !app.s) return;
+  const departure = leaving = Symbol();
+  const realm = app.s;
+  closeSheet();
+  // Pause play while another window holds the lock. Back cancels just this
+  // departure, even if the player immediately chooses Save and leave again.
+  show(`<h1 role="status">Saving your realm…</h1>
+    <div class="stack"><button class="btn" data-s="save-back">Keep playing</button></div>`, 'screen_chronicle');
+  const saved = await save(false, departure);
+  if (departure !== leaving) return;
+  leaving = undefined;
+  if (app.s !== realm) return;
+  if (saved) { title(); return; }
   show(`<h1>Realm unsaved</h1><div class="panel parch" role="alert"><p>${saveError}</p>
     <p>Leaving now discards your unsaved progress.</p></div>
     <div class="stack"><button class="btn go" data-s="save-back">Keep playing</button>
@@ -76,20 +176,21 @@ function savedSpeed(speed?: number) {
   catch { return 1; }
 }
 const SAVE_GONE = 'Your saved realm could not be read. It may be damaged or from another version of the game.';
-function setAside(raw: string, why = SAVE_GONE) {
-  saveNote = why;
-  try {
-    if (localStorage.getItem(SAVE) !== raw) return;
-    if (localStorage.getItem(KEYS.unreadable) === null) {
-      localStorage.setItem(KEYS.unreadable, raw);
-      saveNote += ' A copy was set aside.';
-    }
+let failedProbe: string | null = null;
+function setAside(raw: string) {
+  saveNote = SAVE_GONE + ' The original stays on this device until you replace or delete it.';
+  // Never consume a later save or a recovery slot belonging to another realm.
+  void withSaveLock(() => {
+    if (checkpoint !== raw || localStorage.getItem(SAVE) !== raw) return;
+    const backup = localStorage.getItem(KEYS.unreadable);
+    if (backup !== null && backup !== raw) return;
+    if (backup === null) localStorage.setItem(KEYS.unreadable, raw);
+    if (localStorage.getItem(KEYS.unreadable) !== raw || localStorage.getItem(SAVE) !== raw) return;
     localStorage.removeItem(SAVE);
     checkpoint = null;
-  } catch {
-    // Never erase the original just because there was no room for the recovery copy.
-    saveNote += ' The original remains on this device until you replace it.';
-  }
+    const note = document.querySelector('#save-note p');
+    if (note) note.textContent = SAVE_GONE + ' A recovery copy was set aside.';
+  }).catch(() => { /* A failed copy leaves the original in its slot. */ });
 }
 function looksLikeSave(s: State): boolean {
   if (!Number.isSafeInteger(s.w) || !Number.isSafeInteger(s.h) || s.w < 1 || s.h < 1 || !Number.isFinite(s.time) || !Number.isSafeInteger(s.tick)) return false;
@@ -100,6 +201,8 @@ function looksLikeSave(s: State): boolean {
     && Number.isInteger(k.era) && !!ERA_NAMES[k.era] && Array.isArray(k.techs) && Array.isArray(k.training)
     && k.rates && k.stats && k.warn && RES.every(r => Number.isFinite(k.res?.[r])))) return false;
   if (![s.war, s.warSince, s.pact, s.truce, s.rel].every(a => Array.isArray(a) && a.length === ks.length && a.every(row => Array.isArray(row) && row.length === ks.length))) return false;
+  if (s.camps !== undefined && (!Array.isArray(s.camps) || !s.camps.every(c => c && (c.kind === 'camp' || c.kind === 'ruin')
+    && [c.id, c.x, c.y, c.hp, c.maxHp, c.next, c.gar].every(Number.isFinite)))) return false;
   const vessel=(v:string)=>v==='cutter'||v==='barge';
   if(s.ships!==undefined&&(!Array.isArray(s.ships)||!s.ships.every(v=>v&&Number.isSafeInteger(v.id)&&vessel(v.type)
     &&Number.isInteger(v.owner)&&ks[v.owner]&&Number.isSafeInteger(v.home)&&[v.x,v.y,v.hp,v.maxHp,v.cargo,v.heading].every(Number.isFinite)
@@ -110,7 +213,9 @@ function looksLikeSave(s: State): boolean {
   return Array.isArray(s.buildings) && s.buildings.every(b => b && Number.isInteger(b.owner) && ks[b.owner] && typeof b.type === 'string' && Object.prototype.hasOwnProperty.call(B, b.type)
       && (b.launch===undefined || (b.type==='harbor' && b.launch && vessel(b.launch.type) && Number.isFinite(b.launch.t))))
     && Array.isArray(s.companies) && s.companies.every(c => c?.order && Number.isInteger(c.owner) && (c.owner === -1 || ks[c.owner]) && typeof c.type === 'string' && Object.prototype.hasOwnProperty.call(U, c.type))
-    && Array.isArray(s.log) && Array.isArray(s.toasts) && Array.isArray(s.rubble);
+    && Array.isArray(s.log) && s.log.every(line => line && typeof line.text === 'string' && typeof line.kind === 'string' && Number.isFinite(line.t))
+    && Array.isArray(s.toasts) && s.toasts.every(t => t && typeof t.text === 'string' && typeof t.kind === 'string' && Number.isFinite(t.n))
+    && Array.isArray(s.rubble) && s.rubble.every(r => r && [r.x, r.y, r.t].every(Number.isFinite));
 }
 function loadSave(): Save | null {
   let raw: string | null;
@@ -118,20 +223,30 @@ function loadSave(): Save | null {
   if (raw === null) return null;
   let j: Save;
   try { j = JSON.parse(raw); } catch { setAside(raw); return null; }
-  if (j?.v !== 1) { setAside(raw, typeof j?.v === 'number' && j.v > 1 ? 'This realm needs a newer version of the game.' : SAVE_GONE); return null; }
+  if (typeof j?.v === 'number' && j.v > 1) {
+    saveNote = 'This realm needs a newer version of the game. Your saved realm is still on this device.';
+    return null;
+  }
+  if (j?.v !== 1) { setAside(raw); return null; }
   if (j.over) return null;
-  if (!looksLikeSave(j)) { setAside(raw); return null; }
+  if (raw === failedProbe || !looksLikeSave(j)) { setAside(raw); return null; }
   return j;
+}
+function canResume(sv: Save) {
+  try {
+    const probe = JSON.parse(JSON.stringify(sv)) as State;
+    for (let i = 0; i < 3; i++) step(probe);
+    return true;
+  } catch { return false; }
 }
 /** Continue only after a trial run on a copy. Never let a damaged save strand the title screen. */
 function continueSave(sv: Save) {
   try {
-    const probe = JSON.parse(JSON.stringify(sv)) as State;
-    for (let i = 0; i < 3; i++) step(probe);
+    if (!canResume(sv)) throw new Error('Invalid game state');
     start(sv, true);
   } catch {
     app.s = null;
-    if (checkpoint !== null) setAside(checkpoint);
+    failedProbe = checkpoint;
     title();
   }
 }
@@ -145,7 +260,7 @@ function show(html: string, bg: string) {
   if (!screen.contains(document.activeElement)) screen.focus({ preventScroll: true });
   requestAnimationFrame(scrollCue);
 }
-/** Round 8: a page taller than the screen says so: a fade with 'More below' that goes once the end is reached. */
+/** Show the scroll hint only on pages with more content below the viewport. */
 function scrollCue() { const sh = screen.querySelector('.shade'); if (!sh || sh.querySelector('.scrollcue, .setup') || !screen.classList.contains('on') || screen.scrollHeight <= screen.clientHeight + 6) return; sh.insertAdjacentHTML('beforeend', '<div class="scrollcue" id="scrollcue" aria-hidden="true"><span>▾ More below</span></div>'); cueUpdate(); }
 function cueUpdate() { const c = document.getElementById('scrollcue'); if (c) c.classList.toggle('off', screen.scrollTop + screen.clientHeight >= screen.scrollHeight - 12); }
 screen.addEventListener('scroll', cueUpdate, { passive: true });
@@ -175,7 +290,7 @@ function locate(x: number, y: number) {
   centreTile(Math.min(s.w - 1, Math.max(0, x)), Math.min(s.h - 1, Math.max(0, y)));
   app.flags.moved++;
 }
-function backToRealm() { hide(); app.ui++; refresh(); }
+function backToRealm() { leaving = undefined; hide(); app.ui++; refresh(); }
 setMissionPage(missionPage);
 function start(s: Save, continued = false) {
   const snapshot = continued ? s.resume : undefined;
@@ -217,7 +332,7 @@ function confirmNewRealm() {
   const previous = loadSave();
   if (checkpoint === null) { prepareRealm(); return; }
   show(`<h1>Replace your saved realm?</h1>
-    <div class="panel parch"><p>${previous ? ERA_NAMES[previous.kingdoms[0].era] + ' · ' + fmtTime(previous.time) + ' played. ' : ''}
+    <div class="panel parch"><p>${previous ? ERA_NAMES[previous.kingdoms[0].era] + ' · ' + fmtTime(previous.time) + ' played. ' : 'This game cannot read the saved realm. '}
     You have one save on this device. Entering the new map will permanently replace it.</p></div>
     <div class="stack"><button class="btn go" data-s="replace-cancel">Back to setup</button>
     <button class="btn" data-s="replace-yes">Replace and continue</button></div>`, 'screen_newgame');
@@ -243,6 +358,7 @@ function newScreen() {
 let historyList: ReturnType<typeof recent> = [];
 // ---- settings, about, privacy: full-screen pages over the title or the realm (the realm waits while they are open) ----
 let pageFrom: 'title' | 'game' = 'title', delAsk = 0, setNote = '';
+let eraseSnapshot: string | null = null;
 function settingsPage(keepScroll = false) { const y = keepScroll ? screen.scrollTop : 0; show(settingsHtml({ confirming: delAsk > 0, inGame: !!app.s, note: setNote }), app.s ? 'screen_chronicle' : 'screen_title'); screen.scrollTop = y; }
 function aboutPage() { show(aboutHtml(!!app.s), app.s ? 'screen_chronicle' : 'screen_title'); }
 function privacyPage() { screen.style.backgroundImage = 'none'; screen.innerHTML = privacyHtml(); screen.classList.add('on'); screen.scrollTop = 0; }
@@ -264,7 +380,7 @@ function endScreen(s: State) {
     </div>`, bg);
   (won ? sfx.fanfare : sfx.dirge)(); music.setState({ screen: 'end', won }); save();
 }
-screen.addEventListener('click', ev => {
+screen.addEventListener('click', async ev => {
   const el = (ev.target as HTMLElement).closest('[data-s]') as HTMLElement | null; if (!el) return; const [a, arg] = el.dataset.s!.split(':'); sfx.tap();
   const readSeed = () => { const i = document.getElementById('seed') as HTMLInputElement | null; if (i) opts.seed = Math.max(1, Math.min(999999, parseInt(i.value.replace(/\D/g, '')) || 1)); };
   if (a === 'continue') { const sv = loadSave(); if (sv) whenReady(() => continueSave(sv)); else title(); }
@@ -283,17 +399,33 @@ screen.addEventListener('click', ev => {
   else if (a === 'settings') openSettings();
   else if (a === 'set') { const st = app.settings; if (arg==='three') { const [w,h]=viewSize(), [x,y]=screenToTile(w/2,h/2); st.three=!st.three; void prepare3D(); centerOn(x-.5,y-.5,.5); } else if (arg === 'sound') st.sound = !st.sound; else if (arg === 'haptics') { st.haptics = st.haptics === false; if (st.haptics) haptic(30); } else if (arg === 'shake') st.shake = st.shake === false; saveSettings(); settingsPage(true); }
   else if (a === 'vol') { const [, which, v] = el.dataset.s!.split(':'); if (which === 'music') app.settings.music = +v; else { app.settings.sfxVol = +v; sfx.done(); } saveSettings(); settingsPage(true); }
-  else if (a === 'del-ask') { delAsk = performance.now(); setNote = ''; settingsPage(true); }
+  else if (a === 'del-ask') {
+    try { eraseSnapshot = localStorage.getItem(SAVE); }
+    catch { setNote = UNAVAILABLE; settingsPage(); return; }
+    if (eraseSnapshot !== checkpoint) {
+      delAsk = 0;
+      setNote = 'Your save changed in another window. Nothing was deleted. Return to the title to review the saved realm.';
+      settingsPage(); return;
+    }
+    delAsk = performance.now(); setNote = ''; settingsPage(true);
+  }
   else if (a === 'del-no') { delAsk = 0; settingsPage(true); }
   else if (a === 'del-yes' && delAsk > 0 && performance.now() - delAsk > 300) {
     delAsk = 0;
-    if (!deleteAllData()) {
-      setNote = 'Some saved data could not be deleted. Check your browser permissions and try again.';
+    const inGame = !!app.s, expected = eraseSnapshot;
+    const result = await withSaveLock(() => {
+      if (localStorage.getItem(SAVE) !== expected) return 'changed';
+      if (!deleteAllData()) return 'failed';
+      app.s = null; pending = null; checkpoint = null; opts.tutorial = true;
+      return 'deleted';
+    }).catch(() => 'failed');
+    if (result !== 'deleted') {
+      setNote = result === 'changed'
+        ? 'Your save changed while this question was open. Nothing was deleted. Review the new save before trying again.'
+        : 'Some saved data could not be deleted. Check your browser permissions and try again.';
       settingsPage(); return;
     }
     void prepare3D();
-    const inGame = !!app.s;
-    app.s = null; pending = null; checkpoint = null; opts.tutorial = true;
     setNote = inGame ? 'All saved data has been deleted, including the realm you were playing.' : 'All saved data has been deleted from this device.';
     pageFrom = 'title'; settingsPage();
   }
@@ -312,7 +444,17 @@ screen.addEventListener('click', ev => {
   else if (a === 'replace-yes') prepareRealm();
   else if (a === 'save-back') backToRealm();
   else if (a === 'save-retry') saveAndLeave();
-  else if (a === 'save-discard') title();
+  else if (a === 'save-discard') {
+    try {
+      clearExit(pendingExit);
+    } catch {
+      const alert = screen.querySelector('[role="alert"] p');
+      if (alert) alert.textContent = 'Could not clear temporary progress. Check storage permissions and try again.';
+      return;
+    }
+    title();
+  }
+  else if (a === 'brief-back' && pending) { pending = null; newScreen(); }
   else if (a === 'brief-go') {
     const g = pending; pending = null;
     if (g) whenReady(() => {
@@ -411,7 +553,23 @@ function cameraControl(action:string) {
 }
 function tap(px: number, py: number, add = false) {
   const s = app.s!; const [fx, fy] = pick(px, py); const tx = Math.floor(fx), ty = Math.floor(fy); if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return; sfx.tap();
-  if (app.place) { const why = canPlace(s, s.kingdoms[0], app.place.type, tx, ty); if (!why) { app.place.x = tx; app.place.y = ty; } else if (performance.now() - lastWhy > 900) { lastWhy = performance.now(); say(`Can't build there: ${why.toLowerCase()}.`, 'warn'); sfx.deny(); } app.ui++; refresh(); return; }
+  if (app.place) {
+    const why = canPlace(s, s.kingdoms[0], app.place.type, tx, ty);
+    if (!why) {
+      app.place.x = tx; app.place.y = ty;
+      lastWhy = -Infinity;
+    } else {
+      // An invalid second choice must never confirm the previous site.
+      const changed = app.place.x >= 0;
+      app.place.x = app.place.y = -1;
+      if (changed || performance.now() - lastWhy > 900) {
+        lastWhy = performance.now();
+        warnTarget(`Can't build there: ${why.toLowerCase()}.`);
+        sfx.deny();
+      }
+    }
+    app.ui++; refresh(); return;
+  }
   mapTap(s, fx, fy, false, add); // selection, orders, attacks, and looking at things: see ui.ts
   app.ui++; refresh();
 }
@@ -492,7 +650,7 @@ function frameBody(t: number) {
   if (s) {
     uiT += dt; saveT += dt; musT += dt;
     if (uiT > 0.25 || lastUi !== app.ui) { uiT = 0; lastUi = app.ui; refresh(); }
-    if (saveT > 5) { saveT = 0; if (!s.over && !screen.querySelector('[data-s="save-back"]')) save(); }
+    if (saveT > 5) { saveT = 0; if (!s.over && !screen.querySelector('#del-yes,[data-s="save-back"]')) void save(); }
     if (musT > 1 && !s.over) { musT = 0; music.setState(musicState(s)); }
     if (s.over && !endShown) { endShown = true; setTimeout(() => { if (app.s === s) endScreen(s); }, 900); } }
 }
@@ -500,8 +658,8 @@ function frameBody(t: number) {
 //      after longer it stays paused until the player resumes it, so no raid lands unseen.
 let awayAt = 0, speedAway = -1;
 initLifecycle({
-  background() { if (!screen.querySelector('[data-s="save-back"]')) save(); audioAway(true); awayAt = performance.now(); if (app.s && !app.s.over && app.speed > 0) { speedAway = app.speed; app.speed = 0; app.ui++; } },
-  foreground() { audioAway(false); const s = app.s; if (s && speedAway > 0 && app.speed === 0) { if (performance.now() - awayAt < 5000) app.speed = speedAway; else say('Paused while you were away. Tap 1× to carry on.', 'info'); app.ui++; } speedAway = -1; lastT = 0; },
+  background() { if (!screen.querySelector('[data-s="save-back"]')) void save(true); audioAway(true); awayAt = performance.now(); if (app.s && !app.s.over && app.speed > 0) { speedAway = app.speed; app.speed = 0; app.ui++; } },
+  foreground() { audioAway(false); const s = app.s; if (s && speedAway > 0 && app.speed === 0) { if (performance.now() - awayAt < 5000) app.speed = speedAway; else say('Paused while you were away. Tap Resume to carry on.', 'info'); app.ui++; } speedAway = -1; lastT = 0; },
   back: androidBack,
 });
 /** Android back: close whatever is open, step back through pages, open the menu on the bare map. Never leaves a realm. */
@@ -551,7 +709,10 @@ window.addEventListener('hc-camera',()=>{
   if(view.failed && screen.querySelector('#set-three'))settingsPage(true);
   if(app.s) {clampCam();app.ui++;}
 });
-initMobile(); title(); void prepare3D(); bootAlive(); bootTitleUp(); requestAnimationFrame(frame); preloadArt();
+initMobile(); bootAlive();
+void recoverExit().then(() => {
+  title(); void prepare3D(); bootTitleUp(); requestAnimationFrame(frame); preloadArt();
+});
 const loadMap = () => { initRender(cv, bootProgress, bootSlow).then(bootReady, e => { console.warn('map art failed', e); bootFailed(loadMap); }); };
 loadMap();
 // offline play; an update that arrived last time is applied now, but only before the player has touched anything

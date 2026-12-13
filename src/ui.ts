@@ -2,7 +2,7 @@ import { clearShip, selectedShip, shipAt, fleetSheet, harborPanel, shipBar } fro
 import { SHIPS, queueShip, orderShip, isWater } from './sim/navy';
 import { marchFactor, terrainSpeed } from './sim/terrain';
 import './orders.css';
-import { syncHud } from './mobile';
+import { syncHud, syncSheetControls } from './mobile';
 import { project, anchor, pan, active, view, density } from './world/view';
 import { replaceContents } from './focus';
 // HUD and bottom sheets. Everything you act with sits in the lower part of the screen.
@@ -68,7 +68,9 @@ const isArmed = (key: string) => !!armed && armed.key === key && performance.now
 const arm = (key: string) => { armed = { key, at: performance.now(), until: performance.now() + 6000 }; };
 // a confirmation only counts after a short pause, so a double tap can never both arm and confirm
 const confirmed = (key: string) => isArmed(key) && performance.now() - armed!.at > 450;
-let mapTapAt = 0, mapTapX = 0, mapTapY = 0; // when and where a finger last tapped the map
+let newBuilding: { id:number; ready:number } | undefined;
+const settling = (id:number) => newBuilding?.id === id && performance.now() < newBuilding.ready;
+let mapTapAt = -Infinity, mapTapX = 0, mapTapY = 0; // when and where a finger last tapped the map
 /** Called for every real tap on the map (not for pans): the click that belongs to the same touch must not press a button that appears under it. */
 export function noteMapTap(x: number, y: number) { mapTapAt = performance.now(); mapTapX = x; mapTapY = y; }
 let sheetTouchEnd = -1e9; let placeInfo = false, builtHere = 0, lastSpeed = 1, sheetKind = '', placeKey = '', layoutKey = '', sheetTouch = false, sheetScrollAt = 0;
@@ -218,8 +220,9 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
   document.getElementById('mis')?.addEventListener('pointerup', ev => { const tg = ev.target as HTMLElement; if (!tg.closest('#mis-line') || tg.closest('[data-a^="mgo"],#mis-peek')) return; misUpAt = performance.now(); actions.missions?.(); });
   document.getElementById('app')!.addEventListener('click', ev => {
     const el = (ev.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || el.hasAttribute('disabled')) return;
-    if (performance.now() - mapTapAt < 350 && Math.hypot(ev.clientX - mapTapX, ev.clientY - mapTapY) < 56) return; // only the tap-through of the same finger, never a quick press elsewhere
+    if (ev.detail && performance.now() - mapTapAt < 350 && Math.hypot(ev.clientX - mapTapX, ev.clientY - mapTapY) < 56) return; // only the tap-through of the same finger, never a quick press elsewhere
     const [a, arg] = el.dataset.a!.split(':'); const s = app.s; if (!s) return; const k = s.kingdoms[0];
+    if ((a === 'rush' || a === 'demolish') && settling(app.selB)) return;
     if (armed && armed.key !== el.dataset.a && !(a === 'demolish' && armed.key === 'demolish:' + app.selB)) armed = null;
     if (el.closest('#float')) floatTapAt = performance.now();
     if ((a === 'ev' || a === 'noticeok') && performance.now() - cardAt < 600) return; // the card has only just appeared: this tap was aimed at what it covered
@@ -248,7 +251,7 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
         else if(arg==='move'||arg==='trade'||arg==='patrol')app.sail=app.sail===arg?'':arg;
         else if(arg==='stop'||arg==='home'){
           const why=orderShip(s,v,arg==='stop'?'hold':'return');
-          if(why){say(why,'warn');sfx.deny()}else {app.sail='';sfx.place()}
+          if(why){say(why,'warn');sfx.deny()}else {dismissTargetHint();app.sail='';sfx.place()}
         }
         break;
       }
@@ -256,6 +259,14 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
         const sh = $('sheet');
         const top = sh.scrollTop > 16 ? 0 : $('traincards').getBoundingClientRect().bottom - sh.querySelector('h2')!.getBoundingClientRect().bottom;
         sh.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        break;
+      }
+      case 'sheet-scroll': {
+        const tray = $('sheet');
+        const atEnd = tray.scrollTop + tray.clientHeight >= tray.scrollHeight - 3;
+        const step = Math.max(60, tray.clientHeight - (tray.querySelector('h2')?.offsetHeight ?? 0) - 40);
+        tray.scrollTo({ top: atEnd ? 0 : tray.scrollTop + step,
+          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
         break;
       }
       case 'shelf': {
@@ -273,7 +284,23 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
       case 'build': clearShip(); if(arg==='harbor')setSel([]); app.place = app.place?.type === arg ? null : { type: arg as BType, x: -1, y: -1 }; placeInfo = false; builtHere = 0; app.order = null; app.selB = 0; app.breakdown = ''; break;
       case 'suggest': suggestSite(s); break;
       case 'pinfo': placeInfo = !placeInfo; placeKey = ''; break;
-      case 'confirm': { const p = app.place; if (p && p.x >= 0) { const placed = placeBuilding(s,k,p.type,p.x,p.y); if (placed) { sfx.place(); if (p.type==='harbor') app.selB=placed.id; p.x = -1; builtHere++; if (s.tut >= 0 || p.type !== 'wall') { app.place = null; app.tab = ''; } } else { sfx.deny(); say('You cannot build that there right now.', 'warn'); } } break; }
+      case 'confirm': {
+        const p = app.place;
+        if (!p || p.x < 0) break;
+        const placed = placeBuilding(s,k,p.type,p.x,p.y);
+        if (!placed) { sfx.deny(); say('You cannot build that there right now.', 'warn'); break; }
+        // Guard the newly exposed actions even if a slow paint delays the second click.
+        if (ev.detail) noteMapTap(ev.clientX, ev.clientY);
+        if (p.type === 'harbor') {
+          app.selB = placed.id;
+          newBuilding = {id:placed.id, ready:performance.now()+650};
+        }
+        sfx.place();
+        p.x = -1;
+        builtHere++;
+        if (s.tut >= 0 || p.type !== 'wall') { app.place = null; app.tab = ''; }
+        break;
+      }
       case 'demolish': { const b = getB(s, app.selB); if (b) { const key = 'demolish:' + b.id; if (confirmed(key)) { armed = null; demolish(s, b); app.selB = 0; } else if (!isArmed(key)) arm(key); } break; }
       case 'disarm': armed = null; break;
       case 'fund': if (fundCathedral(s, k, arg === undefined ? undefined : +arg)) sfx.place(); else { sfx.deny(); say('That cannot be done yet.', 'warn'); } break;
@@ -602,8 +629,8 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
     if(!cmd&&!app.sail&&v&&!v.owner&&v!==ship){chooseShip(s,v.id);return}
     if(ship){
       const why=orderShip(s,ship,app.sail||'move',tx,ty);
-      if(why){say(why,'warn');sfx.deny()}
-      else {app.sail='';orderMark(tx+.5,ty+.5,'move');sfx.place()}
+      if(why){warnTarget(why);sfx.deny()}
+      else {dismissTargetHint();app.sail='';orderMark(tx+.5,ty+.5,'move');sfx.place()}
       return;
     }
     if(v?.owner&&!s.bAt[ty*s.w+tx]){
@@ -878,6 +905,20 @@ interface Notice { at: number; born: number; pillAt?: number; title: string; htm
 let notice: Notice | null = null, noticeEnd = -1e9; const noticeQ: Notice[] = []; /* round 8: when the last card closed; the next ordinary one waits NOTICE_GAP s (an urgent one does not) */ // announcements wait their turn; none is dropped unread
 interface LiveToast { n: number; at: number; html: string; bad?: boolean; text?: string; cnt?: number }
 const isWarnT = (x: LiveToast) => x.html.startsWith('<div class="toast warn');
+// Targeting errors belong only to the current order, unlike battle news.
+let targetHint: {id:number; ship:number; sail:typeof app.sail; place:typeof app.place} | null = null;
+function dismissTargetHint() {
+  if (!targetHint) return;
+  const i = liveToasts.findIndex(t => t.n === targetHint?.id);
+  if (i >= 0) liveToasts.splice(i, 1);
+  targetHint = null;
+}
+export function warnTarget(message:string) {
+  if (!app.s) return;
+  dismissTargetHint();
+  say(message,'warn');
+  targetHint = {id:app.s.toastN, ship:app.ship, sail:app.sail, place:app.place};
+}
 let shownToast = 0; const liveToasts: LiveToast[] = [], badQ: LiveToast[] = [];
 /** Which decision card or notice is waiting right now ('' for none); the mission page closes when a new one arrives. */
 export const cardNow = () => app.s?.event ? 'e' + app.s.event.id + app.s.event.until : notice ? 'n' + notice.born : '';
@@ -1030,7 +1071,7 @@ export function refresh() {
   set('chips', RES.map(x => chip(x, num(k.res[x]), r.net[x], x === 'food' && (k.starving || (r.net.food < 0 && k.res.food < 40)))).join('') + chip('pop', `${k.pop}/${r.popCap}`, undefined, r.staff < 0.7) + chip('loyalty', `${Math.round(k.loyalty)}`, undefined, k.loyalty < LOYALTY.low || (loyaltyFalling(k) && k.loyalty < 60), loyaltyFalling(k) ? '<i class="dn">▼</i>' : r.loyTarget > k.loyalty + 2 ? '<i class="up">▲</i>' : ''));
   const t = k.researching ? TECH[k.researching] : null; const left = s.limit - s.time; const tc = k.researching ? techCost(s, k.researching) : 1;
   const am = s.amb ? AMB[s.amb.id] : null; const amHtml = am ? `<div class="amb"><img src="${img('ui_goal')}" alt=""><span>${esc(am.label(s.amb!.target))} <b>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</b></span><i>${ambReward(am)}</i></div>` : '';
-  set('strip', `<span class="era">${ERA_NAMES[k.era]}</span><button class="study" data-a="tab:learn" title="Study: open Learn (L)"><div>${t ? `<u style="width:${Math.min(100, k.rprog / tc * 100).toFixed(0)}%"></u><span>📖 ${esc(t.name)}</span>` : !availableTechs(k).length ? '<span>No studies available</span>' : k.chosen && k.idleAt !== undefined ? `<span>Pick a study · Auto in ${Math.max(0, Math.ceil(45 - s.time + k.idleAt))}s</span>` : '<span>Choose a study</span>'}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="${app.speed ? `Pause at ${fmtTime(s.time)}` : `Resume at ${lastSpeed}×`}" title="Pause or resume (Space)"><span>${app.speed === 0 ? '❚❚ Paused' : left < 300 ? '⌛ ' + fmtTime(Math.max(0, left)) : fmtTime(s.time)}</span></button>`);
+  set('strip', `<span class="era">${ERA_NAMES[k.era]}</span><button class="study" data-a="tab:learn" title="Study: open Learn (L)"><div>${t ? `<u style="width:${Math.min(100, k.rprog / tc * 100).toFixed(0)}%"></u><span>📖 ${esc(t.name)}</span>` : !availableTechs(k).length ? '<span>No studies available</span>' : k.chosen && k.idleAt !== undefined ? `<span>Pick a study · Auto in ${Math.max(0, Math.ceil(45 - s.time + k.idleAt))}s</span>` : '<span>Choose a study</span>'}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="${app.speed ? `Pause at ${fmtTime(s.time)}` : `Resume at ${lastSpeed}×`}" title="Pause or resume (Space)"><span>${app.speed === 0 ? 'Resume' : left < 300 ? '⌛ ' + fmtTime(Math.max(0, left)) : fmtTime(s.time)}</span></button>`);
   void amHtml; // the ambition now shows on the mission page as a side goal (see missionui.ts)
   set('speed', [[0, '❚❚'], [1, '1×'], [2, '2×'], [3, '3×']].map(([v, l]) => `<button data-a="speed:${v}" class="${app.speed === v ? 'on' : ''}" aria-pressed="${app.speed === v}" aria-label="${v ? `Speed ${l}` : 'Pause'}" title="${v ? 'Speed ' + l + ' (' + v + ')' : 'Pause (Space)'}">${l}</button>`).join(''));
   for (const tb of ['build', 'army', 'learn', 'realm', 'menu']) $('nav-' + tb).className = (app.tab === tb || (tb==='army' && app.tab==='fleet')) && !app.breakdown && !app.place && !app.selB ? 'on' : '';
@@ -1049,6 +1090,8 @@ export function refresh() {
     q.push({ n: ts.n, at: performance.now(), bad: ts.kind === 'bad', text: ts.text, html: mk(1) }); sfx.toast(ts); }
   // a hint that no longer holds goes away: "Your scholars are busy with X" once they are on something else, or free
   for (let i = liveToasts.length - 1; i >= 0; i--) { const m = /^Your scholars are busy with (.+?);/.exec(liveToasts[i].text ?? ''); if (m && (!k.researching || TECH[k.researching].name !== m[1])) liveToasts.splice(i, 1); }
+  if (targetHint && (targetHint.place !== app.place || targetHint.ship !== app.ship ||
+      targetHint.sail !== app.sail || (app.place && app.place.x >= 0))) dismissTargetHint();
   // what is open decides how much room everything else may take
   const busy = !!(app.tab || app.selB || app.breakdown || app.place || app.order), mapMode = !!(app.place || app.order), now = performance.now();
   // Release a lost selection immediately, so the map controls and decision clock return.
@@ -1137,7 +1180,7 @@ export function refresh() {
   if (!holdSheet && set('sheet', sheet(s, k))) { sheetNew = true; const r2 = sh.querySelector('.cards') as HTMLElement | null; if (r2 && r2.id && rowX[r2.id]) r2.scrollLeft = rowX[r2.id]; }
   if (kind !== sheetKind) { sheetKind = kind; sh.scrollTop = 0; sheetNew = true; }
   if (sheetNew) sh.dataset.panel = kind.split(':')[0].replace(/\d+$/, '');
-  if (sheetNew) { snapSheet(sh, kind); setTimeout(() => snapSheet(sh, kind), 350); } /* again once the pictures have their size */
+  if (sheetNew) { snapSheet(sh, kind); syncSheetControls(); setTimeout(() => snapSheet(sh, kind), 350); } /* again once the pictures have their size */
   const threat = s.companies.some(c => c.owner !== 0 && hostile(s, 0, c.owner) && !(c.owner < 0 && c.order.kind === 'hold') /* outlaws guarding their lair or a road project do not come for you */ && Math.hypot(c.x - k.hx, c.y - k.hy) < 9) || Object.keys(k.warn).some(key => key.startsWith('atk') && s.time - k.warn[key] < 20);
   missionRefresh(s, k, { busy: busy || commanding || threat, mapMode, card: !cardBusy && !!(s.event || notice) }); // while you command, fight or are threatened, the tracker folds to one row
   tutorial(s, k);
@@ -1154,6 +1197,8 @@ export function refresh() {
   const pk = app.place && app.place.x >= 0 ? app.place.x + ',' + app.place.y : ''; if (pk !== placeKey) { placeKey = pk; if (pk) keepTileVisible(app.place!.x, app.place!.y); }
 }
 export function resetUI() { clearShip();
+  newBuilding = undefined;
+  targetHint = null;
   lastSpeed = app.speed || 1; volleySpeed = 0;
   addMode = false; orderPanel = ''; orderPointer = null;
   app.sel = []; app.selE = 0; app.boxNext = false; siegeAsk = null; app.ask = null; app.lasso = null;
@@ -1172,7 +1217,10 @@ export function resetUI() { clearShip();
 }
 
 function volRow(label: string, act: string, cur: number) { return `<div class="item" style="flex-wrap:wrap;opacity:${app.settings.sound ? 1 : 0.5}"><span class="t" style="flex:1 1 100%"><b>${label} volume</b></span><div class="seg" style="flex:1 1 100%">${[0, 0.25, 0.5, 0.75, 1].map(v => `<button data-a="${act}:${v}" id="${act}-${v * 100}" class="${Math.abs(cur - v) < 0.13 ? 'on' : ''}" style="min-height:48px;font-size:14px">${v ? v * 100 + '%' : 'Off'}</button>`).join('')}</div></div>`; }
-function head(title: string, icon?: string, tools = '') { return `<h2>${icon ? `<img src="${img(icon)}" width="28" height="28" alt="">` : ''}${title}${tools}<button class="x" data-a="close" aria-label="Close">×</button></h2>`; }
+function head(title: string, icon?: string, tools = '', scroll = false) {
+  const more = scroll ? '<button id="sheet-scroll" data-a="sheet-scroll" aria-controls="sheet" hidden>More ↓</button>' : '';
+  return `<h2>${icon ? `<img src="${img(icon)}" width="28" height="28" alt="">` : ''}${title}${tools}${more}<button class="x" data-a="close" aria-label="Close">×</button></h2>`;
+}
 function kv(parts: [string, number][], unit: string, perMin = true) { return parts.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span>${v === 0 ? '' : `<b class="${v >= 0 ? 'p' : 'n'}">${v >= 0 ? '+' : '−'}${Math.abs(perMin ? v * 60 : v).toFixed(perMin ? 1 : 0)}${unit}</b>`}</div>`).join(''); }
 
 function sheet(s: State, k: Kingdom): string {
@@ -1184,10 +1232,10 @@ function sheet(s: State, k: Kingdom): string {
   switch (app.tab) {
     case 'build': return buildSheet(s, k);
     case 'army': return armySheet(s, k);
-    case 'fleet': return head('River fleet','cutter','<button class="fleet-open" data-a="tab:army">Army</button>') + fleetSheet(s,costHtml);
+    case 'fleet': return head('River fleet','cutter','<button class="fleet-open" data-a="tab:army">Army</button>', true) + fleetSheet(s,costHtml);
     case 'learn': return learnSheet(s, k);
     case 'realm': return realmSheet(s, k);
-    case 'menu': return `${head('Menu', 'ui_menu')}<div class="list menu-grid">
+    case 'menu': return `${head('Menu', 'ui_menu', '', true)}<div class="list menu-grid">
       <button class="item" data-a="mis" id="menu-mission"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>Your mission</b>Chapters, objectives, rewards and who is winning.</span></button>
       <button class="item" data-a="tmore" id="menu-news"><img class="ic" src="${img('ui_realm')}" alt=""><span class="t"><b>Recent news</b>Review messages and find events on the map.</span></button>
       <button class="item" data-a="settings" id="menu-settings"><img class="ic" src="${img('ui_menu')}" alt=""><span class="t"><b>Settings</b>Graphics, audio, vibration and saved data.</span></button>
@@ -1258,8 +1306,8 @@ function buildSheet(s: State, k: Kingdom): string {
   const cards = BUILD_ORDER.map(t => { const un = unlockedB(k, t), c = costOfB(s, k, t), d = B[t]; const uniqueDone = d.unique && countOf(s, 0, t) > 0;
     const why = k.era < d.era ? ERA_NAMES[d.era] : d.tech && !has(k, d.tech) ? 'Needs ' + TECH[d.tech].name : '';
     return `<button class="card${!un || uniqueDone ? ' lock' : ''}${un && !canAfford(k, c) ? ' poor' : ''}" data-a="build:${t}" ${!un || uniqueDone ? 'disabled' : ''} id="card-${t}" title="${esc(d.name + ': ' + d.desc + (why ? ' (' + why + ')' : '')).replace(/"/g, '&quot;')}"><img class="sp" src="${img(buildingSprite(s, { type: t, owner: 0 }))}" alt=""><b>${d.name}</b>${un ? (uniqueDone ? '<small>Built</small>' : costHtml(k, c)) : `<small>${why}</small>`}${un && t === 'lumber' && woodless(s, k) ? '<small>No woodcutters left: paid in stone</small>' : ''}</button>`; }).join('');
-  const pager = '<span class="shelf-controls"><button data-a="shelf:-1" aria-label="Previous buildings" aria-controls="cards">‹</button><button data-a="shelf:1" aria-label="Next buildings" aria-controls="cards">›</button></span>';
-  return head('Build', 'ui_build', pager) + `<div class="cards" id="cards">${cards}</div><p class="note" style="margin:0">Each repeat costs a little more.</p>`;
+  const pager = '<span class="shelf-controls"><button data-a="shelf:-1" aria-label="Previous buildings" aria-controls="cards">‹</button><span id="shelf-page" aria-live="polite"></span><button data-a="shelf:1" aria-label="Next buildings" aria-controls="cards">›</button></span>';
+  return head('Build', 'ui_build', pager, true) + `<div class="cards" id="cards">${cards}</div><p class="note" style="margin:0">Each repeat costs a little more.</p>`;
 }
 // While a building is being placed the sheet shrinks to this bar, so the map is free. The card list comes back with Back / Done.
 function placeBar(s: State, k: Kingdom): string {
@@ -1299,7 +1347,7 @@ function buildingSheet(s: State, k: Kingdom, b: any): string {
   body += nowLine(s, k, b);
   if (own) {
     if (b.type === 'cathedral') body = cathedralBlock(s, k, b) + body;
-    else if (!isDone(b)) body += `<p class="note">Under construction: ${Math.round(b.prog * 100)}%.</p><div class="row" style="margin:4px 0"><button class="btn${k.res.gold >= rushPrice(b) ? ' go' : ''} wide" data-a="rush" id="rush" ${k.res.gold >= rushPrice(b) ? '' : 'disabled'}>Hire artisans to finish it now<small>${rushPrice(b)} gold${k.res.gold >= rushPrice(b) ? '' : ': not enough gold'}</small></button></div>`;
+    else if (!isDone(b)) body += `<p class="note">Under construction: ${Math.round(b.prog * 100)}%.</p><div class="row" style="margin:4px 0"><button class="btn${k.res.gold >= rushPrice(b) ? ' go' : ''} wide" data-a="rush" id="rush" ${!settling(b.id) && k.res.gold >= rushPrice(b) ? '' : 'disabled'}>Hire artisans to finish it now<small>${rushPrice(b)} gold${k.res.gold >= rushPrice(b) ? '' : ': not enough gold'}</small></button></div>`;
     else { body = (b.type === 'market' ? tradeRows(s, k, TRADE_RES, false) : '') + (TIERS[b.type as BType] ? upBlock(s, k, b) : '') + (b.type === 'keep' ? ruinsRow(s, k) + feastRow(s, k) + defenceRow(s, k, true, true, true) + tributaryRow(s, k) : b.type === 'market' ? defenceRow(s, k, false, true) : '') + body + (b.type === 'keep' ? civicBlock(s, k) : ''); // the primary action first, so it is never below the fold
       if (d.out || b.type === 'cottage') { const y = yieldAt(s, 0, b.type, b.x, b.y); body += y.parts.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span><b class="${v >= 0 ? 'p' : 'n'}">${v >= 0 ? '+' : '−'}${Math.abs(b.type === 'cottage' ? v : v * 60).toFixed(b.type === 'cottage' ? 0 : 1)}</b></div>`).join('') + `<p class="note">${b.type === 'cottage' ? 'Loyalty from this cottage\'s surroundings.' : `Base yield each minute, before staffing (${Math.round(k.rates.staff * 100)}%), loyalty and studies.`}</p>`; } }
     if ((b.type === 'keep' || b.type === 'barracks') && isDone(b)) body += `<div class="row" style="margin-top:8px"><button class="btn wide" data-a="rally" id="rally"><img src="${img('banner_0')}" width="24" height="24" alt="">${k.rally ? 'Move rally point' : 'Set rally point'}<small>where new companies muster</small></button>${k.rally ? '<button class="btn sm" data-a="rallyclr" id="rallyclr">Clear</button>' : ''}</div>`;
@@ -1308,7 +1356,7 @@ function buildingSheet(s: State, k: Kingdom, b: any): string {
       if(b.launch||s.ships?.some(v=>v.home===b.id))body+='<p class="note">Demolition cancels construction. Ships without another reachable berth will be lost.</p>';
     }
     if (b.type==='keep')body+='<button class="btn wide" data-a="tab:fleet">River fleet</button>';
-    if (b.type !== 'keep') body += isArmed('demolish:' + b.id) ? `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="disarm" id="keepit" style="flex:2">Keep it</button><button class="btn war wide" data-a="demolish" id="demolish">Yes, pull it down</button></div>` : `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="demolish" id="demolish"><img src="${img('ui_demolish')}" width="24" height="24" alt="">Pull it down</button></div>`;
+    if (b.type !== 'keep') body += isArmed('demolish:' + b.id) ? `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="disarm" id="keepit" style="flex:2">Keep it</button><button class="btn war wide" data-a="demolish" id="demolish">Yes, pull it down</button></div>` : `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="demolish" id="demolish" ${settling(b.id) ? 'disabled' : ''}><img src="${img('ui_demolish')}" width="24" height="24" alt="">Pull it down</button></div>`;
   } else {
     const war = s.war[0][b.owner]; const n = companiesOf(s, 0).length;
     body += `<p class="note">${war ? 'You are at war.' : `You are at peace with ${o.name}. Attacking will declare war; you will be asked first.`} ${n ? `${n} ${n === 1 ? 'company' : 'companies'} ready.` : 'You have no companies yet.'}</p><div class="row">${b.type !== 'keep' ? `<button class="btn war wide" data-a="raidb:raid" ${n ? '' : 'disabled'}><img src="${img('ord_raid')}" width="26" height="26" alt="">${war ? 'Raid this' : 'Raid (declares war)…'}</button>` : ''}<button class="btn war wide" data-a="raidb:assault" ${n ? '' : 'disabled'}><img src="${img('ord_assault')}" width="26" height="26" alt="">${war ? 'Assault their keep' : 'Assault (declares war)…'}</button></div>`;
@@ -1444,7 +1492,7 @@ function armySheet(s: State, k: Kingdom): string {
   const idleButton = idle ? `<button data-a="nextidle" id="army-nextidle" aria-keyshortcuts="I" title="Find the next idle company (I)">${idle === 1 ? 'Find idle company' : `Next idle · ${idle}`}${isFine() ? ' (I)' : ''}</button>` : '';
   const selection = allButton || idleButton ? `<div class="tabs">${allButton}${idleButton}</div>` : '';
   const info = '<button class="fleet-open" id="fleet-open" data-a="tab:fleet">Fleet</button><button class="army-info" data-a="armyinfo" aria-controls="sheet"><span>Details ↓</span><span>Train ↑</span></button>';
-  return head(`Army ${mine.length + k.training.length}/${cap}`, 'ui_army', info) + `${capBox}<div class="cards fit" id="traincards">${train}</div>${selection}${q}${why}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div><label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div><p class="note">Spears beat knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Tap <b>More</b> to choose a stance. <b>Brace</b> stops spearmen on dry ground. After ${FORMATION.brace}s they resist charges if cohesion is at least ${FORMATION.braceMin}. Keep allies within ${FORMATION.support} tiles to restore cohesion. Moving interrupts an attack in progress.</p>`;
+  return head(`Army ${mine.length + k.training.length}/${cap}`, 'ui_army', info, true) + `${capBox}<div class="cards fit" id="traincards">${train}</div>${selection}${q}${why}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div><label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div><p class="note">Spears beat knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Tap <b>More</b> to choose a stance. <b>Brace</b> stops spearmen on dry ground. After ${FORMATION.brace}s they resist charges if cohesion is at least ${FORMATION.braceMin}. Keep allies within ${FORMATION.support} tiles to restore cohesion. Moving interrupts an attack in progress.</p>`;
 }
 
 function learnSheet(s: State, k: Kingdom): string {
@@ -1462,7 +1510,7 @@ function learnSheet(s: State, k: Kingdom): string {
   const row = (id: string, state: string) => { const i = q.indexOf(id); const qb = i >= 0 || canQ(id) ? `<button class="qbtn${i >= 0 ? ' on' : ''}" data-a="rq:${id}" id="rq-${id}" aria-label="${i >= 0 ? 'Unqueue' : 'Queue'} ${esc(TECH[id].name)}" aria-pressed="${i >= 0}">${i >= 0 ? `#${i + 1}<small>queued</small>` : `+<small>queue</small>`}</button>` : ''; return qb ? `<div class="orow">${item(id, state)}${qb}</div>` : item(id, state); };
   const qLine = q.length ? `<p class="note" style="margin:0 0 6px">Next in the queue: ${q.map((id, i) => `${i + 1}. ${TECH[id].name}`).join(', ')}. Tap a queued study's number to take it out.</p>` : k.researching ? `<p class="note" style="margin:0 0 6px">Tap <b>+ queue</b> to plan up to ${RQ_MAX} more studies.</p>` : '';
   const auto = k.autoStudy && k.autoStudy === k.researching ? `<p class="note" style="margin:0 0 6px;color:#7a4a00">Your scholars chose ${TECH[k.autoStudy].name} themselves while you were busy. Pick another freely: nothing is lost.</p>` : '';
-  return head('Learn', 'ui_learn', `<small class="study-era">${ERA_NAMES[k.era]}</small>`) + worksBlock(s, k) + `<p class="note">${(lr * 60).toFixed(1)} learning per minute.${drag}${pay} ${auto ? '' : k.researching ? 'Switching resets progress.' : av.length ? 'Some studies rule out others.' : 'No studies available.'}</p>${auto}${qLine}<div class="list">${sorted.map(id => row(id, '')).join('')}${locked.map(id => row(id, 'lock')).join('')}</div><p class="note" style="margin-top:8px">Mastered: ${k.techs.map(t => TECH[t].name).join(', ') || 'nothing yet'}.</p>`;
+  return head('Learn', 'ui_learn', `<small class="study-era">${ERA_NAMES[k.era]}</small>`, true) + worksBlock(s, k) + `<p class="note">${(lr * 60).toFixed(1)} learning per minute.${drag}${pay} ${auto ? '' : k.researching ? 'Switching resets progress.' : av.length ? 'Some studies rule out others.' : 'No studies available.'}</p>${auto}${qLine}<div class="list">${sorted.map(id => row(id, '')).join('')}${locked.map(id => row(id, 'lock')).join('')}</div><p class="note" style="margin-top:8px">Mastered: ${k.techs.map(t => TECH[t].name).join(', ') || 'nothing yet'}.</p>`;
 }
 /** An honest comparison of two armies: what each would do to the other's actual mix (counters, studies, edicts, armoury), in the field and at each keep. */
 function armyCompare(s: State, o: Kingdom): string {
@@ -1516,7 +1564,7 @@ function realmSheet(s: State, k: Kingdom): string {
   const lf = D.leagueForecast(s);
   const ls = s.difficulty > 0 && s.time > 360 && !s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? D.leagueStatus(s) : '';
   const atlas = `<button class="item" data-a="atlas" id="realm-atlas" style="margin-bottom:8px"><img class="ic" src="${img('ui_realm')}" alt=""><span class="t"><b>Survey the map${isFine() ? ' (G)' : ''}</b>Find your keep, troops and sighted rivals.</span><span aria-hidden="true">›</span></button>`;
-  return head('Realm', 'ui_realm') + atlas + comm + `<label class="f"${comm ? '' : ' style="margin-top:0"'}>Rival courts</label>${lf ? `<p class="league${s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? ' hot' : ''}" id="league">${esc(lf)}</p>` : ''}${ls ? `<p class="note" id="league-status" style="margin:0 0 6px">${esc(ls)}</p>` : ''}<div class="list">${rivals}</div>
+  return head('Realm', 'ui_realm', '', true) + atlas + comm + `<label class="f"${comm ? '' : ' style="margin-top:0"'}>Rival courts</label>${lf ? `<p class="league${s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? ' hot' : ''}" id="league">${esc(lf)}</p>` : ''}${ls ? `<p class="note" id="league-status" style="margin:0 0 6px">${esc(ls)}</p>` : ''}<div class="list">${rivals}</div>
     <label class="f">Your roads to victory</label><div class="item"><img class="ic" src="${img('banner_0')}" alt=""><span class="t">${vb(k)}<span class="note">Sword: rival keeps taken. Spire: cathedral stages. Book: the learning toward The Flowering.</span></span></div>
     <label class="f">Royal edict ${wait > 0 ? `<span class="note">· next change in ${wait}s</span>` : '<span class="note">· one at a time</span>'}</label><div class="list">${edicts}</div><label class="f">Taxes</label><div class="seg">${taxes}</div>
     <p class="note" style="margin-top:8px">If no one wins by the ${paceName(s.limit)} reign's limit, ${s.limit / 60}:00, prestige decides. ${rank}</p>`;

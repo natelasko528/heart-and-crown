@@ -2,13 +2,25 @@
 
 ## Getting the map back
 
+From the opening briefing, tap **Back to setup** to revise your choices or **Start reign** to open the map. Both buttons stay above the text as you scroll. In play, **Resume** means the game is paused.
+
 On a phone, tap the compass to reveal the 3D camera buttons. Twist with two fingers to rotate, pinch to zoom or use the elevation button for a higher view. Tap the map to dismiss the camera buttons. The eye hides the interface. Tap **Show controls** when you want to issue orders again.
 
 The castle returns to your keep without changing the camera angle. A gold pointer on it shows which way home lies. During an order, a separate Keep marker can appear at the map edge.
 
 Tap a resource for its breakdown. The clock pauses play. Tap the speed control to choose a pace. The line under **Learn** tracks the current study. The study name, age and remaining time appear in Learn. Tap the mission chevron to see objectives, or open **Menu → Your mission** for the complete plan.
 
-**Build** has a sliding row of cards with previous and next buttons. **Army → Details** reveals more of the roster, training requirements and armoury. Tap **Train** to return. When a company is selected, **More** opens stances and tactical orders. Tap the company portrait to see morale, cohesion, recent contacts and group selection tools.
+On phones, swipe through **Build** or use the arrows beside the page count. A dimmed arrow marks the end of the list. In long panels, **More ↓** scrolls down and **Top ↑** returns to the beginning.
+
+**Army → Details** reveals more of the roster, training requirements and armoury. Tap **Train** to return. When a company is selected, **More** opens stances and tactical orders. Tap the company portrait to see morale, cohesion, recent contacts and group selection tools.
+
+## Keeping your progress
+
+Choose **Menu → Save and leave**, then **Continue your reign** on the title screen to return. The game also saves about every five seconds. A save belongs to the current browser and device. The 2D and 3D views share it.
+
+If saving fails, **Keep playing** returns to the map. Free up space or restore site storage permissions and choose **Try saving again** when offered. **Leave without saving** discards progress since the last successful save.
+
+If another tab changed the save, keep playing in the tab with the latest realm. The older tab cannot replace it. To load the shared save there, leave without saving and use **Continue your reign**. Close extra tabs before deleting or replacing a realm.
 
 ## Marching through cover
 

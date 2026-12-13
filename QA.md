@@ -19,7 +19,20 @@ The test file default-exports `async (api) => {}`. `api`:
 
 In the page: `window.__hc = { app, step, newGame, sim, center }`. Selectors: nav `#nav-build|army|learn|realm|menu`; build cards `#card-<type>`; `#confirm`; resource chips `#chip-food|timber|stone|iron|gold|pop|loyalty`; studies `#tech-<id>`; train `#train-<unit>`; companies `#co-<id>`; command bar (while companies are selected) `#cmd-amove|stop|patrol|scout|stance|recall`, deselect `#cmd-x`, select all in view `#selall`; foreign company / lair info `#e-attack|#e-close`; war confirmation `#ask-yes|#ask-no`; rally `#rally`; edicts `#ed-<id>`; sheet `#sheet`, cards row `#cards`; title/new-game buttons `[data-s="new"]`, `[data-s="start"]`, `[data-s="tut:0"]`, `[data-s="diff:0|1|2"]`, `[data-s="size:small|medium|large"]`, `[data-s="pace:short|standard|long"]`; any in-game action `[data-a="..."]`.
 
-Missions: `[data-s="start"]` now opens a one-screen briefing; tap `[data-s="brief-go"]` (or `.skipb`) to enter the map. Tracker `#mis` (header `#mis-head`, objective rows `#mo-<id>`, each `data-a="mgo:<id>"`); mission page buttons `[data-s="mis-close"]`, `#road-conquest|cathedral|learning`, `#mp-<id>`; Menu entries `#menu-mission`, `#menu-brief`; cathedral `#fund`. Mission state is `window.__hc.app.s.mis`.
+Missions: `[data-s="start"]` opens the briefing. Use `[data-s="brief-back"]` to revise the setup or `[data-s="brief-go"]` to enter the map. The two actions share a style, so target them by action. Tracker `#mis` (header `#mis-head`, objective rows `#mo-<id>`, each `data-a="mgo:<id>"`); mission page buttons `[data-s="mis-close"]`, `#road-conquest|cathedral|learning`, `#mp-<id>`; Menu entries `#menu-mission`, `#menu-brief`; cathedral `#fund`. Mission state is `window.__hc.app.s.mis`.
+
+## Phone and recovery checks
+
+Run `npm run build` first. Each browser job needs an unused local port and its own output directory.
+
+| Command | What to look for |
+| --- | --- |
+| `PHONES=1 PORT=4781 OUT=/tmp/hc/phones node scripts/qa.mjs scripts/layout.mjs` | Check four phone sizes from 320×568 to 430×932. On the narrowest phone, check every Build page in both directions and verify that the arrows stop at the ends. In a long Menu, More reaches the bottom and Top returns to the first item. |
+| `VW=360 VH=740 DPR=1 PORT=4782 OUT=/tmp/hc/harbor npm run test:river` | In 2D the test taps the center of Build Harbor twice. Only the timber and stone cost should apply. Watch the gold count and check that no demolition prompt opens. Correcting an invalid order should clear its warning. |
+| `PORT=4783 npm run test:storage` | Check offline recovery, denied and full storage, reload before autosave, concurrent tabs, cancellation under a delayed lock, damaged recovery data, stale saves and deletion. Web Locks and the IndexedDB fallback each need one winning write and one conflict. |
+| `npm run test:campaign -- --full` | Simulate nine campaigns across all sizes and difficulties and exercise all four endings. |
+
+Set `OLD_SAVE` to an absolute path to a previous v1 game snapshot to test that file in an isolated browser. Without that variable the script generates a v1 fixture. The test intentionally changes its own browser storage.
 
 ## Working alongside others
 Build into your own folder and serve that, so you never test someone else's half-finished build:

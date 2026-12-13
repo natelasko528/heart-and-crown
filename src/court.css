@@ -5,6 +5,9 @@
   font-display: swap;
 }
 #screen:focus {outline: none}
+#screen .briefing-actions {gap:8px}
+#screen .briefing-actions [data-s=brief-back] {margin-right:auto}
+#screen .briefing-actions button {min-height:46px}
 #app :is(button,input,[tabindex="0"]):focus-visible {
   outline: 3px solid #fff4b3; outline-offset: -4px; box-shadow: inset 0 0 0 6px #153d61;
 }
@@ -68,7 +71,12 @@
   #screen .setup .seg button img {width:27px;height:27px}
   #screen .setup .seg button {padding:4px 1px}
   #screen .setup fieldset {margin-bottom:6px}
-  #screen .setup .embark {padding-top:8px}
+  #screen .setup .embark {padding-top:5px}
+  #screen .setup h1 {margin-bottom:4px}
+  #screen .setup .panel {margin-top:4px}
+  #screen .setup fieldset {margin-bottom:5px}
+  #app #screen .setup .panel {margin-bottom:6px}
+
   #app #screen .court .stack {gap:6px}
   #screen .insignia img {width:42px}
 }
@@ -97,7 +105,8 @@
   .destinations {max-height:45vh}
 }
 @media(max-height:639px) {
-  #screen .setup h1 {margin-top:4px}
+  #app #screen .shade:has(.setup) {padding-top:calc(var(--sat) + 6px) !important;padding-bottom:calc(var(--sab) + 5px)}
+  #screen .setup h1 {margin-top:0}
   #app #screen .setup .seg button {min-height:44px}
 }
 .atlas-tools {display:flex;align-items:center;justify-content:space-between;margin:4px 0 10px;gap:8px}

@@ -143,7 +143,22 @@ export default async function river({ page, evalJs, state, tapSel, tapXY, drag, 
   assert.equal((await state()).place?.x,site.x);
   assert.equal((await state()).place?.y,site.y);
   await checkPhoneHud(page,'Build a harbor','#confirm');
-  await charged('#confirm',{timber:50,stone:15});
+  assert.equal(await evalJs(() => document.querySelector('#toasts').innerText.includes("Can't build there")), false);
+  const point = await page.$eval('#confirm', el => {
+    const r = el.getBoundingClientRect();
+    return [r.x+r.width/2, r.y+r.height/2];
+  });
+  if (VW < 600 && viewMode === '2d') {
+    const before = (await state()).res;
+    await page.touchscreen.tap(...point);
+    await page.touchscreen.tap(...point);
+    await paint();
+    const after = (await state()).res;
+    assert.equal(before.timber - after.timber, 50);
+    assert.equal(before.stone - after.stone, 15);
+    assert.equal(after.gold, before.gold, 'A second tap must not buy instant construction');
+    assert.equal(await page.$('#keepit'),null);
+  } else await charged('#confirm',{timber:50,stone:15});
   const {dock} = await fleet();
   assert.equal((await state()).selB,dock.id);
   await ff(16);
@@ -184,6 +199,7 @@ export default async function river({ page, evalJs, state, tapSel, tapXY, drag, 
   assert.equal((await fleet()).sail,'patrol','Invalid input should let the player try again');
   await tile(patrol);
   assert.equal((await fleet()).cutter.order.kind,'patrol');
+  assert.equal(await evalJs(() => document.querySelector('#toasts').innerText.includes('Choose water connected')), false);
   await shot('patrol');
   await tap('#ship-home');
   assert.equal((await fleet()).cutter.order.kind,'return');
@@ -218,6 +234,7 @@ export default async function river({ page, evalJs, state, tapSel, tapXY, drag, 
   assert.ok((await fleet()).barge.cargo > 0,'Barge failed to collect cargo');
   await tap('#ship-focus');
   await checkModel('barge');
+  assert.equal(await evalJs(() => document.querySelector('#toasts').innerText.includes('Trade at least')), false);
   await shot('trade');
   await tap('#ship-yard');
   assert.equal((await state()).selB,dock.id);
