@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 // ---- art versioning --------------------------------------------------------------------------------------------
-// Everything under public/assets keeps its plain name, but every reference carries ?v=<content hash>:
+// Assets and miniature sheets keep their plain names, but every reference carries ?v=<content hash>:
 //  - in code through assetUrl()/img() (src/app.ts), fed by the __HC_ART__ table defined here;
 //  - in index.html (CSS url()s, preload and icon links) and the web manifest, rewritten at build time.
 // A changed file gets a new URL, so /assets?v=... is cached for a year (vercel.json) and a returning player can never
@@ -14,7 +14,11 @@ function walk(dir: string): string[] { return fs.readdirSync(dir, { withFileType
 const hash = (buf: Buffer | string) => crypto.createHash('sha1').update(buf).digest('hex').slice(0, 10);
 function artTable() {
   const t: Record<string, string> = {};
-  for (const f of walk(path.join(PUB, 'assets'))) if (/\.(webp|png|json)$/.test(f)) t[path.relative(PUB, f).split(path.sep).join('/')] = hash(fs.readFileSync(f));
+  for (const folder of ['assets', 'miniatures', 'ships']) {
+    const dir = path.join(PUB, folder);
+    if (!fs.existsSync(dir)) continue; // a first run of the sprite baker
+    for (const f of walk(dir)) if (/\.(webp|png|json)$/.test(f)) t[path.relative(PUB, f).split(path.sep).join('/')] = hash(fs.readFileSync(f));
+  }
   t['assets/preload.json'] = hash(preloadList());
   return t;
 }
@@ -49,9 +53,12 @@ function serviceWorker(): Plugin {
     closeBundle() {
       const skip = /(^|\/)(sw\.js|.*\.map|\.DS_Store)$|^assets\/screens\//; // screens: install-prompt pictures, not needed to play
       const files = walk(outDir).map(f => path.relative(outDir, f).split(path.sep).join('/')).filter(f => !skip.test(f)).sort();
-      const h = crypto.createHash('sha1'); for (const f of files) { h.update(f); h.update(fs.readFileSync(path.join(outDir, f))); }
+      const template = fs.readFileSync(path.resolve('src/sw.js'), 'utf8');
+      const h = crypto.createHash('sha1').update(template);
+      for (const f of files) { h.update(f); h.update(fs.readFileSync(path.join(outDir, f))); }
       const urls = files.map(f => table[f] ? `${f}?v=${table[f]}` : f);
-      const src = fs.readFileSync(path.resolve('src/sw.js'), 'utf8').replace("'__HC_VERSION__'", JSON.stringify(h.digest('hex').slice(0, 12))).replace('__HC_FILES__', JSON.stringify(urls));
+      // Never install into the live worker's cache, even if only its URL table changed.
+      const src = template.replace("'__HC_VERSION__'", JSON.stringify(h.update(JSON.stringify(urls)).digest('hex').slice(0, 12))).replace('__HC_FILES__', JSON.stringify(urls));
       fs.writeFileSync(path.join(outDir, 'sw.js'), src);
     },
   };

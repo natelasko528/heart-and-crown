@@ -93,6 +93,7 @@ function build(s: State, k: Kingdom, d: typeof D[0]) {
   // do not keep cutting what is already rotting in the yard
   if (r.net.timber < 0.7 + 0.35 * era && k.res.timber < 700) want.push('lumber');
   if (mins > 1.2 && r.net.stone < 0.4 + 0.3 * era + (aim === 'cathedral' && era >= 2 ? 1.4 : 0) && k.res.stone < (aim === 'cathedral' ? 1800 : 400)) want.push('quarry');
+  if (mins > 3.5 && !n('harbor') && k.res.timber >= 120 && k.res.stone >= 35 && k.res.gold >= 35) want.push('harbor');
   const monTarget = (aim === 'learning' ? 3 : 2) + era;
   if (mins > 2 && n('monastery') < monTarget) want.push('monastery');
   if (r.net.iron < (aim === 'conquest' ? 0.5 : 0.25) + (aim === 'cathedral' && era >= 2 ? 0.2 : 0) && k.res.iron < 500) want.push('mine');
@@ -173,7 +174,7 @@ function military(s: State, k: Kingdom, d: typeof D[0]) {
   const push = warlike && mins >= ANSWER.push[s.difficulty] && enginesHeld >= 2 && s.difficulty > 0 && mine.length >= 5 && s.time >= (k.ai.rest ?? 0);
   // a push on the human realm is announced by an envoy first (a card with 2.5 minutes to answer: pay once, hire guards, call allies, or make ready)
   if (k.ai.pushAsk !== undefined && s.time >= (k.ai.pushWhen ?? 0) && !(s.event && s.event.id === 'lastpush' && s.event.data?.from === k.id)) { const v = s.kingdoms[k.ai.pushAsk]; k.ai.pushAsk = undefined;
-    if (v && v.alive && !s.war[k.id][v.id] && s.time > s.truce[k.id][v.id]) { if (v.tributary === k.id) v.tributary = undefined; declareWar(s, k.id, v.id, v.tributary === undefined && k.ai.pushWhy ? k.ai.pushWhy : 'Their envoy rode home without the answer the court wanted.'); k.ai.target = v.id; } }
+    if (v && v.alive && !s.war[k.id][v.id] && s.time > s.truce[k.id][v.id] && !s.pact[k.id][v.id] && !(v.human && k.ai.wed && s.rel[k.id][v.id] >= 0)) { if (v.tributary === k.id) v.tributary = undefined; declareWar(s, k.id, v.id, v.tributary === undefined && k.ai.pushWhy ? k.ai.pushWhy : 'Their envoy rode home without the answer the court wanted.'); k.ai.target = v.id; } }
   if (push && k.ai.pushAsk === undefined && !(k.ai.wary && k.ai.wary.k === 0) /* already in a league against the human: that card and countdown stand for it */ && !s.kingdoms.some(o => o.alive && o.id !== k.id && s.war[k.id][o.id]) && s.time - (k.ai.push ?? -1e9) > 240) {
     // whom: not a realm under truce, in a pact, joined by marriage, or kept out by its walls and towers (the same deterrence as tribute); the race leader
     // first, then whoever refused its tribute; a realm paying it tribute only when there is nobody else, and never without a stated reason
@@ -402,12 +403,19 @@ function squire(s: State, k: Kingdom): boolean {
   // a planned raid rides out
   if (sq.plan && sq.plan.k === k.id && s.time >= sq.plan.at) {
     const b = getB(s, sq.plan.b) ?? s.buildings.find(x => x.owner === 0 && x.type !== 'keep' && x.type !== 'wall'); sq.plan = undefined; if (!b) return false;
-    if (!s.war[k.id][0]) declareWar(s, k.id, 0, `Their riders come for your ${B[b.type].name.toLowerCase()}, as your scouts warned.`); k.ai.target = 0;
+    // A treaty or marriage signed while the riders gather must still count.
+    if (!s.war[k.id][0] && !free(k)) {
+      toast(s, 0, `${k.name} will honour your agreement. Its riders have stood down.`, 'good');
+      return true;
+    }
+    if (!s.war[k.id][0]) declareWar(s, k.id, 0, `Their riders come for your ${B[b.type].name.toLowerCase()}, as your scouts warned.`);
+    if (!s.war[k.id][0]) return true;
+    k.ai.target = 0;
     for (const c of companiesOf(s, k.id).filter(c => c.type !== 'siege').slice(0, 3)) orderCompany(s, c, { kind: 'raid', tx: b.x, ty: b.y, k: 0 });
     return true; }
   if (sq.plan || k !== pickR || s.event) return false;
   // one tribute demand, after the years of grace
-  if (!sq.trib && s.time > s.graceUntil + 30) { const amount = Math.round((50 + 30 * k.era) / 5) * 5;
+  if (!sq.trib && !s.war[k.id][0] && s.time > s.graceUntil + 30) { const amount = Math.round((50 + 30 * k.era) / 5) * 5;
     if (offerEvent(s, 'tribute', { from: k.id, amount, paid: 0, truce: 300 })) { sq.trib = s.time; k.ai.demand = s.time; } return true; }
   // a raid, told a minute ahead: on a cathedral that has reached stage 2, or once on an outlying building
   const cath = s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.stage >= 2);

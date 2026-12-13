@@ -1,0 +1,130 @@
+/* Only the command deck. Primary buttons keep their positions when a panel opens. */
+#cmd:has(> .orders) {
+  background:linear-gradient(#30271ff7, #181714fa);
+  border-color:#997342;
+  box-shadow:0 -2px 14px #100b0870, inset 0 1px #fbe1a329;
+  padding:4px;
+}
+#cmd .orders {
+  --order-gold:#f1cf84;
+  display:grid;
+  gap:4px;
+  color:#f6ebd1;
+  font:500 13px/1.28 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+#cmd .orders button {
+  min-width:44px;
+  min-height:44px;
+  border-radius:8px;
+  border:1px solid #ca9b594f;
+  background:linear-gradient(#55422f,#36291f);
+  box-shadow:inset 0 1px #fff2,0 1px 2px #0004;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:2px;
+  color:#fff1d4;
+  font:650 12.5px/1.1 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+#cmd .orders svg {color:var(--order-gold);pointer-events:none}
+#cmd .orders .skill {background:linear-gradient(#315468,#1f3444);border-color:#80bdd092;color:#fff}
+#cmd .orders .skill svg {color:#b5e6ef}
+#cmd .orders .order-grid button:is([aria-expanded=true],[aria-pressed=true]) {
+  background:linear-gradient(#f1d79a,#d6a74f);
+  color:#2a1a0e;
+}
+#cmd .orders [aria-expanded=true] svg {transform:rotate(180deg);color:inherit}
+#cmd .orders button:disabled {opacity:.72}
+#cmd .orders button:active:not(:disabled) {filter:brightness(1.25)}
+@media (hover:hover) {
+  #cmd .orders button:hover:not(:disabled) {border-color:var(--order-gold);filter:brightness(1.12)}
+}
+#cmd .order-head {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 44px 60px;
+  gap:4px;
+}
+#cmd .orders #cmd-pause,#cmd .orders #cmd-x {
+  width:auto;
+  height:auto;
+  background:#0002;
+  font-size:12px;
+}
+#cmd .orders #cmd-x svg {color:#ffb597}
+#cmd .orders #cmd-info {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  gap:6px;
+  text-align:left;
+  padding:0 4px 0 0;
+  background:transparent;
+  border-color:transparent;
+  box-shadow:none;
+  opacity:1;
+}
+#cmd #cmd-info .portrait {
+  width:40px;
+  height:40px;
+  border:1px solid #e3b961a6;
+  border-radius:7px;
+  background-size:360% auto;
+  background-position:7% 28%;
+}
+#cmd #cmd-info .knights {background-position:65% 18%}
+#cmd #cmd-info .siege {background-position:50% 20%;background-size:220% auto}
+#cmd #cmd-info svg {width:16px}
+#cmd .unit-detail {display:grid;gap:3px;color:#e2cfb0;font-weight:500;line-height:1.1}
+#cmd .unit-title {display:flex;align-items:baseline;justify-content:space-between;gap:3px}
+#cmd .unit-title b {color:#ffebbe;font:bold 16px/1 Georgia,serif}
+#cmd .unit-title strong {font-size:12px;color:#fff2ce}
+#cmd .unit-health {height:4px;border-radius:2px;background:#090806;overflow:hidden}
+#cmd .unit-health i {display:block;height:100%;background:#90ca84}
+#cmd .unit-health .hurt {background:#efbb5e}
+#cmd .unit-health .critical {background:#ec775d}
+#cmd .order-grid {display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
+#cmd .primary {grid-template-columns:1.15fr .88fr 1fr 1.03fr .91fr}
+#cmd .primary button,#cmd .secondary button {min-height:48px}
+#cmd #order-extra {
+  grid-row:1;
+  display:grid;
+  gap:4px;
+  max-height:clamp(116px,27vh,220px);
+  overflow:auto;
+  touch-action:pan-y;
+  overscroll-behavior:contain;
+  padding-bottom:4px;
+  border-bottom:1px solid #d9aa633d;
+}
+#cmd .order-note {color:#efd198;text-align:center;font-size:12.5px}
+#cmd .order-report {text-align:center;display:grid;gap:2px}
+#cmd .orders .kchips {margin:0;touch-action:pan-x;overscroll-behavior-inline:contain}
+#cmd .orders .kchip {padding:3px 11px;flex-direction:row;gap:5px}
+#cmd .orders .kchip.on {color:#2b1d10;background:var(--order-gold)}
+#cmd .orders .order-grid.skills {grid-auto-columns:minmax(0,1fr)}
+#cmd .orders small {font-size:12px;color:#c1e6f5;font-weight:550}
+#cmd .orders #selhint {background:none;color:var(--order-gold);margin:0;box-shadow:none;padding:1px}
+#cmd .orders.target {grid-template-columns:minmax(0,1fr) auto 44px;align-items:center;padding:2px}
+#cmd .target b {color:#f7d887}
+#cmd .target #e-attack {padding-inline:9px}
+#cmd .target .order-note {display:block;text-align:left}
+#cmd:has(> .inf.wrap) {max-height:48vh;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
+#cmd:has(> .inf.wrap) .bts {position:sticky;bottom:0}
+@media (max-width:359px) {
+  #cmd .orders button {font-size:12px}
+  #cmd .unit-title b {font-size:14px}
+  #cmd .orders #cmd-info {gap:4px}
+  #cmd .unit-detail {font-size:11.75px}
+  #cmd #cmd-info .portrait {width:35px}
+  #cmd .order-note {font-size:12px}
+}
+@media (min-width:600px) {
+  #cmd .orders {font-size:14px;gap:6px;padding:3px}
+  #cmd .orders button {font-size:14px}
+  #cmd .primary button,#cmd .secondary button {min-height:53px}
+  #cmd .unit-title b {font-size:18px}
+  #cmd .order-head {grid-template-columns:minmax(0,1fr) 48px 66px}
+  #cmd .order-note {font-size:13.5px}
+}

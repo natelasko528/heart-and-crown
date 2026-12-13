@@ -1,0 +1,152 @@
+@font-face {
+  font-family: Cinzel;
+  font-weight: 700;
+  src: url('/fonts/cinzel.woff2') format('woff2');
+  font-display: swap;
+}
+#screen:focus {outline: none}
+#app :is(button,input,[tabindex="0"]):focus-visible {
+  outline: 3px solid #fff4b3; outline-offset: -4px; box-shadow: inset 0 0 0 6px #153d61;
+}
+#screen :is(button,input) {scroll-margin-block: 78px}
+#screen:has(.court) {background-position: 50% 34%}
+#screen .shade:has(.court) {
+  background: linear-gradient(transparent 25%, #150e0799 54%, #100a06f2 85%, #100a06);
+  padding-bottom: calc(var(--sab) + clamp(8px, 4vh, 44px));
+}
+#app #screen .court, #app #screen .setup {max-width:680px; width:100%; margin-inline:auto}
+#screen .court {text-align:center}
+#screen .insignia {display:flex; align-items:center; justify-content:center; gap:12px; margin-bottom:2px}
+.insignia img {width:clamp(46px,7.5vh,78px);filter:drop-shadow(0 3px 4px #160700)}
+.insignia::before, .insignia::after {content:"";height:2px;width:23%;background:linear-gradient(to right,transparent,#ffdc85);box-shadow:0 1px #0004}
+.insignia::after {transform:scaleX(-1)}
+#app #screen .court h1 {
+  padding:0; border:0; background:none; font:700 clamp(23px,8.45vw,63px)/1.22 Cinzel,Georgia,serif;
+  text-shadow:0 3px 4px #110900,0 0 18px #150905; letter-spacing:-.035em;
+}
+.court h1 span {color:#f3c970;font-size:.84em}
+#app #screen .court h1 small {font:italic clamp(16px,3vw,21px)/1.3 Georgia,serif; margin:3px 0 clamp(14px,2.8vh,30px);text-shadow:0 1px 4px black}
+#app #screen .court .stack {max-width:400px; margin-inline:auto; gap:10px}
+#app #screen .court .btn, #app #screen .embark .go {
+  border-radius:6px; background:linear-gradient(#432717,#27150d); border:1px solid #ce9e59;
+  box-shadow:0 4px 10px #0006,inset 0 0 0 3px #321c0f,inset 0 0 0 4px #e8af5244;
+  font:700 18px Cinzel,Georgia,serif; color:#fce1a5;
+}
+#app #screen :is(.court, .embark) .btn.go {
+  border-color:#ffe391; background:linear-gradient(#ffdf80,#da982f); color:#291407;
+  box-shadow:0 3px 10px #0007,inset 0 0 0 3px #d19331,inset 0 0 0 4px #ffe6a2;
+}
+#app #screen .court .resume {flex-direction:column;gap:0;min-height:68px}
+#screen .court .resume small {font:600 13px/1.3 Georgia,serif;opacity:1}
+.court .row button {min-height:46px; color:#f2dbab; font:600 16px Georgia,serif}
+.court .sound-row button {border-bottom:1px solid #dbab6355}
+.court .sound-row button::before {content:"";display:inline-block;width:8px;height:8px;border:1px solid #c49556;transform:rotate(45deg);margin-right:11px}
+.court .sound-row button[aria-pressed=true]::before {background:#ffda75;box-shadow:0 0 8px #ffaf38}
+#app #screen .court .links {margin-top:-8px}
+.court .row button:hover {color:#fff4ce;background:#deb26919}
+#app #screen .setup h1 {font:700 clamp(22px,4vh,34px) Cinzel,Georgia,serif;text-align:center;padding:6px}
+#screen .setup fieldset {margin:0 0 10px;padding:0;min-width:0;border:0}
+#screen .setup legend,.seedrow label {font:700 14px Georgia,serif;color:#482811;padding:0 0 4px}
+#screen .setup .seg button {border-radius:8px;position:relative;min-width:0;font-size:clamp(14px,2.4vw,17px);min-height:0;padding:7px 2px}
+#screen .setup .seg button small {font-size:clamp(12px,1.9vw,15px)}
+#screen .setup button.on {background:linear-gradient(#ffe393,#e9b953);box-shadow:inset 0 0 0 2px #965816;border-color:#965816}
+#screen .setup button.on::after {position:absolute;top:1px;right:4px;content:"✓";font:bold 14px system-ui;color:#582a0e}
+.seedrow label {padding:0}
+.seedrow input {flex:1; min-width:0; background:#fff7e0; border:1.5px solid #a58c58; border-radius:9px; padding:0 10px;min-height:48px;font:600 17px system-ui;user-select:text;-webkit-user-select:text}
+#screen .setup .embark {position:sticky;bottom:0; padding:12px 0 calc(4px + var(--sab));background:linear-gradient(transparent,#130b06 60%)}
+#screen .embark .btn:first-child {width:26%}
+#screen .record-note {background:#190e06;text-align:center;font-size:15px;padding:6px;color:#ffe2a0}
+#app #screen .pin .btn {padding:4px;font-size:15px}
+@media(min-width:900px) {
+  #screen:has(.court) {background-position:center 32%}
+  #screen .shade:has(.court) {justify-content:center; background:linear-gradient(90deg,#110a06f5 0%,#190d06c7 29%,#190d0600 75%),linear-gradient(transparent 60%,#10090488)}
+  #app #screen .court {margin-left:2vw; width:50vw}
+  #app #screen .court h1 {font-size:clamp(36px,4.6vw,63px)}
+  #app #screen .court .stack {width:85%}
+}
+@media(max-height:740px) {
+  #screen .setup .seg button img {width:27px;height:27px}
+  #screen .setup .seg button {padding:4px 1px}
+  #screen .setup fieldset {margin-bottom:6px}
+  #screen .setup .embark {padding-top:8px}
+  #app #screen .court .stack {gap:6px}
+  #screen .insignia img {width:42px}
+}
+@media(max-width:365px) {
+  #app #screen .embark .go {font-size:15px}
+  #screen .setup button.on::after {font-size:11px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .court .insignia {animation:crest-in .48s ease-out}
+  @keyframes crest-in {from {opacity:.2;transform:translateY(-9px)}}
+}
+#app #screen .shade:has(.atlas) {justify-content:center;background:#130c07ce}
+#app #screen .atlas h1 {font:700 25px Cinzel,Georgia,serif;padding:0;border:none;background:none}
+.atlas p {margin:6px 0 10px;line-height:1.25}
+#survey {display:block;width:min(100%,55vh);margin:auto;cursor:crosshair;touch-action:pan-y;background:radial-gradient(#e6c994,#bf9055);border:4px double #452e14;box-shadow:0 0 0 1px #ecce82}
+.atlas-info .legend {font:bold 13px system-ui;display:flex;flex-wrap:wrap;gap:9px;margin-bottom:10px}
+.legend span:first-child {color:#7dcaff}
+.legend span:nth-child(2) {color:#ff977b}
+.legend span:last-child {color:#ffdb63}
+.destinations {display:flex;flex-wrap:wrap;gap:6px;max-height:24vh;overflow:auto;touch-action:pan-y}
+.destinations button {min-height:46px;padding:6px 10px;border:1px solid #ba9045;border-radius:6px;background:#2b1a0c;color:#fff2d6}
+.destinations button:hover {background:#594124}
+@media(min-width:760px) {
+  .atlas-layout {display:grid;grid-template-columns:1.4fr 1fr;gap:24px}
+  #survey {width:min(100%,72vh)}
+  .destinations {max-height:45vh}
+}
+@media(max-height:639px) {
+  #screen .setup h1 {margin-top:4px}
+  #app #screen .setup .seg button {min-height:44px}
+}
+.atlas-tools {display:flex;align-items:center;justify-content:space-between;margin:4px 0 10px;gap:8px}
+.atlas-tools button {min-height:44px;padding:4px 10px;border:1px solid #d6a659;color:#ffdc87;background:#22170a;border-radius:6px}
+.atlas-tools button:hover {background:#563917}
+#survey {background-size:cover,256px}
+#app #screen .setup .seg button {min-height:46px}
+@media(max-width:365px) {
+  #screen .setup [data-s^="size"] small {max-width:66px}
+  .atlas-tools {font-size:14px}
+}
+
+/* A transparent 2D layer above the depth buffer carries crisp HUD annotations. */
+#valley,#orbit { display:none }
+#app.depth #valley { display:block; pointer-events:none }
+#app.depth #c { background:none }
+#app.depth::after {box-shadow:inset 0 0 90px 4px #251b1938}
+/* On narrow screens this row takes part in the bottom HUD measurement.
+   The tutorial, news, placement camera and home arrow use that measurement. */
+#app.depth:not(.busy,.cardup,.hudoff) #orbit {
+  position:relative; display:flex; align-self:flex-end; margin:0 6px 6px;
+  border-radius:11px; border:1px solid #cb9a4c99;
+  background:linear-gradient(#493222ed,#21170eed); box-shadow:0 3px 10px #21110344
+}
+#orbit button {display:grid;place-items:center;color:#ffe1a3;font:25px Georgia,serif;width:44px;height:44px;border-radius:9px}
+#orbit button:hover {background-color:#ac793966}
+#orbit button:active {background:#be8436;color:#1b100e}
+#orbit button+button {border-left:1px solid #b59a6055}
+html.wide #app.depth:not(.busy,.cardup,.hudoff) #orbit {position:absolute;top:12px;right:14px;margin:0}
+@media(hover:hover) {
+  #orbit:is(:hover,:focus-within)::after {
+    content:"Alt + drag to rotate and tilt"; position:absolute; right:0; bottom:calc(100% + 6px);
+    font:600 13px/1.4 system-ui,sans-serif; padding:5px 10px; color:#fff2d6;
+    background:#23160bee; border-radius:6px; pointer-events:none
+  }
+  html.wide #orbit:is(:hover,:focus-within)::after {bottom:auto;top:calc(100% + 6px)}
+}
+#app:has(.court).landscape #screen {background:transparent!important}
+#app:has(.court).landscape > :is(#top,#bottom,#tut,#toasts,#keepar,#c,#tip){visibility:hidden}
+#app.landscape #screen .shade:has(.court) {
+  padding-top:clamp(12px,9vh,80px)!important;
+  background:linear-gradient(#160e0500 19%,#140d0722 38%,#140e0ad1 71%,#120b06f5);
+}
+#app .court .sound-row button{font-size:clamp(13px,3.8vw,16px)}
+#app .court .sound-row button::before{margin-right:6px}
+@media(min-width:900px) {
+  #app.landscape #screen .shade:has(.court) {justify-content:center;align-items:flex-start;
+    background:linear-gradient(90deg,#19100cf9 0,#180e09da 21%,#180e0966 44%,transparent 65%),linear-gradient(0deg,#0f080776,transparent 40%);padding-block:36px!important}
+  #app.landscape #screen .court {width:45%;max-width:620px;margin-inline:2vw 0}
+  #app.landscape #screen .court h1 {font-size:clamp(34px,4.1vw,62px)}
+  #app.landscape #screen .court .stack{width:88%}
+}

@@ -34,7 +34,7 @@ Round 8: the failing-assault card's plan steps are buttons `#plan-<n>` (beside `
 `INPUT=mouse` launches with no touch and `isMobile` off (a desktop browser); without it the page is a phone as before. Sizes worth running: 360x640, 390x844 (phone), 768x1024, 820x1180 (tablet portrait, `html.tab`: full-width bottom sheet, wrapped build cards), 1024x768, 1180x820, 1440x900, 1920x1080 (`html.wide`, 900 px and up: sheets, command bar and the decision card are a side panel on the right, the map and the mission/steward/toast column stay on the left). Headless Chrome reports `pointer: none`, so the game treats "no touch points and not coarse" as a mouse (`isFine()` in app.ts: words say Click instead of Tap).
 - New `api` helpers (work in both modes): `click(sel)`, `clickXY(x,y,{button})`, `rclick(x,y)`, `clickTile(tx,ty)`, `hover(x,y)`, `wheel(x,y,dy)` (negative zooms in), `key(k,{hold})` (e.g. `'Escape'`, `' '`, `'ArrowLeft'`), `mdrag(x1,y1,x2,y2,{button:'left'|'middle'|'right',key:'Shift'})` (Shift+drag draws the selection box). With `INPUT=mouse` the old `tapSel`, `tapXY`, `tapTile`, `drag` and `pinch` use the mouse (a pinch becomes a wheel turn), so existing scripts run unchanged.
 - `audit()` now skips controls scrolled out of their panel and the HUD hidden under a full-screen page.
-- Mouse: click selects, places and orders; left drag on empty map pans (so do middle and right drag; a click that drifts under 6 px is still a click); right click orders the selected companies (march, attack, guard, home) or cancels placement and a waiting order; Shift+drag boxes companies, Shift+click adds; the wheel zooms at the cursor. Hover shows `#tip` (what is there and what a click or right click would do) and outlines the tile (green/red while placing).
+- Mouse: click selects, places and orders; left drag on empty map pans (so do middle and right drag in 2D; a click that drifts under 6 px is still a click); right click orders the selected companies (march, attack, guard, home) or cancels placement and a waiting order; Shift+drag boxes companies, Shift+click adds; the wheel zooms at the cursor. Hover shows `#tip` (what is there and what a click or right click would do) and outlines the tile (green/red while placing).
 - Keyboard: Space pause, 1 2 3 speed, B build, T (or Shift+A) army, L learn, R realm, M menu, Esc closes the sheet/placement/selection and then opens the menu, arrows and WASD pan (hold Shift to go faster), + and - zoom, H home, Enter confirms a placement or the steward's Go on. A is a pan key, so Army is T.
 - Selectors: `#tip` (tooltip), classes on `<html>`: `wide`, `tab`, `fine`. A locked study in Learn is a button with `aria-disabled="true"` (not `disabled`): tapping it explains why. Tracker row `#mo-short` for a stone shortage now switches on Buy stone when short itself (`#buystone` in the cathedral sheet is the same toggle).
 - Backing store: capped at 3.2 megapixels (`MAX_PX` in render.ts), so 1440x900 on a 2x screen paints at 1.57x and 1920x1080 at 1.24x; `__hc.render.scale` shows it. Run `fps(3000)` while panning (`mdrag`) at `DPR=2`.
@@ -62,3 +62,79 @@ Steward card `#tut`: portrait button `.tpic` (`data-a="tuttoggle"` folds it to j
 
 ## Round 16 selectors (compact bar, whole-row sheets, army quick buttons)
 Selection bar `#cmd`: the status line `#cmd-info` (not a button: a tap shows or folds the full text; whole segments wrap so no word is cut), the stance button `#cmd-stance` reads "Stance" over its value ("Attack"). The bottom nav is identical in every state (no `selmode` variant). Map buttons beside Keep, shown while nothing is selected: `#armyall` (all companies wherever they are, "All army N"; `#selall` "In view" is tablet/desktop only), `#boxq` (touch: arms a box drag with no prior selection, class `on`). A raid shows `#raid-send` ("Send army", selects the army and centres the raid). Warn hints ("Need 40 more iron.") ride above the event pill and are not hidden by battle chips. Phone sheets end on a whole row (`snapSheet`, inline `max-height` on `#sheet`). `window.__hc.app.s.kingdoms[0].chosen` is true once the player picked a study (no auto-pick before that).
+
+## Release regression checks
+
+Run with Node 24 after `npm ci`. Set `CHROME_PATH` for a nonstandard Chrome or Chromium installation.
+The browser tests use disposable profiles. The checks exit with a failing status on errors.
+
+```sh
+npm test
+npm run test:campaign -- --full
+npm run balance -- 30 1
+VW=390 VH=844 DPR=1 PORT=4482 node scripts/qa.mjs scripts/layout.mjs
+INPUT=mouse VW=1440 VH=900 DPR=1 PORT=4483 node scripts/qa.mjs scripts/layout.mjs
+```
+
+- `npm test` checks for swallowed statements, builds the production app, exercises targeted simulation fixtures, plays the two tutorial journeys and a river journey and checks persistence. To rerun only one group after a build, use `npm run test:e2e`, `npm run test:storage` or `npm run test:campaign`. Set `OLD_SAVE` to a prior v1 JSON file for additional migration coverage.
+- The two E2E journeys play the tutorial via touch and mouse/keyboard, then save, reload and resume. They advance the remainder with simulation steps before checking the report, rematch, history and unguided replay via the UI. Set `OUT` to keep screenshots in a chosen directory.
+- The full campaign option runs nine seeded games with AI in the player's seat, real decision rules and periodic serialization. It skips eligible stalled objectives. Treat win rates as simulation evidence only.
+- The layout runs check covered or unreachable controls, horizontal overflow and minimum size for the main HUD and command buttons. They advance training by 19 game seconds. They use 8 touch and 5 desktop configurations across five interface states.
+
+### Selectors added in this pass
+
+| Flow | Selectors |
+| --- | --- |
+| Mission, placement and news | `#mission-next`, `#suggest`, `#menu-news`, `#news-list` |
+| Survey | `#realm-atlas`, `#survey`, `#atlas-zoom` when the map can zoom, `[data-s^="locate:"]`, `[data-s="atlas-close"]` |
+| Setup and report | `#seed`, `[data-s="rematch"]`, `[data-s="history"]`, `[data-s="replay:0"]`, `[data-s="history-close"]` |
+| Save protection and offline status | `[data-s="replace-cancel"]`, `[data-s="replace-yes"]`, `[data-s="save-back"]`, `[data-s="save-retry"]`, `[data-s="save-discard"]`, `#offline-status` |
+
+### Dense battle performance
+
+```sh
+VW=390 VH=844 DPR=2 THROTTLE=4 PORT=4500 node scripts/qa.mjs scripts/battle-perf.mjs
+```
+
+This synthetic fixture runs 7,000 simulation steps, reveals the whole map and reloads near
+the first keep at 0.54 zoom. The AI still controls all seats. Compare all four consecutive
+three-second windows. The first includes cache warmup. The last number in the chunks
+array is the renderer's chunk allocation in MiB, not the browser's memory use.
+A CPU multiplier in headless Chromium cannot reproduce an individual phone's GPU or thermal limits.
+
+## 3D valley regression checks
+
+Build with `npm run build`. The following checks run against the same simulations and saves as the flat map.
+
+| Command | Coverage |
+| --- | --- |
+| `npm run test:combat` | Timing, terrain, cohesion, formation counters, forts, cancellations, mid-attack saves and sound cues |
+| `PHONES=1 DPR=1 node scripts/qa.mjs scripts/layout.mjs` | Four phone widths with real controls for orders, camera, objectives, menu and the two pickers. Set VIEW=3d for the additional camera checks. |
+| `VIEW=3d DPR=1 node scripts/qa.mjs scripts/animation-check.mjs` | Arrange a fixed encounter in the browser, tap Brace, compare paused screenshots, resume through actual impacts and enable reduced motion. Run again with VIEW=2d. |
+| `npm run test:camera` | Camera projection, inverse mapping and gestures without a browser |
+| `npm run test:art` | GLB dependencies, unique recipes, coverage of every map family, sprite pixels and clipping. Set `ART_OUT` to also export the contact sheet and gallery PDF. |
+| `npm run test:e2e` | Explicit 2D on touch plus desktop with WebGL disabled to exercise automatic recovery |
+| `VIEW=3d npm run test:e2e` | Phone and desktop journeys in sequence on software WebGL. Exercises the settings switch, projection, camera toolbar, placement while rotated, tutorial, progress, saving and replay. The later simulation is accelerated. |
+| `OLD_SAVE=/path/to/earlier-save npm run test:storage` | Include a previous-version save in the storage tests |
+
+In 3D, mouse middle drag and Alt + left drag orbit. Right drag pans. Two fingers can simultaneously move, rotate and zoom around the point under their midpoint. Buttons provide alternatives to gestures. Test **H** and **0** separately. H keeps the current angles, while 0 resets them and restores the starting zoom. Verify focus stays on the unit with **I**, the idle-company shortcut.
+
+On a hardware GPU the scene uses full texture filtering, antialiasing and a 2048-pixel shadow map. Known software renderers keep the source textures, use a static title, lower the raster resolution and limit shadow refresh. To audit the hardware settings in a software session, use `?view=3d&quality=ultra`. This can be very slow. Synthetic tests cannot establish a phone's actual GPU performance. See [the release tasks](docs/3D-ROADMAP.md).
+
+To force a WebGL context loss during play, run `VIEW=3d INPUT=mouse VW=1050 VH=740 DPR=1 node scripts/qa.mjs scripts/graphics-recovery.mjs`. This switches the same paused campaign twice, compares serialized game state, loses the graphics context, checks that the map becomes usable in 2D and resumes the clock.
+
+## Cover, movement and fleets
+
+Run the browser checks after building. Each journey uses a disposable browser profile. The river test uses seed 1739, with a keep at (5, 5) and an inlet at (5, 7). It uses real UI input and advances simulation time for construction and voyages. Run the software WebGL tests one at a time.
+
+| Command | Coverage |
+| --- | --- |
+| `npm run test:camera` | Projection, sight lines at 48 camera poses, cover selection, ship heights and slopes |
+| `npm run test:terrain` | Travel time, charges, route costs, blocked corners, shore raids, spawns and starting claims |
+| `npx tsx scripts/waterways-check.ts --full` | Reachability of keeps, resource sites, all water channels and early trading routes |
+| `npm run test:navy` | Queue costs, AI construction, targeting, trade, repair, port loss and saved cargo |
+| `npm run test:river` | 390 × 844 touch journey from setup to paying for a harbor, orders and reloading a barge on its way home |
+| `VIEW=3d INPUT=mouse VW=1366 VH=768 DPR=1 npm run test:river` | WebGL route, including direct pixel checks for the dock, cutter and barge |
+| `node scripts/shipyard.mjs --check` | Rig rendering, fading, motion, batching and sprite bounds |
+
+To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art node scripts/shipyard.mjs`. Rebuild before comparing browser captures.

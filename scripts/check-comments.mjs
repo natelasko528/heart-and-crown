@@ -8,7 +8,7 @@ const files = [];
 (function walk(d) { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (p.endsWith('.ts')) files.push(p); } })('src');
 
 const code = /\b(for|if|const|let|return|await)\b\s*[(\w].*[;{]/; // a statement keyword followed by code
-const call = /\w\(.*\)\s*;/; // and a call that ends in a semicolon
+const call = /\w\(.*\)\s*;|\)\s*[$\w.]+\s*=(?!=).*;/; // call or conditional assignment
 let bad = 0;
 for (const f of files) {
   fs.readFileSync(f, 'utf8').split('\n').forEach((line, i) => {

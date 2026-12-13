@@ -10,7 +10,8 @@ export default async (api) => {
   const { wait, shot, tapSel, evalJs } = api; const out = [];
   const take = async n => { await wait(400); out.push([n, await shot(n)]); };
   await wait(1500); await take('1-title');
-  await tapSel('[data-s="new"]'); await tapSel('[data-s="diff:1"]'); await tapSel('[data-s="tut:0"]'); await take('2-new-realm');
+  await tapSel('[data-s="new"]');
+  await evalJs(() => { document.querySelector('#seed').value = '1739'; }); await tapSel('[data-s="diff:1"]'); await tapSel('[data-s="tut:0"]'); await take('2-new-realm');
   await tapSel('[data-s="start"]'); await tapSel('[data-s="brief-go"]'); await wait(2500);
   await evalJs(() => { const { app, step } = window.__hc, s = app.s, k = s.kingdoms[0]; k.human = false; for (let i = 0; i < 14 * 60 * 5 && !s.over; i++) step(s); k.human = true; window.__hc.center(k.hx, k.hy); s.event = null; s.nextEventAt = s.time + 600; });
   // notifications pile up while the AI plays; hide them so the town is visible
@@ -19,5 +20,11 @@ export default async (api) => {
   await tapSel('#nav-build'); await take('4-build');
   await tapSel('#nav-learn'); await take('5-learn');
   await tapSel('#nav-realm'); await take('6-realm');
-  if (process.env.SCREENS) for (const [n, f] of out) await sharp(f).webp({ quality: 78, effort: 6 }).toFile(path.join(process.env.SCREENS, `${n}.webp`));
+  if (process.env.SCREENS) {
+    const names = { '1-title':'title', '3-town':'town', '4-build':'build', '6-realm':'realm' };
+    for (const [n, f] of out) if (names[n]) {
+      await sharp(f).resize(780, 1688).webp({ quality: 84, effort: 6 })
+        .toFile(path.join(process.env.SCREENS, names[n] + '.webp'));
+    }
+  }
 };

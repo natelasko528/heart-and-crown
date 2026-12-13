@@ -246,7 +246,7 @@ button.toast.more{pointer-events:auto;align-self:flex-end;min-height:44px;paddin
 .endt{margin-bottom:4px}.endt>div{display:flex;gap:6px;align-items:center;padding:4px 2px;border-bottom:1px dashed #a58c5888}.endt>div>span{flex:1;min-width:0;font-size:12.5px}.endt>div>span:first-child{flex:1.25}.endt small{display:block;font-size:12px;opacity:.85}.endt .h img{width:22px;height:22px}.endt u{text-decoration:none;display:block}.endt span>u{height:7px;border-radius:4px;background:#0002;overflow:hidden}.endt span>u>u{height:100%;background:var(--blue)}.endt .win{background:#f3c95a55;border-radius:8px}
 .chaps{display:flex;flex-direction:column;gap:2px;font-size:13.5px}.chaps .ok{color:#2f6a2b;font-weight:700}.chaps .cur{font-weight:700}
 #rotate{display:none;position:fixed;inset:0;z-index:60;background:#1a120b;color:#f6e7c3;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:24px;font-size:16px}#rotate b{font-size:22px}#rotate i{font-style:normal;font-size:44px;line-height:1}
-@media (orientation:landscape) and (max-height:500px){#rotate{display:flex}}
+@media (orientation:landscape) and (max-height:500px){#rotate{display:flex}html.fine.wide #rotate{display:none}}
 /* economy panels: upgrades, market exchange, feasts, cathedral stages, The Flowering's works */
 .upg{margin:0 0 8px;padding:6px 8px;border-radius:12px;background:#fff3cfcc;border:1.5px solid #b08a3a;font-size:13.5px;line-height:1.3}.upg .ln{display:block}.uprow{margin-top:6px;align-items:stretch}.uprow .ln{font-size:12.5px;line-height:1.25}.uprow .btn{flex:0 0 92px;min-height:52px;flex-direction:column;gap:0;padding:3px}.uprow .btn.all{flex:0 0 58px;font-size:13px}.uprow .btn.all small{font-size:11.5px}.upg .ln b{white-space:nowrap}.upg .btn .cost{font-size:11.5px;gap:3px}
 .trade{margin:4px 0 6px}.trow{display:flex;gap:6px;align-items:center;margin:4px 0}.trow>img{width:24px;height:24px;flex:none}.trow .tn{flex:1;min-width:0;font:700 13px system-ui,sans-serif}.trow .tn i{display:block;font-style:normal;font-weight:600;font-size:11.5px}.trow .tn i.dn{color:#a3342a}.trow .tn i.up{color:#2f7a2a}
@@ -466,12 +466,64 @@ html.tab #sheet{zoom:1.15}
 html.wide #boot .sh>*{max-width:700px}
 #toasts:has(.battle) div.toast.warn,#app.hudoff #toasts div.toast.warn{display:flex} /* a hint for a dead tap is never hidden by a battle chip or the clean-map mode */
 html.tab #cmd .inf.thin.open,html.wide #cmd .inf.thin.open{-webkit-line-clamp:unset;display:block}
+
+/* On small laptops and landscape tablets the study and pause controls need a
+   real share of the header even before the resource row reaches its cap. */
+html.wide #top{justify-content:space-between}
+html.wide #chips{flex:1 1 56%}
+html.wide #strip{flex:1 1 44%}
+html.wide #strip .era{white-space:nowrap}
+html.wide #chips .chip b{font-size:clamp(16px,1.55vw,19px)}
+html.wide #chips .chip:has(i) img{margin-right:clamp(0px,78px - 5.9vw,24px)}
+html.tab #chips .chip:has(i) img{margin-right:clamp(0px,110px - 14vw,24px)}
+html.wide #chips .chip i,html.tab #chips .chip i{background:#201308e6}
+@media(max-width:335px){
+  #chips{gap:1px}
+}
+
+/* Keep the expanded speed picker usable after training the first company.
+   Let it sit above the shortcuts if all four buttons won't fit alongside. */
+#float{flex-wrap:wrap-reverse;row-gap:5px}
+#float .fl,#speed,#speed button{flex:none}
+#speed{margin-inline-start:auto}
+html.wide #float{width:max-content;max-width:calc(100vw - var(--panelW) - 20px);justify-content:flex-end}
+@media(max-width:365px){
+  #home{padding:0;width:44px}
+  #home span{display:none}
+}
+
+/* The first-selection hint contains inline emphasis. Avoid treating each
+   fragment as a separate column. Reserve room for longer action names. */
+#cmd #selhint{display:block;padding:5px 8px;text-align:center}
+#cmd .bts.one:last-child{display:grid;grid-template-columns:1.15fr repeat(5,1fr) 1.15fr}
+html.wide #cmd .bts.one button{font-size:13px}
+@media(max-width:355px){
+  #cmd .bts.one:last-child{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #cmd .bts.one:last-child #cmd-x{grid-column:span 2;flex-direction:row;gap:6px}
+}
+
+/* Locked actions still explain prerequisites when tapped. Keep those
+   instructions at full contrast and mute just the illustration. */
+#sheet .card.lock,#sheet .item.lock{opacity:1;color:#53402b;background:#ebddbf;border-style:dashed}
+#sheet .card.lock img.sp,#sheet .item.lock img.ic{filter:grayscale(.7);opacity:.65}
+#sheet .card.lock small{color:#5c3919}
+#sheet .card:not(.lock,.sel),#sheet .item:not(.lock,.sel,.urgent){box-shadow:inset 0 1px 0 #fff9,0 1px 2px #6c431221}
+#sheet h2{box-shadow:0 2px 3px -2px #6c431291}
+/* Keep three build cards per row and all four unit types side by side. */
+@media(max-width:1399px){
+  html.wide #sheet{zoom:1.16}
+}
+html.tab #traincards,html.wide #traincards{grid-template-columns:repeat(4,minmax(0,1fr))}
+html.tab #traincards .card b{font-size:14px}
+html.tab #traincards .card small{font-size:13px}
+#nav button{font-size:clamp(12px,1.25vw,15px)}
+#nav button.on{color:#fff4c9;background:linear-gradient(#d9a53166,#a16a1766);box-shadow:inset 0 0 0 2px #f0c158,inset 0 0 0 4px #5a3b19}
 </style>
 <!-- boot:start (engine: loading screen, preloads; keep this block together) -->
 <link rel="preload" as="image" href="assets/img/screen_title.webp" fetchpriority="high">
 <style>
 html{-webkit-touch-callout:none}
-/* laid out exactly like the title screen (#screen .shade, h1, .stack), so the heading does not move when the title replaces it */
+/* The first frame and retry state are available even before the game bundle. */
 #boot{position:absolute;top:0;right:0;bottom:0;left:0;z-index:30;display:flex;flex-direction:column;background:#1a120b;color:#fff3d3;transition:opacity .35s}
 #boot::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;z-index:-1;background:linear-gradient(rgba(18,11,6,0) 30%,rgba(18,11,6,.9) 62%,#120b06 100%),url(assets/img/screen_title.webp) center/cover no-repeat}
 #boot .sh{flex:1 0 auto;display:flex;flex-direction:column;justify-content:flex-end;padding:calc(env(safe-area-inset-top,0px) + 16px) 16px calc(env(safe-area-inset-bottom,0px) + 16px)}
@@ -502,24 +554,34 @@ function down(){if(window.__hcUp)return;var b=document.getElementById('boot'),m=
 b.className='err';if(m)m.textContent='The game could not be loaded. Check your connection, then reload.';if(r){r.textContent='Reload';r.hidden=false;r.onclick=function(){location.reload()}}}
 addEventListener('error',function(e){var t=e.target;if(t&&t.tagName==='SCRIPT')down();else if(!window.__hcUp&&e.message)setTimeout(down,1500)},true);setTimeout(down,25000)})()</script>
 <!-- boot:end -->
-<script>/* tablet and desktop layout classes (see the "tablet and desktop" CSS); phones get neither */(function(){var d=document.documentElement,m=function(){var w=innerWidth,h=innerHeight,t=w>=600&&h>=500;d.classList.toggle('wide',t&&w>=900);d.classList.toggle('tab',t&&w<900);d.classList.toggle('fine',matchMedia('(pointer:fine)').matches||(!matchMedia('(pointer:coarse)').matches&&!navigator.maxTouchPoints))};m();addEventListener('resize',m);addEventListener('orientationchange',m)})()</script>
+<script>/* tablet and desktop layout classes (see the "tablet and desktop" CSS); phones get neither */(function(){var d=document.documentElement,m=function(){var w=innerWidth,h=innerHeight,t=w>=600&&(h>=500||w>=900&&h>=420&&!navigator.maxTouchPoints);d.classList.toggle('wide',t&&w>=900);d.classList.toggle('tab',t&&w<900);d.classList.toggle('fine',matchMedia('(pointer:fine)').matches||(!matchMedia('(pointer:coarse)').matches&&!navigator.maxTouchPoints))};m();addEventListener('resize',m);addEventListener('orientationchange',m)})()</script>
 </head>
 <body>
 <div id="app">
-  <canvas id="c"></canvas>
+  <canvas id="valley" aria-hidden="true"></canvas>
+  <canvas id="c" aria-label="Valley. Press G to survey the map or H to return to the keep."></canvas>
   <button id="keepar" data-a="home" aria-label="Your keep is off screen: tap to centre on it" title="Find my keep" hidden><span class="ar">&#10148;</span><span>Keep</span></button>
   <div id="top" class="wood"><div id="chips"></div><div id="strip"></div><div id="mis"></div></div>
-  <div id="toasts"></div>
+  <div id="toasts" role="log" aria-label="Realm news" aria-live="polite"></div>
   <div id="tut" class="parch"></div>
   <div id="bottom">
-    <div id="float"><div class="fl"><button id="home" data-a="home" aria-label="Find my keep" title="Find my keep: centre the map on it (H)"><img src="assets/img/ui_home.webp" alt=""><span>Keep</span></button><button id="selall" data-a="selall" aria-label="Select all companies in view" title="Select every company in view" hidden><img src="assets/img/ui_army.webp" alt=""><i>In view</i></button><button id="armyall" data-a="selarmy" aria-label="Select the whole army, wherever it is" title="Select every company (Ctrl+A)" hidden><img src="assets/img/ui_army.webp" alt=""><i>All army</i></button><button id="boxq" data-a="selbox" aria-label="Draw a box to pick companies" title="Box select: drag a box on the map" hidden>&#9634;<i>Box</i></button><button id="hud" data-a="hud" aria-label="Clean map: hide or show the top bars" title="Clean map">👁</button></div><div id="speed"></div></div>
+    <div id="orbit" role="group" aria-label="3D camera">
+      <button id="orbit-left" title="Rotate left (Q)" aria-label="Rotate left" aria-keyshortcuts="Q" data-orbit="-1">↶</button>
+      <button id="orbit-angle" title="Tilt the camera (V)" aria-label="Tilt the camera" aria-keyshortcuts="V" data-orbit="0"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></button>
+      <button id="orbit-right" title="Rotate right (E)" aria-label="Rotate right" aria-keyshortcuts="E" data-orbit="1">↷</button>
+      <button id="orbit-out" title="Zoom out (−)" aria-label="Zoom out" aria-keyshortcuts="-" data-orbit="out">−</button>
+      <button id="orbit-in" title="Zoom in (+)" aria-label="Zoom in" aria-keyshortcuts="+" data-orbit="in">+</button>
+      <button id="orbit-reset" title="Reset camera at your keep (0)" aria-label="Reset camera at your keep" aria-keyshortcuts="0" data-orbit="reset"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9.5"/><path d="m12 5 4 12-4-2-4 2Z" fill="currentColor" stroke-linejoin="round"/></svg></button>
+      <button id="hide-hud" data-a="hud" aria-label="Hide interface" title="Hide interface"></button>
+    </div>
+    <div id="float"><div class="fl"><button id="home" data-a="home" aria-label="Find my keep" title="Find my keep: centre the map on it (H)"><img src="assets/img/ui_home.webp" alt=""><span>Keep</span></button><button id="selall" data-a="selall" aria-label="Select all companies in view" title="Select every company in view" hidden><img src="assets/img/ui_army.webp" alt=""><i>In view</i></button><button id="armyall" data-a="selarmy" aria-label="Select the whole army, wherever it is" title="Select every company (Ctrl+A)" hidden><img src="assets/img/ui_army.webp" alt=""><i>All army</i></button><button id="boxq" data-a="selbox" aria-label="Draw a box to pick companies" title="Box select: drag a box on the map" hidden>&#9634;<i>Box</i></button><button id="hud" data-a="hud" aria-label="Clean map: hide or show the top bars" title="Clean map"><span>Show controls</span></button></div><button id="camera-toggle" aria-label="Camera controls" title="Camera controls" aria-expanded="false" aria-controls="orbit"></button><div id="speed"></div></div>
     <div id="cmd"></div>
     <div id="event" class="parch" style="display:none"></div>
     <div id="sheet" class="parch"></div>
     <nav class="wood" id="nav"></nav>
   </div>
-  <div id="screen"></div>
-  <!-- boot:start (engine) --><div id="boot" role="status"><div class="sh"><h1>Hearth &amp; Crown<small>Raise a hamlet into a kingdom. Outbuild, outthink or outfight your rivals.</small></h1><div class="st"><div class="bar"><u id="boot-bar"></u></div><p id="boot-msg">Raising the realm…</p><button id="boot-retry" class="btn go" hidden>Tap to retry</button></div></div></div><!-- boot:end -->
+  <div id="screen" role="region" aria-label="Realm pages" tabindex="-1"></div>
+  <!-- boot:start (engine) --><div id="boot" role="status"><div class="sh"><h1>Hearth &amp; Crown<small>Raise a hamlet into a kingdom.</small></h1><div class="st"><div class="bar"><u id="boot-bar"></u></div><p id="boot-msg">Raising the realm…</p><button id="boot-retry" class="btn go" hidden>Tap to retry</button></div></div></div><!-- boot:end -->
   <div id="tip" role="tooltip"></div>
   <div id="rotate"><i>⟳</i><b>Turn your phone upright</b><span>Hearth &amp; Crown is played in portrait.</span></div>
 </div>

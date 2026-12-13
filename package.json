@@ -9,11 +9,24 @@
     "preview": "vite preview",
     "art": "node scripts/generate-assets.mjs",
     "balance": "tsx scripts/balance.ts",
-    "native:sync": "npm run build && cap sync"
+    "native:sync": "npm run build && cap sync",
+    "test:e2e": "node scripts/e2e-matrix.mjs",
+    "test:storage": "node scripts/storage-check.mjs",
+    "test:combat": "tsx scripts/combat-check.ts",
+    "test:campaign": "tsx scripts/campaign-check.ts",
+    "test": "node scripts/check-comments.mjs && npm run build && npm run test:art && npm run test:camera && npm run test:campaign && npm run test:combat && npm run test:terrain && npm run test:navy && npm run test:e2e && npm run test:river && npm run test:storage",
+    "models": "blender -b -noaudio --factory-startup --python-exit-code 1 --python art/valley.py",
+    "sprites": "node scripts/workshop.mjs",
+    "test:art": "tsx scripts/art-check.ts",
+    "test:camera": "tsx scripts/camera-check.ts && tsx scripts/cover-check.ts",
+    "test:terrain": "tsx scripts/terrain-check.ts && tsx scripts/waterways-check.ts",
+    "test:navy": "tsx scripts/navy-check.ts",
+    "test:river": "node scripts/qa.mjs scripts/river-e2e.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.1",
     "@types/node": "^26.6.11",
+    "@types/three": "0.185.0",
     "puppeteer-core": "^25.19.0",
     "sharp": "^0.35.6",
     "tsx": "^4.23.15",
@@ -25,6 +38,7 @@
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.1.1",
     "@capacitor/haptics": "^9.0.0",
-    "@capacitor/ios": "^9.1.1"
+    "@capacitor/ios": "^9.1.1",
+    "three": "0.185.0"
   }
 }

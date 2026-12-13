@@ -10,19 +10,44 @@ import { app } from './app';
 export const isNative = () => { try { return Capacitor.isNativePlatform(); } catch { return false; } };
 
 // ---- offline play ------------------------------------------------------------------------------------------------
+const READY = 'Ready for offline play.';
+const NO_CACHE = 'Offline play is unavailable. Check your connection and browser storage, then reopen the game.';
+let offline = isNative() ? READY : 'Preparing offline play. Stay connected until the download finishes.';
+export const offlineStatus = () => offline;
+function reportOffline(message: string) {
+  offline = message;
+  const status = document.getElementById('offline-status');
+  if (status) status.textContent = message;
+}
 /** Register dist/sw.js (production web builds only). An update found during a session waits for the next launch;
  *  at launch, while `idle()` says no realm is running, a waiting update takes over and the page reloads once. */
 export function registerServiceWorker(idle: () => boolean) {
-  if (!import.meta.env.PROD || isNative() || !('serviceWorker' in navigator)) return;
+  if (isNative()) return;
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) { reportOffline('Offline play is unavailable in this browser or build.'); return; }
   const launched = performance.now();
   const takeOver = (reg: ServiceWorkerRegistration) => {
     const w = reg.waiting; if (!w || !navigator.serviceWorker.controller) return; // first install: nothing to replace
     if (performance.now() - launched > 15000 || !idle()) return;                  // too late for this launch: next one
-    // once the takeover is asked for, always reload: the new worker drops the old build's cache, so the old page must not stay
-    let done = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!done) { done = true; location.reload(); } });
+    // Never reload a realm that has started while the worker was waiting for other windows.
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (idle()) location.reload(); }, { once: true });
     w.postMessage('hc-skip-waiting');
   };
-  const go = () => navigator.serviceWorker.register('sw.js', { scope: './' }).then(takeOver, e => console.warn('offline play unavailable', e));
+  const go = async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('sw.js', { scope: './' });
+      takeOver(reg);
+      // The map can already be playable during the initial precache. Wait for activation,
+      // when all game files are present, before telling the player it is safe to go offline.
+      const worker = reg.active ?? reg.installing ?? reg.waiting;
+      if (!worker) { reportOffline(NO_CACHE); return; }
+      const update = () => {
+        if (worker.state === 'activated') reportOffline(READY);
+        else if (worker.state === 'redundant' && !reg.active) reportOffline(NO_CACHE);
+      };
+      worker.addEventListener('statechange', update);
+      update();
+    } catch { reportOffline(NO_CACHE); }
+  };
   if (document.readyState === 'complete') go(); else addEventListener('load', go, { once: true });
 }
 
@@ -48,6 +73,8 @@ export function initLifecycle(h: Lifecycle) {
   const fg = () => { if (!away) return; away = false; try { h.foreground(); } catch (e) { console.error(e); } };
   document.addEventListener('visibilitychange', () => { if (document.hidden) bg(); else fg(); });
   addEventListener('pagehide', bg);
+  // A back/forward cache restoration may not emit another visibilitychange.
+  addEventListener('pageshow', () => { if (!document.hidden) fg(); });
   if (!isNative()) return;
   try {
     void App.addListener('pause', bg); void App.addListener('resume', fg);

@@ -1,6 +1,6 @@
 // Reading the rival courts: who leads the race and how soon they could win, who would join a league against a leader and
 // why (or why not), how each ruler feels about you and what they are doing now. Pure state reads, no DOM, no changes.
-import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs } from './sim';
+import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs, researchRate, warSlowed } from './sim';
 import { B, U, FORT_MUL, CATHEDRAL_STAGES, ERA_NAMES, LEAGUE } from './data';
 
 /** A league against a leader forms at this share of the way to victory (cathedral stages, or The Flowering begun): by difficulty (LEAGUE in data.ts). */
@@ -53,6 +53,12 @@ export function joinWhy(k: Kingdom, o: Kingdom) { const r = k.ai.wed && o.human 
 export function leagueAgainstMe(s: State) {
   const me = s.kingdoms[0]; return s.kingdoms.filter(o => o.id !== 0 && o.alive).map(o => { const why = leagueWhy(s, o, me); return { k: o, joins: !why, why: why || joinWhy(o, me) }; });
 }
+function leagueTrigger(s: State, road: 'cathedral' | 'learning') {
+  const at = containAt(s);
+  if (road === 'learning') return at <= 0.5 ? 'you start The Flowering' : `The Flowering reaches ${Math.round((at - 0.5) * 200)}%`;
+  const stages = at * CATHEDRAL_STAGES;
+  return Number.isInteger(stages) ? `you finish cathedral stage ${stages}` : `your cathedral reaches ${Math.round(at * 100)}%`;
+}
 /** One line for the human: who would turn on them, and why, before or while they lead; '' when it does not apply. */
 export function leagueForecast(s: State): string {
   const me = s.kingdoms[0]; if (!me.alive || !CONTAINS[s.difficulty]) return '';
@@ -64,7 +70,7 @@ export function leagueForecast(s: State): string {
   if (!near && !(th >= containAt(s) && lead && lead.id === 0)) return '';
   const list = leagueAgainstMe(s), join = list.filter(x => x.joins).map(x => x.k), stay = list.filter(x => !x.joins);
   if (!join.length && stay.every(x => s.war[x.k.id][0])) return ''; // everyone is at war with you already: nothing to forecast
-  const what = c && c.stage >= 1 ? (c.stage >= 2 ? `funding cathedral stage ${c.stage + 1}` : 'raising your cathedral past stage 2') : 'beginning The Flowering';
+  const what = leagueTrigger(s, c && c.stage >= 1 ? 'cathedral' : 'learning');
   const j = join.length ? `${names(join)} will turn on you (${join.map(o => joinWhy(o, me)).join('; ')})` : stay.some(x => !s.war[x.k.id][0] && (x.k.ai.wed || s.pact[x.k.id][0])) ? 'no court will turn on you yet' : 'no court will turn on you';
   const head = th >= containAt(s) ? `You lead the race: ${j}.` : `Once you lead the race (${what}), ${j}.`;
   const st = stay.length ? ` ${stay.map(x => `${x.k.name}: ${x.why.toLowerCase()}.`).join(' ')}` : '';
@@ -77,7 +83,7 @@ export function leagueStatus(s: State): string {
   const wary = s.kingdoms.filter(o => o.alive && o.ai.wary && o.ai.wary.k === 0);
   if (wary.length) { const at = Math.min(...wary.map(o => marchAt(s, o))); return `A league is forming: ${names(wary)} ${wary.length > 1 ? 'march' : 'marches'} in ${fmtTime(Math.max(0, at - s.time))}.`; }
   const th = threat(s, me), L = leader(s);
-  if (th < containAt(s)) return 'No league is forming against you: you are not near victory yet (a league forms once you lead and are 70% of the way on Knight, 45% on King: The Flowering well begun or the cathedral at stage 3 or 4).';
+  if (th < containAt(s)) return `No league is forming against you. If you lead, courts unite once ${leagueTrigger(s, 'cathedral')} or ${leagueTrigger(s, 'learning')}.`;
   if (L && L.id !== 0) return `No league is forming against you: ${L.name} is nearer victory (its ${projectText(s, L)} against your ${projectText(s, me)}), so the courts move against it first.`;
   if (s.time < 360) return 'No league is forming against you: it is too early in the reign.';
   const list = leagueAgainstMe(s), join = list.filter(x => x.joins).map(x => x.k);
@@ -87,9 +93,7 @@ export function leagueStatus(s: State): string {
 export const names = (ks: Kingdom[]) => ks.length <= 1 ? (ks[0]?.name ?? '') : ks.slice(0, -1).map(k => k.name).join(', ') + ' and ' + ks[ks.length - 1].name;
 
 // ---------- how soon could a realm win? ----------
-/** While a realm at war has had buildings razed in the last two minutes, its scholars lose this share of their pace (sites.ts applies it). */
-export const WAR_DRAG = 0.35;
-export const warSlowed = (s: State, k: Kingdom) => s.war[k.id].some(v => v) && s.time - (k.ai.razedAt ?? -1e9) < 120;
+export { WAR_DRAG, warSlowed } from './sim';
 export interface Eta { road: 'conquest' | 'cathedral' | 'learning'; secs: number; txt: string; real: boolean; lo: number; hi: number; stalled?: boolean }
 /** Raw estimate of seconds to victory on each road from the realm's progress and income right now (it jumps with every
  *  delivery and payday: use etas(), which smooths it). real: far enough along to be a threat. */
@@ -103,9 +107,9 @@ function rawEtasNow(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
   if (c) { const last = c.stage >= CATHEDRAL_STAGES - 1 && c.stage < CATHEDRAL_STAGES ? `, could finish within ${Math.max(1, Math.ceil((1 - Math.max(0, c.prog)) * stageSecs(s, k) / 60))} min if funded` : '';
     const ce = cathedralEta(s, k), stuck = !(ce < 5400); // an income that cannot pay for the stages left: say stalled, never a four-figure clock
     out.push({ road: 'cathedral', secs: Math.min(5400, ce), stalled: stuck, txt: `cathedral stage ${c.stage} of ${CATHEDRAL_STAGES}, ${stuck ? `stalled: ${cathedralStatus(s, k, c)}` : cathedralStatus(s, k, c)}${stuck ? '' : last}`, real: c.stage >= 1 }); }
-  const lp = learningPath(s, k), rate = Math.max(0.01, k.rates?.learning ?? 0.01);
+  const lp = learningPath(s, k), rate = Math.max(0.01, researchRate(s, k, k.era >= 3 ? 'the_flowering' : k.researching));
   const fl = k.researching === 'the_flowering';
-  const ls = (lp.total - lp.done) / rate * (k.era >= 3 && k.res.gold <= 0 ? 2 : 1) / (warSlowed(s, k) ? 1 - WAR_DRAG : 1);
+  const ls = (lp.total - lp.done) / rate;
   out.push({ road: 'learning', secs: Math.min(5400, ls), stalled: fl && !(ls < 5400), txt: fl ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${ERA_NAMES[k.era]}, ${Math.round(lp.done / lp.total * 100)}% of the learning`, real: fl });
   const rivals = s.kingdoms.filter(o => o.alive && o.id !== k.id).length, taken = k.stats.keeps ?? 0, cq = conquestSecs(s, k);
   out.push({ road: 'conquest', secs: cq.secs, stalled: cq.stalled, txt: `${taken} ${taken === 1 ? 'keep' : 'keeps'} taken, ${rivals} left${cq.stalled ? `, stalled: ${cq.why}` : ''}`, real: taken > 0 && rivals > 0 });

@@ -1,0 +1,38 @@
+#app #sheet h2 .fleet-open {
+  margin-left:auto; min-height:44px; min-width:46px; padding:0 8px;
+  font:700 15px Georgia,serif; color:#224751; border-left:1px solid #9c733557;
+}
+#app #sheet h2 .fleet-open+.army-info,#app #sheet h2 .fleet-open~.x {margin-left:0}
+#sheet .fleet-list {display:grid;gap:5px}
+#sheet .fleet-row {display:flex;align-items:center;text-align:left;gap:8px;min-height:54px;width:100%;padding:4px 10px}
+#sheet .fleet-row img,#cmd #ship-focus img {width:45px;height:45px;object-fit:contain}
+#sheet .fleet-row small,#sheet .vessel-card small {display:block;font-size:13px;line-height:1.18}
+#sheet .fleet-row .cost img,#sheet .vessel-card .cost img {height:18px;width:18px}
+#sheet .shipyard {display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr));margin:6px 0}
+#sheet .vessel-card {display:grid;grid-template-columns:100%;justify-items:center;align-content:start;gap:2px;text-align:center;line-height:1.15;padding:6px;width:100%;height:auto;white-space:normal}
+#sheet .vessel-card>img {width:100%;height:62px;object-fit:contain}
+#sheet .vessel-card:disabled {opacity:.75;filter:saturate(.52)}
+#sheet .vessel-card:not(:disabled) small {color:#215639;font-weight:700}
+#cmd .orders #ship-focus {display:grid;min-height:46px;grid-template-columns:auto minmax(0,1fr);gap:5px;padding:0 4px;background:transparent;border:0;box-shadow:none;text-align:left}
+#cmd .orders #ship-x {background:#0002}
+#cmd .orders #ship-x svg {color:#ffb597}
+#cmd .fleet-orders .order-grid {grid-auto-columns:minmax(0,1fr)}
+#cmd .fleet-orders .order-grid button {min-height:48px}
+@media (max-width:359px) {
+  #app #sheet h2:has(.fleet-open)>img {display:none}
+  #app #sheet h2:has(.fleet-open) {gap:3px;font-size:17px}
+  #app #sheet h2 .fleet-open+.army-info {padding-inline:4px}
+  #cmd #ship-focus img {height:33px;width:33px}
+  #cmd #ship-focus .unit-title b {font-size:14px}
+  #cmd #ship-focus .unit-detail {font-size:11.5px}
+  #cmd .fleet-orders .order-grid button {font-size:12px}
+}
+@media(max-height:500px){
+  #sheet .vessel-card>img {height:38px}
+  #cmd .fleet-orders .order-grid button {min-height:44px}
+}
+
+/* A short-lived warning can occupy the same top edge as the home bearing. */
+@media(max-width:599px){
+  #app:has(.fleet-orders):has(#toasts .toast:is(.warn,.bad)) #keepar {visibility:hidden}
+}

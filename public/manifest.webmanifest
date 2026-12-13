@@ -22,6 +22,6 @@
     { "src": "assets/screens/title.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Title screen: raise a hamlet into a kingdom" },
     { "src": "assets/screens/town.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "A thriving town in the High Middle Ages" },
     { "src": "assets/screens/build.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Choose what to build, then where" },
-    { "src": "assets/screens/realm.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Deal with rival courts: pacts, gifts or war" }
+    { "src": "assets/screens/realm.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Survey the valley and manage commissions and rival courts" }
   ]
 }

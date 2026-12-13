@@ -1,13 +1,13 @@
 import type { State } from './sim/sim';
 import type { BType } from './sim/data';
-export type Tab = '' | 'build' | 'army' | 'learn' | 'realm' | 'menu';
+export type Tab = '' | 'build' | 'army' | 'learn' | 'realm' | 'menu' | 'fleet';
 export const app = {
   s: null as State | null,
   cam: { x: 0, y: 0, z: 0.9 },
   speed: 1,
   tab: '' as Tab,
   place: null as null | { type: BType; x: number; y: number },
-  selB: 0, selC: 0,
+  selB: 0, selC: 0, ship: 0, sail: '' as ''|'trade'|'patrol'|'move',
   sel: [] as number[], // companies under direct command (selC mirrors the first of them)
   hudTop: 0, // css px from the top of the map that the top bars cover (floating numbers stay below it)
   boxNext: false, // touch: the next drag on the map draws a selection box at once (the Box chip), no long press needed
@@ -18,7 +18,7 @@ export const app = {
   hover: null as null | { x: number; y: number; ok: boolean }, // mouse only: the tile under the pointer (outlined on the map)
   goal: null as null | { type: BType; near: [number, number]; within: number; label: string }, // while placing: the tiles that satisfy the objective (within `within` tiles of `near`) are lit gold
   breakdown: '',
-  settings: { sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: true }, // saved as hc_settings (src/settings.ts)
+  settings: { three:true, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: true }, // saved as hc_settings (src/settings.ts)
   flags: { moved: 0, breakdown: false, realm: false } as { moved: number; breakdown: boolean; realm: boolean; marched?: boolean },
   ui: 0, // bump to force a UI refresh
 };
@@ -33,5 +33,5 @@ export const inputHtml = (h: string) => isFine() && /ap/.test(h) ? h.replace(/>(
 declare const __HC_ART__: Record<string, string> | undefined;
 const ART: Record<string, string> = typeof __HC_ART__ !== 'undefined' ? __HC_ART__ : {};
 export const assetUrl = (p: string) => ART[p] ? `${p}?v=${ART[p]}` : p;
-export const img = (id: string) => assetUrl(`assets/img/${id}.webp`);
+export const img = (id: string) => assetUrl(`${id === 'harbor' || id === 'cutter' || id === 'barge' ? 'ships' : 'assets/img'}/${id}.webp`);
 // ---- end engine

@@ -3,7 +3,7 @@
 // Runs once a second for every game (see setSiteHook in sim.ts); the AI's scouts can claim sites too.
 import { State, Kingdom, Site, rnd, toast, chronicle, techCost, setSiteHook, offerEvent, findPath, threat } from './sim';
 import { T, TECH, PERSONALITY_BLURB, ResKey } from './data';
-import { trackEtas, SOUR_AT, coolRate, WAR_DRAG, warSlowed } from './diplo';
+import { trackEtas, SOUR_AT, coolRate } from './diplo';
 
 const COUNTS: Record<string, { village: number; abbey: number; shrine: number; cache: number }> = {
   small: { village: 1, abbey: 1, shrine: 1, cache: 2 }, medium: { village: 2, abbey: 1, shrine: 1, cache: 3 }, large: { village: 2, abbey: 2, shrine: 1, cache: 4 },
@@ -88,7 +88,7 @@ function schools(s: State) {
       const share = fl ? 0.05 * lm + 0.08 * lu : 0.1 * (lm + lu), cut = techCost(s, k.researching) * share; k.rprog = Math.max(0, k.rprog - cut);
       if (fl && cut > 0 && !s.headless) { const what = `${lu ? (lu > 1 ? `${lu} universities` : 'a university') : ''}${lu && lm ? ' and ' : ''}${lm ? (lm > 1 ? `${lm} monasteries` : 'a monastery') : ''}`;
         if (k.id === 0) toast(s, 0, `You lost ${what}: The Flowering is set back ${Math.round(share * 100)}%.`, 'bad'); else if ((s.met ?? []).includes(k.id)) toast(s, 0, `${k.name} lost ${what}: its Flowering is set back ${Math.round(share * 100)}%.`, 'good', k.hx, k.hy); } }
-    if (k.researching && warSlowed(s, k)) k.rprog = Math.max(0, k.rprog - Math.max(0, k.rates?.learning ?? 0) * WAR_DRAG); }
+  }
 }
 function sitesStep(s: State) {
   if (!s.sites) genSites(s); const human = !s.headless && s.kingdoms[0].human && s.kingdoms[0].alive;

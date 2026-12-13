@@ -1,0 +1,271 @@
+// npx tsx scripts/campaign-check.ts [--full]
+// --full also plays nine seeded, non-headless reigns. Seat zero uses the AI
+// planners, makes a road commitment and answers the actual decision cards.
+import assert from 'node:assert/strict';
+import { aiEconomy, aiHook, canAfford, computeRates, declareWar, EVENTS, fmtTime, getB, newGame, offerEvent, orderCompany, placeBuilding, prestige, researchRate, resolveEvent, signPact, State, step, techCost, victoryInfo } from '../src/sim/sim';
+import { CADENCE, CATHEDRAL_STAGES, DT, RES, U } from '../src/sim/data';
+import { baseOutput, chapterObjectives, chooseRoad, endReport, missionState, race, ROAD_ORDER, roadOpen, skipObjective } from '../src/sim/missions';
+import { aiProjects } from '../src/sim/projects';
+import { leagueStatus } from '../src/sim/diplo';
+import '../src/sim/ai';
+
+function verifyState(s: State) {
+  for (const k of s.kingdoms) {
+    for (const r of RES) assert(Number.isFinite(k.res[r]) && k.res[r] >= -1e-6, `${k.name}: ${r} at tick ${s.tick}`);
+    assert.equal(!!getB(s, k.keepId), k.alive);
+    assert.equal(k.techs.length, new Set(k.techs).size);
+    for (const o of s.kingdoms) {
+      assert.equal(s.war[k.id][o.id], s.war[o.id][k.id]);
+      assert(!(s.war[k.id][o.id] && s.pact[k.id][o.id]));
+    }
+    for (const progress of Object.values(victoryInfo(s, k))) assert(progress >= 0 && progress <= 1);
+  }
+  for (const b of s.buildings) assert.equal(s.bAt[b.y * s.w + b.x], b.id);
+  for (const c of s.companies) {
+    assert(c.owner < 0 || s.kingdoms[c.owner].alive);
+    assert(Number.isFinite(c.x + c.y + c.hp));
+  }
+}
+function verifyEnd(s: State) {
+  assert(s.over && s.over.time <= s.limit);
+  assert(s.kingdoms[s.over.winner].alive);
+  assert.equal(s.log[s.log.length - 1].kind, 'end');
+  assert.equal(s.event, null);
+  const report = endReport(s);
+  assert.equal(report.rows.filter(row => row.winner).length, 1);
+  assert.equal(report.won, s.over.winner === 0);
+  assert(!/undefined|NaN|Infinity/.test(JSON.stringify(report)));
+  const final = JSON.stringify(s);
+  step(s);
+  assert.equal(JSON.stringify(s), final, 'game continued after the result');
+  verifyState(s);
+}
+
+function fullCampaigns() {
+  const sizes = ['small', 'medium', 'large'] as const;
+  const speeds = ['short', 'standard', 'long'] as const;
+  for (const difficulty of [0, 1, 2]) for (const [i, road] of ROAD_ORDER.entries()) {
+    if (process.env.DIFFICULTY && Number(process.env.DIFFICULTY) !== difficulty) continue;
+    const size = sizes[(i + difficulty) % 3], pace = speeds[(i + 2 * difficulty) % 3], seed = 9821 + 101 * difficulty + i;
+    let s = newGame({ seed, size, pace, difficulty, tutorial: false });
+    s.kingdoms[0].ai.aim = road;
+    let cards = 0;
+    while (!s.over && s.tick <= s.limit / DT) {
+      step(s);
+      if (s.over) break;
+      if (s.tick % 1500 === 0) {
+        verifyState(s);
+        const old = race(s).headline;
+        s = JSON.parse(JSON.stringify(s));
+        assert.equal(race(s).headline, old);
+      }
+      const k = s.kingdoms[0];
+      if (s.event) {
+        const e = s.event;
+        const pick = EVENTS[e.id].choices.findIndex(c => {
+          const cost = c.costFn?.(e.data) ?? c.cost;
+          return !c.why?.(s, k, e.data) && (!cost || canAfford(k, cost));
+        });
+        assert(pick >= 0, `No valid choice on ${e.id}`);
+        resolveEvent(s, pick);
+        assert.notEqual(s.event, e);
+        cards++;
+      }
+      if (s.time >= k.ai.next) {
+        if (!missionState(s).road && roadOpen(s)) chooseRoad(s, road);
+        for (const o of chapterObjectives(s)) if (o.canSkip && !o.opt && missionState(s).ch < 4) skipObjective(s, o.id);
+        aiHook(s, k);
+        // The balance runner grants a road at age 1. In a campaign this
+        // decision belongs to the mission screen, which may still be locked.
+        const committed = k.road;
+        aiEconomy(s, k);
+        k.road = committed;
+        aiProjects(s, k);
+      }
+    }
+    verifyEnd(s);
+    assert.equal(missionState(s).road, road);
+    assert(cards > 0);
+    if (s.over!.winner === 0 && s.over!.type === road && missionState(s).ch === 4) {
+      assert(endReport(s).chapters[4].done);
+    }
+    console.log(`seed ${seed} d${difficulty} ${size} ${pace} ${road}: seat ${s.over!.winner} by ${s.over!.type} at ${fmtTime(s.time)}, ${cards} cards, chapter ${missionState(s).ch + 1}`);
+  }
+}
+
+function fixture(difficulty = 1) {
+  const s = newGame({ seed: 4242, size: 'small', difficulty, tutorial: false });
+  for (const k of s.kingdoms) k.ai.next = 1e9;
+  return s;
+}
+function finalChapter(s: State, road: typeof ROAD_ORDER[number]) {
+  const ms = missionState(s);
+  ms.ch = 4;
+  ms.chDone = [0, 1, 2, 3];
+  chooseRoad(s, road);
+}
+function finishStudy(s: State, seat: number, left: number) {
+  const k = s.kingdoms[seat];
+  k.era = 3;
+  k.techs.push('printing_press');
+  k.researching = 'the_flowering';
+  k.rprog = techCost(s, k.researching) - left;
+}
+function approach(s: State, attacker: number, defender: number) {
+  const target = s.kingdoms[defender];
+  const hp = U.siege.hp;
+  const company = { id: s.nextId++, owner: attacker, type: 'siege' as const, x: target.hx + 0.5, y: target.hy + 1.5,
+    hp, maxHp: hp, order: { kind: 'hold' as const, tx: target.hx, ty: target.hy, k: -1 }, path: [], repath: 0, fight: 0 };
+  s.companies.push(company);
+  orderCompany(s, company, { kind: 'assault', tx: target.hx, ty: target.hy, k: defender });
+  return getB(s, target.keepId)!;
+}
+function verifyClosingChapter(s: State, type: string) {
+  verifyEnd(s);
+  assert.equal(s.over!.type, type);
+  assert.equal(s.over!.winner, 0);
+  const ch = endReport(s).chapters[4];
+  assert(ch.done && !ch.current);
+  assert.equal(ch.n, ch.total);
+}
+
+// Whichever court crosses first wins, even inside the same one-second UI update.
+{
+  const s = fixture();
+  finishStudy(s, 0, 0.16);
+  finishStudy(s, 1, 0.01);
+  step(s);
+  verifyEnd(s);
+  assert.equal(s.over!.winner, 1);
+}
+{
+  const s = fixture();
+  finalChapter(s, 'learning');
+  finishStudy(s, 0, 0.01);
+  step(s);
+  verifyClosingChapter(s, 'learning');
+}
+{
+  const s = fixture(), k = s.kingdoms[0];
+  finalChapter(s, 'cathedral');
+  const b = placeBuilding(s, k, 'cathedral', k.hx + 4, k.hy, true)!;
+  b.stage = CATHEDRAL_STAGES - 1;
+  b.prog = 0.99999;
+  for (const r of RES) k.res[r] = 900;
+  step(s);
+  verifyClosingChapter(s, 'cathedral');
+}
+{
+  const s = fixture();
+  finalChapter(s, 'conquest');
+  for (const id of [1, 2]) {
+    const keep = approach(s, 0, id);
+    keep.hp = 0.01;
+    for (let i = 0; i <= CADENCE.siege.windup; i++) step(s);
+    assert(!s.kingdoms[id].alive);
+  }
+  verifyClosingChapter(s, 'conquest');
+}
+{
+  const s = fixture(), k = s.kingdoms[0];
+  const keep = approach(s, 1, 0);
+  placeBuilding(s, k, 'tower', k.hx + 1, k.hy, true);
+  for (let i = 0; i <= CADENCE.siege.windup; i++) step(s);
+  assert.equal(s.toasts.filter(t => t.text.includes('under the ram')).length, 1);
+  for (let i = 1; i < CADENCE.siege.cycle * 2; i++) step(s);
+  assert.equal(s.toasts.filter(t => t.text.includes('under the ram')).length, 1);
+  keep.hp = 0.01;
+  step(s);
+  verifyEnd(s);
+  assert.equal(s.over!.winner, 1);
+  assert.match(endReport(s).tip, /1 completed watchtower/);
+}
+{
+  const s = fixture(), k = s.kingdoms[1];
+  s.time = s.limit - DT - 1e-9;
+  s.tick = s.limit / DT - 1;
+  k.stats.kills = 20;
+  k.ai.next = 0;
+  const score = prestige(s, k);
+  step(s);
+  verifyEnd(s);
+  assert.equal(s.over!.type, 'prestige');
+  assert.equal(s.over!.time, s.limit);
+  assert.equal(s.over!.winner, k.id);
+  assert.equal(prestige(s, k), score);
+  assert.equal(k.ai.next, 0);
+}
+for (const difficulty of [0, 1, 2]) {
+  const s = fixture(difficulty), k = s.kingdoms[1];
+  finishStudy(s, 1, 100);
+  declareWar(s, 1, 0);
+  k.res.gold = 0;
+  k.ai.razedAt = s.time;
+  k.rates.net.gold = -1;
+  for (let i = 0; i < 10; i++) {
+    const previous = k.rprog;
+    step(s);
+    assert(k.rprog > previous);
+    assert(Math.abs(k.rprog - previous - researchRate(s, k) * DT) < 1e-8);
+  }
+  const duration = [10, 7, 5][difficulty];
+  const data = { from: 1, gold: 0 };
+  assert(offerEvent(s, 'peace_offer', data));
+  assert(EVENTS.peace_offer.text(s, data).includes(`${duration} minutes`));
+  resolveEvent(s, 0);
+  assert.equal(s.truce[0][1], s.time + duration * 60);
+  if (difficulty === 0) {
+    s.sq = { plan: { at: 0, k: 1, b: s.kingdoms[0].keepId } };
+    aiHook(s, k);
+    assert(!s.sq.plan && !s.war[0][1]);
+    assert(s.truce[0][1] > s.time);
+  }
+  if (difficulty === 2) assert.match(leagueStatus(s), /cathedral stage 1/);
+}
+{
+  const s = fixture(), ms = missionState(s), k = s.kingdoms[0];
+  ms.ch = 1;
+  for (let i = 0; i < 5; i++) step(s);
+  k.stats.kills++;
+  placeBuilding(s, k, 'tower', k.hx + 4, k.hy, true);
+  for (let i = 0; i < 5; i++) step(s);
+  assert(!ms.done.includes('fight') && !ms.done.includes('tower'));
+  k.stats.camps = 1;
+  placeBuilding(s, k, 'tower', k.hx + 1, k.hy, true);
+  for (let i = 0; i < 5; i++) step(s);
+  assert(ms.done.includes('fight') && ms.done.includes('tower'));
+}
+{
+  const s = fixture(), k = s.kingdoms[0];
+  offerEvent(s, 'relic');
+  const before = k.res.gold;
+  assert.match(resolveEvent(s, 0), /no study/);
+  assert.equal(k.res.gold, before);
+  resolveEvent(s, 1);
+  offerEvent(s, 'pact_offer', { from: 1 });
+  declareWar(s, 0, 1);
+  assert.equal(s.event, null);
+  signPact(s, 1, 0);
+  assert(!s.pact[0][1]);
+}
+{
+  const s = fixture(), k = s.kingdoms[0];
+  k.techs.push('guilds');
+  signPact(s, 1, 0);
+  const markets = [1, 2, 3, 4].map(i => placeBuilding(s, k, 'market', k.hx + i, k.hy, true)!);
+  const r = computeRates(s, k);
+  const expected = markets.reduce((sum, b) => sum + baseOutput(s, k, b), 0) * r.staff * (0.7 + 0.006 * k.loyalty);
+  const actual = r.parts.gold.find(([label]) => label.startsWith('Markets'))![1] * 60;
+  assert(Math.abs(actual - expected) < 1e-8);
+}
+{
+  const s = fixture();
+  s.time = s.limit - 181;
+  s.tick = (s.limit - 181) / DT;
+  s.kingdoms[1].stats.kills = 3;
+  for (let t = 0; t < 60; t++) step(s);
+  assert.match(race(s).clock, /behind/);
+  assert.equal(s.toasts.filter(x => x.go?.label === 'Standings').length, 1);
+}
+console.log('Campaign checks passed for all four endings, chapter credit, diplomacy, research, income and defence.');
+if (process.argv.includes('--full')) fullCampaigns();

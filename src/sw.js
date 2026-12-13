@@ -12,35 +12,77 @@
 //    and the page always come from the same build. Anything else goes to the network as usual.
 const VERSION = '__HC_VERSION__';
 const FILES = __HC_FILES__;
-const CACHE = 'hc-' + VERSION;
+// CacheStorage is shared across the origin. An install under /demo/ must never
+// remove another deployment or an unrelated app's caches on the same host.
+const PREFIX = 'hc-' + self.registration.scope + '|';
+const CACHE = PREFIX + VERSION;
+const ourCache = k => k.startsWith(PREFIX) || (new URL(self.registration.scope).pathname === '/' && /^hc-[a-f0-9]{12}$/.test(k));
 const abs = u => new URL(u, self.registration.scope).href;
 const versioned = u => /^static\//.test(u) || /\?v=/.test(u); // the URL changes whenever the bytes do
+
+async function precache(cache, old, path) {
+  const url = abs(path), immutable = versioned(path);
+  if (immutable) {
+    for (const previous of old) {
+      const hit = await previous.match(url);
+      if (hit) return cache.put(url, hit);
+    }
+  }
+  // On first installation the page may already have downloaded the textures
+  // and models. Reuse HTTP cache entries only for content-addressed files.
+  for (let attempt = 0; ; attempt++) {
+    let retry = true;
+    try {
+      const mode = immutable && !attempt ? 'force-cache' : 'reload';
+      const res = await fetch(new Request(url, { cache: mode }));
+      if (!res.ok) {
+        retry = res.status === 408 || res.status === 429 || res.status >= 500;
+        throw new Error('precache ' + res.status + ' ' + path);
+      }
+      await cache.put(url, res);
+      return;
+    } catch (err) {
+      // A dropped connection can interrupt cache.put while streaming a model.
+      if (!retry || attempt >= 2 || err.name === 'QuotaExceededError') throw err;
+      await new Promise(resolve => setTimeout(resolve, 350 * (attempt + 1)));
+    }
+  }
+}
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    const old = await Promise.all((await caches.keys()).filter(k => k.startsWith('hc-') && k !== CACHE).map(k => caches.open(k)));
-    const todo = FILES.slice();
-    const lane = async () => {
-      for (let u; (u = todo.shift()) !== undefined;) {
-        const url = abs(u);
-        if (versioned(u)) { let hit = null; for (const c of old) { hit = await c.match(url); if (hit) break; } if (hit) { await cache.put(url, hit); continue; } }
-        const res = await fetch(new Request(url, { cache: 'reload' }));
-        if (!res.ok) throw new Error('precache ' + res.status + ' ' + u); // install fails; the browser tries again later
-        await cache.put(url, res);
-      }
+    const old = await Promise.all((await caches.keys()).filter(k => ourCache(k) && k !== CACHE).map(k => caches.open(k)));
+    // Limit simultaneous model, texture and sheet transfers on phones.
+    const small = [], large = [];
+    for (const u of FILES) (/^miniatures\/|^static\/.*\.(?:glb|png|webp)$/.test(u) ? large : small).push(u);
+    let failure;
+    const lane = async queue => {
+      try { while (queue.length && !failure) await precache(cache, old, queue.shift()); }
+      catch (err) { failure = err; }
     };
-    await Promise.all([lane(), lane(), lane(), lane(), lane(), lane()]);
+    await Promise.all([lane(small), lane(small), lane(small), lane(small), lane(large), lane(large)]);
+    if (failure) {
+      await caches.delete(CACHE);
+      throw failure;
+    }
   })());
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('hc-') && k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (ourCache(k) && k !== CACHE) await caches.delete(k);
   })());
 });
 
-self.addEventListener('message', event => { if (event.data === 'hc-skip-waiting') self.skipWaiting(); });
+self.addEventListener('message', event => {
+  if (event.data !== 'hc-skip-waiting') return;
+  event.waitUntil((async () => {
+    const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (tabs.some(tab => tab.id !== event.source?.id && tab.url.startsWith(self.registration.scope))) return;
+    await self.skipWaiting();
+  })());
+});
 
 self.addEventListener('fetch', event => {
   const req = event.request;

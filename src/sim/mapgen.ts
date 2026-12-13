@@ -65,17 +65,136 @@ export function genMap(seed: number, w: number, h: number, nK: number) {
       if (ring.length && !ring.some(([x, y]) => ter[y * w + x] === T.HILL)) { const want = a0 + 4.2; ring.sort((p, q) => Math.abs(Math.atan2(Math.sin(Math.atan2(p[1] - sy, p[0] - sx) - want), Math.cos(Math.atan2(p[1] - sy, p[0] - sx) - want))) - Math.abs(Math.atan2(Math.sin(Math.atan2(q[1] - sy, q[0] - sx) - want), Math.cos(Math.atan2(q[1] - sy, q[0] - sx) - want))));
         for (const [x, y] of ring.slice(0, 2)) ter[y * w + x] = T.HILL; } }
   }
-  // make sure every keep can be reached on foot
-  const reach = () => {
-    const seen = new Uint8Array(w * h); const q = [starts[0][1] * w + starts[0][0]]; seen[q[0]] = 1;
-    while (q.length) { const i = q.pop()!; const x = i % w, y = (i / w) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const j = ny * w + nx; if (!seen[j] && ter[j] !== T.WATER) { seen[j] = 1; q.push(j); } } }
-    return seen;
+  const inlets = tributaries(ter, w, h, starts, seed);
+  for (const [x, y] of starts) ensureTimber(ter, w, x, y, seed);
+
+  // Connect every keep on foot. If a river cuts a realm off, trace a short
+  // crossing that leaves the one water tile in each opening claim navigable.
+  const home = starts[0][1] * w + starts[0][0];
+  const reach = (addFords: boolean) => {
+    const prev = new Int32Array(ter.length).fill(-1);
+    prev[home] = home;
+    const queue = [home];
+    for (const i of queue) for (const j of neighbors(i, w, ter.length)) {
+      if (prev[j] !== -1 || (ter[j] === T.WATER && (!addFords || inlets.has(j)))) continue;
+      prev[j] = i; queue.push(j);
+    }
+    return prev;
   };
-  for (let k = 1; k < starts.length; k++) {
-    if (reach()[starts[k][1] * w + starts[k][0]]) continue;
-    let [x, y] = starts[k]; const [tx, ty] = starts[0];
-    while (x !== tx || y !== ty) { if (x !== tx) x += Math.sign(tx - x); else y += Math.sign(ty - y); if (ter[y * w + x] === T.WATER) ter[y * w + x] = T.FORD; }
+  const linked = reach(false);
+  let crossings: Int32Array | undefined;
+  for (const [x, y] of starts) {
+    const i = y * w + x;
+    if (linked[i] !== -1) continue;
+    crossings ??= reach(true);
+    for (let j = i; j !== home && j !== -1; j = crossings[j]) if (ter[j] === T.WATER) ter[j] = T.FORD;
   }
   return { terrain: ter, starts };
+}
+
+function neighbors(i: number, w: number, n: number) {
+  const x = i % w, cells: number[] = [];
+  if (i + w < n) cells.push(i + w);
+  if (i >= w) cells.push(i - w);
+  if (x) cells.push(i - 1);
+  if (x < w - 1) cells.push(i + 1);
+  return cells;
+}
+
+// A grove beyond a claim can lose its only accessible clearing to a river.
+// In that case extend the nearest trees onto the second ring. Every such
+// square borders unoccupied grass on the inner ring, ready for a lumber camp.
+function ensureTimber(land: number[], w: number, sx: number, sy: number, seed: number) {
+  let grove = -1, best = -1;
+  for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+    if (!dx && !dy) continue;
+    const x = sx + dx, y = sy + dy, i = y * w + x;
+    if (land[i] !== T.GRASS && land[i] !== T.FERTILE) continue;
+    let trees = 0;
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+      if (land[i + b * w + a] !== T.FOREST) continue;
+      if (Math.abs(a) <= 1 && Math.abs(b) <= 1) return;
+      trees++;
+    }
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== 2) continue;
+    const score = trees + (land[i] === T.GRASS ? 1 : 0) + hash(x, y, seed);
+    if (score > best) { best = score; grove = i; }
+  }
+  if (grove >= 0) land[grove] = T.FOREST;
+}
+
+// Follow the valley from each starting claim into the same river system.
+// Keep crossings and the guaranteed deposits in the inner two rings intact.
+// This uses no game RNG. Loading a save never regenerates its terrain.
+function tributaries(land: number[], w: number, h: number, starts: [number, number][], seed: number) {
+  const n = land.length, inlets = new Set<number>();
+  const wet = (i: number) => land[i] === T.WATER || land[i] === T.FORD;
+  const seen = new Uint8Array(n), protectedLand = new Uint8Array(n);
+  for (const [x, y] of starts) for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+    protectedLand[(y + dy) * w + x + dx] = 1;
+  }
+  const trace = (i: number) => {
+    const channel = [i]; seen[i] = 1;
+    for (const cell of channel) for (const j of neighbors(cell, w, n)) {
+      if (wet(j) && !seen[j]) { seen[j] = 1; channel.push(j); }
+    }
+    return channel;
+  };
+  let river: number[] = [];
+  const channels: number[][] = [];
+  for (let i = 0; i < n; i++) if (wet(i) && !seen[i]) {
+    const channel = trace(i);
+    channels.push(channel);
+    if (channel.length > river.length) river = channel;
+  }
+  if (!river.length) return inlets;
+
+  // Multi-source flood with uphill and forest penalties. Each predecessor
+  // leads downstream. Cheap wet tiles let existing branches reconnect.
+  const cost = new Float64Array(n).fill(Infinity), downstream = new Int32Array(n).fill(-1);
+  const queue = river.slice();
+  for (const i of river) cost[i] = 0;
+  for (const i of queue) for (const j of neighbors(i, w, n)) {
+    if (protectedLand[j]) continue;
+    const x = j % w, y = Math.floor(j / w), edge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+    const dryCost = 1 + hash(x, y, seed) * .72 + (land[j] === T.HILL ? 3 : land[j] === T.FOREST ? 1.6 : 0) + (edge ? 4 : 0);
+    const d = cost[i] + (wet(j) ? .25 : dryCost);
+    if (d < cost[j]) { cost[j] = d; downstream[j] = i; queue.push(j); }
+  }
+  const connect = (start: number) => {
+    let step = 1;
+    for (let i = start; i !== -1; i = downstream[i], step++) {
+      if (!wet(i)) land[i] = step % 5 === 3 ? T.FORD : T.WATER;
+    }
+  };
+  for (const [x, y] of starts) {
+    let first = -1, next = -1, score = Infinity;
+    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+      // Exclude corners. Three channel steps from any other bank tile
+      // stay within the keep's starting sight, even on a straight run.
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== 2 || (Math.abs(dx) === 2 && Math.abs(dy) === 2)) continue;
+      const i = (y + dy) * w + x + dx;
+      if (land[i] === T.HILL || land[i] === T.FOREST) continue;
+      for (const j of neighbors(i, w, n)) {
+        const d = cost[j] + (land[i] === T.FERTILE ? 2 : 0) + (dx && dy ? .65 : 0);
+        if (d < score) { score = d; first = i; next = j; }
+      }
+    }
+    if (first < 0) continue;
+    inlets.add(first);
+    land[first] = T.WATER;
+    connect(next);
+  }
+  // Stamping the initial resources can sever bends of the original river.
+  // Rejoin only branches still cut off, so a later dock cannot trap a fleet.
+  if (channels.length > 1) {
+    seen.fill(0);
+    trace(river[0]);
+    for (const channel of channels) if (!seen[channel[0]]) {
+      const outlet = channel.reduce((a, b) => cost[a] <= cost[b] ? a : b);
+      connect(downstream[outlet]);
+      trace(outlet);
+    }
+  }
+  return inlets;
 }

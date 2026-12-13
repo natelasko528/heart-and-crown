@@ -16,14 +16,15 @@ export const EDICTS: Record<string, { name: string; desc: string }> = {
 };
 export const ERA_NAMES = ['Dark Age', 'Feudal Age', 'High Middle Ages', 'Renaissance'];
 
-export type BType = 'keep' | 'cottage' | 'farm' | 'lumber' | 'quarry' | 'mine' | 'market' | 'monastery'
+export type BType = 'harbor' | 'keep' | 'cottage' | 'farm' | 'lumber' | 'quarry' | 'mine' | 'market' | 'monastery'
   | 'barracks' | 'wall' | 'tower' | 'granary' | 'infirmary' | 'university' | 'cathedral';
 
 export interface BDef {
   name: string; plural: string; desc: string; cost: Cost; time: number; hp: number; workers: number;
-  era: number; tech?: string; on: 'land' | 'hill'; unique?: boolean; out?: ResKey | 'learning'; housing?: number;
+  era: number; tech?: string; on: 'land' | 'hill' | 'water'; unique?: boolean; out?: ResKey | 'learning'; housing?: number;
 }
 export const B: Record<BType, BDef> = {
+  harbor: { name: 'Harbor', plural: 'Harbors', desc: 'Build on river water beside your shore. Launch two ships here to patrol, scout or earn gold from trade.', cost: { timber: 50, stone: 15 }, time: 12, hp: 340, workers: 1, era: 0, on: 'water' },
   keep: { name: 'Keep', plural: 'Keep', desc: 'Your seat. If it falls, your reign ends.', cost: {}, time: 0, hp: 3200, workers: 0, era: 0, on: 'land', unique: true, housing: 8 },
   cottage: { name: 'Cottage', plural: 'Cottages', desc: 'Homes for 6 people. Happier beside markets and monasteries, miserable beside mines, quarries and barracks.', cost: { timber: 30 }, time: 8, hp: 240, workers: 0, era: 0, on: 'land', housing: 6 },
   farm: { name: 'Farm', plural: 'Farms', desc: 'Grows food. Best on rich soil, beside water and beside other farms.', cost: { timber: 25 }, time: 8, hp: 260, workers: 2, era: 0, on: 'land', out: 'food' },
@@ -40,7 +41,7 @@ export const B: Record<BType, BDef> = {
   university: { name: 'University', plural: 'Universities', desc: 'Much learning, for a salary in gold. Better beside monasteries and other colleges.', cost: { timber: 100, stone: 150, gold: 140 }, time: 20, hp: 420, workers: 3, era: 2, tech: 'universities', on: 'land', out: 'learning' },
   cathedral: { name: 'Great Cathedral', plural: 'Cathedral', desc: 'Five stages, each asking for something of its own; the masons build them from your stores as stone, timber, gold and iron arrive, so every quarry speeds them. Finish it and the realm is yours. Every rival will see it rising. Must stand four tiles from your keep, so guard it.', cost: { stone: 420, timber: 140, gold: 340, iron: 50 }, time: 70, hp: 1300, workers: 0, era: 2, tech: 'cathedral_architecture', on: 'land', unique: true },
 };
-export const BUILD_ORDER: BType[] = ['cottage', 'farm', 'lumber', 'quarry', 'monastery', 'granary', 'barracks', 'wall', 'tower', 'mine', 'market', 'infirmary', 'university', 'cathedral'];
+export const BUILD_ORDER: BType[] = ['cottage', 'farm', 'lumber', 'quarry', 'harbor', 'monastery', 'granary', 'barracks', 'wall', 'tower', 'mine', 'market', 'infirmary', 'university', 'cathedral'];
 export const CATHEDRAL_STAGES = 5;
 
 // ---- the late-game economy: upgrades, the market exchange, feasts, the cathedral's stages and The Flowering's works ----
@@ -179,7 +180,7 @@ export const COUNTER: Record<UType, Record<UType, number>> = {
 };
 // ---- direct command and engagement. Stances: 0 aggressive, 1 defensive, 2 hold fire.
 export const STANCES = ['Aggressive', 'Defensive', 'Hold fire'] as const;
-export const STANCE_DESC = ['They chase any foe they see.', 'They fight what comes near, then return; badly hurt, they fall back to heal. Archers hold their ground and shoot (good on a hill).', 'They do not fight unless you point at a target.'] as const;
+export const STANCE_DESC = ['They chase any foe they see.', 'They fight what comes near, then return; badly hurt, they fall back to heal. Posted spearmen brace after 1.2s. Archers hold their ground and shoot from hills.', 'They do not fight unless you point at a target.'] as const;
 export const COMBAT = {
   aggSight: 5, aggLeash: 8,     // aggressive: engage foes within sight, chase this far from the post
   defSight: 3.5, defLeash: 5,   // defensive: engage what comes near, then return
@@ -200,12 +201,31 @@ export const COMBAT = {
   scoutFlee: 0.5,               // scouts break off and ride home below this share of their strength
   fieldHeal: 1.6,               // hp a second a battered company of yours recovers at its field rally (beside the keep: 2.5)
 } as const;
+// Both values are whole simulation ticks. A cycle includes its windup, one
+// impact tick and recovery. Damage is still authored in points per second.
+export const CADENCE = {
+  militia:  { windup: 2, cycle: 6 },
+  archers:  { windup: 3, cycle: 8 },
+  knights:  { windup: 3, cycle: 7 },
+  siege:    { windup: 6, cycle: 12 },
+  bandits:  { windup: 2, cycle: 6 },
+  brigands: { windup: 3, cycle: 8 },
+  keep:     { windup: 3, cycle: 7 },
+  tower:    { windup: 3, cycle: 7 },
+} as const satisfies Record<UType | 'keep' | 'tower', {windup: number; cycle: number}>;
+export const FORMATION = {
+  support: 2, brace: 1.2, braceTaken: 0.72, braceMin: 40,
+  loss: 1.15, supportLoss: 0.65, supportRegen: 2, restRegen: 9,
+  maxPenalty: 0.18, maxNerveLoss: 0.5, chargeLoss: 20,
+} as const;
 // ---- tactics: ground, flanks, morale and one ability per kind of company. Numbers here; the rules in sim.ts (section "tactics").
 export const TACT = {
   hillRange: 0.7, hillDmg: 1.2,          // bowmen and engines on a hill shoot further and harder
   forestCover: 0.6, forestSlow: 0.6,      // in a forest arrows find less of you; everyone moves slower
   fordSlow: 0.5, fordExposed: 1.3,        // wading a ford or crossing is slow, and a company standing in it takes more harm
-  hillSlow: 0.75,
+  hillSlow: 0.55,
+  mounted: { hillSlow: 0.4, forestSlow: 0.45, fordSlow: 0.5 },
+  siege:   { hillSlow: 0.35, forestSlow: 0.4, fordSlow: 0.35 },
   flankAngle: 100, flankDmg: 1.3, flankMor: 1.5, // struck from behind or from two sides (degrees apart): more harm, and nerve goes faster
   morLoss: 0.8,                           // nerve lost for each 1% of strength lost (100 = steady)
   morRegen: 4, morRest: 10,               // nerve regained a second out of the fight; resting at a rally or the keep

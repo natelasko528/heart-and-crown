@@ -2,6 +2,14 @@
 
 Medieval mobile strategy: RTS pressure, city-builder layout, Civ-style ages. All numbers live in `src/sim/data.ts`.
 
+The [phone and battle guide](docs/FIELD-GUIDE.md) describes the current interface and combat model. The earlier round notes below record prior layouts and balance settings.
+
+## Timing and formations
+
+The 200 ms simulation step schedules preparation, contact and recovery. Damage is applied once at contact for a full cycle. The schedule and formation state are part of the save. The contact journal is separate and expires after two seconds. Both map views use this journal for visual feedback and sound. Changing the renderer cannot deal damage.
+
+The shared timing and support constants live in `src/sim/data.ts`. Formation recovery runs before the first company moves each step, which gives both sides the same snapshot. The AI can post defensive spearmen against approaching knights on the two higher difficulties. Enemy and friendly troops use the same terrain and recovery rules.
+
 ## Loop
 Scout the fog → place districts where adjacency pays → balance food, timber, stone, iron, gold and loyalty → study through four ages → contend with 2–3 rival courts → win by conquest, the Great Cathedral, or The Flowering. If nobody wins before the chroniclers close their books, prestige decides.
 
@@ -156,3 +164,16 @@ The phone playtest scored RTS 3/5: companies are small, the bar read as a wall o
 - **Hints are seen**: dead-tap warn toasts are placed above the event pill, never folded or hidden by a battle chip for 4.5 s, and name what is missing ("Need 40 more iron."). Stale "Your scholars are busy with X" toasts go when the study changes.
 - **Tutorial**: ordinary notices ("<rival> found") wait until the steward has finished. **Study**: the scholars never choose before the player's first choice (`Kingdom.chosen`), later wait 45 s, and never take a study that forbids another or brings plague.
 - Smaller: nav tab highlight clears while loyalty/breakdown, placement or a building sheet is open; the end screen's buttons are sticky at the foot; floating "+N a minute" numbers are not drawn under the top bars or toasts (`app.hudTop`).
+
+## Reign completion and navigation
+
+The first road completed on a simulation tick counts immediately. A cathedral or study
+completed during the economy phase is credited before combat on that tick. Kingdom order
+breaks ties within that phase. Losing the player's keep ends the match immediately.
+Unanswered decisions expire when the reign ends. The Hall of Reigns retains the 12 most
+recent results locally. Replay copies the setup, including map seed, rather than storing
+or playing back a player's moves. Starting another map requires confirmation if a save exists.
+
+The survey pauses the clock. It shows explored terrain, discovered sites and buildings,
+friendly companies and foreign companies currently in sight. A destination moves the camera
+without issuing orders. A suggested building site also requires confirmation before spending.
