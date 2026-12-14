@@ -2,6 +2,7 @@ import { view } from './world/view';
 import { app, img } from './app';
 import { ERA_NAMES, PACE, MAP_SIZES, type MapSize } from './sim/data';
 import { fmtTime, prestige, type State } from './sim/sim';
+import { goalTitle, recordTime, type Replay } from './challenge';
 
 const archive = 'hc_reigns_v1';
 const limit = 12;
@@ -9,7 +10,7 @@ const ranks = ['Squire', 'Knight', 'King'];
 const roads = { conquest: 'Conquest', cathedral: 'Great Cathedral', learning: 'The Flowering', prestige: 'Prestige' };
 const sizes = Object.keys(MAP_SIZES) as MapSize[];
 export type Setup = { seed: number; size: MapSize; difficulty: number; pace: keyof typeof PACE; tutorial: boolean };
-type Reign = Setup & { won: boolean; score: number; time: number; road: keyof typeof roads };
+export type Reign = Setup & { won: boolean; score: number; time: number; road: keyof typeof roads };
 export const escapeText = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function valid(r: Reign) {
@@ -17,7 +18,8 @@ function valid(r: Reign) {
     && Number.isInteger(r.difficulty) && !!ranks[r.difficulty] && typeof r.tutorial === 'boolean'
     && typeof r.pace === 'string' && Object.keys(PACE).includes(r.pace)
     && typeof r.road === 'string' && Object.keys(roads).includes(r.road)
-    && typeof r.won === 'boolean' && Number.isFinite(r.score) && Number.isFinite(r.time);
+    && typeof r.won === 'boolean' && Number.isSafeInteger(r.score) && r.score >= 0 && r.score < Number.MAX_SAFE_INTEGER
+    && Number.isFinite(r.time) && Math.round(r.time * 10) > 0 && Math.round(r.time * 10) <= PACE[r.pace].limit * 10;
 }
 export function recent(): Reign[] {
   try {
@@ -29,9 +31,12 @@ export function setupFor(s: State): Setup {
   const pace = (Object.keys(PACE) as (keyof typeof PACE)[]).find(p => PACE[p].limit === s.limit) ?? 'standard';
   return { seed: s.seed, size: sizes.find(v => v === s.size) ?? 'small', difficulty: s.difficulty, pace, tutorial: !!s.tutorial };
 }
-export function remember(s: State) {
+export function resultFor(s: State): Reign {
   const o = s.over!;
-  const record = { ...setupFor(s), won: o.winner === 0, score: prestige(s, s.kingdoms[0]), time: o.time, road: o.type as Reign['road'] };
+  return { ...setupFor(s), won: o.winner === 0, score: prestige(s, s.kingdoms[0]), time: o.time, road: o.type as Reign['road'] };
+}
+export function remember(s: State) {
+  const record = resultFor(s);
   if (!valid(record)) return false;
   try { localStorage.setItem(archive, JSON.stringify([record, ...recent()].slice(0, limit))); return true; }
   catch { return false; }
@@ -45,9 +50,9 @@ export function archiveHtml(list: Reign[]) {
     <div class="panel parch"><div class="list">${list.map((r, i) =>
       `<button class="item" data-s="replay:${i}"><img class="ic" src="${img('diff_' + r.difficulty)}" alt="">
       <span class="t"><b>${r.won ? 'Victory' : 'Defeat'} · ${roads[r.road]}</b>
-      ${fmtTime(r.time)} · ${r.score} prestige<br>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name} · #${r.seed}</span>
+      ${recordTime(r.time)} · ${r.score} prestige<br>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name} · #${r.seed}</span>
       <strong>Replay ›</strong></button>`).join('')}</div>
-    <p>Replay opens the same map in setup. You can change the rules before starting.</p></div>`;
+    <p>Replay the same map to try a personal goal. Changing the rules clears the goal.</p></div>`;
 }
 
 export function titleHtml(sv: State | null, note: string, speed: number) {
@@ -71,13 +76,22 @@ export function titleHtml(sv: State | null, note: string, speed: number) {
     </div></div>`;
 }
 
-export function setupHtml(o: Setup) {
+function replayHtml({ source: r, goals, picked }: Replay) {
+  return `<fieldset class="replay-pick">
+    <legend>Replay #${r.seed} · ${r.won ? 'Victory · ' + roads[r.road] : 'Defeat'} · ${recordTime(r.time)} · ${r.score} prestige</legend>
+    <div class="seg">${goals.map((g, i) => `<button data-s="goal:${i}" aria-pressed="${g === picked}" class="${g === picked ? 'on' : ''}">${goalTitle(g)}
+      <small>${g.kind === 'road' ? roads[g.road] : g.kind === 'time' ? 'Beat your best time' : 'Beat your best score'}</small></button>`).join('')}</div>
+    <small>Optional goal · Changing the setup clears it.</small></fieldset>`;
+}
+
+export function setupHtml(o: Setup, replay?: Replay) {
   const group = (name: string, heading: string, current: string | number, items: [string | number, string, string, string][]) =>
     `<fieldset><legend>${heading}</legend><div class="seg">${items.map(([v, icon, label, hint]) =>
       `<button data-s="${name}:${v}" aria-pressed="${current === v}" class="${current === v ? 'on' : ''}">
       ${icon ? `<img src="${img(icon)}" alt="">` : ''}${label}<small>${hint}</small></button>`).join('')}</div></fieldset>`;
   return `<div class="setup"><h1>A new realm</h1>
     <div class="panel parch">
+    ${replay ? replayHtml(replay) : ''}
     ${group('diff', 'Rivals', o.difficulty, [
       [0, 'diff_0', 'Squire', 'Slow to attack'], [1, 'diff_1', 'Knight', 'Form alliances'], [2, 'diff_2', 'King', 'Counter your army']])}
     ${group('size', 'Map', o.size, sizes.map(size => {

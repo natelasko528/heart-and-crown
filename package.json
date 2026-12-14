@@ -14,7 +14,7 @@
     "test:storage": "node scripts/storage-check.mjs",
     "test:combat": "tsx scripts/combat-check.ts",
     "test:campaign": "tsx scripts/campaign-check.ts",
-    "test": "node scripts/check-comments.mjs && npm run build && npm run test:art && npm run test:camera && npm run test:campaign && npm run test:combat && npm run test:terrain && npm run test:navy && npm run test:e2e && npm run test:river && npm run test:first-tap && npm run test:transport && npm run test:audio && npm run test:storage",
+    "test": "node scripts/check-comments.mjs && npm run build && npm run test:art && npm run test:camera && npm run test:campaign && npm run test:combat && npm run test:terrain && npm run test:navy && npm run test:strategy && npm run test:e2e && npm run test:river && npm run test:first-tap && npm run test:transport && npm run test:strategy-ui && npm run test:audio && npm run test:storage",
     "models": "blender -b -noaudio --factory-startup --python-exit-code 1 --python art/valley.py",
     "sprites": "node scripts/workshop.mjs",
     "test:art": "tsx scripts/art-check.ts",
@@ -24,7 +24,9 @@
     "test:river": "node scripts/qa.mjs scripts/river-e2e.mjs",
     "test:transport": "node scripts/qa.mjs scripts/transport-e2e.mjs",
     "test:first-tap": "node scripts/qa.mjs scripts/first-tap.mjs",
-    "test:audio": "node scripts/qa.mjs scripts/weather-audio.mjs && node scripts/qa.mjs scripts/music-check.mjs"
+    "test:audio": "node scripts/qa.mjs scripts/weather-audio.mjs && node scripts/qa.mjs scripts/music-check.mjs",
+    "test:strategy": "tsx scripts/study-sites-check.ts && tsx scripts/voyage-check.ts && tsx scripts/challenge-check.ts && tsx scripts/discovery-check.ts",
+    "test:strategy-ui": "node scripts/qa.mjs scripts/strategy-e2e.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.1",

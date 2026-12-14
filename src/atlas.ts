@@ -4,6 +4,8 @@ import { TS, isVisible } from './render';
 import { SHIPS } from './sim/navy';
 import { T, U } from './sim/data';
 import type { State } from './sim/sim';
+import { discoveredSites, siteReward } from './sim/sites';
+import './atlas.css';
 import { escapeText } from './court';
 
 const colors = ['#9d994d', '#dbc161', '#546535', '#9e825e', '#438694', '#86b7ae'];
@@ -48,7 +50,7 @@ export function atlasHtml(s: State) {
     link(x,y,(v.owner?'Rival ':'Your ')+SHIPS[v.type].name.toLowerCase()+' · '+Math.ceil(100*v.hp/v.maxHp)+'%');
     markers.push(`<path transform="translate(${v.x} ${v.y})" fill="${v.owner?rival:you}" d="M-.68 0H.68L.38 .41H-.38ZM-.41-.12H.22L-.41-.78Z"/>`);
   }
-  for (const p of [...(s.proj ?? []), ...(s.sites ?? []), ...(s.camps ?? [])]) {
+  for (const p of [...(s.proj ?? []), ...(s.camps ?? [])]) {
     if (!known(p.x, p.y) || ('owner' in p && p.kind === 'manuscript' && p.owner >= 0)) continue;
     link(p.x, p.y, 'name' in p ? p.name : p.kind === 'camp' ? 'Outlaw camp' : 'Ruins');
     markers.push(`<path fill="#ffdb63" d="M${p.x + .5} ${p.y - .2}l.6 .7 -.6 .7 -.6 -.7Z"/>`);
@@ -57,6 +59,19 @@ export function atlasHtml(s: State) {
   const side = Math.min(s.w, Math.max(right - left, bottom - top, 9) + 3);
   const origin = (a: number, b: number) => Math.max(0, Math.min(s.w - side, Math.floor((a + b + 1 - side) / 2)));
   const near = `${origin(left, right)} ${origin(top, bottom)} ${side} ${side}`;
+  // Number only the known locations, nearest to our keep first. Never expose hidden IDs or totals.
+  const home = s.kingdoms[0];
+  const distance = (p: { x: number; y: number }) => Math.hypot(p.x - home.hx, p.y - home.hy);
+  const sites = discoveredSites(s).sort((a, b) => distance(a) - distance(b));
+  const rewards = sites.map((v, i) => {
+    const number = i + 1;
+    markers.push(`<g transform="translate(${v.x + .5} ${v.y + .5}) scale(${Math.max(.5, side * .026)})">
+      <circle r="1" fill="#ffdb7a"/><text y=".38" text-anchor="middle" stroke="none" fill="#25140b" font-family="system-ui" font-weight="800" font-size="1.12">${number}</text></g>`);
+    return `<button class="discovery" data-s="locate:${v.x},${v.y}">
+      <span class="site-number">${number}</span>
+      <span><b>${escapeText(v.name)}</b><small>${escapeText(siteReward(v, s))}</small></span>
+      <span aria-hidden="true">›</span></button>`;
+  });
   const { x, y, z } = app.cam, map = document.getElementById('c')!;
   return `<div class="atlas">
     <div class="row"><h1 class="grow">The valley</h1><button class="btn" data-s="atlas-close">Close</button></div>
@@ -72,9 +87,19 @@ export function atlasHtml(s: State) {
       <g stroke="#25140b" stroke-width=".15">${markers.join('')}</g>
     </svg>
     <div class="atlas-info">
-      <p>Tap the map to move your view. The white frame marks your current view.${isFine() ? ' Press G to return.' : ''}</p>
-      <div class="legend"><span>● Yours</span> <span>● Others</span> <span>◆ Sites</span></div>
-      <div class="destinations">${links.join('')}</div>
+      <p>Tap the map or a name to move your view.${isFine() ? ' Press G to return.' : ''}</p>
+      <div class="legend"><span>● Yours</span><span>● Others</span><span>□ View</span><span>◆ Sites</span></div>
+      <div class="atlas-index" role="group" aria-label="Map destinations">
+        ${sites.length ? `<input type="radio" id="atlas-rewards" name="atlas-group" checked>
+          <label for="atlas-rewards">Discoveries · ${sites.length}</label>
+          <input type="radio" id="atlas-places" name="atlas-group">
+          <label for="atlas-places">Other places</label>
+          <div class="destinations atlas-rewards">
+            <small>Send a company to claim rewards or trade. Nearest to your keep first.</small>
+            ${rewards.join('')}
+          </div>` : '<small>Explore the fog to find rewards.</small>'}
+        <div class="destinations atlas-places">${links.join('')}</div>
+      </div>
     </div></div>
   </div>`;
 }

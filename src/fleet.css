@@ -11,6 +11,7 @@
 #sheet .shipyard {display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr));margin:6px 0}
 #sheet .vessel-card {display:grid;grid-template-columns:100%;justify-items:center;align-content:start;gap:2px;text-align:center;line-height:1.15;padding:6px;width:100%;height:auto;white-space:normal}
 #sheet .vessel-card>img {width:100%;height:62px;object-fit:contain}
+#sheet .vessel-benefit {font:600 12px/1.25 system-ui,sans-serif;color:#254956}
 #sheet .vessel-card:disabled {opacity:.75;filter:saturate(.52)}
 #sheet .vessel-card:not(:disabled) small {color:#215639;font-weight:700}
 #cmd .orders #ship-focus {display:grid;min-height:46px;grid-template-columns:auto minmax(0,1fr);gap:5px;padding:0 4px;background:transparent;border:0;box-shadow:none;text-align:left}
@@ -18,6 +19,18 @@
 #cmd .orders #ship-x svg {color:#ffb597}
 #cmd .fleet-orders .order-grid {grid-auto-columns:minmax(0,1fr)}
 #cmd .fleet-orders .order-grid button {min-height:48px}
+#cmd .fleet-orders .scout {background:linear-gradient(110deg,#244654,#10262b)}
+#cmd .fleet-orders #ship-explore {min-height:44px}
+#cmd .fleet-orders #ship-explore:disabled {background:transparent;border:1px solid #b7c5ba70;color:#c2cfc6;opacity:1}
+@media (max-width:599px) {
+  #app #sheet .shipyard .vessel-card {gap:3px;padding:5px 4px}
+  #app #sheet .shipyard .vessel-card>img {height:50px}
+}
+@media (max-height:660px) {
+  #app #sheet .shipyard {margin:3px 0}
+  #app #sheet .shipyard .vessel-card {gap:2px;padding:3px 4px}
+  #app #sheet .shipyard .vessel-card>img {height:34px}
+}
 @media (max-width:359px) {
   #app #sheet h2:has(.fleet-open)>img {display:none}
   #app #sheet h2:has(.fleet-open) {gap:3px;font-size:17px}
@@ -28,7 +41,6 @@
   #cmd .fleet-orders .order-grid button {font-size:12px}
 }
 @media(max-height:500px){
-  #sheet .vessel-card>img {height:38px}
   #cmd .fleet-orders .order-grid button {min-height:44px}
 }
 
@@ -36,5 +48,40 @@
    along the top where the home bearing normally sits. */
 @media(max-width:599px){
   #app:has(#ship-land[aria-pressed=true]) #keepar,
-  #app:has(.fleet-orders):has(#toasts .toast:is(.warn,.bad)) #keepar {visibility:hidden}
+  #app:has(.fleet-orders .scout.underway) #keepar,
+  #app:has(.fleet-orders):has(#toasts .toast:is(.warn,.bad,.receipt), #toasts .tgo) #keepar {visibility:hidden}
 }
+
+#sheet .yard-prices,#sheet .yard-prices>span {display:flex;align-items:center;justify-content:space-around;gap:4px}
+#sheet .yard-prices {padding:5px 0 0;margin-top:4px;border-top:1px solid #9b79445c;font:700 13px Georgia,serif}
+#sheet .yard-prices .cost {gap:4px;font-size:12px}
+#sheet .yard-prices img {width:16px;height:16px}
+#app .survey-grant {
+  display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:5px;
+  color:#fff1bf;background:linear-gradient(115deg,#543614,#352412);
+  border:1px solid #daa855;border-radius:7px;padding:3px 5px;margin-bottom:4px;
+  text-align:left;font:700 14px/1.2 Georgia,serif
+}
+#app .survey-grant small {display:block;font:13px Georgia,serif}
+#app .survey-grant button {
+  display:block;font:700 14px Georgia,serif;min-height:44px;padding:4px 9px;
+  border-radius:6px;background:linear-gradient(#fff2c8,#ecbe65);color:#311e0d
+}
+@media(max-width:360px){
+  #app .survey-grant button {padding-inline:5px;font-size:13px}
+  #app .survey-grant {font-size:13px}
+}
+
+#app #cmd .survey-options {
+  display:grid;grid-template-columns:1fr 1fr;gap:4px 6px;margin:0 0 5px;
+  font:700 14px/1.1 Georgia,serif;color:#ffdf94;text-align:center
+}
+#cmd .survey-options #scout-info {grid-column:1/-1;padding:1px 0 2px}
+#app #cmd .survey-options button {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-height:46px;border:1px solid #c6ad73;border-radius:7px;font:700 15px Georgia,serif;
+  background:linear-gradient(#ffdf96,#dcab5f);color:#2b190a;padding:3px
+}
+#app #cmd .survey-options button+button {background:#22413e;color:#fff1c9}
+#app #cmd .survey-options button small {display:block;font:500 12px system-ui,sans-serif;color:inherit}
+#app #toasts .toast.receipt {background:#163c34;color:#fff0c2;border:1px solid #dbb878;padding:8px 11px;max-width:100%}

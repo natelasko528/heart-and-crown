@@ -273,7 +273,7 @@ export function overlay(ctx:DrawContext) {
       if(place.x===spot.x&&place.y===spot.y)continue;
       square(pos,match?gold:best?'#cbffb7':'#ddffcbba',match?'#f4be3566':best?'#aae85b66':'#7ce89934',match||best?2:1);
       if(!show||y<top+10)continue;
-      const value=place.type==='cottage'?(spot.v>0?'+':'')+spot.v:String(Math.round(spot.v*60));
+      const value=place.type==='cottage'?(spot.v>0?'+':'')+spot.v:String(Math.round(spot.v*60))+(spot.gain?'✦':'');
       const w=Math.min(42,g.measureText(value).width+(small?7:11)),h=small?15:21;
       g.beginPath();
       if(g.roundRect)g.roundRect(x-w/2,y-h/2,w,h,4);else g.rect(x-w/2,y-h/2,w,h);

@@ -1,6 +1,6 @@
 import { practicalStudy, PRACTICE_BONUS } from './sim/studies';
 import { clearShip, selectedShip, shipAt, fleetSheet, harborPanel, shipBar, vesselRow } from './fleet';
-import { SHIPS, queueShip, orderShip, isWater, embark, landTroops, landingWhy } from './sim/navy';
+import { SHIPS, claimSurvey, tradeRoute, exploreRiver, queueShip, orderShip, isWater, embark, landTroops, landingWhy } from './sim/navy';
 import { marchFactor, terrainSpeed } from './sim/terrain';
 import './orders.css';
 import { glyph, skyReadout, syncHud, syncSheetControls } from './mobile';
@@ -84,6 +84,7 @@ const isArmed = (key: string) => !!armed && armed.key === key && performance.now
 const arm = (key: string) => { armed = { key, at: performance.now(), until: performance.now() + 6000 }; };
 // a confirmation only counts after a short pause, so a double tap can never both arm and confirm
 const confirmed = (key: string) => isArmed(key) && performance.now() - armed!.at > 450;
+let pausedConstruction: {id:number; at:number; toast:number} | undefined;
 let newBuilding: { id:number; ready:number } | undefined;
 const settling = (id:number) => newBuilding?.id === id && performance.now() < newBuilding.ready;
 let mapTapAt = -Infinity, mapTapX = 0, mapTapY = 0; // when and where a finger last tapped the map
@@ -107,14 +108,14 @@ function placementSites(s: State, p: NonNullable<typeof app.place>) {
     ? sites.filter(t => Math.hypot(t.x - g.near[0], t.y - g.near[1]) < g.within)
     : sites;
 }
-function suggestSite(s: State) {
+function suggestSite(s: State, study: boolean) {
   const p = app.place;
   if (!p) return;
   const k = s.kingdoms[0];
-  const sites = placementSites(s, p);
+  const sites = placementSites(s, p).filter(t => !study || t.gain);
   if (!sites.length) return;
   const distance = (t: { x: number; y: number }) => Math.hypot(t.x - k.hx, t.y - k.hy);
-  const best = sites.reduce((a, b) => b.v > a.v || (b.v === a.v && distance(b) < distance(a)) ? b : a);
+  const best = sites.reduce((a, b) => b.v > a.v || (b.v === a.v && (b.gain && !a.gain || b.gain === a.gain && distance(b) < distance(a))) ? b : a);
   p.x = best.x; p.y = best.y;
   placeInfo = false;
   centreTile(p.x, p.y);
@@ -143,14 +144,44 @@ function focusPlace(s: State) {
 function keepTileVisible(tx: number, ty: number) {
   keepPositionVisible(tx + 0.5, ty + 0.5);
 }
-function keepPositionVisible(x: number, y: number) {
-  const f = freeWindow(), radius = density() * 0.75;
+function keepPositionVisible(x: number, y: number, margin = .75) {
+  const f = freeWindow(), radius = density() * margin;
   const marginX = Math.min(f.w / 2, radius);
   const marginY = Math.min((f.bottom - f.top) / 2, radius);
   const [sx, sy] = project(x, y);
   const dx = sx - Math.max(marginX, Math.min(f.w - marginX, sx));
   const dy = sy - Math.max(f.top + marginY, Math.min(f.bottom - marginY, sy));
   if (dx || dy) { pan(dx, dy); clampCam(); }
+}
+// Follow just this voyage. Manual camera input releases the view immediately.
+let follow: {ship:number; x:number; y:number; z:number; framed?:boolean} | undefined;
+export function followCutter(s: State) {
+  if (!follow) return;
+  const v = selectedShip(s), c = app.cam;
+  if (!v || v.id !== follow.ship || app.tab || app.sail || app.place || s.over ||
+      Math.hypot(c.x-follow.x,c.y-follow.y,c.z-follow.z) > .01) { follow = undefined; return; }
+  if (!app.speed && v.order.survey !== undefined) {
+    if (follow.framed) return;
+    // Frame both ends while the player is deciding when to sail. Measure
+    // in screen space to account for tilt and rotation in the 3D view.
+    const f = freeWindow(), x = v.order.tx + .5, y = v.order.ty + .5;
+    const [a,b] = project(v.x,v.y), [u,w] = project(x,y);
+    const pad = 36;
+    if (Math.min(a,u) < pad || Math.max(a,u) > f.w-pad ||
+        Math.min(b,w) < f.top+pad || Math.max(b,w) > f.bottom-pad) {
+      const fit = Math.min(1, (f.w-2*pad)/Math.max(1,Math.abs(a-u)),
+        (f.bottom-f.top-2*pad)/Math.max(1,Math.abs(b-w)));
+      c.z = Math.min(c.z,Math.max(active() ? .55 : .34, c.z*fit));
+      camTo((x+v.x)*TS/2,(y+v.y)*TS/2);
+      follow.z = c.z;
+    }
+    follow.framed = true;
+  } else {
+    // Leave room for a new reward row above the order bar on arrival.
+    keepPositionVisible(v.x, v.y, 1.85);
+  }
+  follow.x = c.x; follow.y = c.y;
+  if (v.order.survey === undefined) follow = undefined;
 }
 function revealSelection(s: State) {
   if (isWide() || !app.sel.length || app.order || app.place || app.tab || app.breakdown || app.selB) return;
@@ -247,10 +278,23 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
         if(why){say(why,'warn');sfx.deny()}else sfx.place();
         break;
       }
+      case 'survey': {
+        const why=claimSurvey(s,arg);
+        if(why){warnTarget(why);sfx.deny()}else {sfx.place();dismissTargetHint()}
+        break;
+      }
       case 'sail': {
         const v=selectedShip(s);
         if(!v)break;
         if(arg==='focus')camTo(v.x*TS,v.y*TS);
+        else if(arg==='explore' || arg==='alternate'){
+          const why=exploreRiver(s,v,arg==='alternate');
+          if(why){warnTarget(why);sfx.deny()}
+          else{
+            dismissTargetHint();app.sail='';sfx.sail();
+            follow = {ship:v.id, x:app.cam.x, y:app.cam.y, z:app.cam.z};
+          }
+        }
         else if(arg==='embark'){
           const candidate=s.companies.find(c=>c.id===Number(el.dataset.company));
           const why=el.dataset.company&&!candidate ? 'That company is no longer available.' : embark(s,v,candidate);
@@ -296,7 +340,7 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
       case 'ly-up': { const b = getB(s, +arg); if (b) { app.breakdown = ''; app.tab = ''; app.place = null; app.selB = b.id; centreTile(b.x, b.y); say('Choose Almshouse in this cottage\'s sheet.', 'info'); } break; }
       case 'chip': clearShip(); app.breakdown = app.breakdown === arg ? '' : arg; app.flags.breakdown = true; app.place = null; app.order = null; app.selB = 0; break;
       case 'build': clearShip(); if(arg==='harbor')setSel([]); app.place = app.place?.type === arg ? null : { type: arg as BType, x: -1, y: -1 }; placeInfo = false; builtHere = 0; app.order = null; app.selB = 0; app.breakdown = ''; break;
-      case 'suggest': suggestSite(s); break;
+      case 'suggest': suggestSite(s, arg === 'study'); break;
       case 'pinfo': placeInfo = !placeInfo; placeKey = ''; break;
       case 'confirm': {
         const p = app.place;
@@ -310,7 +354,10 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
           newBuilding = {id:placed.id, ready:performance.now()+650};
         }
         sfx.place();
-        if (!app.speed && p.type !== 'wall') say(`${B[p.type].name} placed. Resume to start work.`, 'info');
+        if (!app.speed && p.type !== 'wall') {
+          say(`${B[p.type].name} placed. Resume to start work.`, 'info');
+          pausedConstruction = {id:placed.id, at:s.time, toast:s.toastN};
+        }
         p.x = -1;
         builtHere++;
         if (s.tut >= 0 || p.type !== 'wall') { app.place = null; app.tab = ''; }
@@ -1160,6 +1207,11 @@ export function refresh() {
   if (volleySpeed && app.order?.kind !== 'volley') { if (app.speed === 1) app.speed = volleySpeed; volleySpeed = 0; } // back to the speed you had before aiming
   if (s.event && cardFrozen && lastSimT >= 0 && s.time > lastSimT) s.event.until += s.time - lastSimT; lastSimT = s.time;
   const appEl = $('app'); appEl.classList.toggle('busy', busy || troops); appEl.classList.toggle('selmode', troops && !app.tab && !app.place); appEl.classList.toggle('mapmode', mapMode); appEl.classList.toggle('cardup', !cardBusy && !!(s.event || notice));
+  if (pausedConstruction && (app.speed || s.time !== pausedConstruction.at || !getB(s, pausedConstruction.id))) {
+    const n = liveToasts.findIndex(t => t.n === pausedConstruction!.toast);
+    if (n >= 0) liveToasts.splice(n,1);
+    pausedConstruction = undefined;
+  }
   // old toasts expire; when there are too many, only ordinary news is dropped. Bad news (an attack, a fire) waits in line until it has been shown.
   for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) ? 10000 : 6500)) liveToasts.splice(i, 1);
   // never more than two on screen: bad news waits its turn, ordinary news is folded into a "+N" (tap it to see what is waiting)
@@ -1238,13 +1290,14 @@ export function refresh() {
   const pk = app.place && app.place.x >= 0 ? app.place.x + ',' + app.place.y : ''; if (pk !== placeKey) { placeKey = pk; if (pk) keepTileVisible(app.place!.x, app.place!.y); }
 }
 export function resetUI() { clearShip();
-  newBuilding = undefined;
+  pausedConstruction = newBuilding = undefined;
   targetHint = null;
   lastSpeed = app.speed || 1; volleySpeed = 0;
   addMode = false; orderPanel = '';
   app.sel = []; app.selE = 0; app.boxNext = false; siegeAsk = null; app.ask = null; app.lasso = null;
   tutB = false; tutFocus = -1; tutSeen = -2; tutFold = false; resetMissionUI();
   // A new realm reuses company and message IDs and starts its clock over at zero.
+  follow = undefined;
   news = []; shownToast = app.s?.toastN ?? 0; liveToasts.length = badQ.length = foldAt.length = folded = 0;
   openToast.clear(); toastAt.clear(); toastMk.clear();
   hitLog.length = raidLog.length = fights.length = 0; seenBattle.clear(); alertAt = -1e9;
@@ -1364,7 +1417,14 @@ function placeBar(s: State, k: Kingdom): string {
   const goal = app.goal?.type === p.type && app.goal.within < 99 ? app.goal : null;
   const sites = placementSites(s, p);
   const outside = chosen && goal && Math.hypot(p.x - goal.near[0], p.y - goal.near[1]) >= goal.within;
-  const hint = p.type==='harbor' ? !pc.list.length?'Claim a riverbank by building within two tiles of deep water.':chosen?'The pier faces the bank. Leave fords open.':'Tap highlighted water beside a bank.'
+  const selected = chosen ? pc.list.find(t => t.x === p.x && t.y === p.y) : undefined;
+  const study = sites.find(t => t.gain)?.gain;
+  const pct = Math.round(PRACTICE_BONUS * 100) + '%';
+  const benefit = selected?.loss
+    ? selected.loss === selected.gain ? 'Masonry slows until this quarry opens.' : 'Fills a hill. Removes your Masonry bonus.'
+    : selected?.gain ? `✦ ${TECH[selected.gain].name} research +${pct} once built.`
+    : study && !chosen && !goal && showV ? `✦ ${TECH[study].name} +${pct}. Numbers show ${d.out}/min.` : '';
+  const hint = benefit && !outside ? benefit : p.type==='harbor' ? !pc.list.length?'Claim a riverbank by building within two tiles of deep water.':chosen?'The pier faces the bank. Leave fords open.':'Tap highlighted water beside a bank.'
     : !pc.list.length ? (p.type === 'quarry' || p.type === 'mine' ? 'No free hill inside your lands. Build toward the hills to claim them.' : p.type === 'lumber' ? 'No free tile beside a forest in your lands. Build toward the woods.' : 'No free tile in your lands. Buildings claim the land two tiles around them.')
     : p.type === 'cathedral' ? CATH_RULES + (chosen ? ' Tap another tile to move it.' : ' Pick a spot near them.')
     : goal && !sites.length ? 'No free tile meets this objective. Make room near the marker.'
@@ -1374,10 +1434,20 @@ function placeBar(s: State, k: Kingdom): string {
   let info = '', act = '';
   const y = chosen ? yieldAt(s, 0, p.type, p.x, p.y) : null; const val = (v: number) => (cot ? v : v * 60).toFixed(cot ? 0 : 1);
   if (placeInfo) info = `<div class="pinfo"><p>${d.desc}${d.workers ? ` Needs ${d.workers} workers.` : ''}</p>${y && y.parts.length ? y.parts.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span><b class="${v >= 0 ? 'p' : 'n'}">${v >= 0 ? '+' : '−'}${val(Math.abs(v))}</b></div>`).join('') + (showV ? `<div class="kv tot"><span>Here it gives</span><b>${val(y.v)}${unit}</b></div>` : '') : ''}</div>`;
+  if (p.type === 'harbor') {
+    info = `<div class="yard-prices" aria-label="Ship prices">${(['cutter','barge'] as const).map(ship =>
+      `<span>${ship === 'cutter' ? 'Cutter' : 'Barge'}${costHtml(k, SHIPS[ship].cost)}</span>`).join('')}</div>` + info;
+  }
   if (chosen) { const ok = afford && !canPlace(s, k, p.type, p.x, p.y); const dl = cot ? cottageLoyDelta(s, k, p.x, p.y) : 0; const site = p.type === 'cathedral' ? (() => { const fake = { owner: 0, x: p.x, y: p.y } as Building; return ([['cottage:3:3', 'cottages'], ['market:1:3', 'market'], ['monastery:1:4', 'monastery']] as [string, string][]).map(([n, l]) => { const t = siteTask(s, fake, n)!; return `${l} ${Math.min(t[0], t[1])}/${t[1]}${t[0] >= t[1] ? ' ✓' : ''}`; }).join(' · '); })() : '';
-    const gives = !afford ? buildForecast(s,k,c) : site ? `near here: ${site}` : cot && y ? `realm loyalty ${dl >= 0 ? '+' : '−'}${Math.abs(dl).toFixed(1)} (home score ${y.v >= 0 ? '+' : ''}${y.v})` : showV && y ? `gives ${val(y.v)}${unit}` : '';
+    const route = p.type === 'harbor' && selected ? tradeRoute(s, {owner:0, x:p.x, y:p.y}) : null;
+    const gives = !afford ? buildForecast(s,k,c) : route ? (route.gold ? `Barge · ${route.gold} gold every ~${Math.ceil(route.seconds)}s` : 'Explore 3 river steps to trade') : site ? `near here: ${site}` : cot && y ? `realm loyalty ${dl >= 0 ? '+' : '−'}${Math.abs(dl).toFixed(1)} (home score ${y.v >= 0 ? '+' : ''}${y.v})` : showV && y ? `gives ${val(y.v)}${unit}` : '';
     act = `<div class="row act"><button class="btn go wide" data-a="confirm" id="confirm" ${ok ? '' : 'disabled'}>${afford ? 'Build ' + d.name + ' here' : needText(k, c, 'Not enough resources')}${gives ? `<small>${gives}</small>` : ''}</button></div>`; }
-  const suggest = sites.length && (showV || goal) && !builtHere
+  const best = sites.reduce((v, t) => Math.max(v, t.v), -Infinity);
+  const switchToStudy = study && showV && !selected?.gain &&
+    (chosen && selected && selected.v >= best || !sites.some(t => t.gain && t.v >= best));
+  const suggest = switchToStudy && !builtHere
+    ? `<button class="btn sm go" data-a="suggest:study" id="suggest" title="Preview a site that speeds up ${TECH[study].name}">✦ Study</button>`
+    : sites.length && (showV || goal) && !builtHere
     ? `<button class="btn sm${chosen ? '' : ' go'}" data-a="suggest" id="suggest" style="padding:4px 8px" title="Preview the ${showV ? 'highest scoring' : 'nearest matching'} site">${showV ? 'Best site' : 'Find site'}</button>`
     : '';
   return `<div class="pbar"><div class="row"><button class="pmain" data-a="pinfo" id="pinfo" aria-expanded="${placeInfo}" aria-label="About ${d.name}. ${hint}"><img src="${img(buildingSprite(s, { type: p.type, owner: 0 }))}" alt=""><span class="t"><b>${d.name}</b>${costHtml(k, c)}<span class="note">${hint}</span></span><span class="i">${placeInfo ? '×' : 'i'}</span></button><div style="display:grid;gap:6px">${suggest}<button class="btn sm" data-a="build:${p.type}" id="pback">${builtHere ? 'Done' : 'Back'}</button></div></div>${info}${act}</div>`;
@@ -1409,7 +1479,7 @@ function buildingSheet(s: State, k: Kingdom, b: any): string {
     const war = s.war[0][b.owner]; const n = companiesOf(s, 0).length;
     body += `<p class="note">${war ? 'You are at war.' : `You are at peace with ${o.name}. Attacking will declare war; you will be asked first.`} ${n ? `${n} ${n === 1 ? 'company' : 'companies'} ready.` : 'You have no companies yet.'}</p><div class="row">${b.type !== 'keep' ? `<button class="btn war wide" data-a="raidb:raid" ${n ? '' : 'disabled'}><img src="${img('ord_raid')}" width="26" height="26" alt="">${war ? 'Raid this' : 'Raid (declares war)…'}</button>` : ''}<button class="btn war wide" data-a="raidb:assault" ${n ? '' : 'disabled'}><img src="${img('ord_assault')}" width="26" height="26" alt="">${war ? 'Assault their keep' : 'Assault (declares war)…'}</button></div>`;
   }
-  const td = tierDef(b); return head(own ? `${d.name}${td && (b.tier ?? 1) > 1 ? ` · ${td.name}` : ''}` : `${o.name}: ${d.name}`) + body;
+  const td = tierDef(b); return head(own ? `${d.name}${td && (b.tier ?? 1) > 1 ? ` · ${td.name}` : ''}` : `${o.name}: ${d.name}`, undefined, '', b.type === 'harbor') + body;
 }
 // ---- economy panels ----
 const RES_NAME: Record<string, string> = { food: 'food', timber: 'timber', stone: 'stone', iron: 'iron', gold: 'gold', learning: 'learning' };
@@ -1626,7 +1696,8 @@ function realmSheet(s: State, k: Kingdom): string {
   const edicts = Object.keys(EDICTS).map(id => `<button class="item${k.edict === id ? ' sel' : ''}" data-a="edict:${id}" id="ed-${id}"><img class="ic" src="${img('ed_' + id)}" alt=""><span class="t"><b>${EDICTS[id].name}${k.edict === id ? ' · in force' : ''}</b>${EDICTS[id].desc}</span></button>`).join('');
   const lf = D.leagueForecast(s);
   const ls = s.difficulty > 0 && s.time > 360 && !s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? D.leagueStatus(s) : '';
-  const atlas = `<button class="item" data-a="atlas" id="realm-atlas" style="margin-bottom:8px"><img class="ic" src="${img('ui_realm')}" alt=""><span class="t"><b>Survey the map${isFine() ? ' (G)' : ''}</b>Find your keep, troops and sighted rivals.</span><span aria-hidden="true">›</span></button>`;
+  const finds = s.sites?.filter(v => s.explored[v.y*s.w+v.x]).length ?? 0;
+  const atlas = `<button class="item" data-a="atlas" id="realm-atlas" style="margin-bottom:8px"><img class="ic" src="${img('ui_realm')}" alt=""><span class="t"><b>Survey the map${isFine() ? ' (G)' : ''}</b>${finds ? finds + (finds === 1 ? ' discovery' : ' discoveries') + ' · View rewards' : 'Explore to find sites and rewards.'}</span><span aria-hidden="true">›</span></button>`;
   return head('Realm', 'ui_realm', '', true) + atlas + comm + `<label class="f"${comm ? '' : ' style="margin-top:0"'}>Rival courts</label>${scouting}${lf ? `<p class="league${s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? ' hot' : ''}" id="league">${esc(lf)}</p>` : ''}${ls ? `<p class="note" id="league-status" style="margin:0 0 6px">${esc(ls)}</p>` : ''}<div class="list">${rivals}</div>
     <label class="f">Your roads to victory</label><div class="item"><img class="ic" src="${img('banner_0')}" alt=""><span class="t">${vb(k)}<span class="note">Sword: rival keeps taken. Spire: cathedral stages. Book: the learning toward The Flowering.</span></span></div>
     <label class="f">Royal edict ${wait > 0 ? `<span class="note">· next change in ${wait}s</span>` : '<span class="note">· one at a time</span>'}</label><div class="list">${edicts}</div><label class="f">Taxes</label><div class="seg">${taxes}</div>

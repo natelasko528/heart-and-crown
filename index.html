@@ -157,7 +157,7 @@ button.toast{color:var(--ink);gap:8px;text-align:left;border-left:5px solid var(
 /* phone diet: while troops are selected the command bar takes the nav bar's place, and nothing else stacks on the map */
 #cmd .kchips{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 0 3px}#cmd .kchips::-webkit-scrollbar{display:none}#cmd .kchip{flex:none;font:700 12.5px system-ui,sans-serif;padding:3px 11px;min-height:44px;border-radius:15px;background:#f3e2b8;color:#3a2616;box-shadow:inset 0 0 0 1px #b08a4a}#cmd .kchip i{font-style:normal;opacity:.7}#cmd .kchip.on{background:#ffd24a;box-shadow:inset 0 0 0 2px #7a5a10}
 #app.selmode #cmd{margin:0;border-radius:12px 12px 0 0;padding-bottom:4px} /* commanding: a slim nav row stays in reach under the command bar */
-#app.selmode #toasts .toast:not(.bad):not(.warn):not(.battle):not(#evpill){display:none}
+#app.selmode #toasts .toast:not(.bad):not(.warn):not(.battle):not(.receipt):not(#evpill):not(:has(.tgo[data-a^="ship:"])):not(:has(.tgo[data-a="atlas"])){display:none}
 /* ---- reading a fight (combat pass): the battle chip, what is under command, a one-row command bar, ordinary news top right ---- */
 #app.selmode #mis:not(.peek) .mobj{display:none} /* while commanding, only the one-line mission banner stays */
 #toasts .toast:not(.bad):not(.battle):not(button){align-self:flex-end;max-width:72%;font-size:13px;padding:5px 9px;opacity:.94}

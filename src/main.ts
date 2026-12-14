@@ -7,7 +7,8 @@ import './court.css';
 import './mobile.css';
 import './command.css';
 import './panels.css';
-import { archiveHtml, recent, setupFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
+import { archiveHtml, recent, resultFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
+import { challengeHtml, recordTime, replayFor, sameSetup, type Replay } from './challenge';
 import { replaceContents, coverHud } from './focus';
 import { app, img, inputHtml } from './app';
 import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf } from './sim/sim';
@@ -17,7 +18,7 @@ import { canResume, looksLikeSave } from './sim/checkpoint';
 import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { centreTile, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
+import { centreTile, followCutter, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
@@ -211,16 +212,18 @@ function show(html: string, bg: string) {
 /** Show the scroll hint only on pages with more content below the viewport. */
 function scrollCue() {
   const sh = screen.querySelector('.shade');
-  if (!sh || sh.querySelector('#scrollcue, .setup') || !screen.classList.contains('on') || screen.scrollHeight <= screen.clientHeight + 6) return;
+  if (!sh || sh.querySelector('#scrollcue') || !screen.classList.contains('on') || screen.scrollHeight <= screen.clientHeight + 6) return;
+  const setup = sh.querySelector('.setup h1');
   const settings = sh.querySelector('.prefs-head');
-  if (settings) {
+  if (setup || settings) {
     const more = document.createElement('button');
     more.id = 'scrollcue';
     more.textContent = 'More ↓';
     more.addEventListener('click', () => {
-      screen.scrollBy({top: Math.max(90, screen.clientHeight - settings.clientHeight - 50)});
+      screen.scrollBy({top: Math.max(90, screen.clientHeight - (settings?.clientHeight ?? 50) - 50)});
     });
-    settings.querySelector('h1')!.after(more);
+    if (setup) setup.append(more);
+    else settings!.querySelector('h1')!.after(more);
   } else {
     sh.insertAdjacentHTML('beforeend', '<div class="scrollcue" id="scrollcue" aria-hidden="true"><span>▾ More below</span></div>');
   }
@@ -293,6 +296,7 @@ function frameRealm(s:State,snapshot?:Save['resume']) {
 }
 function prepareRealm() {
   pending = newGame({ pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial });
+  if (replay?.picked && sameSetup(opts, replay.source)) pending.challenge = replay.picked;
   briefing(pending, true);
 }
 function confirmNewRealm() {
@@ -326,10 +330,12 @@ function title() {
   show(titleHtml(sv, note, savedSpeed(sv?.resume?.speed)), 'screen_title');
 }
 const opts: Setup = { pace: 'standard', difficulty: 1, size: 'small', seed: Math.floor(Math.random() * 99999) + 1, tutorial: (() => { try { return !localStorage.getItem('hc_tut_done'); } catch { return true; } })() };
+let replay: Replay | undefined;
 function newScreen() {
   music.setState({ screen: 'title' });
   const y = screen.querySelector('.setup') ? screen.scrollTop : 0;
-  show(setupHtml(opts), 'screen_newgame');
+  if (replay && !sameSetup(opts, replay.source)) replay = undefined;
+  show(setupHtml(opts, replay), 'screen_newgame');
   screen.scrollTop = y;
 }
 let historyList: ReturnType<typeof recent> = [];
@@ -348,7 +354,7 @@ function endScreen(s: State) {
   const recorded = remember(s);
   const line = (e: { t: number; text: string; kind: string }) => `<div class="${e.kind.replace(/[^a-z-]/gi, '')}"><b>${fmtTime(e.t)}</b><span>${e.text.replace(/</g, '&lt;')}</span></div>`;
   show(`<h1>${won ? 'Victory' : 'Defeat'}<small>${escapeText(o.why)}</small></h1>
-    <div class="panel parch">${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${fmtTime(o.time)} played · ${ERA_NAMES[k.era]} · ${Math.round(s.explored.filter(Boolean).length * 100 / (s.w * s.h))}% explored</p>
+    <div class="panel parch">${challengeHtml(s)}${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${recordTime(o.time)} played · ${ERA_NAMES[k.era]} · ${Math.round(s.explored.filter(Boolean).length * 100 / (s.w * s.h))}% explored</p>
     <div class="kv"><span>People</span><b>${k.pop}</b></div><div class="kv"><span>Buildings raised / lost</span><b>${k.stats.built} / ${k.stats.lost}</b></div><div class="kv"><span>Upgrades completed</span><b>${k.stats.ups ?? 0}</b></div><div class="kv"><span>Studies mastered</span><b>${k.techs.length}</b></div><div class="kv"><span>Enemy buildings razed</span><b>${k.stats.razed}</b></div><div class="kv"><span>Companies slain / lost</span><b>${k.stats.kills} / ${k.stats.losses}</b></div><div class="kv tot"><span>Prestige</span><b>${prestige(s, k)}</b></div>
     <label class="f">The chronicle of your reign</label><div class="timeline">${s.log.map(line).join('')}</div></div>
     <div class="stack pin">
@@ -360,18 +366,29 @@ function endScreen(s: State) {
 screen.addEventListener('change', ev => {
   if (ev.target instanceof HTMLSelectElement) changeSky(ev.target);
 });
+screen.addEventListener('input', ev => {
+  if (!replay || !(ev.target instanceof HTMLInputElement) || ev.target.id !== 'seed') return;
+  const panel = screen.querySelector<HTMLElement>('.replay-pick');
+  if (panel) panel.hidden = Number(ev.target.value) !== replay.source.seed;
+});
 screen.addEventListener('click', async ev => {
   const el = (ev.target as HTMLElement).closest('[data-s]') as HTMLElement | null; if (!el) return; const [a, arg] = el.dataset.s!.split(':'); sfx.tap();
   const readSeed = () => { const i = document.getElementById('seed') as HTMLInputElement | null; if (i) opts.seed = Math.max(1, Math.min(999999, parseInt(i.value.replace(/\D/g, '')) || 1)); };
   if (a === 'continue') { const sv = loadSave(); if (sv) whenReady(() => continueSave(sv)); else title(); }
-  else if (a === 'new' || a === 'again') { opts.seed = Math.floor(Math.random() * 99999) + 1; app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
+  else if (a === 'new' || a === 'again') { replay = undefined; opts.seed = Math.floor(Math.random() * 99999) + 1; app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
   else if (a === 'history') { historyList = recent(); show(archiveHtml(historyList), 'screen_chronicle'); }
   else if (a === 'rematch' || a === 'replay') {
-    const r = a === 'rematch' && app.s?.over ? setupFor(app.s) : historyList[+arg];
+    const r = a === 'rematch' && app.s?.over ? resultFor(app.s) : historyList[+arg];
     if (!r) return;
+    replay = replayFor(r, recent());
     opts.seed = r.seed; opts.size = r.size; opts.difficulty = r.difficulty;
     opts.pace = r.pace; opts.tutorial = r.tutorial;
     app.s = null; newScreen();
+  }
+  else if (a === 'goal' && replay && replay.goals[+arg]) {
+    const goal = replay.goals[+arg];
+    replay.picked = replay.picked === goal ? undefined : goal;
+    newScreen();
   }
   else if (a === 'title' || a === 'history-close') title();
   else if (a === 'sound') { app.settings.sound = !app.settings.sound; saveSettings(); title(); }
@@ -626,6 +643,7 @@ function frameBody(t: number) {
   if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
   if (s) setBattleTime(s, acc);
   if (!screen.classList.contains('on')) {
+    if (s) followCutter(s);
     draw(dt, t / 1000);
     rotateCompass();
     if (s) battleAudio(s, !!app.speed && !s.over && !document.hidden && app.settings.sound && app.settings.sfxVol > 0, onScreen, sfx);

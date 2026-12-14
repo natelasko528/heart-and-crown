@@ -4,7 +4,7 @@ export { battleState, battleEvents, type BattleHit, type BattleState, type Battl
 import { FORMATION, TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE, ARMY, LOYALTY } from './data'; // tactics
 import { CIVIC_FX, CATH_START, FULL_GO, RIVAL_KEEP, EVENT_RULES, GATE, ECON16, LATE, RIVAL_LEARN, ANSWER, WITH_HUMAN } from './data';
 import { MAP_SIZES, type MapSize, B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
-import { tickNavy, type Ship, type Launch } from './navy';
+import { tickNavy, CUTTER_SIGHT, type Ship, type Launch } from './navy';
 import { harborSite } from './waterways';
 import { genMap } from './mapgen';
 import { practicalStudy, PRACTICE_BONUS } from './studies';
@@ -2101,7 +2101,7 @@ export function step(s: State) {
 export function reveal(s: State, target: number[] | Uint8Array = s.explored) {
   const mark = (cx: number, cy: number, r: number) => { for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(s.h - 1, cy + r); y++) for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(s.w - 1, cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) target[y * s.w + x] = 1; };
   for (const b of s.buildings) if (b.owner === 0) mark(b.x, b.y, b.type === 'tower' ? 6 : b.type === 'keep' ? 5 : 3);
-  for (const v of s.ships ?? []) if (v.owner === 0) mark(Math.floor(v.x), Math.floor(v.y), v.type === 'cutter' ? 4.5 : 3);
+  for (const v of s.ships ?? []) if (v.owner === 0) mark(Math.floor(v.x), Math.floor(v.y), v.type === 'cutter' ? CUTTER_SIGHT : 3);
   for (const c of s.companies) if (c.owner === 0) mark(Math.floor(c.x), Math.floor(c.y), 4);
 }
 function endReign(s: State, k: Kingdom, type: string, why: string) {

@@ -363,3 +363,16 @@ html.wide #app.selmode:has(#cmd-pause) #speed button:first-child {display:none}
 }
 #app #cmd .fleet-orders .order-grid [aria-pressed=true] svg {color:#332512}
 #app #cmd .fleet-orders .transport small {font:500 12px/1.2 system-ui,sans-serif;color:#e2dbc5}
+
+/* Small map controls end at the nav, so keep them free of the scroll fade. */
+#app #sheet:is([data-panel="place"],[data-panel="order"])::after {display:none}
+#app #sheet .pbar .pmain {min-width:0}
+#app #sheet .pbar .pmain .note {line-height:1.24}
+#app #sheet .pbar #suggest {white-space:nowrap;padding-inline:6px}
+#app #sheet .pbar #suggest[data-a="suggest:study"] {color:#fff6d5;background:#21504d;border-color:#142f30}
+#app #sheet[data-panel="army"] {scroll-padding-top:56px}
+#app #sheet[data-panel="army"]>.list:has([id^="arms-"]) {padding-bottom:12px}
+@media(max-width:599px){
+  #app #sheet[data-panel="army"].scrolled {max-height:52dvh!important}
+  #app #sheet .pbar .pmain>img {width:38px;height:42px}
+}

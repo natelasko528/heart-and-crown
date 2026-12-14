@@ -1,3 +1,4 @@
+import { previewStudy, type StudyPreview } from './sim/studies';
 import { view, active, unproject, anchor, centre, fail3D, updateCamera } from './world/view';
 import { miniature } from './world/sprites';
 import { battleTime } from './world/time';
@@ -199,7 +200,8 @@ const cvis = new Map<number, CompanyPose>();
 const bvis = new Map<number, { done: boolean; progress: number; hp: number; hit: number }>();
 let previousTime = -1;
 let vis = new Uint8Array(0), terr = new Int8Array(0), visT = -1, lastN = -1;
-let placeCache: { key: string; list: { x: number; y: number; v: number; ok: boolean }[]; best: number } = { key: '', list: [], best: 0 };
+type PlaceTile = { x: number; y: number; v: number; ok: boolean } & StudyPreview;
+let placeCache: { key: string; list: PlaceTile[]; best: number } = { key: '', list: [], best: 0 };
 export let shake = 0; export const addShake = (v: number) => { if (app.settings.shake !== false) shake = Math.max(shake, v); }; // off in Settings (reduced motion)
 
 // ---- sprites pre-scaled to the current zoom: drawing a big atlas frame scaled down, ~150 times a frame, was most of a battle frame's cost.
@@ -342,7 +344,7 @@ function buildFog(s: State, ch: Chunk, cx: number, cy: number, R: number, solid 
   }
   g.globalCompositeOperation = 'source-over';
 }
-const solidFog = new Map<number, Chunk>(); let gBuiltAt = -1, fBuiltAt = -1;
+const solidFog = new Map<number, Chunk>(); let gBuiltAt = -1;
 function getChunk(map: Map<string, Chunk>, s: State, cx: number, cy: number, R: number, fog: boolean): Chunk | null {
   const key = chunkKey(s, cx, cy, fog); lastKey = key; if (keyEmpty) return null;
   if (keyFull) { let f = solidFog.get(R); if (!f) { f = { c: null, key: 0, used: 0, empty: false, R }; buildFog(s, f, 0, 0, R, true); solidFog.set(R, f); } return f; } // every solid chunk is the same picture
@@ -350,9 +352,11 @@ function getChunk(map: Map<string, Chunk>, s: State, cx: number, cy: number, R: 
   if (!ch || ch.key !== key) {
     // painting is spread over frames once the budget for this frame is spent: show the old picture, or the same
     // chunk at another resolution, rather than stall a pan or a pinch
-    if (performance.now() > buildUntil && (fog ? fBuiltAt : gBuiltAt) === frameNo) { if (ch && ch.c) { ch.used = frameNo; return ch; } for (const r2 of [2, 1.5, 1, 0.75, 0.5]) { const o = map.get(r2 + ':' + cx + ':' + cy); if (o && o.c) { o.used = frameNo; return o; } } }
+    // Never mix two fog boundaries. A stale mask next to a refreshed
+    // neighbour exposes a rectangular piece of the bank for several frames.
+    if (!fog && performance.now() > buildUntil && gBuiltAt === frameNo) { if (ch && ch.c) { ch.used = frameNo; return ch; } for (const r2 of [2, 1.5, 1, 0.75, 0.5]) { const o = map.get(r2 + ':' + cx + ':' + cy); if (o && o.c) { o.used = frameNo; return o; } } }
     if (!ch) { ch = { c: null, key: 0, used: 0, empty: false, R }; map.set(id, ch); }
-    (fog ? buildFog : buildGround)(s, ch, cx, cy, R); ch.key = key; if (fog) fBuiltAt = frameNo; else gBuiltAt = frameNo; // at least one chunk of each layer a frame, however late: on a slow phone the veil, painted last, never had budget left and re-composed forever
+    (fog ? buildFog : buildGround)(s, ch, cx, cy, R); ch.key = key; if (!fog) gBuiltAt = frameNo;
   }
   ch.used = frameNo; return ch;
 }
@@ -398,9 +402,10 @@ function drawLayer(L: Layer, s: State, fog: boolean, camX: number, camY: number)
   const bw = cv.width, bh = cv.height, k = app.cam.z * dpr, w = bw + 2 * LM, h = bh + 2 * LM, rx = Math.round(camX), ry = Math.round(camY);
   if (!L.c) L.c = document.createElement('canvas'); if (L.c.width !== w || L.c.height !== h) { L.c.width = w; L.c.height = h; L.ok = false; L.at = -Infinity; }
   const same = L.k === k && Math.abs(rx - L.ox) <= LM && Math.abs(ry - L.oy) <= LM && (fog || !!L.far === farNow), fits = L.ok && same; const tnow = performance.now();
-  // while chunks are still being painted (after a load or a jump) the partial picture is re-composed every 150 ms, not every frame;
+  // while chunks are still being painted (after a load or a jump) the partial picture is re-composed every 35 ms, not every frame;
   // the veil (fog and the dimming of unwatched land) changes with every step a company takes, so it is re-composed at most every 0.4 s while the view fits
-  const waitPending = same && !L.ok && tnow - (L.at ?? 0) < 150;
+  // Keep the old complete veil until the terrain underneath has caught up.
+  const waitPending = (same && !L.ok && tnow - (L.at ?? 0) < 35) || (fog && fits && !groundL.ok);
   if (!waitPending && (!fits || ((!fog || tnow - (L.at ?? 0) > (farNow || lowFx ? 1200 : 400)) && regionSig(s, fog, k, L.ox + LM, L.oy + LM, w, h) !== L.sig))) { L.at = tnow;
     const g = L.c.getContext('2d')!; L.ox = rx; L.oy = ry; L.k = k; L.sig = regionSig(s, fog, k, rx + LM, ry + LM, w, h); const dim = sigDim;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
@@ -508,10 +513,17 @@ function recomputeVis(s: State) {
 export const isVisible = (s: State, x: number, y: number) => vis[y * s.w + x] === 1;
 
 export function placeTiles(s: State, type: BType) {
-  const key = type + ':' + s.buildings.length + ':' + Math.floor(s.time / 2);
+  const k = s.kingdoms[0];
+  const key = [type, s.buildings.length, k.techs.length, Math.floor(s.time / 2)].join(':');
   if (placeCache.key === key) return placeCache;
-  const k = s.kingdoms[0]; const list: { x: number; y: number; v: number; ok: boolean }[] = []; let best = 0;
-  if (unlockedB(k, type)) for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { if (canPlace(s, k, type, x, y)) continue; const v = yieldAt(s, 0, type, x, y).v; best = Math.max(best, v); list.push({ x, y, v, ok: true }); }
+  const list: PlaceTile[] = [], study = previewStudy(s, k, type);
+  let best = 0;
+  if (unlockedB(k, type)) for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
+    if (canPlace(s, k, type, x, y)) continue;
+    const v = yieldAt(s, 0, type, x, y).v;
+    best = Math.max(best, v);
+    list.push({ x, y, v, ok: true, ...study(x, y) });
+  }
   placeCache = { key, list, best }; return placeCache;
 }
 
@@ -1237,7 +1249,7 @@ function drawPlacement(s: State, now: number, labels = false) {
     if (labels) {
       if (!showV || z <= 0.48 || chosen) continue;
       const txt = p.type === 'cottage' ? (t.v > 0 ? '+' + t.v : t.v < 0 ? '' + t.v : '·') : Math.round(t.v * 60).toString();
-      yieldBadge(txt, best, x + TS / 2, y + TS / 2);
+      yieldBadge(t.gain ? txt + '✦' : txt, best, x + TS / 2, y + TS / 2);
       continue;
     }
     const q = showV && pc.best > 0 ? Math.max(0, t.v) / pc.best : 1;

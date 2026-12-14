@@ -11,13 +11,40 @@ const COUNTS: Record<MapSize, { village: number; abbey: number; shrine: number; 
 };
 const VILLAGES = ['Ashby', 'Thornwick', 'Millbrook', 'Oakhollow', 'Fenmere'];
 const CACHES: [ResKey, number, string][] = [['stone', 200, 'Old quarry'], ['iron', 110, 'Abandoned mine'], ['timber', 200, 'Woodcutters\' stacks'], ['gold', 110, 'Wrecked barge']];
-export const SITE_TEXT: Record<Site['sk'], string> = {
-  village: 'It belongs to no realm. Send a company to parley: trade for gold and food every minute, hire its men, or sack it.',
-  abbey: 'Its library is intact: the first company to reach it carries home books that finish the study under way.',
-  shrine: 'It keeps a saint\'s relic: the first company to reach it brings it home, for loyalty and pilgrims\' gold.',
-  cache: 'Goods were left there: the first company to reach it hauls them home.',
-};
-export const siteReward = (v: Site) => v.sk === 'cache' ? `+${v.amt} ${v.res}` : v.sk === 'abbey' ? 'finishes your current study' : v.sk === 'shrine' ? '+15 loyalty for a while, +40 gold' : 'trade, men or plunder';
+const ABBEY_GOLD = 90, RELIC_GOLD = 40, RELIC_LOYALTY = 15, PARLEY_WAIT = 240;
+const cacheAmount = (v: Site, k: Kingdom) => Math.round(v.amt! * (1 + 0.4 * k.era) / 5) * 5;
+const cart = (k: Kingdom) => ({ gold: 15 + 5 * k.era, food: 10 + 5 * k.era });
+const tradePrice = (v: Site, s: State) => v.friend !== undefined && s.kingdoms[v.friend]?.alive ? 60 : 20;
+const waiting = (v: Site, s: State) => !!v.asked && s.time - v.asked <= PARLEY_WAIT;
+
+// Fog is authoritative even on an older save where a discovery has no notification flag.
+export const discoveredSites = (s: State) => (s.sites ?? []).filter(v => s.explored[v.y * s.w + v.x] === 1);
+
+/** Quote what our company would get now, using the same rules as its arrival. */
+export function siteReward(v: Site, s: State): string {
+  const k = s.kingdoms[0];
+  switch (v.sk) {
+    case 'cache': return `+${cacheAmount(v, k)} ${v.res}`;
+    case 'shrine': return `+${RELIC_GOLD} gold and +${RELIC_LOYALTY} temporary loyalty`;
+    case 'abbey': return k.researching ? `Finish ${TECH[k.researching].name}` : `+${ABBEY_GOLD} gold or finish a study started before arrival`;
+    case 'village': {
+      const { gold, food } = cart(k);
+      const income = `${gold} gold and ${food} food per minute`;
+      if (v.friend === 0) return `Trading · ${income}`;
+      const offer = s.event?.id === 'village' && s.event.data?.id === v.id ? s.event.data : undefined;
+      if (!offer && waiting(v, s)) return `Return in ${Math.floor(PARLEY_WAIT + v.asked! - s.time) + 1}s to negotiate`;
+      return `Pay ${offer?.price ?? tradePrice(v, s)} gold for ${income}`;
+    }
+  }
+}
+
+function announce(s: State, v: Site) {
+  if (v.seen || !s.explored[v.y * s.w + v.x]) return;
+  v.seen = 1;
+  const hint = v.sk === 'village' ? 'Send a company to trade, hire or plunder.' : 'Send a company to reach it first.';
+  const study = v.sk === 'abbey' && !s.kingdoms[0].researching;
+  toast(s, 0, `${v.name} · ${siteReward(v, s)}. ${hint}`, 'info', v.x, v.y, undefined, undefined, study ? { a: 'tab:learn', label: 'Learn' } : undefined);
+}
 
 function spot(s: State, minKeep: number, between: boolean): [number, number] | null {
   let best: [number, number] | null = null, bs = -1e9; const keeps = s.kingdoms; const h = s.kingdoms[0];
@@ -62,11 +89,11 @@ function contact(s: State) {
 }
 function claim(s: State, v: Site, k: Kingdom) {
   s.sites!.splice(s.sites!.indexOf(v), 1); s.rubble.push({ x: v.x, y: v.y, t: s.time - 60 }); let what = '';
-  if (v.sk === 'cache') { const amt = Math.round(v.amt! * (1 + 0.4 * k.era) / 5) * 5; k.res[v.res!] += amt; what = `+${amt} ${v.res}`; }
-  else if (v.sk === 'shrine') { k.loyBuff += 15; k.res.gold += 40; what = 'the relic draws pilgrims: +15 loyalty for a while, +40 gold'; }
-  else if (v.sk === 'abbey') { if (k.researching) { const t = TECH[k.researching]; k.rprog = Math.max(k.rprog, techCost(s, k.researching)); what = `its books finish ${t.name}`; } else { k.res.gold += 90; what = 'its books sell for 90 gold (choose a study first next time: they would have finished it)'; } }
+  if (v.sk === 'cache') { const amt = cacheAmount(v, k); k.res[v.res!] += amt; what = `+${amt} ${v.res}`; }
+  else if (v.sk === 'shrine') { k.loyBuff += RELIC_LOYALTY; k.res.gold += RELIC_GOLD; what = `the relic draws pilgrims for +${RELIC_GOLD} gold and +${RELIC_LOYALTY} temporary loyalty`; }
+  else if (v.sk === 'abbey') { if (k.researching) { const t = TECH[k.researching]; k.rprog = Math.max(k.rprog, techCost(s, k.researching)); what = `its books finish ${t.name}`; } else { k.res.gold += ABBEY_GOLD; what = `its books sell for ${ABBEY_GOLD} gold. Next time, start a study before arrival to finish it instead`; } }
   if (k.id === 0) { toast(s, 0, `Your men reached the ${v.name.toLowerCase()}: ${what}.`, 'good', v.x, v.y); chronicle(s, `Your scouts found ${v.name.toLowerCase()}: ${what}.`, 'note'); }
-  else if (s.explored[v.y * s.w + v.x]) toast(s, 0, `${k.name}'s men reached the ${v.name.toLowerCase()} before yours.`, 'info', v.x, v.y);
+  else if (s.explored[v.y * s.w + v.x]) toast(s, 0, `${s.met?.includes(k.id) ? k.name : 'A rival'} reached the ${v.name.toLowerCase()} first.`, 'info', v.x, v.y);
 }
 /** Friends sour on a runaway leader: once the human is well on the way to winning (60%+), even a trade partner or an in-law
  *  cools by 12 a minute, so a pact or a marriage buys time, not immunity. Shown in Realm as it happens. */
@@ -97,14 +124,25 @@ function sitesStep(s: State) {
   schools(s);
   trackEtas(s);
   for (const v of s.sites!.slice()) {
-    if (human && !v.seen && s.explored[v.y * s.w + v.x]) { v.seen = 1; toast(s, 0, `Your scouts found ${v.sk === 'village' ? `the village of ${v.name}` : `${/^[aeiou]/i.test(v.name) ? 'an' : 'a'} ${v.name.toLowerCase()}`}. ${SITE_TEXT[v.sk]}`, 'info', v.x, v.y); }
     const near = (r: number) => s.companies.filter(c => c.owner >= 0 && Math.hypot(c.x - v.x - 0.5, c.y - v.y - 0.5) < r);
-    if (v.sk !== 'village') { const c = near(0.8)[0]; if (c) claim(s, v, s.kingdoms[c.owner]); continue; }
+    if (v.sk !== 'village') {
+      const c = near(0.8)[0];
+      if (c) claim(s, v, s.kingdoms[c.owner]);
+      else if (human) announce(s, v);
+      continue;
+    }
     // a village: its friend gets carts every minute; the first realm to come by befriends it, unless it is the human, who is asked
     if (v.friend !== undefined && !s.kingdoms[v.friend]?.alive) v.friend = undefined;
-    if (v.friend !== undefined && s.time >= (v.next ?? 0)) { const k = s.kingdoms[v.friend]; v.next = s.time + 60; k.res.gold += 15 + 5 * k.era; k.res.food += 10 + 5 * k.era; }
-    for (const c of near(1.7)) { if (c.owner === 0) { if (human && s.tut < 0 && v.friend !== 0 && !s.event && (!v.asked || s.time - v.asked > 240) && offerEvent(s, 'village', { id: v.id, price: v.friend !== undefined ? 60 : 20 })) v.asked = s.time; }
-      else if (v.friend === undefined) { v.friend = c.owner; v.next = s.time + 60; if (human && s.explored[v.y * s.w + v.x]) toast(s, 0, `${s.kingdoms[c.owner].name} now trades with ${v.name}.`, 'info', v.x, v.y); } }
+    if (v.friend !== undefined && s.time >= (v.next ?? 0)) {
+      const k = s.kingdoms[v.friend], { gold, food } = cart(k);
+      v.next = s.time + 60;
+      k.res.gold += gold;
+      k.res.food += food;
+    }
+    for (const c of near(1.7)) { if (c.owner === 0) { if (human && s.tut < 0 && v.friend !== 0 && !s.event && !waiting(v, s) && offerEvent(s, 'village', { id: v.id, price: tradePrice(v, s) })) v.asked = s.time; }
+      else if (v.friend === undefined) { v.friend = c.owner; v.next = s.time + 60; if (human && v.seen && s.explored[v.y * s.w + v.x]) toast(s, 0, `${s.met?.includes(c.owner) ? s.kingdoms[c.owner].name : 'A rival'} now trades with ${v.name}.`, 'info', v.x, v.y); } }
+    // Quote the final price if a rival reached the village as the fog lifted.
+    if (human) announce(s, v);
   }
 }
 setSiteHook(sitesStep);

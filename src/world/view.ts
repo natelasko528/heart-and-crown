@@ -145,5 +145,5 @@ export type DrawContext = {
   ping:{x:number;y:number;until:number}|null;
   texts:{x:number;y:number;life:number;text:string;col:string}[];
   marks:{x:number;y:number;kind:string;t:number}[];
-  sites:{list:{x:number;y:number;v:number}[];best:number}|null;
+  sites:{list:{x:number;y:number;v:number;gain?:string}[];best:number}|null;
 }
