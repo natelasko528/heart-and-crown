@@ -13,6 +13,7 @@ const icons:Record<string,string>={
   horizon:'<path d="M2 15h20M5 19h14M7 15a5 5 0 0 1 10 0M12 4v2M4 7l1.5 1.5M20 7l-1.5 1.5"/>',
   Cloudy:cloud+'<path d="M6 15h12M7 19h10"/>',
   Mist:'<path d="M6 5h15M2 10h15M6 15h16M3 20h14"/>',
+  Snow:cloud+'<path d="M12 12v10m-4-8 8 6m-8 0 8-6"/>',
   Rain:cloud+'<path d="m10 13-3 7m7-6-3 7m5-4-1 3"/>',
   Storm:cloud+'<path d="m13 10-4 6h5l-4 6"/>',
   build:'<path d="M7 20v-8l-3 2-2-3 9-8h2l9 8-2 3-3-2v8h-4v-5h-2v5Z"/><path d="m7 12 5-4 5 4M4 21h16"/>',
@@ -41,7 +42,7 @@ export const glyph=(k:string)=>'<svg aria-hidden="true" focusable="false" class=
 // Keep the readout on the same cadence as the elapsed clock in the rail.
 export function skyReadout(time:number,seed:number){
   if(innerWidth<1100)return '';
-  const {hour,weather,label}=skyAt(Math.floor(time),seed,app.settings);
+  const {hour,weather,label}=skyAt(Math.floor(time),seed,app.settings,time<(app.s?.kingdoms[0].famineUntil??0));
   const icon=weather!=='Clear'?weather:label==='Night'?'moon':label==='Day'?'sun':'horizon';
   const minutes=Math.floor(hour*60+1e-6);
   const hhmm=[Math.floor(minutes/60),minutes%60].map(v=>String(v).padStart(2,'0')).join(':');

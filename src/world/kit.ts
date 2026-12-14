@@ -41,7 +41,8 @@ export function design(id:string, v:number):Piece[] {
     const f=Number(suf)||1;
     for(let i=0;i<3+v%3;i++){
       const k=i*2.25+v+.65*f;
-      put('rock'+(v+i+f)%6,.271*Math.cos(k),.227*Math.sin(k),.66+.13*((i+v)%4),k,0,.91+f*.176);
+      const size=i===0?1.08:.38+.124*((i+v+f)%5);
+      put('rock'+(v+i+f)%6,.248*Math.cos(k),.237*Math.sin(k),size,k,-.017,.61+.174*((i*3+v+f)%5));
     }
     put('hedge'+(v+f)%4,side*.298,.317,.54);
   } else if(type==='ford'){

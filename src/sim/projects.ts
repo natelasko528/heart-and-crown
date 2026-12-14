@@ -5,7 +5,7 @@
 //          it: learning +5% each (+10% on the Road of the Book).
 //   Spire: the marble hill between you and a rival. Whoever has the clearly stronger companies standing on it for 15 s takes it;
 //          its holder gets marble (+25 stone a minute, the cathedral's masons 30% faster). Realms at peace contest it by numbers.
-//   Sword: two or three border holds (old forts), garrisoned by brigands. Taken the same way. Each held: vision, a place where your
+//   Sword: two to four border holds (old forts), garrisoned by brigands. Taken the same way. Each held: vision, a place where your
 //          companies heal, +20 prestige, and your troops hit rival keeps 15% harder (at most two).
 // Runs once a second for every game (see setProjectHook in sim.ts). Rivals use them too (aiProjects, below).
 import { State, Kingdom, Project, Company, rnd, toast, chronicle, findPath, setProjectHook, orderCompany, companiesOf, fmtTime } from './sim';
@@ -43,7 +43,7 @@ function spawnGuard(s: State, p: Project, type: 'brigands' | 'bandits') {
 /** Try each placement in turn, the strict ones first; the last ones also stand closer to bandit camps and to each other. */
 function relaxed(...tries: (() => [number, number] | null)[]): [number, number] | null { let r: [number, number] | null = null; for (let i = 0; i < tries.length && !r; i++) { campGap = i === 0 ? 5.5 : i === 1 ? 4 : 3; r = tries[i](); } campGap = 5.5; return r; }
 function spawn(s: State) {
-  const P: Project[] = s.proj = []; const big = s.size === 'large';
+  const P: Project[] = s.proj = []; const holds = s.size === 'grand' ? 4 : s.size === 'large' ? 3 : 2;
   const add = (kind: Project['kind'], name: string, at: [number, number] | null) => { if (!at) return null; const p: Project = { id: s.nextId++, kind, x: at[0], y: at[1], name, owner: -1 }; P.push(p); return p; };
   // three manuscripts out in the wilds, away from every keep and from each other
   for (const name of ['The Herbal of Saint Gall', 'The Book of Hours', 'The Lost Euclid']) { const ok = (m: number) => (x: number, y: number) => keepDists(s, x, y)[0] >= m && farFromOthers(s, x, y, 7) && (s.terrain[y * s.w + x] === T.GRASS || s.terrain[y * s.w + x] === T.FERTILE); // guards stay out of a keep's alarm range (9 tiles) when the map allows
@@ -54,7 +54,7 @@ function spawn(s: State) {
   if (o) { const ok = (x: number, y: number) => keepDists(s, x, y)[0] >= 5 && farFromOthers(s, x, y, 5); const sc = (x: number, y: number) => { const a = Math.hypot(x - h.hx, y - h.hy), b = Math.hypot(x - o.hx, y - o.hy); return -Math.abs(a - b) * 2 - (a + b) * 0.3; };
     add('marble', 'The marble hill', pick(s, (x, y) => s.terrain[y * s.w + x] === T.HILL && ok(x, y), sc) ?? pick(s, ok, sc)); }
   // border holds: between realms, garrisoned
-  for (const name of ['Greystone Fort', 'Ravensward', 'The Old Watch'].slice(0, big ? 3 : 2)) { const ok = (m: number) => (x: number, y: number) => keepDists(s, x, y)[0] >= m && farFromOthers(s, x, y, 7) && (s.terrain[y * s.w + x] === T.GRASS || s.terrain[y * s.w + x] === T.FERTILE); const sc = (x: number, y: number) => { const d = keepDists(s, x, y); return -(d.length > 1 ? d[1] - d[0] : 0) * 1.5; };
+  for (const name of ['Greystone Fort', 'Ravensward', 'The Old Watch', 'Cairn Pass'].slice(0, holds)) { const ok = (m: number) => (x: number, y: number) => keepDists(s, x, y)[0] >= m && farFromOthers(s, x, y, 7) && (s.terrain[y * s.w + x] === T.GRASS || s.terrain[y * s.w + x] === T.FERTILE); const sc = (x: number, y: number) => { const d = keepDists(s, x, y); return -(d.length > 1 ? d[1] - d[0] : 0) * 1.5; };
     const p = add('hold', name, relaxed(() => pick(s, ok(9.5), sc), () => pick(s, ok(7), sc), () => pick(s, ok(6), sc)));
     if (p) { spawnGuard(s, p, 'brigands'); spawnGuard(s, p, 'bandits'); } }
   // the human sees where they are

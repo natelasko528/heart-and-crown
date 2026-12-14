@@ -106,12 +106,12 @@ export class World {
     this.scene.background=new THREE.Color(0x5e7579);
     this.turf.receiveShadow=this.water.receiveShadow=true;
     this.renderer.shadowMap.enabled=true;
-    this.renderer.shadowMap.type=this.cpu?THREE.BasicShadowMap:THREE.PCFShadowMap;
+    this.renderer.shadowMap.type=THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate=false;
     this.renderer.debug.onShaderError=()=>{throw Error('3D shader failed to compile')};
     this.sun.shadow.camera.far=100;
-    this.sun.shadow.mapSize.setScalar(this.cpu?768:2048);
-    this.sun.shadow.normalBias=.006;
+    this.sun.shadow.mapSize.setScalar(this.cpu?1024:2048);
+    this.sun.shadow.normalBias=.009;
     this.sun.shadow.bias=-.00014;
   }
   leaveMap(){
@@ -143,10 +143,15 @@ export class World {
       const v=variant(land.seed,x,z),r=random(x,z,land.seed);
       const add=(id:string,size=1,angle=0,dx=0,dz=0)=>this.tileList.push({id,x:x+.5+dx,z:z+.5+dz,size,angle,v});
       if(type===T.FOREST) add(['forest','forest_2','forest_3','forest_4','forest_5'][Math.floor(r*5)],.93+.235*r,v*1.61);
-      else if(type===T.HILL)add(['hill','hill_2','hill_3'][Math.floor(r*3)],1,v);
+      else if(type===T.HILL){
+        // Keep approaches to the bridge open even when the near bank rises.
+        const ford=(k:number)=>land.explored[k]&&land.terrain[k]===T.FORD;
+        const approach=(x>0&&ford(i-1))||(x+1<land.w&&ford(i+1))||ford(i-land.w)||ford(i+land.w);
+        add(['hill','hill_2','hill_3'][Math.floor(r*3)],approach?.42:.78+.22*r,v);
+      }
       else if(type===T.FORD){
         const wet=(k:number)=>land.explored[k]&&[T.WATER as number,T.FORD].includes(land.terrain[k]);
-        add('ford',1,wet(i-1)||wet(i+1)?Math.PI/2:0);
+        add('ford',1,(x>0&&wet(i-1))||(x+1<land.w&&wet(i+1))?Math.PI/2:0);
       } else if(type===T.WATER){
         if(r<.156)add(demo&&r<.052?'decor_13':'decor_14',demo?.69:.4);
       } else {
@@ -192,7 +197,7 @@ export class World {
       const batch=this.batch(key);
       const part:Instance={
         x:x+k*(p.x*c+p.z*s),z:z+k*(p.z*c-p.x*s),y:y+k*sy*p.y,
-        yaw:yaw+p.yaw,size:k*p.scale,stretch:sy*p.sy,roll:0,tone,hit,
+        yaw:yaw+p.yaw,size:k*p.scale,stretch:sy*p.sy,roll:0,tone:key==='tuft'?tone*1.26:key==='bridge'?tone*(1.09+.94*this.darkness.value):tone,hit,
       };
       if(action){
         if(!standard){
@@ -253,11 +258,16 @@ export class World {
     sun.color.setHex(0xffe8c8).lerp(shade.setHex(0x97bcff),night)
       .lerp(shade.setHex(hour>12?0xff8c42:0xffab75),gold);
     sun.intensity=(1.48+1.54*daylight)*(1-.79*cloud)*(1-.37*mist);
-    sky.color.setHex(0xd7e6ff).lerp(shade.setHex(0x668cd8),night).lerp(shade.setHex(0xe89c91),gold*.42);
-    sky.groundColor.setHex(0xc2a599).lerp(shade.setHex(0x494470),night);
-    sky.intensity=(1.39-.14*night)*(1+cloud*.19);
+    sky.color.setHex(0xd7e6ff).lerp(shade.setHex(0x779be0),night).lerp(shade.setHex(0xe89c91),gold*.42);
+    sky.groundColor.setHex(0xc2a599).lerp(shade.setHex(0x595781),night);
+    sky.intensity=(1.39-.04*night)*(1+cloud*.19);
     rim.color.setHex(0xffe3b7).lerp(shade.setHex(0x96c4ff),night).lerp(shade.setHex(0xe88053),gold);
     rim.intensity=(.69+.54*night)*(1-.66*cloud);
+    if(!reduce.matches&&current.flash>.001){
+      rim.color.lerp(shade.setHex(0xc6daff),current.flash);
+      rim.intensity+=2.4*current.flash;
+      sky.intensity+=.57*current.flash;
+    }
     this.haze.color.setHex(0xc8d4cc).lerp(shade.setHex(0x45587c),night).lerp(shade.setHex(0xffb47e),gold*.64);
     this.haze.near=49.5-5*mist;this.haze.far=73-14*mist;
     // Quantize the solar arc to reuse the shadow texture for nearby frames.
@@ -416,7 +426,7 @@ export class World {
       }
       this.updatedAt=time;this.lastGeometry=key;this.drawnTick=this.lastTick;
     } else this.lastGeometry='';
-    this.illuminate(skyAt(now,s.seed,app.settings));
+    this.illuminate(skyAt(now,s.seed,app.settings,s.time<s.kingdoms[0].famineUntil));
     this.tracked.clear();
     const {w,h}=this.position(x,z,density(),view.yaw,view.pitch,false);
     const show=(x:number,z:number)=>{const [a,b]=project(x,z);const r=density()*2;return a>=-r&&b>=-r&&a<w+r&&b<h+r};
@@ -437,6 +447,8 @@ export class World {
     }
     for(const ship of s.ships??[]){
       if(ship.owner!==0&&!ctx.visible(s,Math.floor(ship.x),Math.floor(ship.y)))continue;
+      const bank=ship.id===app.ship&&ship.landing;
+      if(bank&&show(bank.x+.5,bank.y+.5))this.sight.watch(bank.x+.5,bank.y+.5,0,.35,.4);
       const {x,y}=shipPose(s,ship,now);
       if(!show(x,y))continue;
       this.sight.watch(x,y,-.067,.4,.61);
@@ -482,12 +494,12 @@ export class World {
       const shift=reach*(motion.strike-.38*motion.pull)-.046*motion.flinch;
       this.place(id,c.tut&&formation<4?formation+4:formation,
         item.x+Math.sin(item.angle)*shift,item.z+Math.cos(item.angle)*shift,
-        y+.012,.976,item.angle,c.owner<0?.88:1.18,1,[c.x,c.y],c.owner<0?4:[1,0,2,3][c.owner]??0,motion);
+        y+.012,.976,item.angle,(c.owner<0?.88:1.18)*(1+.77*this.darkness.value),1,[c.x,c.y],c.owner<0?4:[1,0,2,3][c.owner]??0,motion);
     }
     for(const id of this.sites.keys())if(!this.tracked.has(id))this.sites.delete(id);
     for(const id of this.positions.keys())if(!this.tracked.has(id))this.positions.delete(id);
     if(time-this.frame>(this.cpu?1.8:.25)){this.renderer.shadowMap.needsUpdate=true;this.frame=time}
-    this.river.draw(ctx,now);
+    this.river.draw(ctx,now,this.darkness.value);
     this.flush();
     overlay(ctx);
   }

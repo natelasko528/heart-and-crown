@@ -8,7 +8,7 @@ export const app = {
   speed: 1,
   tab: '' as Tab,
   place: null as null | { type: BType; x: number; y: number },
-  selB: 0, selC: 0, ship: 0, sail: '' as ''|'trade'|'patrol'|'move',
+  selB: 0, selC: 0, ship: 0, sail: '' as ''|'trade'|'patrol'|'move'|'land',
   sel: [] as number[], // companies under direct command (selC mirrors the first of them)
   hudTop: 0, // css px from the top of the map that the top bars cover (floating numbers stay below it)
   boxNext: false, // touch: the next drag on the map draws a selection box at once (the Box chip), no long press needed

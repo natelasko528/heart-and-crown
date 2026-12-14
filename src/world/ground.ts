@@ -35,22 +35,28 @@ export function landscape(s:MapData) {
   for(let z=0;z<s.h;z++)for(let x=0;x<s.w;x++){
     if(!channel(x,z))continue;
     // A wider neighbourhood gives the current a tangent through staggered bends.
-    let xx=0,zz=0,xz=0;
+    let xx=0,zz=0,xz=0,open=true;
     for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){
-      if(Math.abs(i)<=1&&Math.abs(j)<=1&&known(x+i,z+j))fine[x+i+(z+j)*s.w]=1;
+      if(Math.abs(i)<=1&&Math.abs(j)<=1){
+        if(!channel(x+i,z+j))open=false;
+        if(known(x+i,z+j))fine[x+i+(z+j)*s.w] ||= 1;
+      }
       if(!channel(x+i,z+j))continue;
       const k=1/(1+i*i+j*j);
       xx+=i*i*k;zz+=j*j*k;xz+=i*j*k;
     }
+    // Open water has no bank contour to trace. Keep the same shader
+    // detail with a quarter of the geometry away from the shore.
+    if(open)fine[x+z*s.w]=2;
     const slope=xz/Math.max(1,xx,zz);
     dx[x+z*s.w]=xx>=zz?1:slope;
     dz[x+z*s.w]=xx>=zz?slope:1;
   }
-  const detailed=(x:number,z:number)=>known(x,z)&&fine[x+z*s.w];
+  const detailed=(x:number,z:number)=>known(x,z)&&fine[x+z*s.w]===1;
   for(let z=0;z<s.h;z++)for(let x=0;x<s.w;x++){
     if(!known(x,z))continue;
     const base=pos.length/3,riverBase=waterPos.length/3;
-    const shore=detailed(x,z),n=shore?10:5;
+    const shore=fine[x+z*s.w],n=detailed(x,z)?10:5;
     for(let b=0;b<=n;b++)for(let a=0;a<=n;a++){
       // Collapse odd boundary samples where two mesh resolutions meet.
       let u=x*10+a*(10/n),v=z*10+b*(10/n);
@@ -78,10 +84,10 @@ export function landscape(s:MapData) {
       const edge=clamp(cliff/(w+cliff+.0001)*2.14-.09);
       w=Math.max(.00001,w);hill/=w;woods/=w;field/=w;
       const grain=random(u,v,76);
-      let wet=0,flowX=0,flowZ=0,shadow=0;
+      let wet=0,flowX=0,flowZ=0,shadow=0,contact=0;
       if(shore){
         // Compact radial kernel rounds a tiled channel without reading through fog.
-        let total=0,ford=0;
+        let total=0,ford=0,lane=2;
         const cx=Math.floor(px),cz=Math.floor(pz);
         for(let j=cz-1;j<=cz+1;j++)for(let i=cx-1;i<=cx+1;i++){
           if(!known(i,j))continue;
@@ -90,34 +96,54 @@ export function landscape(s:MapData) {
           total+=f;
           if(channel(i,j)){
             wet+=f;flowX+=dx[k]*f;flowZ+=dz[k]*f;
-            if(s.terrain[k]===T.FORD)ford+=f;
+            // Distance to the navigable centre line, including the gaps
+            // between successive tile centres. Keep two passing hulls
+            // clear of the bank even at the narrowest point of a bend.
+            const u=px-i-.5,v=pz-j-.5;
+            const du=channel(i+Math.sign(u),j)?Math.max(0,Math.abs(u)-.5):u;
+            const dv=channel(i,j+Math.sign(v))?Math.max(0,Math.abs(v)-.5):v;
+            lane=Math.min(lane,du*du+v*v,u*u+dv*dv);
+            if(s.terrain[k]===T.FORD) {
+              ford+=f;
+              // The bridge spans the channel. Darken below the deck and
+              // feather the occlusion out past each post, even at night.
+              const across=channel(i-1,j)||channel(i+1,j);
+              const u=Math.abs(px-i-.5),v=Math.abs(pz-j-.5);
+              const d=Math.hypot(Math.max(0,(across?u:v)-.19),Math.max(0,(across?v:u)-.46));
+              contact=Math.max(contact,1-smooth(clamp(d/.22)));
+            } else if(s.bAt[k]) {
+              contact=Math.max(contact,1-smooth(clamp((Math.hypot(px-i-.5,pz-j-.5)-.3)/.39)));
+            }
           } else if(s.terrain[k]===T.FOREST||s.terrain[k]===T.HILL||s.bAt[k])shadow+=f;
         }
         if(wet>0){
           flowX/=wet;flowZ/=wet;shadow/=total;
-          const ripple=.36*noise(px*.88,pz*.88,s.seed)+.19*noise(px*2.1,pz*2.1,s.seed+9);
-          const irregular=ripple*(1-.82*ford/wet)+.064*(grain-.5);
-          wet=clamp(wet/total+irregular);
+          const ripple=.59*noise(px*.81,pz*.81,s.seed)+.25*noise(px*2.1,pz*2.1,s.seed+9)
+            +.117*noise(px*3.69,pz*3.69,s.seed+16);
+          const irregular=Math.max(-.32,Math.min(.32,ripple))*(1-.76*ford/wet)+.056*(grain-.5);
+          const clearance=.54+.105*noise(px*1.69,pz*1.69,s.seed+57);
+          const navigable=1-smooth(clamp((Math.sqrt(lane)-clearance+.23)/.51));
+          wet=Math.max(navigable,clamp(wet/total+irregular*.78));
         }
       }
       const cut=smooth(clamp((wet-.13)*1.25));
       const path=clamp(soil+.07*ox+wet*.52+woods*.24);
       const bed=hill*.119*(1-cut)**3-.212*cut+(grain-.5)*(.038+.112*hill)*(1-soil)*(1-cut);
       const h=bed-edge**3*(.34+grain*.17);
-      const l=(.85+.14*Math.sin(px*2.43+pz*.98)+.09*oy+.17*grain)*(1-.43*woods-shade);
+      const l=(.85+.14*Math.sin(px*2.43+pz*.98)+.09*oy+.17*grain)*(1-.43*woods-shade)*(1-.62*contact);
       pos.push(px,h,pz);
       colours.push(l*(1+field*.61),l*(1-field*.12),l*(1-field*.23));
       weights.push(path,clamp(hill*.84+edge*edge),edge,cut);
       if(shore){
         const depth=RIVER_LEVEL-bed;
-        waterPos.push(px,0,pz);current.push(flowX,flowZ,depth,shadow);
+        waterPos.push(px,0,pz);current.push(flowX,flowZ,depth,shadow+contact);
         // Nest small clusters into the actual bank contour, never in the sailing lane.
         if(a<n&&b<n&&Math.abs(depth)<.036&&edge<.12&&!s.bAt[x+z*s.w]){
           const r=random(u,v,s.seed+42);
-          if(r<.35)banks.push({id:'rock'+Math.floor(random(u,v)*6),v:0,x:px,z:pz,y:bed-.012,
-            angle:grain*6.28,size:.062+.24*(r/.35)**2,stretch:.36+.33*grain});
-          if(r>.75&&depth<.005)banks.push({id:'tuft',v:0,x:px,z:pz,y:bed-.013,
-            angle:grain*6.28,size:.49+grain*.37,stretch:1.36+grain});
+          if(r<.42)banks.push({id:'rock'+Math.floor(random(u,v)*6),v:0,x:px,z:pz,y:bed-.012,
+            angle:grain*6.28,size:.071+.32*(r/.42)**2,stretch:.36+.43*grain});
+          if(r>.68&&depth<.005)banks.push({id:'tuft',v:0,x:px,z:pz,y:bed-.013,
+            angle:grain*6.28,size:.46+grain*.33,stretch:1.16+.66*grain});
         }
       }
       if(a<n&&b<n){
@@ -159,7 +185,7 @@ export function groundMaterial(map:T3.Texture) {
       `+shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         vec2 uv=coords*vec2(1.,1.11)+.016*sin(coords.yx*7.);
-        vec3 grass=texture2D(earth,wrap(uv*.544)).rgb;
+        vec3 grass=texture2D(earth,wrap(uv*.93)).rgb;
         vec3 road=texture2D(earth,wrap(uv*.98)+vec2(.5,0.)).rgb;
         vec3 hill=texture2D(earth,wrap(uv*.74)+vec2(0.,.5)).rgb;
         float value=dot(grass,vec3(.22,.63,.15));

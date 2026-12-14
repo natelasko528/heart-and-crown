@@ -32,7 +32,9 @@
   #cmd .fleet-orders .order-grid button {min-height:44px}
 }
 
-/* A short-lived warning can occupy the same top edge as the home bearing. */
+/* Leave the whole bank available for tapping, including the small strip
+   along the top where the home bearing normally sits. */
 @media(max-width:599px){
+  #app:has(#ship-land[aria-pressed=true]) #keepar,
   #app:has(.fleet-orders):has(#toasts .toast:is(.warn,.bad)) #keepar {visibility:hidden}
 }

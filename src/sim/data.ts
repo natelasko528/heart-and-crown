@@ -1,4 +1,9 @@
 // Static game data: terrain, districts, troops, technologies. All numbers live here.
+export const MAP_SIZES = {
+  small: { dim: 28, rivals: 2 }, medium: { dim: 34, rivals: 3 },
+  large: { dim: 42, rivals: 3 }, grand: { dim: 56, rivals: 3 },
+} as const;
+export type MapSize = keyof typeof MAP_SIZES;
 export const T = { GRASS: 0, FERTILE: 1, FOREST: 2, HILL: 3, WATER: 4, FORD: 5 } as const;
 export type ResKey = 'food' | 'timber' | 'stone' | 'iron' | 'gold';
 export const RES: ResKey[] = ['food', 'timber', 'stone', 'iron', 'gold'];
@@ -257,7 +262,7 @@ export const ARMS: Record<string, ArmsDef> = {
 export const ARMS_ORDER = Object.keys(ARMS);
 // ---- outlaws: always hostile, so there is something to fight without diplomacy
 export const OUTLAW = {
-  camps: { small: 3, medium: 3, large: 4 }, ruins: { small: 2, medium: 2, large: 3 },
+  camps: { small: 3, medium: 3, large: 4, grand: 7 }, ruins: { small: 2, medium: 2, large: 3, grand: 5 },
   keepDist: 8, apart: 6,                 // never this near a keep / another lair
   campHp: 420, campLoot: { gold: 80, food: 50 } as Cost, ruinLoot: { gold: 50, timber: 40 } as Cost,
   firstRaid: 170, raidEvery: [150, 230], // seconds; the first raid, then a random gap in this range per camp

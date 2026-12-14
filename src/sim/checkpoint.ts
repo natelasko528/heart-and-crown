@@ -1,5 +1,5 @@
 import { B, DT, ERA_NAMES, RES, T, TECH, U } from './data';
-import { EVENTS, step, type State } from './sim';
+import { EVENTS, step, type Company, type State } from './sim';
 
 const known = (table: object, id: string) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(table, id);
 const terrain = new Set<number>(Object.values(T));
@@ -44,10 +44,36 @@ export function looksLikeSave(s: State): boolean {
     && vessel(v.type) && owns(v.owner) && Number.isSafeInteger(v.home) && [v.hp, v.maxHp, v.cargo, v.heading].every(Number.isFinite)
     && v.maxHp > 0 && path(v.path) && v.order && Number.isInteger(v.order.tx) && Number.isInteger(v.order.ty)
     && ['move', 'patrol', 'trade', 'hold', 'return'].includes(v.order.kind)))) return false;
+  const company = (c: Company) => onMap(c) && c.order && path(c.path)
+    && (c.owner === -1 || owns(c.owner)) && known(U, c.type);
+  if (!Array.isArray(s.companies) || !s.companies.every(company)) return false;
+  if (s.ships?.some(v => v.passenger !== undefined || v.pickup !== undefined || v.meeting !== undefined || v.landing !== undefined)) {
+    const ids = new Set([...s.companies, ...s.ships].map(unit => unit.id)), assigned = new Set<number>();
+    if (!Array.isArray(s.buildings)) return false;
+    for (const b of s.buildings) if (b) ids.add(b.id);
+    const tile = (p: {x: number; y: number}) => onMap(p) && Number.isInteger(p.x) && Number.isInteger(p.y);
+    for (const v of s.ships) {
+      const {passenger: c, pickup, meeting, landing} = v;
+      if (c !== undefined) {
+        if (!company(c) || v.type !== 'barge' || v.cargo !== 0 || c.owner !== v.owner || c.x !== v.x || c.y !== v.y ||
+            !Number.isSafeInteger(c.id) || c.id <= 0 || c.id >= s.nextId || ids.has(c.id) || U[c.type].outlaw || !(c.hp > 0 && c.maxHp > 0) ||
+            ![c.hp, c.maxHp, c.fight, c.repath].every(Number.isFinite) || c.order.kind !== 'hold' ||
+            c.path.length || v.order.kind === 'trade' || v.order.kind === 'patrol') return false;
+        ids.add(c.id);
+      }
+      const bank = (p: {x: number; y: number}) => tile(p) && v.order.kind === 'move' &&
+        Math.abs(p.x - v.order.tx) + Math.abs(p.y - v.order.ty) === 1;
+      if (landing !== undefined && (!c || !bank(landing))) return false;
+      if (pickup !== undefined || meeting !== undefined) {
+        if (v.type !== 'barge' || c || v.cargo !== 0 || !meeting || !bank(meeting) ||
+            !Number.isFinite(meeting.until) || pickup === undefined || !Number.isSafeInteger(pickup) || pickup <= 0 ||
+            assigned.has(pickup)) return false;
+        assigned.add(pickup);
+      }
+    }
+  }
   return Array.isArray(s.buildings) && s.buildings.every(b => place(b) && owns(b.owner) && known(B, b.type)
       && (b.launch === undefined || (b.type === 'harbor' && b.launch && vessel(b.launch.type) && Number.isFinite(b.launch.t))))
-    && Array.isArray(s.companies) && s.companies.every(c => onMap(c) && c.order && path(c.path)
-      && (c.owner === -1 || owns(c.owner)) && known(U, c.type))
     && Array.isArray(s.log) && s.log.every(line => line && typeof line.text === 'string' && typeof line.kind === 'string' && Number.isFinite(line.t))
     && Array.isArray(s.toasts) && s.toasts.every(t => t && typeof t.text === 'string' && typeof t.kind === 'string' && Number.isFinite(t.n))
     && Array.isArray(s.rubble) && s.rubble.every(r => r && [r.x, r.y, r.t].every(Number.isFinite));

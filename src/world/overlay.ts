@@ -25,7 +25,8 @@ export function overlay(ctx:DrawContext) {
   const {width,height}=view;
   const unit=density(), squash=Math.sin(view.pitch), lift=unit*Math.cos(view.pitch);
   const reduced=motion?.matches, t=reduced?0:battleTime(s), clock=performance.now();
-  atmosphere(g,skyAt(battleTime(s),s.seed,app.settings),t);
+  const winter=s.time<s.kingdoms[0].famineUntil;
+  atmosphere(g,skyAt(battleTime(s),s.seed,app.settings,winter),t,winter,width<480);
   const compact=width<600 || unit<54;
   const {place,order,hover,lasso}=app;
   const top=app.hudTop;

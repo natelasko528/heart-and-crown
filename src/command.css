@@ -237,3 +237,11 @@ html.tab #app #mis {border-top:1px solid var(--fillet)}
   #app #bottom #float :is(.fl button:not([hidden],#hud),#speed button:not(.on)):hover,
   #app #bottom #orbit button:hover {background-color:#e2bc771a}
 }
+
+/* Keep the dark iron silhouette visible on the compact resource strip. */
+#app #chips #chip-iron img {filter:brightness(2.1) saturate(.52) drop-shadow(0 1px 2px #000b)}
+@media (min-width:600px) {
+  #app.selmode:has(#cmd-pause) #strip #clock.paused span {
+    color:var(--bone);background:#e9cc8d0b;
+  }
+}

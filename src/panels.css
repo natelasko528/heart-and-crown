@@ -204,6 +204,10 @@ html.wide #sheet[data-panel=learn] .note:last-child {margin-bottom:0}
 }
 #app #screen .prefs-head h1 {background:none;border:none;padding:0;font:700 clamp(22px,3vw,29px)/1.2 Cinzel,Georgia,serif}
 #screen .prefs-head button {width:46px;height:44px;font:400 26px/1 system-ui;color:var(--ivory)}
+#app #screen .prefs-head #scrollcue {
+  width:auto;margin-left:auto;padding:0 9px;font:600 13px/1 system-ui;color:#ffdc93;
+}
+#screen .prefs-head #scrollcue.off {visibility:hidden}
 #app #screen .preferences {
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
@@ -318,3 +322,44 @@ html.wide #sheet[data-panel=learn] .note:last-child {margin-bottom:0}
   #app #screen .prefs-head button:hover {background-color:#ffdeb21c}
   #app #screen .preferences :is(.pref-toggle,#set-about,#del-ask):hover {background-color:#fff8}
 }
+
+/* A barge can carry one company. Keep the normal sailing commands fixed
+   while the boarding action changes into the landing action. */
+#cmd .fleet-orders .transport {
+  display:grid;
+  align-items:center;
+  border-radius:8px;
+  grid-template-columns:34px minmax(0,1fr) auto;
+  gap:8px;
+  padding:4px 6px;
+  text-align:left;
+  background:linear-gradient(110deg,#27483f,#102621);
+  border:1px solid #e2bc777d;
+}
+#cmd .transport img {width:34px;height:34px;object-fit:contain}
+#cmd .transport b {display:block;color:#fff5df;font:700 15px/1.1 Georgia,serif}
+#cmd .transport small {display:block;color:#e2dbc5;font:500 12px/1.25 system-ui,sans-serif}
+#cmd .fleet-orders .transport button {
+  font:700 14px/1.2 Georgia,serif;
+  color:#2a2015;
+  padding:7px 10px;
+  background:linear-gradient(#f4d99b,#dfb466);
+  border-radius:5px;
+}
+#cmd .ready-to-sail .transport button,
+#cmd .fleet-orders .transport button[aria-pressed=true] {background:none;border:1px solid #e2bc77;color:#f8deb3}
+#app #cmd .ready-to-sail #cmd-pause {color:#291c06;background:linear-gradient(#f4d99b,#dfb466)}
+#app #cmd .ready-to-sail #cmd-pause svg {color:inherit}
+#cmd .fleet-orders [aria-disabled=true] {opacity:.66}
+#app #cmd:has(> .fleet-orders) {background:linear-gradient(125deg,#162a27fa,#0f1d1dfa);border-color:#b69157}
+html.wide #app.selmode #cmd:has(> .orders) {
+  margin-right:var(--edge-gap,10px);border-radius:12px;border-right:1px solid #b69157;
+}
+html.wide #app.selmode:has(#cmd-pause) #speed button:first-child {display:none}
+#app #cmd .fleet-orders .order-grid button:not([aria-pressed=true]),
+#app #cmd .fleet-orders #ship-x {
+  background:linear-gradient(#ffffff0e,#ffffff05);
+  border-color:#ddbb7757;
+}
+#app #cmd .fleet-orders .order-grid [aria-pressed=true] svg {color:#332512}
+#app #cmd .fleet-orders .transport small {font:500 12px/1.2 system-ui,sans-serif;color:#e2dbc5}

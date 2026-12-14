@@ -2,7 +2,7 @@
 // positions use the same world space as the map, with +0.5 at tile centres.
 import { attackDue, beginAttack, cancelWindup, expireAttack, recordHit, strengthFactor } from './battle';
 import { COMBAT, DT, RES, T, TACT, U, VOLLEY, type Cost } from './data';
-import { armsAtk, armsMail, atkMul, canAfford, fireMul, getB, hostile, hurtBuilding, hurtCompany, isDone, rangeOf, toast, walled,
+import { armsAtk, armsMail, atkMul, canAfford, fireMul, findPath, getB, orderCompany, hostile, hurtBuilding, hurtCompany, isDone, rangeOf, toast, walled,
   type Building, type Company, type State } from './sim';
 import { banks } from './waterways';
 
@@ -13,6 +13,8 @@ export interface Ship {
   id: number; owner: number; type: ShipType; x: number; y: number; hp: number; maxHp: number;
   home: number; heading: number; path: number[];
   order: { kind: ShipOrder; tx: number; ty: number; from?: number; inbound?: boolean };
+  passenger?: Company; landing?: {x: number; y: number};
+  pickup?: number; meeting?: {x: number; y: number; until: number};
   cargo: number; target?: number; shot?: number; shotX?: number; shotY?: number;
   hurtAt?: number; aimAt?: number; earned?: number;
 }
@@ -21,10 +23,11 @@ interface ShipDef { name: string; desc: string; cost: Cost; time: number; hp: nu
 export const SHIPS: Record<ShipType, ShipDef> = {
   cutter: { name: 'River cutter', desc: 'Patrols and scouts the river. Engages enemy ships, troops and harbors within range.',
     cost: {timber: 45, gold: 20}, time: 12, hp: 105, speed: 1.65, range: 2.6 },
-  barge: { name: 'Trade barge', desc: 'Trades automatically. Tap Trade, then a river tile at least 3 steps from home. Earn gold on each return.',
+  barge: { name: 'Trade barge', desc: 'Trades automatically for gold. Load a nearby company to ferry it to another shore.',
     cost: {timber: 35, gold: 10}, time: 10, hp: 80, speed: 1.08, range: 0 },
 };
 const TRADE_MIN = 3;
+const tradeValue = (steps: number) => Math.min(6, Math.floor(steps / TRADE_MIN));
 const EPS = 1e-6;
 const index = (s: State, point: {x: number; y: number}) => Math.floor(point.y) * s.w + Math.floor(point.x);
 const channel = (t: number) => t === T.WATER || t === T.FORD;
@@ -73,6 +76,17 @@ export function waterRoute(s: State, start: Position, tx: number, ty: number): n
   return known(s, start.owner, end) ? chart(s, start, end) : null;
 }
 
+// Match the homeward trip that sets the cargo. A newly explored shortcut
+// can shorten that route, so this is a forecast, never gold already earned.
+export function tradeForecast(s: State, v: Ship) {
+  if (v.order.kind !== 'trade') return 0;
+  if (v.cargo) return v.cargo;
+  const home = getB(s, v.home);
+  if (!home || home.owner !== v.owner) return 0;
+  const route = waterRoute(s, home, v.order.tx, v.order.ty);
+  return tradeValue(route?.length ?? 0);
+}
+
 export function launchWhy(s: State, dock: Building, type: ShipType): string {
   const k = s.kingdoms[dock.owner];
   if (s.over || !k?.alive || getB(s, dock.id) !== dock || dock.type !== 'harbor' || dock.hp <= 0) return 'Harbor unavailable';
@@ -93,7 +107,156 @@ export function queueShip(s: State, dock: Building, type: ShipType): string {
   return '';
 }
 
-function stop(v: Ship) {
+// A berth and a shore square form a pair. The breadth-first walk finds the
+// closest approach by water for every bank, including both sides of a bend.
+type Berth = {cell: number; steps: number};
+function shores(s: State, v: Ship, limit = Infinity) {
+  const result = new Map<number, Berth>();
+  if (!isWater(s, v.x, v.y)) return result;
+  const origin = index(s, v), seen = new Set([origin]), queue = [{cell: origin, steps: 0}];
+  for (const {cell, steps} of queue) for (const [dx, dy] of banks) {
+    const x = cell % s.w + dx, y = Math.floor(cell / s.w) + dy, tile = y * s.w + x;
+    if (x < 0 || y < 0 || x >= s.w || y >= s.h || seen.has(tile) || !known(s, v.owner, tile)) continue;
+    seen.add(tile);
+    if (channel(s.terrain[tile])) {
+      if (steps < limit) queue.push({cell: tile, steps: steps + 1});
+    } else if (!s.bAt[tile] && !s.camps?.some(c => c.x === x && c.y === y)) result.set(tile, {cell, steps});
+  }
+  // Hide only occupied cells the captain can see. At long range the
+  // destination may change while the ship is sailing toward it.
+  if (v.passenger) for (const c of s.companies) {
+    if (c.owner === v.owner || Math.hypot(c.x - v.x, c.y - v.y) <= 1.8) result.delete(index(s, c));
+  }
+  return result;
+}
+
+function available(s: State, v: Ship) {
+  return v.type === 'barge' && v.hp > 0 && !s.over && s.ships?.includes(v) && s.kingdoms[v.owner]?.alive;
+}
+
+export function possibleLandings(s: State, v: Ship): number[] {
+  return v.passenger && available(s, v) ? [...shores(s, v).keys()] : [];
+}
+
+const PICKUP_RANGE = 6;
+function rendezvous(s: State, v: Ship, specific?: Company) {
+  if (!available(s, v) || v.passenger || v.pickup || v.cargo) return;
+  const distance = (c: Company) => Math.hypot(c.x - v.x, c.y - v.y);
+  const candidates = s.companies.filter(c => (!specific || c === specific) && c.owner === v.owner &&
+    c.hp > 0 && c.route === undefined && !c.abT && !c.tut && !U[c.type].outlaw && distance(c) <= PICKUP_RANGE &&
+    !s.ships?.some(other => other.pickup === c.id)).sort((a, b) => distance(a) - distance(b));
+  if (!candidates.length) return;
+  const coast = shores(s, v, PICKUP_RANGE);
+  for (const c of candidates) {
+    const cx = Math.floor(c.x), cy = Math.floor(c.y);
+    let best: {c: Company; cell: number; x: number; y: number} | undefined, score = Infinity;
+    for (const [tile, {cell, steps}] of coast) {
+      const x = tile % s.w, y = Math.floor(tile / s.w);
+      const minMarch = Math.max(Math.abs(cx - x), Math.abs(cy - y));
+      if (minMarch > PICKUP_RANGE || minMarch + steps >= score) continue;
+      const path = findPath(s, c.owner, cx, cy, x, y, c.type);
+      if ((!path.length && minMarch > 0) || path.length > PICKUP_RANGE || path.length + steps >= score) continue;
+      if (path.some(t => !known(s, v.owner, t) || (s.bAt[t] && getB(s, s.bAt[t])?.owner !== c.owner))) continue;
+      score = path.length + steps;
+      best = {c, cell, x, y};
+      if (!score) break;
+    }
+    if (best) return best;
+  }
+}
+
+export function nearestPassenger(s: State, v: Ship): Company | undefined {
+  return rendezvous(s, v)?.c;
+}
+
+// Give real movement orders to both parties. Neither can board until the
+// barge reaches its berth and the company reaches the adjoining land tile.
+export function embark(s: State, v: Ship, c?: Company): string {
+  if (!available(s, v)) return 'Choose a trade barge';
+  if (v.passenger || v.pickup) return 'This barge already has a company assigned';
+  if (v.cargo) return 'Return to the harbor to deliver the gold first';
+  const meeting = rendezvous(s, v, c);
+  if (!meeting) return 'Bring a company within 6 tiles of the barge near an open shore';
+  const {cell, x, y} = meeting;
+  const why = orderShip(s, v, 'move', cell % s.w, Math.floor(cell / s.w));
+  if (why) return why;
+  v.pickup = meeting.c.id;
+  v.meeting = {x, y, until: s.time + 35};
+  orderCompany(s, meeting.c, {kind: 'move', tx: x, ty: y, k: -1, id: v.id});
+  meetCompany(s, v);
+  return '';
+}
+
+function meetCompany(s: State, v: Ship) {
+  const c = s.companies.find(c => c.id === v.pickup), m = v.meeting;
+  if (!m || !c || c.owner !== v.owner || c.hp <= 0 || c.route !== undefined || s.time >= m.until ||
+      c.order.tx !== m.x || c.order.ty !== m.y || !['move','hold'].includes(c.order.kind) ||
+      (c.order.kind === 'move' && c.order.id !== v.id) || s.bAt[m.y * s.w + m.x] || isWater(s, m.x, m.y)) {
+    stop(s, v);
+    toast(s, v.owner, 'Boarding cancelled. Choose a company near an open bank.', 'warn', Math.floor(v.x), Math.floor(v.y));
+    return;
+  }
+  if (v.path.length || Math.floor(c.x) !== m.x || Math.floor(c.y) !== m.y ||
+      Math.abs(m.x - Math.floor(v.x)) + Math.abs(m.y - Math.floor(v.y)) !== 1) return;
+  s.companies.splice(s.companies.indexOf(c), 1);
+  stop(s, v);
+  orderCompany(s, c, {kind: 'hold', tx: m.x, ty: m.y, k: -1});
+  c.swing = undefined;
+  c.braceAt = c.rest = c.abOn = c.pathTo = undefined;
+  c.supported = false;
+  v.passenger = c;
+  c.x = v.x; c.y = v.y;
+  toast(s, v.owner, U[c.type].name + ' aboard. Choose Land and tap an open shore.', 'good', m.x, m.y);
+}
+
+function landing(s: State, v: Ship, x: number, y: number): Berth | string {
+  if (!available(s, v) || !v.passenger) return 'Load a company first';
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= s.w || y >= s.h ||
+      !known(s, v.owner, y * s.w + x)) return 'Choose an explored shore';
+  return shores(s, v).get(y * s.w + x) ?? 'Choose open land beside connected water';
+}
+
+export function landingWhy(s: State, v: Ship, x: number, y: number): string {
+  const berth = landing(s, v, x, y);
+  return typeof berth === 'string' ? berth : '';
+}
+
+export function landTroops(s: State, v: Ship, x: number, y: number): string {
+  const berth = landing(s, v, x, y);
+  if (typeof berth === 'string') return berth;
+  const why = orderShip(s, v, 'move', berth.cell % s.w, Math.floor(berth.cell / s.w));
+  if (why) return why;
+  v.landing = {x, y};
+  if (!v.path.length) disembark(s, v);
+  return '';
+}
+
+function disembark(s: State, v: Ship) {
+  const c = v.passenger!, {x, y} = v.landing!;
+  stop(s, v);
+  // Check again on arrival. Never expose the position of a distant enemy
+  // company by removing a destination from the pre-voyage map.
+  if (Math.abs(x - Math.floor(v.x)) + Math.abs(y - Math.floor(v.y)) !== 1 ||
+      isWater(s, x, y) || s.bAt[y * s.w + x] || s.camps?.some(q => q.x === x && q.y === y) ||
+      s.companies.some(q => Math.floor(q.x) === x && Math.floor(q.y) === y)) {
+    toast(s, v.owner, 'Shore occupied. Troops remain aboard. Choose another landing.', 'warn', x, y);
+    return;
+  }
+  v.passenger = undefined;
+  c.x = x + .5; c.y = y + .5;
+  orderCompany(s, c, {kind:'hold', tx:x, ty:y, k:-1});
+  s.companies.push(c);
+  toast(s, v.owner, U[c.type].name + ' ashore.', 'good', x, y);
+}
+
+function stop(s: State, v: Ship) {
+  if (v.pickup !== undefined) {
+    const c = s.companies.find(c => c.id === v.pickup);
+    if (c?.order.kind === 'move' && c.order.id === v.id)
+      orderCompany(s, c, {kind:'hold', tx:Math.floor(c.x), ty:Math.floor(c.y), k:-1});
+    v.pickup = v.meeting = undefined;
+  }
+  v.landing = undefined;
   v.order = {kind: 'hold', tx: Math.floor(v.x), ty: Math.floor(v.y)};
   v.path = [];
   v.cargo = 0;
@@ -103,7 +266,8 @@ function stop(v: Ship) {
 // A revised trade run always starts at home, even if ordered from midstream.
 export function orderShip(s: State, v: Ship, kind: ShipOrder, tx?: number, ty?: number): string {
   if (s.over || !s.ships?.includes(v) || v.hp <= 0 || !s.kingdoms[v.owner]?.alive) return 'Ship unavailable';
-  if (kind === 'hold') { stop(v); return ''; }
+  if (v.passenger && (kind === 'trade' || kind === 'patrol')) return 'Land the company first';
+  if (kind === 'hold') { stop(s, v); return ''; }
   const home = getB(s, v.home);
   if (!home || home.owner !== v.owner || !shipCapacity(s, home)) return 'Home harbor lost';
   if (kind === 'return') {
@@ -135,7 +299,7 @@ export function orderShip(s: State, v: Ship, kind: ShipOrder, tx?: number, ty?: 
       (!path.length || (v.x !== path[0] % s.w + .5 && v.y !== Math.floor(path[0] / s.w) + .5))) {
     path.unshift(index(s, v));
   }
-  stop(v);
+  stop(s, v);
   v.order = {kind, tx, ty, from, inbound};
   v.path = path;
   return '';
@@ -149,11 +313,22 @@ export function tickNavy(s: State) {
   for (const v of fleet) {
     if (!s.kingdoms[v.owner]?.alive) v.hp = 0;
     if (v.hp > 0) sail(s, v);
+    if (v.passenger) { v.passenger.x = v.x; v.passenger.y = v.y; }
   }
   for (const v of fleet) if (v.hp > 0 && v.type === 'cutter') engage(s, v);
   for (const c of s.companies) if (c.type === 'archers' || c.type === 'brigands') shoreFire(s, c, fleet);
   for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && isDone(b)) shoreFire(s, b, fleet);
-  if (fleet.some(v => v.hp <= 0)) s.ships = fleet.filter(v => v.hp > 0);
+  if (fleet.some(v => v.hp <= 0)) {
+    for (const v of fleet) if (v.hp <= 0) {
+      stop(s, v);
+      if (v.passenger) {
+        const c = v.passenger;
+        v.passenger = undefined;
+        if (s.kingdoms[v.owner]?.alive) hurtCompany(s, c, c.hp, -1);
+      }
+    }
+    s.ships = fleet.filter(v => v.hp > 0);
+  }
 }
 
 function commission(s: State, dock: Building, type: ShipType) {
@@ -201,12 +376,21 @@ function rehome(s: State, v: Ship) {
   }
   const name = SHIPS[v.type].name;
   if (!best) {
+    // A disbanding crew can put a company ashore at its current berth.
+    // A ship sunk in battle never enters this branch.
+    if (v.passenger) {
+      const tile = shores(s, v, 0).keys().next().value;
+      if (tile !== undefined) {
+        v.landing = {x: tile % s.w, y: Math.floor(tile / s.w)};
+        disembark(s, v);
+      }
+    }
     v.hp = 0;
     toast(s, v.owner, name + ' disbanded. No connected harbor had a free berth.', 'bad', Math.floor(v.x), Math.floor(v.y));
     return;
   }
   v.home = best.id;
-  stop(v);
+  stop(s, v);
   orderShip(s, v, 'return');
   toast(s, v.owner, name + ' returning to a new harbor.', 'warn', best.x, best.y);
 }
@@ -220,17 +404,17 @@ function arrive(s: State, v: Ship, dock: Building) {
     v.earned = (v.earned ?? 0) + v.cargo;
     v.cargo = 0;
   }
-  if (o.kind !== 'trade' && o.kind !== 'patrol') { stop(v); return; }
+  if (o.kind !== 'trade' && o.kind !== 'patrol') { stop(s, v); return; }
 
   o.inbound = !o.inbound;
   const dest = o.inbound ? o.from! : o.ty * s.w + o.tx;
   const path = waterRoute(s, v, dest % s.w, Math.floor(dest / s.w));
-  if (!path?.length) { stop(v); return; }
+  if (!path?.length) { stop(s, v); return; }
   if (o.kind === 'trade' && o.inbound) {
     // Only completing the outward voyage creates a cargo. A homeward
     // recall preserves it, changing the route or losing the harbor does not.
-    if (path.length < TRADE_MIN) { stop(v); return; }
-    v.cargo = Math.min(6, Math.floor(path.length / TRADE_MIN));
+    if (path.length < TRADE_MIN) { stop(s, v); return; }
+    v.cargo = tradeValue(path.length);
   }
   v.path = path;
 }
@@ -247,7 +431,7 @@ function sail(s: State, v: Ship) {
   let distance = SHIPS[v.type].speed * DT;
   while (v.path.length && distance > EPS) {
     const cell = v.path[0], x = cell % s.w + .5, y = Math.floor(cell / s.w) + .5;
-    if (!isWater(s, x, y)) { stop(v); return; }
+    if (!isWater(s, x, y)) { stop(s, v); return; }
     const length = Math.hypot(x - v.x, y - v.y);
     if (length > EPS) v.heading = Math.atan2(x - v.x, y - v.y);
     if (length > distance + EPS) {
@@ -260,13 +444,22 @@ function sail(s: State, v: Ship) {
     distance -= length;
     v.path.shift();
   }
-  if (!v.path.length) arrive(s, v, dock);
+  if (v.pickup !== undefined) meetCompany(s, v);
+  else if (!v.path.length && v.landing && v.passenger) disembark(s, v);
+  else if (!v.path.length) arrive(s, v, dock);
 }
 
-function damageShip(s: State, v: Ship, amount: number) {
+function damageShip(s: State, v: Ship, amount: number, by: number) {
   v.hp -= amount;
   const name = SHIPS[v.type].name;
-  if (v.hp <= 0) toast(s, v.owner, name + ' sunk.', 'bad', Math.floor(v.x), Math.floor(v.y));
+  if (v.hp <= 0) {
+    if (v.passenger) {
+      const c = v.passenger;
+      v.passenger = undefined;
+      hurtCompany(s, c, c.hp, by);
+    }
+    toast(s, v.owner, name + ' sunk.', 'bad', Math.floor(v.x), Math.floor(v.y));
+  }
   else if (s.time - (v.hurtAt ?? -Infinity) > COMBAT.hitToast) {
     toast(s, v.owner, name + ' under attack!', 'warn', Math.floor(v.x), Math.floor(v.y));
   }
@@ -307,7 +500,7 @@ function engage(s: State, v: Ship) {
   v.shot = s.time;
   v.shotX = t.x + offset(t);
   v.shotY = t.y + offset(t);
-  if ('home' in t) damageShip(s, t, 10);
+  if ('home' in t) damageShip(s, t, 10, v.owner);
   else if (!('order' in t)) hurtBuilding(s, t, 6, v.owner);
   else {
     const terrain = s.terrain[index(s, t)];
@@ -361,6 +554,6 @@ function shoreFire(s: State, source: Company | Building, fleet: Ship[]) {
     strengthFactor(source) * (k ? atkMul(k) * armsAtk(k, source.type) : 1) *
     (s.terrain[index(s, source)] === T.HILL ? TACT.hillDmg : 1) :
     (source.type === 'keep' ? 6 : 4) * fireMul(k) * ((source.supp ?? 0) > s.time ? VOLLEY.suppFire : 1);
-  damageShip(s, v, damage * (a.ready - a.started));
+  damageShip(s, v, damage * (a.ready - a.started), source.owner);
   recordHit(s, source, v, before, 'hit');
 }

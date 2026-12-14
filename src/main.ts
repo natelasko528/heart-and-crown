@@ -7,7 +7,7 @@ import './court.css';
 import './mobile.css';
 import './command.css';
 import './panels.css';
-import { archiveHtml, recent, setupFor, setupHtml, titleHtml, remember, escapeText } from './court';
+import { archiveHtml, recent, setupFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
 import { replaceContents, coverHud } from './focus';
 import { app, img, inputHtml } from './app';
 import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf } from './sim/sim';
@@ -27,8 +27,9 @@ import { loadSettings, saveSettings, changeSky, deleteAllData, settingsHtml, abo
 
 const SAVE = KEYS.save; const $ = (id: string) => document.getElementById(id)!;
 const screen = $('screen'); let endShown = false;
-loadSettings();
+const { hasViewPreference } = loadSettings();
 const requestedView = new URLSearchParams(location.search).get('view');
+const automaticView = !hasViewPreference && requestedView!=='2d' && requestedView!=='3d';
 if (requestedView==='2d'||requestedView==='3d') app.settings.three=requestedView==='3d';
 // v1 remains a plain simulation snapshot. Older builds can ignore this optional view state.
 type Save = State & { resume?: { x: number; y: number; z: number; yaw?: number; tilt?: number; paused: boolean; speed: number } };
@@ -208,9 +209,28 @@ function show(html: string, bg: string) {
   requestAnimationFrame(scrollCue);
 }
 /** Show the scroll hint only on pages with more content below the viewport. */
-function scrollCue() { const sh = screen.querySelector('.shade'); if (!sh || sh.querySelector('.scrollcue, .setup') || !screen.classList.contains('on') || screen.scrollHeight <= screen.clientHeight + 6) return; sh.insertAdjacentHTML('beforeend', '<div class="scrollcue" id="scrollcue" aria-hidden="true"><span>▾ More below</span></div>'); cueUpdate(); }
+function scrollCue() {
+  const sh = screen.querySelector('.shade');
+  if (!sh || sh.querySelector('#scrollcue, .setup') || !screen.classList.contains('on') || screen.scrollHeight <= screen.clientHeight + 6) return;
+  const settings = sh.querySelector('.prefs-head');
+  if (settings) {
+    const more = document.createElement('button');
+    more.id = 'scrollcue';
+    more.textContent = 'More ↓';
+    more.addEventListener('click', () => {
+      screen.scrollBy({top: Math.max(90, screen.clientHeight - settings.clientHeight - 50)});
+    });
+    settings.querySelector('h1')!.after(more);
+  } else {
+    sh.insertAdjacentHTML('beforeend', '<div class="scrollcue" id="scrollcue" aria-hidden="true"><span>▾ More below</span></div>');
+  }
+  cueUpdate();
+}
 function cueUpdate() { const c = document.getElementById('scrollcue'); if (c) c.classList.toggle('off', screen.scrollTop + screen.clientHeight >= screen.scrollHeight - 12); }
 screen.addEventListener('scroll', cueUpdate, { passive: true });
+new ResizeObserver(() => {
+  if (screen.classList.contains('on')) { scrollCue(); cueUpdate(); }
+}).observe(screen);
 function hide() { coverHud(false); screen.classList.remove('on'); screen.innerHTML = ''; }
 // ---- missions: the briefing before the map appears, and the mission page (both pause the realm while they are open) ----
 let pending: State | null = null; // a new realm waiting behind its briefing
@@ -287,15 +307,25 @@ function confirmNewRealm() {
 
 // what the score should know about the realm: war, danger close to home, calamity
 function musicState(s: State) {
-  const k = s.kingdoms[0]; let danger = companiesOf(s, 0).some(c => s.time - c.fight < 2) || s.companies.some(c => c.owner !== 0 && (c.owner < 0 || s.war[0][c.owner]) && Math.hypot(c.x - k.hx, c.y - k.hy) < 7);
-  if (!danger) for (const key in k.warn) if (key.startsWith('atk') && s.time - k.warn[key] < 21) { danger = true; break; }
-  return { screen: 'game' as const, era: k.era, war: s.war[0].some(v => v), danger, calamity: s.time < k.famineUntil || s.time < k.plagueUntil || k.loyalty < 25 };
+  const k = s.kingdoms[0], troops = companiesOf(s, 0), ships = s.ships?.filter(v => v.owner === 0 && v.hp > 0) ?? [];
+  // Zero is also the initial fight timestamp of a company that has never fought.
+  const recent = (t?: number) => !!t && s.time - t < 2;
+  const danger = troops.some(c => recent(c.fight)) || ships.some(v => recent(v.shot) || recent(v.hurtAt)) ||
+    recent(k.alarm?.t) || s.companies.some(c => c.owner !== 0 && (c.owner < 0 || s.war[0][c.owner]) && Math.hypot(c.x - k.hx, c.y - k.hy) < 7);
+  return {
+    screen: 'game' as const, era: k.era, war: s.war[0].some(Boolean), danger,
+    calamity: s.time < k.famineUntil || s.time < k.plagueUntil || k.loyalty < 25 || k.starving,
+    sailing: ships.some(v => v.order.kind !== 'hold' || !!v.passenger),
+    exploring: troops.some(c => c.order.kind === 'scout'),
+    prosperous: k.pop >= 14 && k.loyalty >= 65 && k.rates.net.food >= 0,
+    studying: !!k.researching,
+  };
 }
 function title() {
   app.s = null; const sv = loadSave(); music.setState({ screen: 'title' }); const note = saveNote; saveNote = '';
   show(titleHtml(sv, note, savedSpeed(sv?.resume?.speed)), 'screen_title');
 }
-const opts = { pace: 'standard' as 'short' | 'standard' | 'long', difficulty: 1, size: 'small' as 'small' | 'medium' | 'large', seed: Math.floor(Math.random() * 99999) + 1, tutorial: (() => { try { return !localStorage.getItem('hc_tut_done'); } catch { return true; } })() };
+const opts: Setup = { pace: 'standard', difficulty: 1, size: 'small', seed: Math.floor(Math.random() * 99999) + 1, tutorial: (() => { try { return !localStorage.getItem('hc_tut_done'); } catch { return true; } })() };
 function newScreen() {
   music.setState({ screen: 'title' });
   const y = screen.querySelector('.setup') ? screen.scrollTop : 0;
@@ -390,7 +420,7 @@ screen.addEventListener('click', async ev => {
   else if (a === 'privacy') privacyPage();
   else if (a === 'privacy-close') aboutPage();
   else if (a === 'music') { const st = app.settings as typeof app.settings & { musicWas?: number }; if (st.music > 0) { st.musicWas = st.music; st.music = 0; } else st.music = st.musicWas || 0.75; /* switching back on restores the volume chosen in the menu */ saveSettings(); title(); }
-  else if (a === 'diff') { readSeed(); opts.difficulty = +arg; newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as any; newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; newScreen(); }
+  else if (a === 'diff') { readSeed(); opts.difficulty = +arg; newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as Setup['size']; newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; newScreen(); }
   else if (a === 'reseed') { opts.seed = Math.floor(Math.random() * 99999) + 1; newScreen(); }
   else if (a === 'start') {
     const input = $('seed') as HTMLInputElement;
@@ -691,7 +721,7 @@ window.addEventListener('hc-camera',()=>{
 });
 initMobile(); bootAlive();
 void recoverExit().then(() => {
-  title(); void prepare3D(); bootTitleUp(); requestAnimationFrame(frame); preloadArt();
+  void prepare3D(automaticView); title(); bootTitleUp(); requestAnimationFrame(frame); preloadArt();
 });
 const loadMap = () => { initRender(cv, bootProgress, bootSlow).then(bootReady, e => { console.warn('map art failed', e); bootFailed(loadMap); }); };
 loadMap();

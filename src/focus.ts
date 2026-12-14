@@ -25,8 +25,7 @@ export function coverHud(covered: boolean) {
 }
 
 // Keep the actual control under the pointer through the browser's native click.
-// Pen, mouse and touch can all span a HUD refresh. Never synthesize an action
-// on release: scroll, cancelled contact and long-press must not spend anything.
+// Pen, mouse and touch can all span a HUD refresh.
 let press: {id:number; control:Element} | undefined;
 const deliberate = new WeakSet<Event>();
 export const pressed = (root:Element) => !!press && root.contains(press.control);
@@ -49,4 +48,53 @@ export function trackPresses() {
     if (press && press.control === control(e)) deliberate.add(e);
     clear();
   }, true);
+}
+
+// On a touch screen the browser may consume the first tap after a flick to
+// stop momentum, even after the sheet has settled. Only take over that tap
+// if the same button stayed under the finger. Allow the final few pixels of
+// inertial settling, never a pan or a tap to stop a fast-moving list.
+export function trackSettledTap(sheet: HTMLElement, lastScroll: () => number) {
+  let tap: { button: HTMLButtonElement; id: number; x: number; y: number; time: number; top: number; left: number } | undefined;
+  const cancel = () => { tap = undefined; };
+  const hit = (button: HTMLButtonElement, t: Touch) =>
+    button.matches('button[data-a]:enabled') && button.contains(document.elementFromPoint(t.clientX, t.clientY));
+  const still = (t: Touch) => tap && t.identifier === tap.id && Math.hypot(t.clientX - tap.x, t.clientY - tap.y) <= 8;
+  const settled = () => {
+    if (!tap) return false;
+    const {top, left} = tap.button.getBoundingClientRect();
+    return Math.hypot(top - tap.top, left - tap.left) <= 3;
+  };
+  let movingUntil = 0, lastY = sheet.scrollTop;
+  sheet.addEventListener('scroll', e => {
+    if (e.target === sheet) {
+      const y = sheet.scrollTop;
+      movingUntil = Math.abs(lastY - y) > 5 ? performance.now() + 40 : 0;
+      lastY = y;
+    }
+    if (!settled()) cancel();
+  }, {capture:true, passive:true});
+  sheet.addEventListener('touchstart', e => {
+    cancel();
+    const button = press?.control, t = e.touches[0], time = performance.now();
+    if (!e.isTrusted || e.touches.length !== 1 || time < movingUntil || time - lastScroll() > 350 ||
+        !(button instanceof HTMLButtonElement) || !sheet.contains(button) || !hit(button, t)) return;
+    const {top, left} = button.getBoundingClientRect();
+    tap = {button, id:t.identifier, x:t.clientX, y:t.clientY, time, top, left};
+  }, {passive:true});
+  sheet.addEventListener('touchmove', e => {
+    if (e.touches.length !== 1 || !still(e.touches[0])) cancel();
+  }, {passive:true});
+  window.addEventListener('pointerdown', cancel, true);
+  window.addEventListener('pointercancel', cancel, true);
+  window.addEventListener('blur', cancel);
+  sheet.addEventListener('touchcancel', cancel, {passive:true});
+  sheet.addEventListener('touchend', e => {
+    const start = tap, t = e.changedTouches[0], same = t && still(t) && settled();
+    cancel();
+    if (!start || !same || e.touches.length || !e.cancelable || e.defaultPrevented ||
+        performance.now() - start.time > 450 || press?.control !== start.button || !hit(start.button, t)) return;
+    e.preventDefault(); // suppress the browser's compatibility click
+    start.button.click();
+  }, {passive:false});
 }

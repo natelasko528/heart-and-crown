@@ -88,7 +88,7 @@ export function fail3D(e:unknown) {
   }
   window.dispatchEvent(new Event('hc-camera'));
 }
-export async function prepare3D(){
+export async function prepare3D(automatic=false){
   root().classList.toggle('depth',active());
   if(!app.settings.three){view.world?.leaveMap();root().classList.remove('landscape');return}
   if(view.failed||view.pending||view.world)return;
@@ -97,6 +97,14 @@ export async function prepare3D(){
     let canvas=document.getElementById('valley') as HTMLCanvasElement;
     const attributes:WebGLContextAttributes={antialias:true,alpha:false,powerPreference:'high-performance'};
     let gl=canvas.getContext('webgl2',attributes);
+    // A software renderer can advertise full WebGL 2 yet take over a
+    // second per frame. Keep the 3D switch available and honour any saved
+    // choice or explicit URL. Only the initial, unconfigured visit adapts.
+    if(automatic && gl && software(gl)){
+      view.pending=false;
+      app.settings.three=false;
+      return;
+    }
     // Multisampling is fixed when the context is created. Only replace the
     // canvas on software WebGL, before any resources or listeners exist.
     if(gl && software(gl) && gl.getContextAttributes()?.antialias){

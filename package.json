@@ -14,14 +14,17 @@
     "test:storage": "node scripts/storage-check.mjs",
     "test:combat": "tsx scripts/combat-check.ts",
     "test:campaign": "tsx scripts/campaign-check.ts",
-    "test": "node scripts/check-comments.mjs && npm run build && npm run test:art && npm run test:camera && npm run test:campaign && npm run test:combat && npm run test:terrain && npm run test:navy && npm run test:e2e && npm run test:river && npm run test:storage",
+    "test": "node scripts/check-comments.mjs && npm run build && npm run test:art && npm run test:camera && npm run test:campaign && npm run test:combat && npm run test:terrain && npm run test:navy && npm run test:e2e && npm run test:river && npm run test:first-tap && npm run test:transport && npm run test:audio && npm run test:storage",
     "models": "blender -b -noaudio --factory-startup --python-exit-code 1 --python art/valley.py",
     "sprites": "node scripts/workshop.mjs",
     "test:art": "tsx scripts/art-check.ts",
     "test:camera": "tsx scripts/camera-check.ts && tsx scripts/cover-check.ts",
-    "test:terrain": "tsx scripts/terrain-check.ts && tsx scripts/waterways-check.ts",
+    "test:terrain": "tsx scripts/terrain-check.ts && tsx scripts/waterways-check.ts && tsx scripts/coasts-check.ts && tsx scripts/grand-check.ts && tsx scripts/riverbed-check.ts",
     "test:navy": "tsx scripts/navy-check.ts",
-    "test:river": "node scripts/qa.mjs scripts/river-e2e.mjs"
+    "test:river": "node scripts/qa.mjs scripts/river-e2e.mjs",
+    "test:transport": "node scripts/qa.mjs scripts/transport-e2e.mjs",
+    "test:first-tap": "node scripts/qa.mjs scripts/first-tap.mjs",
+    "test:audio": "node scripts/qa.mjs scripts/weather-audio.mjs && node scripts/qa.mjs scripts/music-check.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.1",

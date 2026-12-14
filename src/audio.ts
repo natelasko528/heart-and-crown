@@ -1,19 +1,26 @@
-// Hearth & Crown audio. Everything is synthesised at runtime with the Web Audio API: there are no audio files.
+// Hearth & Crown mixes bundled recordings and instruments synthesised at runtime with Web Audio.
 //
 //   Engine   one audio graph on any BaseAudioContext (live or offline): buses, reverb, compressor, limiter
 //   voices   lute and harp (Karplus-Strong, rendered once per pitch), recorder, viol, hurdy-gurdy drone, horn,
 //            frame drum / tabor / war drum, small bells and a tolling church bell
 //   pieces   written in scale degrees, arranged per pass; a look-ahead scheduler plays them and crossfades
 //   sfx      layered one-shots, rate-limited so a battle does not turn into noise
-//   ambience wind, birdsong and fire crackle under the music
+//   ambience wind, precipitation, thunder, birdsong and fire crackle on the effects bus
 //
 // The live wrapper at the bottom owns the single AudioContext, unlocks it on the first gesture and reads
 // app.settings ({ sound, music, sfxVol }) on every pump, so callers only flip settings.
 import { app } from './app';
-import { skyAt } from './sky';
+import { skyAt, type Sky } from './sky';
+import { WeatherAudio } from './weather-audio';
+import { battleTime } from './world/time';
+
+import { REPERTOIRE } from './music-repertoire';
 
 type Ctx = BaseAudioContext;
-export interface MusicState { screen: 'title' | 'game' | 'end'; era?: number; war?: boolean; danger?: boolean; calamity?: boolean; won?: boolean }
+export interface MusicState {
+  screen: 'title' | 'game' | 'end'; era?: number; war?: boolean; danger?: boolean; calamity?: boolean; won?: boolean;
+  night?: boolean; sailing?: boolean; exploring?: boolean; prosperous?: boolean; studying?: boolean;
+}
 
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v;
@@ -24,16 +31,17 @@ function mulberry(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x
 // "'" raises and "," lowers an octave, "#"/"b" bend a note (musica ficta at cadences), ":n" is the
 // length in eighth notes, "-" is a rest. Chords are one diatonic triad per bar; "o" leaves the third out.
 // ------------------------------------------------------------------------------------------------
-const MODES = { dorian: [0, 2, 3, 5, 7, 9, 10], mixolydian: [0, 2, 4, 5, 7, 9, 10], aeolian: [0, 2, 3, 5, 7, 8, 10], phrygian: [0, 1, 3, 5, 7, 8, 10] };
+const MODES = { ionian: [0, 2, 4, 5, 7, 9, 11], dorian: [0, 2, 3, 5, 7, 9, 10], mixolydian: [0, 2, 4, 5, 7, 9, 10], aeolian: [0, 2, 3, 5, 7, 8, 10], phrygian: [0, 1, 3, 5, 7, 8, 10] };
 type Mode = keyof typeof MODES;
-type Ins = 'lute' | 'harp' | 'rec' | 'viol' | 'horn' | 'bells';
+type Ins = 'lute' | 'harp' | 'rec' | 'viol' | 'horn' | 'bells' | 'organ';
 interface Sec { root: number; mode: Mode; chords: string; mel: string; ctr?: string }
 interface Arr { mel?: Ins; oct?: number; var?: 1; dbl?: Ins; ctr?: Ins; lute?: 'arp' | 'strum' | 'bass' | 'ost'; harp?: 1; drone?: 1 | 2; drum?: string; bells?: 'sparse' | 'peal' | 'toll'; open?: 1; bars?: number }
 type Pass = [string, Arr];
-interface Piece { unit: number; bar: number; meter: '6/8' | '3/4' | '4/4'; gain: number; delay?: number; secs: Record<string, Sec>; forms: Pass[][] }
+export interface Piece { unit: number; bar: number; meter: '6/8' | '3/4' | '4/4'; gain: number; delay?: number; secs: Record<string, Sec>; forms: Pass[][] }
 
 const D4 = 62, G4 = 67;
 const PIECES: Record<string, Piece> = {
+  ...REPERTOIRE,
   // "Hearth": the peaceful theme. A lilting 6/8 dance in D Dorian with a brighter G Mixolydian strain.
   // One form per age: the tune stays, the band around it grows.
   peace: {
@@ -175,9 +183,9 @@ const STRUM = { '6/8': [0, 3, 5], '3/4': [0, 2, 4], '4/4': [0, 3, 4, 6] };
 const OST = [0, 0, 1, 0, 0, 0, 2, 1];
 // D/d = frame drum low stroke, t = rim stroke, k = tabor, B = war drum. [main bar, alternate bar, fill]
 const DRUMS: Record<string, Record<string, string[]>> = {
-  '6/8': { soft: ['D..t..', 'D..t.t', 'D..ttt'], dance: ['D.tD.t', 'D.tDtt', 'DttDtt'] },
-  '3/4': { soft: ['D...t.', 'D...t.', 'D.t.t.'], dance: ['D.t.t.', 'D.ttt.', 'D.tttt'], toll: ['D.....', '......', 'D.....'] },
-  '4/4': { soft: ['D...t...', 'D...t.t.', 'D..tt.tt'], dance: ['D.tkD.tk', 'D.tkDktk', 'DktkDkkk'], march: ['D..tD.t.', 'D..tD.tt', 'D.ttDttt'], battle: ['B.tkD.tk', 'BtkkD.tk', 'BkkkDkkk'], toll: ['D.......', 'D...d...', 'D.......'] },
+  '6/8': { oars: ['d...t.', 'd..dt.', 'd.t.t.'], soft: ['D..t..', 'D..t.t', 'D..ttt'], dance: ['D.tD.t', 'D.tDtt', 'DttDtt'] },
+  '3/4': { fair: ['D..tt.', 'd.t..k', 'D.tktt'], soft: ['D...t.', 'D...t.', 'D.t.t.'], dance: ['D.t.t.', 'D.ttt.', 'D.tttt'], toll: ['D.....', '......', 'D.....'] },
+  '4/4': { stride: ['d..t..d.', 'd..t..t.', 'd..t.t.t'], soft: ['D...t...', 'D...t.t.', 'D..tt.tt'], dance: ['D.tkD.tk', 'D.tkDktk', 'DktkDkkk'], march: ['D..tD.t.', 'D..tD.tt', 'D.ttDttt'], battle: ['B.tkD.tk', 'BtkkD.tk', 'BkkkDkkk'], toll: ['D.......', 'D...d...', 'D.......'] },
 };
 interface Ev { u: number; d: number; ins: string; m: number; v: number; o: number }
 function buildPass(p: Piece, pass: Pass, rand: () => number): { ev: Ev[]; len: number } {
@@ -226,6 +234,7 @@ export function scoreSeconds(): Record<string, number[]> { const out: Record<str
 // ------------------------------------------------------------------------------------------------
 interface StripDef { g: number; pan: number; wet: number; fx?: [BiquadFilterType, number, number, number][] }   // fx: [type, Hz, Q, dB]
 const STRIPS: Record<string, StripDef> = {
+  organ: { g: 0.18, pan: 0.22, wet: 0.52 },
   lute: { g: 0.62, pan: -0.25, wet: 0.2, fx: [['peaking', 230, 1, 2], ['peaking', 2600, 0.8, 2.5]] },
   harp: { g: 0.5, pan: 0.38, wet: 0.34 },
   rec: { g: 0.25, pan: 0.12, wet: 0.4, fx: [['lowpass', 5200, 0.5, 0]] },
@@ -259,6 +268,23 @@ const pluck = (kind: 'lute' | 'harp'): Voice => (e, out, t, m, dur, v) => {
 function noiseSrc(e: Engine, t: number, dur: number) { const s = e.ctx.createBufferSource(); s.buffer = e.noise; s.loop = true; s.start(t, e.rand() * 1.5); s.stop(t + dur); return s; }
 const VOICES: Record<string, Voice> = {
   lute: pluck('lute'), harp: pluck('harp'),
+  // Portative organ with a quiet octave rank. Each pipe settles into tune as the bellows fill.
+  organ(e, out, t, m, dur, v) {
+    const c = e.ctx, end = t + dur * 0.96, g = c.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.setTargetAtTime(v, t, 0.055);
+    g.gain.setTargetAtTime(0, end, 0.09);
+    g.connect(out);
+    for (const [ratio, level] of [[1, 0.78], [2.002, 0.24], [3, 0.11]]) {
+      const pipe = c.createOscillator(), rank = c.createGain();
+      pipe.frequency.value = mtof(m) * ratio;
+      pipe.detune.setValueAtTime(-12, t);
+      pipe.detune.setTargetAtTime(0, t, 0.046);
+      rank.gain.value = level;
+      pipe.connect(rank).connect(g);
+      pipe.start(t); pipe.stop(end + 0.72);
+    }
+  },
   // Recorder: a soft-edged wave with few overtones, a breath of noise that is strongest at the lip, a slight
   // scoop into each note and vibrato that only arrives on notes long enough to want it.
   rec(e, out, t, m, dur, v) {
@@ -319,6 +345,52 @@ function nz(e: Engine, out: AudioNode, t: number, o: NzOpt) {
 // Engine
 // ------------------------------------------------------------------------------------------------
 const LOOK = 0.45;   // seconds scheduled ahead of the clock
+
+// Measure persistence on the audio clock. A fast-forwarded day or a paused
+// AudioContext must never race through several musical transitions.
+class Sustained {
+  private since = Infinity;
+  private until = -1;
+  constructor(private attack: number, private release: number) {}
+  update(signal: boolean | undefined, now: number) {
+    if (signal) {
+      this.since = Math.min(now, this.since);
+      if (now - this.since >= this.attack || now < this.until) this.until = now + this.release;
+    } else this.since = Infinity;
+    return now < this.until;
+  }
+}
+
+class ScorePlan {
+  readonly battle = new Sustained(1.6, 10);
+  readonly campaign = new Sustained(4, 12);
+  readonly hardship = new Sustained(4, 9);
+  private focus = '';
+  private since = 0;
+  private heard = '';
+  private rotation = 0;
+
+  // A new activity can take over after the phrase. While it continues, let a
+  // whole piece play, then alternate it with another tune that fits the realm.
+  calm(s: MusicState, night: boolean, now: number, player: Player | null, age: number) {
+    const focus = night ? 'vigil' : s.sailing ? 'river' : s.exploring ? 'road'
+      : s.prosperous ? 'market' : s.studying ? 'cloister' : 'peace';
+    if (focus !== this.focus) { this.focus = focus; this.since = now; }
+    if (!player || player.key === 'war' || player.key === 'calamity') {
+      this.heard = focus;
+      return focus;
+    }
+    if (age < 24 || player.phraseEnd >= now + LOOK || now - this.since < 7) return player.key;
+    if (this.heard !== focus) { this.heard = focus; return focus; }
+    if (!player.lastPhrase) return player.key;
+    if (player.key !== focus) return focus;
+    const other = night ? ['cloister'] : [
+      'peace', 'road', 'cloister', ...(s.prosperous ? ['market'] : []), ...(s.sailing ? ['river'] : []),
+    ].filter(key => key !== focus);
+    return other[this.rotation++ % other.length];
+  }
+}
+
 class Player {
   rack: Rack; fader: GainNode; faderWet: GainNode; active = false; level = 0; pass = 0; t0 = 0; ev: Ev[] = []; i = 0; len = 0; stopAt = Infinity; on = 0;
   constructor(private e: Engine, public key: string, private p: Piece) {
@@ -326,10 +398,43 @@ class Player {
     this.fader.connect(e.musicIn); this.faderWet.connect(e.musicWet); this.rack = new Rack(e, this.fader, this.faderWet); if (e.probe) e.probe.connect(this.fader);
   }
   fade(to: number, t: number, tau: number) { this.on = to; this.fader.gain.setTargetAtTime(to * this.p.gain, t, tau); this.faderWet.gain.setTargetAtTime(to * this.p.gain, t, tau); }
-  private build() { const f = this.p.forms[Math.min(this.level, this.p.forms.length - 1)]; const b = buildPass(this.p, f[this.pass % f.length], this.e.rand); this.ev = b.ev; this.len = b.len; this.i = 0; }
-  start(t: number) { this.active = true; this.stopAt = Infinity; this.pass = 0; this.t0 = t + (this.p.delay ?? 0); this.build(); }
+  private get form() { return this.p.forms[Math.min(this.level, this.p.forms.length - 1)]; }
+  get lastPhrase() { return (this.pass + 1) % this.form.length === 0; }
+  get phraseEnd() { return this.t0 + this.len * this.p.unit; }
+  barAt(until: number) {
+    const seconds = this.p.bar * this.p.unit;
+    return this.t0 + Math.floor((until - this.t0) / seconds) * seconds;
+  }
+  private build() {
+    const b = buildPass(this.p, this.form[this.pass % this.form.length], this.e.rand);
+    this.ev = b.ev; this.len = b.len; this.i = 0;
+  }
+  start(t: number, resume: boolean) {
+    this.active = true;
+    if (resume) this.t0 += Math.max(0, t - this.stopAt);
+    else { this.pass = 0; this.t0 = t + (this.p.delay ?? 0); this.build(); }
+    this.stopAt = Infinity;
+  }
+  // Both versions of Banners share the same four strains. Change orchestration
+  // on a downbeat within the current strain, keeping the drone and the melody in time.
+  orchestrate(level: number, now: number, until: number) {
+    if (this.level === level) return;
+    if (this.key !== 'war') { this.level = level; return; }
+    const at = this.barAt(until);
+    if (at <= now) return;
+    const strain = this.form[this.pass % this.form.length][0];
+    this.level = level;
+    const index = this.form.findIndex(([name]) => name === strain);
+    if (index < 0) return;
+    this.pass = index;
+    const bar = Math.round((at - this.t0) / this.p.unit);
+    const before = this.ev.filter(ev => ev.u < bar);
+    const after = buildPass(this.p, this.form[index], this.e.rand).ev.filter(ev => ev.u >= bar);
+    this.ev = before.concat(after);
+  }
   advance(now: number, until: number) {
     if (!this.active) return; if (now > this.stopAt) { this.active = false; return; }
+    until = Math.min(until, this.stopAt);
     const u = this.p.unit, next = this.t0 + (this.i < this.ev.length ? this.ev[this.i].u : this.len) * u;
     if (next < now - 0.02) this.t0 += now + 0.04 - next;   // the timer was starved (tab asleep, long frame): pick up from here instead of firing a burst of late notes
     for (;;) {
@@ -339,22 +444,21 @@ class Player {
     }
   }
 }
-// Wind, rain, birds and fire. One looped noise source per bed, everything else is scheduled as it comes due.
+// Birds and hearths share the Effects controls with the outdoor sounds.
 class Ambience {
-  private wind: GainNode; private rain: GainNode; private fire: GainNode; private out: GainNode; private birds = 0; private pops = 0; private nextBird = 0; private nextPop = 0;
+  readonly weather: WeatherAudio;
+  private fire: GainNode; private out: GainNode; private birds = 0; private pops = 0; private nextBird = 0; private nextPop = 0;
   constructor(private e: Engine) {
     const c = e.ctx; this.out = c.createGain(); this.out.connect(e.ambIn);
-    const mk = (type: BiquadFilterType, f: number, q: number) => { const s = c.createBufferSource(); s.buffer = e.noise; s.loop = true; const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; const g = c.createGain(); g.gain.setValueAtTime(0, 0); s.connect(b).connect(g).connect(this.out); s.start(0); return { b, g }; };
-    const w = mk('bandpass', 430, 0.7); this.wind = w.g; const r = mk('lowpass', 480, 0.5); this.fire = r.g;
-    const shower = mk('bandpass', 2250, 0.54); this.rain = shower.g;
-    const lfo = (hz: number, depth: number, to: AudioParam) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = hz; g.gain.value = depth; o.connect(g).connect(to); o.start(0); };
-    lfo(.17, 260, shower.b.frequency); lfo(.31, 120, shower.b.frequency);
-    lfo(0.07, 170, w.b.frequency); lfo(0.113, 110, w.b.frequency); const gust = c.createGain(); gust.gain.value = 1; w.g.disconnect(); w.g.connect(gust).connect(this.out); lfo(0.09, 0.35, gust.gain); lfo(0.23, 0.2, gust.gain);
+    this.weather = new WeatherAudio(c, e.noise, this.out, mulberry(8149));
+    const src = c.createBufferSource(), filter = c.createBiquadFilter();
+    src.buffer = e.noise; src.loop = true;
+    filter.type = 'lowpass'; filter.frequency.value = 480; filter.Q.value = .5;
+    this.fire = c.createGain(); this.fire.gain.value = 0;
+    src.connect(filter).connect(this.fire).connect(this.out); src.start(0);
   }
-  set(wind: number, birds: number, fire: number, rain: number, t: number) {
-    this.wind.gain.setTargetAtTime(wind * 0.5, t, 1.5);
+  set(birds: number, fire: number, t: number) {
     this.fire.gain.setTargetAtTime(fire * 0.3, t, 1.2);
-    this.rain.gain.setTargetAtTime(rain * .14, t, .8);
     this.birds = birds; this.pops = fire;
   }
   private chirp(t: number, f0: number, f1: number, dur: number, v: number, out: AudioNode) { const c = this.e.ctx, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + dur * 0.25); g.gain.linearRampToValueAtTime(0, t + dur); o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.02); }
@@ -377,7 +481,9 @@ export class Engine {
   musicIn: GainNode; musicWet: GainNode; sfxIn: GainNode; sfxWet: GainNode; ambIn: GainNode; master: GainNode; sfxRack: Rack;
   private musicVol: GainNode[]; private sfxVolN: GainNode[]; private bufs = new Map<string, AudioBuffer>(); private players = new Map<string, Player>(); private amb: Ambience;
   cur: string | null = null; count = 0; probe: AudioNode | null = null;   // QA: a steady signal fed through every piece's fader instead of notes, to measure crossfades on their own
-  private st: MusicState | null = null; private curSince = -99; private warUntil = -1; private dangerUntil = -1; private calUntil = -1; private urgent = false;
+  private st: MusicState | null = null; private curSince = -99; private urgent = false;
+  private score = new ScorePlan();
+  private muted: Player | null = null;
   private vol = { on: true, music: 0.75, sfx: 0.75 }; private duckUntil = 0;
   constructor(public ctx: Ctx) {
     const c = ctx, g = (v = 1) => { const n = c.createGain(); n.gain.value = v; return n; };
@@ -391,7 +497,8 @@ export class Engine {
     lim.curve = curve; mix.connect(comp).connect(trim).connect(lim).connect(this.master).connect(c.destination);
     const hall = c.createConvolver(); hall.normalize = false; hall.buffer = this.impulse(); const hallOut = g(0.9); hall.connect(hallOut).connect(mix);
     const mv = g(), mw = g(), sv = g(), sw = g(); this.musicIn = g(); this.musicWet = g(); this.sfxIn = g(); this.sfxWet = g(); this.ambIn = g(0.5);
-    const air = c.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 3200; air.gain.value = 3.5; this.musicIn.connect(mv).connect(air).connect(mix); this.musicWet.connect(mw).connect(hall); this.sfxIn.connect(sv).connect(mix); this.sfxWet.connect(sw).connect(hall); this.ambIn.connect(mv); const ambWet = g(0.12); this.ambIn.connect(ambWet).connect(mw);
+    const air = c.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 3200; air.gain.value = 3.5; this.musicIn.connect(mv).connect(air).connect(mix); this.musicWet.connect(mw).connect(hall); this.sfxIn.connect(sv).connect(mix); this.sfxWet.connect(sw).connect(hall);
+    this.ambIn.connect(sv); const ambWet = g(0.12); this.ambIn.connect(ambWet).connect(sw);
     this.musicVol = [mv, mw]; this.sfxVolN = [sv, sw]; this.sfxRack = new Rack(this, this.sfxIn, this.sfxWet); this.amb = new Ambience(this); this.setVol(true, 0.75, 0.75, 0);
   }
   // A stone hall: a handful of early reflections, then a diffuse tail that darkens as it decays.
@@ -444,64 +551,278 @@ export class Engine {
   }
   // Lower the music under a big moment (a fanfare) and let it come back.
   duck(t: number, depth: number, hold: number) { if (t < this.duckUntil) return; this.duckUntil = t + hold; this.musicIn.gain.setTargetAtTime(depth, t, 0.12); this.musicWet.gain.setTargetAtTime(depth, t, 0.12); this.musicIn.gain.setTargetAtTime(1, t + hold, 0.7); this.musicWet.gain.setTargetAtTime(1, t + hold, 0.7); }
-  setState(s: MusicState) { if (!this.st || this.st.screen !== s.screen || (s.screen === 'end' && this.st.won !== s.won)) { this.urgent = true; this.warUntil = this.dangerUntil = this.calUntil = -1; } this.st = { ...s }; }
+  setState(s: MusicState) {
+    if (!this.st || this.st.screen !== s.screen || (s.screen === 'end' && this.st.won !== s.won)) {
+      this.urgent = true;
+      this.score = new ScorePlan();
+      this.muted = null;
+    }
+    this.st = { ...s };
+  }
   private player(key: string) { let p = this.players.get(key); if (!p) { p = new Player(this, key, PIECES[key]); this.players.set(key, p); } return p; }
   // Called every ~80 ms live (or stepped by hand offline): decide what should be playing, crossfade if that
   // changed, and schedule everything that falls due in the next LOOK seconds.
   tick(now: number) {
     const s = this.st, until = now + LOOK; let key: string | null = null, level = 0, wind = 0, birds = 0, fire = 0, rain = 0;
+    let night = s?.night;
+    let strike: Sky['strike'] = null, direction = 0, snow = false;
     if (s && this.vol.on) {
       if (s.screen === 'title') { key = 'title'; wind = 0.5; birds = 0.5; }
       else if (s.screen === 'end') { key = s.won ? 'victory' : 'defeat'; wind = s.won ? 0.3 : 0.9; birds = s.won ? 0.6 : 0; }
       else {
-        if (s.danger) this.dangerUntil = now + 8; if (s.war || s.danger) this.warUntil = now + 7; if (s.calamity) this.calUntil = now + 4;
-        if (now < this.warUntil) { key = 'war'; level = now < this.dangerUntil ? 1 : 0; wind = 0.45; fire = level ? 1 : 0.4; }
-        else if (now < this.calUntil) { key = 'calamity'; wind = 1; }
+        const battle = this.score.battle.update(s.danger, now);
+        // A release extends its own tune. It must never revive a superseded
+        // campaign for a single bar when war and famine end together.
+        const campaign = this.score.campaign.update(s.war, now) && (s.war || this.cur === 'war');
+        const hardship = this.score.hardship.update(s.calamity, now) && (s.calamity || this.cur === 'calamity');
+        if (battle || (campaign && !hardship)) { key = 'war'; level = battle ? 1 : 0; wind = 0.45; fire = level ? 1 : 0.4; }
+        else if (hardship) { key = 'calamity'; wind = 1; }
         else { key = 'peace'; level = clamp(Math.floor(s.era ?? 0), 0, 3); wind = 0.5; birds = 1; }
         if (app.s) {
-          const sky = skyAt(app.s.time, app.s.seed, app.settings);
-          rain = sky.rain;
-          birds *= sky.daylight * (1 - rain);
-          wind = Math.min(1, wind * .62 + sky.wind * .82);
+          const sky = skyAt(battleTime(app.s), app.s.seed, app.settings);
+          night ??= sky.label === 'Night';
+          snow = app.s.time < (app.s.kingdoms?.[0]?.famineUntil ?? 0);
+          direction = sky.direction;
+          strike = sky.strike;
+          rain = snow ? 0 : sky.rain;
+          birds *= snow ? 0 : sky.daylight * (1 - sky.rain);
+          wind = Math.min(1, wind * .4 + sky.wind * .9 + (snow ? .22 : 0));
         }
       }
     }
-    const want = this.vol.music > 0.001 ? key : null;
-    // war and screen changes cut in at once; everything else waits until the current piece has had a few bars
-    if (want !== this.cur && (this.urgent || want === 'war' || want === null || this.cur === null || now - this.curSince > 6)) {
-      const old = this.cur ? this.players.get(this.cur) : null; if (old) { old.fade(0, now, want === null ? 0.25 : 0.85); old.stopAt = now + 3.6; }
-      if (want) { const p = this.player(want); p.level = level; if (!p.active) p.start(now + (old ? 0.6 : 0.08)); else p.stopAt = Infinity; p.fade(1, now + (old ? 0.5 : 0), 0.7); }
-      this.cur = want; this.curSince = now; this.urgent = false;
+    const old = this.cur ? this.player(this.cur) : null;
+    if (s && key === 'peace' && this.vol.music > 0.001) {
+      key = this.score.calm(s, !!night, now, this.urgent ? null : old ?? this.muted, old ? now - this.curSince : 0);
+      if (key !== 'peace') level = 0;
     }
-    if (this.cur) this.player(this.cur).level = level;
+    const want = this.vol.music > 0.001 ? key : null;
+    if (want !== this.cur) {
+      // Wait for the chosen downbeat to enter the schedule window. If the
+      // situation changes in the meantime, there is no queued switch to undo.
+      const at = !old || !want || this.urgent ? now + 0.08 : old.barAt(until);
+      if (at > now) {
+        const tau = !want ? 0.14 : want === 'war' ? 0.34 : 0.58;
+        if (old) { old.fade(0, now, tau); old.stopAt = want ? at : until; }
+        if (want) {
+          const p = this.player(want);
+          p.level = level;
+          p.start(at, p === this.muted && !this.urgent);
+          p.fade(1, now, tau);
+        }
+        this.muted = want || this.urgent ? null : old;
+        this.cur = want; this.curSince = at; this.urgent = false;
+      }
+    } else if (old) {
+      old.orchestrate(level, now, until);
+      this.urgent = false;
+    }
     for (const p of this.players.values()) p.advance(now, until);
-    this.amb.set(key ? wind : 0, key ? birds : 0, key ? fire : 0, rain, now); this.amb.advance(now, until);
+    const audible = !!key && this.vol.sfx > 0;
+    this.amb.weather.advance(now, until, wind, rain, direction, snow, strike, audible);
+    this.amb.set(audible ? birds : 0, audible ? fire : 0, now); this.amb.advance(now, until);
   }
-  info() { return { piece: this.cur, level: this.cur ? this.player(this.cur).level : 0, pass: this.cur ? this.player(this.cur).pass : 0, scheduled: this.count, players: [...this.players.values()].map(p => ({ key: p.key, active: p.active, on: p.on })), buffers: this.bufs.size }; }
+  info() {
+    const p = this.cur ? this.player(this.cur) : null;
+    return { piece: this.cur, since: this.curSince, level: p?.level ?? 0, pass: p?.pass ?? 0, phraseEnd: p?.phraseEnd,
+      scheduled: this.count, players: [...this.players.values()].map(p => ({ key: p.key, active: p.active, on: p.on })), buffers: this.bufs.size };
+  }
 }
 
 // ------------------------------------------------------------------------------------------------
 // Sound effects. Each is a recipe of layers placed on the effects rack at time t.
 // ------------------------------------------------------------------------------------------------
-type Fx = (e: Engine, t: number, x?: number) => void;
+type Fx = (e: Engine, t: number) => void;
 const S = (e: Engine, n = 'fx') => e.sfxRack.strip(n);
-const play = (e: Engine, ins: string, t: number, m: number, dur: number, v: number) => VOICES[ins](e, S(e, ins), t, m, dur, v);
-function knock(e: Engine, t: number, v: number, f = 170) { const o = S(e, 'ui'); tone(e, o, t, { f, to: f * 0.56, dur: 0.16, v: v * 0.5 }); tone(e, o, t, { f: f * 3.2, to: f * 2.8, dur: 0.07, v: v * 0.22, type: 'triangle' }); nz(e, o, t, { type: 'lowpass', f: 1400, dur: 0.05, v: v * 0.35 }); nz(e, o, t, { f: 3000, q: 2, dur: 0.015, v: v * 0.15 }); }
-export const SFX: Record<string, Fx> = {
-  // UI
-  tap(e, t) { const o = S(e, 'ui'); nz(e, o, t, { f: 2400, q: 3, dur: 0.03, v: 0.2 }); tone(e, o, t, { f: 620, to: 430, dur: 0.05, v: 0.2 }); tone(e, o, t, { f: 1180, dur: 0.025, v: 0.07, type: 'triangle' }); },
-  deny(e, t) { const o = S(e, 'ui'); for (const [dt, f] of [[0, 330], [0.11, 262]]) { tone(e, o, t + dt, { f, to: f * 0.8, dur: 0.08, v: 0.42, type: 'triangle' }); tone(e, o, t + dt, { f: f / 2, to: f * 0.36, dur: 0.1, v: 0.2 }); nz(e, o, t + dt, { f: 1100, q: 2, dur: 0.03, v: 0.22 }); } },
-  place(e, t) { knock(e, t, 1); knock(e, t + 0.14, 0.7, 196); nz(e, S(e), t + 0.02, { f: 900, q: 1, dur: 0.12, v: 0.06 }); },
-  done(e, t) { play(e, 'harp', t, 69, 0.4, 0.45); play(e, 'harp', t + 0.09, 74, 0.6, 0.5); play(e, 'bells', t + 0.09, 86, 1, 0.25); },
-  good(e, t) { [67, 71, 74, 79].forEach((m, i) => play(e, 'harp', t + i * 0.07, m, 0.8, 0.42 + i * 0.03)); play(e, 'lute', t, 55, 0.8, 0.4); play(e, 'bells', t + 0.24, 91, 1, 0.3); },
-  built(e, t) { knock(e, t, 0.8, 150); [62, 69, 74, 78].forEach((m, i) => play(e, 'lute', t + 0.1 + i * 0.055, m, 0.6, 0.5)); play(e, 'bells', t + 0.3, 81, 1, 0.6); play(e, 'bells', t + 0.47, 86, 1, 0.5); },
-  study(e, t) { nz(e, S(e), t, { f: 5200, to: 2400, q: 0.8, dur: 0.2, v: 0.09, a: 0.05 }); [74, 76, 79, 81, 86].forEach((m, i) => play(e, 'harp', t + 0.1 + i * 0.062, m, 0.9, 0.36 + i * 0.03)); play(e, 'bells', t + 0.42, 86, 1, 0.5); play(e, 'bells', t + 0.56, 93, 1, 0.4); },
-  coins(e, t) { const o = S(e); for (let i = 0; i < 5; i++) { const tt = t + i * 0.05 + e.rand() * 0.04, f = 3800 + e.rand() * 2600; tone(e, o, tt, { f, dur: 0.09, v: 0.1 }); tone(e, o, tt, { f: f * 1.47, dur: 0.05, v: 0.06 }); nz(e, o, tt, { type: 'highpass', f: 6000, dur: 0.012, v: 0.08 }); } },
-  card(e, t) { const o = S(e); for (let i = 0; i < 7; i++) nz(e, o, t + i * 0.04 + e.rand() * 0.02, { f: 3200 + e.rand() * 3200, q: 0.7, dur: 0.03 + e.rand() * 0.04, v: 0.09 + e.rand() * 0.09, a: 0.008 }); nz(e, o, t, { type: 'highpass', f: 4200, dur: 0.22, v: 0.045, a: 0.1 }); play(e, 'bells', t + 0.22, 81, 1, 0.8); play(e, 'bells', t + 0.38, 88, 1, 0.7); },
+const play = (e: Engine, ins: string, t: number, m: number, dur: number, v: number) =>
+  VOICES[ins](e, S(e, ins), t + e.rand() * .009, m, dur * (.96 + .08 * e.rand()), v * (.86 + .14 * e.rand()));
+
+// Draw every take once before refilling. Keep the last ID across refills and
+// while the sounds are decoding out of order. Each offline engine starts fresh.
+const decks = new WeakMap<Engine, Map<string, { last: number; left: number[] }>>();
+function take(e: Engine, key: string, choices: number[]) {
+  let bank = decks.get(e);
+  if (!bank) decks.set(e, bank = new Map());
+  let deck = bank.get(key);
+  if (!deck) bank.set(key, deck = { last: -1, left: [] });
+  if (!deck.left.length) deck.left = choices.slice();
+  const pool = deck.left;
+  let i = Math.floor(e.rand() * pool.length);
+  if (pool.length > 1 && pool[i] === deck.last) i = (i + 1) % pool.length;
+  return deck.last = pool.splice(i, 1)[0];
+}
+
+// Short physical gestures sit under a recording. With no recording the same
+// gesture is the foreground and the recipe supplies the missing body as well.
+function gesture(e: Engine, name: string, t: number, recorded: boolean) {
+  const r = e.rand, kind = take(e, 'gesture/' + name, [0, 1, 2, 3]);
+  const out = S(e, SAMPLES[name]?.strip ?? 'ui');
+  const pitch = [.88, 1.06, .97, 1.15][kind] * (.96 + r() * .08);
+  const weight = (.83 + r() * .17) * (recorded ? .48 : 1);
+  const at = (dt: number) => t + dt * (.89 + r() * .22);
+  // Damped body and a much shorter off-centre resonance. A harder contact
+  // raises the cutoff of the attack and leaves a sharper edge.
+  function wood(time: number, hz: number, level: number, length = .11) {
+    const v = weight * level, f = hz * pitch, dur = length * (.82 + r() * .32);
+    tone(e, out, time, { f, to: f * .86, v: .56 * v, a: .001, dur });
+    tone(e, out, time, { f: f * (2.6 + r() * .65), v: .24 * v, dur: dur * .44, a: .001 });
+    nz(e, out, time, { f: 1700 + f * 2, q: .72, v: v * (.45 + r() * .35), dur: dur * .41, a: .001 });
+  }
+  function brush(time: number, f: number, to: number, dur: number, v: number, q = .8) {
+    nz(e, out, time, { f: f * pitch, to: to * pitch, dur, v: v * weight, q, a: dur * (.12 + r() * .22) });
+  }
+  function metal(time: number, hz: number, level: number) {
+    const f = hz * pitch, v = level * weight;
+    tone(e, out, time, { f, v, a: .001, dur: .13 + r() * .11 });
+    tone(e, out, time, { f: f * (1.53 + r() * .08), v: v * .58, a: .001, dur: .09 });
+    nz(e, out, time, { f: 4300, v: v * 2.3, dur: .021, a: .001 });
+  }
+  // Low displacement, surface wash and brief rising bubble resonances.
+  function splash(time: number, scale: number) {
+    brush(time, 320, 125, .47, scale * .88);
+    brush(time + .026, 1150, 3400, .34, scale * .32);
+    for (let i = 0; i < 3 + kind; i++) {
+      const f = (410 + r() * 1270) * pitch;
+      tone(e, out, time + .022 + i * .034 + r() * .048, { f, to: f * 1.22, a: .002, dur: .032 + r() * .045, v: scale * (.03 + r() * .07) });
+    }
+  }
+  switch (name) {
+    case 'tap':
+      wood(t, 540, .31, .052);
+      if (kind === 1 || kind === 3) brush(at(.013), 3300, 1450, .045, .09);
+      break;
+    case 'deny':
+      wood(t, 320, .48);
+      wood(at(.108), 224, .42);
+      brush(at(.02), 870, 430, .18, .2);
+      break;
+    case 'place':
+      if (!recorded) wood(t, 172, .68, .18);
+      brush(at(.012), 1580, 480, .14, .2);
+      wood(at([.076, .106, .155, .128][kind]), 246, .33, .085);
+      break;
+    case 'done': case 'good': case 'ambition': {
+      const notes = name === 'done' ? [69, 74] : name === 'good' ? [67, 71, 74, 79] : [62, 69, 74, 78, 81];
+      // Recorded chimes have their own keys. Add a seal and parchment
+      // instead of sounding a potentially clashing chord over the top.
+      wood(t, 357, .22, .078);
+      brush(at(.018), 1870, 750, name === 'done' ? .09 : .24, .16);
+      if (!recorded) {
+        const gap = .064 + r() * .024;
+        notes.forEach((m, i) => play(e, i === 0 || kind === 2 ? 'lute' : 'harp', t + gap * i, m, .68, .54));
+        play(e, 'bells', t + gap * (notes.length - 1), notes[notes.length - 1] + 12, 1, .44);
+      }
+      break;
+    }
+    case 'built':
+      wood(t, 156, .54, .17);
+      wood(at(.141), 254, .38);
+      if (!recorded) {
+        metal(at(.155), 1450, .1);
+        play(e, 'bells', at(.29), 81, 1, .55);
+        play(e, 'bells', at(.48), 86, 1, .46);
+      }
+      break;
+    case 'study': case 'card': {
+      const book = name === 'study';
+      for (let i = 0; i < (recorded ? 2 : 4) + (kind % 2); i++)
+        brush(at(i * .048), 1800 + r() * 2100, 900 + r() * 900, .09 + r() * .09, .24);
+      wood(at(book ? .32 : .15), book ? 168 : 333, book ? .38 : .21, .078);
+      if (book) {
+        play(e, 'harp', at(.32), kind < 2 ? 69 : 67, .6, .34);
+        play(e, 'harp', at(.46), 74, .7, .42);
+      }
+      break;
+    }
+    case 'coins': case 'trade': {
+      const barge = name === 'trade';
+      if (barge) splash(t, .56);
+      wood(at(barge ? .13 : .026), barge ? 163 : 264, .28);
+      const n = (recorded ? 1 : 3) + kind % 3;
+      for (let i = 0; i < n; i++) metal(at((barge ? .16 : .01) + i * .049 + r() * .025), 2250 + r() * 950, .13 / (1 + i * .22));
+      break;
+    }
+    case 'ship':
+      wood(t, 230, .5, .13);
+      brush(at(.03), 440, 790, .17, .34, 3);
+      metal(at(.047), 1640, .045);
+      break;
+    case 'sail':
+      brush(t, 350, 680, .3, .38, 4);
+      brush(at(.033), 2200, 530, .35, .14);
+      splash(at(.072), .58);
+      break;
+    case 'embark':
+      wood(t, 191, .52, .15);
+      wood(at(.146), 226, .38, .12);
+      if (kind < 2) wood(at(.24), 255, .23);
+      splash(at(.11), .41);
+      break;
+    case 'land':
+      splash(t, .72);
+      brush(at(.14), 1850, 650, .21, .21);
+      wood(at(.22), 124, .5, .17);
+      break;
+    case 'warn': case 'bad': case 'muster': case 'horn': case 'age': case 'fanfare': case 'dirge': {
+      const solemn = name === 'bad' || name === 'dirge';
+      const roll = name === 'muster' || name === 'age' || name === 'fanfare';
+      if (roll) {
+        const count = 2 + kind, beat = .052 + r() * .035;
+        for (let i = 0; i < count; i++) wood(t + i * beat, 155 + r() * 55, .25 + i * .038);
+      } else {
+        brush(t, solemn ? 440 : 860, 220, solemn ? .8 : .34, .28);
+        wood(t, solemn ? 95 : 173, .35, solemn ? .36 : .15);
+      }
+      if (!recorded) HERALDS[name](e, t);
+      break;
+    }
+    case 'clash':
+      wood(t, 357, .4, .068);
+      if (!recorded) {
+        metal(t, 1840 + r() * 420, .15);
+        brush(t, 4700, 2600, .066, .55);
+      }
+      if (kind < 2) metal(at(.086), 2380, .072);
+      else brush(at(.036), 2700, 770, .19, .27);
+      break;
+    case 'arrows':
+      wood(t, 395, .31, .067);
+      for (let i = 0; i < (recorded ? 1 : 2) + kind % 2; i++)
+        brush(at(.024 + i * .072), 2750 + r() * 900, 750 + r() * 620, .26 + r() * .14, .32, 2.2);
+      break;
+    case 'trebuchet': {
+      const release = at(.46);
+      brush(t, 285, 680, .55, .82, 4);
+      wood(release, 118, .62, .25);
+      if (!recorded) brush(release, 490, 1580, .46, .41);
+      break;
+    }
+    case 'impact': case 'collapse': {
+      const fall = name === 'collapse';
+      if (!recorded) {
+        nz(e, out, t, { type: 'lowpass', f: 1650 * pitch, to: 135, a: fall ? .06 : .003, dur: fall ? 1.2 : .44, v: .69 });
+        tone(e, out, t, { f: 117 * pitch, to: 41, dur: .51, v: .3 });
+      }
+      wood(at(fall ? .21 : .01), 133, .62, .24);
+      const count = (fall ? 5 : 2) + kind;
+      for (let i = 0; i < count; i++)
+        brush(at(.075 + i * (fall ? .12 : .083)), 880 + r() * 2400, 640, .052 + r() * .073, .38 / (1 + i * .18));
+      break;
+    }
+    case 'hit':
+      wood(t, 146, .61, .18);
+      brush(at(.011), 1380, 570, .11, .46);
+      break;
+    case 'burn':
+      brush(t, 340, 160, .88, .38);
+      for (let i = 0; i < (recorded ? 3 : 7) + kind; i++)
+        nz(e, out, t + r() * .86, { f: 1200 + r() * 2900, a: .001, q: .6, dur: .014 + r() * .029, v: weight * (.085 + r() * .21) });
+      break;
+  }
+}
+
+const HERALDS: Record<string, Fx> = {
   warn(e, t) { for (const dt of [0, 0.17]) { play(e, 'bells', t + dt, 78, 1, 0.9); play(e, 'bells', t + dt, 84, 1, 0.7); nz(e, S(e), t + dt, { f: 2600, q: 2, dur: 0.03, v: 0.1 }); } play(e, 'drum', t, 2, 0, 0.35); },
   bad(e, t) { play(e, 'toll', t, 62, 1, 0.62); play(e, 'drum', t, 0, 0, 0.45); tone(e, S(e), t, { f: 294, to: 277, dur: 1.2, v: 0.07, type: 'triangle', a: 0.05 }); },
-  ambition(e, t) { [62, 66, 69].forEach((m, i) => play(e, 'lute', t + i * 0.03, m, 0.9, 0.45)); for (const [dt, m, d] of [[0.1, 81, 0.1], [0.2, 83, 0.1], [0.3, 81, 0.1], [0.4, 86, 0.55]]) play(e, 'rec', t + dt, m, d, 0.5); play(e, 'bells', t + 0.4, 86, 1, 0.5); play(e, 'bells', t + 0.62, 90, 1, 0.4); },
-  // heralds
   horn(e, t) { play(e, 'horn', t, 50, 0.55, 0.7); play(e, 'horn', t + 0.5, 57, 1.15, 0.85); play(e, 'horn', t + 0.5, 45, 1.15, 0.4); nz(e, S(e), t, { f: 900, q: 0.5, dur: 0.5, sus: 1.1, v: 0.03, a: 0.1 }); },
   muster(e, t) { for (const [dt, v] of [[0, 0.3], [0.06, 0.4], [0.12, 0.6]]) play(e, 'drum', t + dt, 2, 0, v); play(e, 'horn', t + 0.14, 57, 0.12, 0.45); play(e, 'horn', t + 0.28, 62, 0.34, 0.55); },
   age(e, t) {
@@ -520,20 +841,7 @@ export const SFX: Record<string, Fx> = {
     e.duck(t, 0.25, 4.6); play(e, 'drone', t, 50, 4.4, 0.9); for (const [dt, m, d] of [[0, 62, 0.95], [1, 60, 0.95], [2, 58, 0.95], [3, 57, 1.9]]) play(e, 'viol', t + dt, m, d, 0.8);
     play(e, 'toll', t, 57, 1, 0.5); play(e, 'toll', t + 3, 50, 1, 0.55); play(e, 'drum', t, 3, 0, 0.6); play(e, 'drum', t + 3, 3, 0, 0.7);
   },
-  // the field
-  clash(e, t) {
-    const o = S(e), r = e.rand, k = 0.88 + r() * 0.24; nz(e, o, t, { type: 'highpass', f: 3400, dur: 0.08, v: 0.4 }); tone(e, o, t, { f: 900 * k, to: 600, dur: 0.04, v: 0.14, type: 'triangle' });
-    for (const f of [2130, 3270, 4720, 6150, 7900]) tone(e, o, t, { f: f * k * (0.97 + r() * 0.06), dur: 0.12 + r() * 0.25, v: 0.035 + r() * 0.035, type: 'triangle' });
-    if (r() < 0.5) { const t2 = t + 0.07 + r() * 0.08; nz(e, o, t2, { type: 'highpass', f: 4200, dur: 0.05, v: 0.2 }); tone(e, o, t2, { f: 3900 * k, dur: 0.18, v: 0.05, type: 'triangle' }); }
-  },
-  arrows(e, t) { const o = S(e), r = e.rand; play(e, 'lute', t, 74 + Math.floor(r() * 5), 0.08, 0.3); tone(e, o, t, { f: 420, to: 260, dur: 0.06, v: 0.16, type: 'triangle' }); for (let i = 0; i < 3; i++) nz(e, o, t + 0.02 + i * 0.045 + r() * 0.03, { f: 2600 + r() * 900, to: 1000 + r() * 300, q: 2.4, dur: 0.24, v: 0.3, a: 0.05 }); },
-  trebuchet(e, t) { const o = S(e); nz(e, o, t, { f: 330, to: 620, q: 7, dur: 0.3, sus: 0.25, v: 1.1, a: 0.1 }); tone(e, o, t + 0.45, { f: 340, to: 190, dur: 0.12, v: 0.3, type: 'triangle' }); nz(e, o, t + 0.45, { f: 1000, q: 1, dur: 0.06, v: 0.35 }); tone(e, o, t, { f: 64, to: 98, dur: 0.3, sus: 0.2, v: 0.07, type: 'sawtooth', a: 0.12 }); tone(e, o, t + 0.45, { f: 124, to: 60, dur: 0.26, v: 0.4 }); nz(e, o, t + 0.45, { type: 'lowpass', f: 900, dur: 0.08, v: 0.4 }); nz(e, o, t + 0.47, { f: 500, to: 1700, q: 1.2, dur: 0.45, v: 0.24, a: 0.15 }); },
-  impact(e, t) { const o = S(e), r = e.rand; tone(e, o, t, { f: 96, to: 38, dur: 0.5, v: 0.35 }); tone(e, o, t, { f: 310, to: 150, dur: 0.14, v: 0.35, type: 'triangle' }); nz(e, o, t, { type: 'lowpass', f: 1500, to: 300, dur: 0.3, v: 0.55 }); nz(e, o, t, { f: 950, to: 420, q: 0.8, dur: 0.25, v: 0.85 }); nz(e, o, t, { type: 'highpass', f: 2500, dur: 0.03, v: 0.3 }); for (let i = 0; i < 5; i++) nz(e, o, t + 0.08 + r() * 0.42, { f: 1800 + r() * 1400, q: 2, dur: 0.03, v: 0.12 + r() * 0.16 }); },
-  hit(e, t) { const o = S(e); tone(e, o, t, { f: 142, to: 70, dur: 0.18, v: 0.25 }); tone(e, o, t, { f: 520, to: 350, dur: 0.06, v: 0.26, type: 'triangle' }); nz(e, o, t, { f: 1200, q: 1, dur: 0.06, v: 0.45 }); nz(e, o, t + 0.01, { type: 'highpass', f: 2500, dur: 0.02, v: 0.18 }); },
-  burn(e, t) { const o = S(e), r = e.rand; nz(e, o, t, { type: 'lowpass', f: 700, dur: 0.5, sus: 0.4, v: 0.1, a: 0.3 }); for (let i = 0; i < 11; i++) nz(e, o, t + r() * 0.9, { type: 'highpass', f: 1800 + r() * 2500, dur: 0.012 + r() * 0.02, v: 0.07 + r() * r() * 0.3 }); },
-  collapse(e, t) { const o = S(e), r = e.rand; nz(e, o, t, { type: 'lowpass', f: 320, to: 90, dur: 0.7, sus: 0.3, v: 0.6, a: 0.05 }); nz(e, o, t, { f: 750, to: 260, q: 0.7, dur: 0.6, sus: 0.2, v: 0.55, a: 0.04 }); tone(e, o, t + 0.25, { f: 82, to: 35, dur: 0.7, v: 0.45 }); for (let i = 0; i < 5; i++) nz(e, o, t + r() * 0.5, { f: 1300 + r() * 700, q: 1.5, dur: 0.05, v: 0.45 + r() * 0.3 }); for (let i = 0; i < 7; i++) nz(e, o, t + 0.3 + r() * 0.7, { f: 2000 + r() * 1500, q: 2, dur: 0.03, v: 0.1 + r() * 0.14 }); },
 };
-SFX.victory = SFX.fanfare; SFX.defeat = SFX.dirge;
 
 // ------------------------------------------------------------------------------------------------
 // Recorded effects (CC0 audio in public/assets/sfx, origins in LICENSES.md there). Decoded lazily after the first
@@ -543,16 +851,16 @@ SFX.victory = SFX.fanfare; SFX.defeat = SFX.dirge;
 interface SampleDef { n: number; strip: 'ui' | 'fx'; g: number; rate: number; vary: number; pan: number; max: number; duck?: [number, number] }
 const SD = (n: number, strip: 'ui' | 'fx', g: number, max: number, rate = 0.05, vary = 0.15, pan = 0, duck?: [number, number]): SampleDef => ({ n, strip, g, rate, vary, pan, max, duck });
 const SAMPLES: Record<string, SampleDef> = {
-  tap: SD(3, 'ui', 0.8, 3, 0.06, 0.2), deny: SD(2, 'ui', 0.85, 2, 0.03), place: SD(4, 'ui', 0.85, 3, 0.06, 0.2), done: SD(2, 'ui', 0.8, 2, 0.03), good: SD(2, 'ui', 0.85, 2, 0.03),
+  tap: SD(3, 'ui', 0.49, 2, 0.06, 0.2), deny: SD(2, 'ui', 0.66, 2, 0.03), place: SD(4, 'ui', 0.72, 3, 0.06, 0.2), done: SD(2, 'ui', 0.8, 2, 0.03), good: SD(2, 'ui', 0.85, 2, 0.03),
   study: SD(3, 'ui', 0.9, 2), coins: SD(4, 'ui', 0.85, 2, 0.05, 0.2), card: SD(3, 'ui', 0.9, 2), ambition: SD(1, 'ui', 0.85, 1, 0),
-  warn: SD(2, 'ui', 0.95, 2, 0.02, 0.05, 0, [0.6, 1.2]), bad: SD(2, 'ui', 1, 2, 0.02, 0.05, 0, [0.5, 1.6]), muster: SD(2, 'ui', 1, 2, 0.03, 0.1, 0, [0.6, 1.4]),
+  warn: SD(2, 'ui', 0.95, 2, 0.02, 0.05, 0, [0.6, 1.2]), bad: SD(2, 'ui', 1, 2, 0.02, 0.05, 0, [0.5, 1.6]), muster: SD(2, 'ui', .64, 1, 0.03, 0.1, 0, [0.6, 1.4]),
   built: SD(3, 'fx', 0.9, 2, 0.03, 0.1, 0.1),
   // the big moments: one at a time, and the score ducks under them
-  horn: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.5, 2.2]), age: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.5, 2.4]), fanfare: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.4, 2.8]), dirge: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.4, 3.6]),
-  clash: SD(8, 'fx', 0.9, 4, 0.1, 0.3, 0.35), hit: SD(3, 'fx', 0.9, 3, 0.08, 0.2, 0.2), arrows: SD(4, 'fx', 0.9, 3, 0.08, 0.25, 0.35), trebuchet: SD(2, 'fx', 1, 2, 0.04, 0.1, 0.15),
+  horn: SD(3, 'ui', .74, 1, 0.02, 0.05, 0, [0.5, 2.2]), age: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.5, 2.4]), fanfare: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.4, 2.8]), dirge: SD(3, 'ui', 1, 1, 0.02, 0.05, 0, [0.4, 3.6]),
+  clash: SD(8, 'fx', .74, 3, 0.1, 0.3, 0.35), hit: SD(3, 'fx', 0.9, 3, 0.08, 0.2, 0.2), arrows: SD(4, 'fx', 0.9, 3, 0.08, 0.25, 0.35), trebuchet: SD(2, 'fx', 1, 2, 0.04, 0.1, 0.15),
   impact: SD(3, 'fx', 1, 2, 0.08, 0.15, 0.2), burn: SD(4, 'fx', 0.7, 2, 0.05, 0.3, 0.3), collapse: SD(4, 'fx', 1, 2, 0.06, 0.1, 0.2),
 };
-const sampleBuf = new Map<string, AudioBuffer>(), sampleVoices: Record<string, number> = {}, samplePick: Record<string, number> = {}; let samplesAsked = false, sampleFails = 0, samplePlays = 0;
+const sampleBuf = new Map<string, AudioBuffer>(), sampleVoices: Record<string, number> = {}; let samplesAsked = false, sampleFails = 0, samplePlays = 0;
 const decodeBuf = (c: AudioContext, data: ArrayBuffer) => new Promise<AudioBuffer>((res, rej) => { try { const p = c.decodeAudioData(data, res, rej); if (p && p.catch) p.catch(rej); } catch (err) { rej(err); } });
 function loadSamples(c: AudioContext) {
   if (samplesAsked) return; samplesAsked = true;
@@ -564,20 +872,59 @@ function loadSamples(c: AudioContext) {
   };
   void Promise.all([lane(), lane(), lane()]);
 }
-/** Play one recorded variant of an effect. False when none is ready, so the caller can use the synth recipe. */
-function playSample(e: Engine, name: string, t: number): boolean {
-  const d = SAMPLES[name]; if (!d) return false;
-  const have: AudioBuffer[] = []; for (let i = 1; i <= d.n; i++) { const b = sampleBuf.get(name + '_' + i); if (b) have.push(b); }
-  if (!have.length) return false;
-  if ((sampleVoices[name] ?? 0) >= d.max) return true;   // enough of these already sounding: drop quietly
-  let k = Math.floor(e.rand() * have.length); if (have.length > 1 && k === samplePick[name]) k = (k + 1) % have.length; samplePick[name] = k;
-  const c = e.ctx, src = c.createBufferSource(), g = c.createGain(); src.buffer = have[k];
-  src.playbackRate.value = 1 + (e.rand() * 2 - 1) * d.rate; g.gain.value = d.g * (1 - d.vary * e.rand());
-  let n: AudioNode = src; src.connect(g); n = g;
-  if (d.pan > 0 && c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = (e.rand() * 2 - 1) * d.pan; n.connect(pn); n = pn; }
-  n.connect(S(e, d.strip)); if (d.duck) e.duck(t, d.duck[0], d.duck[1]);
-  sampleVoices[name] = (sampleVoices[name] ?? 0) + 1; src.onended = () => { sampleVoices[name]--; try { n.disconnect(); } catch { /* ignore */ } };
-  src.start(t); samplePlays++; return true;
+// Fleet sounds borrow the existing wood, cloth and coin recordings. The
+// order, rhythm, water movement and weight of the contacts identify each cue.
+const FLEET: Record<string, { source: string; rate: number; gain: number; delay: number }> = {
+  ship: { source: 'place', rate: 1.26, gain: .26, delay: .003 },
+  sail: { source: 'card', rate: .72, gain: .32, delay: .03 },
+  embark: { source: 'place', rate: .88, gain: .39, delay: .014 },
+  land: { source: 'hit', rate: .83, gain: .34, delay: .21 },
+  trade: { source: 'coins', rate: .96, gain: .59, delay: .15 },
+};
+export const SFX: Record<string, Fx> = {};
+for (const key of [...Object.keys(SAMPLES), ...Object.keys(FLEET)]) SFX[key] = (e, t) => gesture(e, key, t, false);
+SFX.victory = SFX.fanfare; SFX.defeat = SFX.dirge;
+
+// Compensate the largest differences in decoded loudness within a family.
+const TRIM: Record<string, number> = {
+  tap_2: 3.5, tap_3: .82, deny_1: .64, done_2: .64, card_2: 1.37,
+  place_2: .76, place_3: .79, built_1: .8, built_2: .8, study_1: 1.28,
+  arrows_2: .77, arrows_3: 1.18, collapse_1: .74, collapse_4: .84, age_3: .76,
+};
+function effect(e: Engine, name: string, t: number) {
+  const fleet = FLEET[name], source = fleet?.source ?? name, d = SAMPLES[source];
+  if ((sampleVoices[name] ?? 0) >= (fleet ? 2 : d.max)) return;
+  const ids: number[] = [];
+  for (let i = 1; i <= d.n; i++) if (sampleBuf.has(source + '_' + i)) ids.push(i);
+  // If only one take is available, alternate it with the acoustic arrangement.
+  if (!ids.length || (ids.length === 1 && take(e, 'arrangement/' + source, [0, 1]) === 1)) {
+    SFX[name](e, t);
+    return;
+  }
+  const id = source + '_' + take(e, source, ids);
+  const c = e.ctx, src = c.createBufferSource(), g = c.createGain(), colour = c.createBiquadFilter();
+  src.buffer = sampleBuf.get(id)!;
+  src.playbackRate.value = (fleet?.rate ?? 1) * (1 + (e.rand() * 2 - 1) * d.rate);
+  // Softer strikes lose treble as well as level.
+  const soft = e.rand();
+  colour.type = 'highshelf';
+  colour.frequency.value = 2100 + e.rand() * 1700;
+  colour.gain.value = -.4 - soft * 4.5;
+  g.gain.value = (fleet?.gain ?? d.g) * (TRIM[id] ?? 1) * (1 - d.vary * soft);
+  src.connect(colour).connect(g);
+  let n: AudioNode = g;
+  if (!fleet && d.pan > 0 && c.createStereoPanner) {
+    const pn = c.createStereoPanner();
+    pn.pan.value = (e.rand() * 2 - 1) * d.pan;
+    n.connect(pn); n = pn;
+  }
+  n.connect(S(e, fleet ? 'ui' : d.strip));
+  if (d.duck) e.duck(t, d.duck[0], d.duck[1]);
+  sampleVoices[name] = (sampleVoices[name] ?? 0) + 1;
+  src.onended = () => { sampleVoices[name]--; n.disconnect(); };
+  src.start(t + (fleet?.delay ?? 0));
+  samplePlays++;
+  gesture(e, name, t, true);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -612,13 +959,14 @@ if (hasWin) {
 }
 // Effects that can fire many times a second share budgets: a minimum gap per effect (with some scatter so
 // repeats do not tick like a clock) and a ceiling on battle sounds per second.
-const GAP: Record<string, number> = { tap: 0.05, deny: 0.2, place: 0.12, done: 0.2, good: 0.5, built: 0.45, study: 0.8, coins: 0.5, card: 1, warn: 1.2, bad: 1.6, ambition: 1, horn: 1.1, muster: 1, age: 3, fanfare: 4, dirge: 4, clash: 0.24, arrows: 0.3, trebuchet: 0.55, impact: 0.4, hit: 0.32, burn: 1.5, collapse: 0.55 };
+const GAP: Record<string, number> = { ship: .25, sail: .47, embark: .56, land: .56, trade: 1.8, tap: .085, deny: .34, place: .16, done: .36, good: 0.5, built: 0.45, study: 0.8, coins: 0.5, card: 1, warn: 1.2, bad: 1.6, ambition: 1, horn: 1.1, muster: 1, age: 3, fanfare: 4, dirge: 4, clash: 0.24, arrows: 0.3, trebuchet: 0.55, impact: 0.4, hit: 0.32, burn: 1.5, collapse: 0.55 };
 const WORLD = new Set(['clash', 'arrows', 'trebuchet', 'impact', 'hit', 'burn', 'collapse', 'built']);
 const nextOk: Record<string, number> = {}; let battleBudget = 0, battleT = 0, rareBudget = 0, rareT = 0, lastCard = '';
+let pendingTap = false;
 // trebuchet, impact, collapse and burn are rare and tell the story of a siege: they draw on their own budget so clash and hit cannot starve them
 const RARE = new Set(['trebuchet', 'impact', 'collapse', 'burn']);
 function fire(name: string, delay = 0) {
-  const st = settings(); if (!st.on || st.sfx <= 0 || !unlocked || !live || !actx || actx.state === 'closed') return;
+  const st = settings(); if (!st.on || st.sfx <= 0 || !unlocked || hidden() || !live || !actx || actx.state === 'closed') return;
   try {
     const now = actx.currentTime, world = WORLD.has(name);
     if (world) { const s = app.s; if (!s || s.over || app.speed <= 0) return; }   // the field falls silent while the game is paused or over
@@ -627,12 +975,25 @@ function fire(name: string, delay = 0) {
     else if (world && name !== 'built') { battleBudget = Math.min(3, battleBudget + (now - battleT) * 4); battleT = now; if (battleBudget < 1) return; battleBudget -= 1; }
     nextOk[name] = now + (GAP[name] ?? 0.1) * (world ? 1 + Math.random() * 1.2 : 1);
     const strip = live.sfxRack.strip('fx'); if (world) strip.gain.setTargetAtTime(0.45 + 0.55 * clamp((app.cam.z - 0.34) / 0.8, 0, 1), now, 0.05);   // the field is quieter from high above
-    const t0 = now + 0.008 + delay; if (!playSample(live, name, t0)) SFX[name](live, t0);
+    if (!world) pendingTap = false;
+    effect(live, name, now + .008 + delay);
   } catch { /* ignore */ }
 }
 const fx = (name: string) => () => fire(name);
 export const sfx = {
-  tap: fx('tap'), place: fx('place'), done: fx('done'), good: fx('good'), bad: fx('bad'), warn: fx('warn'), horn: fx('horn'), clash: fx('clash'), deny: fx('deny'), fanfare: fx('fanfare'), dirge: fx('dirge'),
+  ship: fx('ship'), sail: fx('sail'), embark: fx('embark'), land: fx('land'), trade: fx('trade'),
+  // Most input handlers request a tap before they know the outcome. Let a
+  // more specific cue in that handler replace the tap, without a frame of lag.
+  tap() {
+    if (pendingTap) return;
+    pendingTap = true;
+    queueMicrotask(() => {
+      if (!pendingTap) return;
+      pendingTap = false;
+      fire('tap');
+    });
+  },
+  place: fx('place'), done: fx('done'), good: fx('good'), bad: fx('bad'), warn: fx('warn'), horn: fx('horn'), clash: fx('clash'), deny: fx('deny'), fanfare: fx('fanfare'), dirge: fx('dirge'),
   built: fx('built'), study: fx('study'), coins: fx('coins'), ambition: fx('ambition'), muster: fx('muster'), age: fx('age'), victory: fx('fanfare'), defeat: fx('dirge'),
   arrows: fx('arrows'), trebuchet: fx('trebuchet'), hit: fx('hit'), burn: fx('burn'), collapse: fx('collapse'),
   /** Stone landing; pass the flight time in seconds so it lands with the picture. */
@@ -643,6 +1004,14 @@ export const sfx = {
   toast: (ts: { kind: string; pic?: string; text: string }) => {
     const p = ts.pic || '', t = ts.text;
     if (p.startsWith('era_')) return fire('age'); if (p === 'ev_laststand') return fire('horn'); if (p) return fire(ts.kind === 'bad' ? 'bad' : ts.kind === 'warn' ? 'warn' : 'good');
+    // A command can take time or fail on arrival. Sound the result only
+    // when the simulator confirms it. Repeat trade runs are silent.
+    if (ts.kind === 'good') {
+      if (/ aboard\./.test(t)) return fire('embark');
+      if (/ ashore\.$/.test(t)) return fire('land');
+      if (/^Trade barge delivered /.test(t)) return fire('trade');
+      if (/^(Trade barge|River cutter) launched\./.test(t)) return fire('sail');
+    }
     if (/^Ambition fulfilled/.test(t)) return fire('ambition'); if (/mastered/.test(t)) return fire('study'); if (/plunder|gold/i.test(t) && ts.kind !== 'bad') return fire('coins');
     if (/ready for orders/.test(t)) return fire('muster'); if (/declared war on you/.test(t)) return fire('horn'); if (/under attack/.test(t)) return fire('warn');
     if (ts.kind === 'bad') fire('bad'); else if (ts.kind === 'warn') fire('warn'); else if (ts.kind === 'good') fire('done');   // plain news stays silent: a stray click sounded like a misfire

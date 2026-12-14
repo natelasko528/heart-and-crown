@@ -432,7 +432,7 @@ function paintBorders(g: CanvasRenderingContext2D, s: State, k: number, ox: numb
       if (y === 0 || terr[(y - 1) * s.w + x] !== o) { g.moveTo(x * TS, y * TS + 1.5); g.lineTo((x + 1) * TS, y * TS + 1.5); }
     }
     if (any) {
-      g.lineWidth = 4.5; g.strokeStyle = '#fff5cb70'; g.stroke();
+      g.lineWidth = 4.8; g.strokeStyle = '#fff5cbcc'; g.stroke();
       g.lineWidth = 2.8; g.strokeStyle = s.kingdoms[o - 1].color; g.stroke();
     }
   }
@@ -561,7 +561,7 @@ export function draw(dt: number, now: number) {
   // The wall clock still drives camera movement and UI acknowledgements.
   // Scenery and combat share the exact interpolated simulation clock.
   const time = battleTime(s);
-  const sky = skyAt(time, s.seed, app.settings);
+  const sky = skyAt(time, s.seed, app.settings, s.time < s.kingdoms[0].famineUntil);
   const elapsed = previousTime < 0 || !app.speed ? 0 : Math.max(0, Math.min(.35, time - previousTime));
   previousTime = time;
   const ambient = reduced ? 0 : time;
@@ -590,6 +590,7 @@ export function draw(dt: number, now: number) {
   // The roads' projects (sim/projects.ts): capture rings and their sprites, under the companies that stand on them
   if (s.proj) for (const p of s.proj) if (p.y >= y0 - 1 && p.y <= y1 + 1 && p.x >= x0 - 1 && p.x <= x1 + 1 && ex(p.x, p.y)) drawProject(s, p, ambient, false);
   // Everything standing on the ground, back to front.
+  const landing = app.ship ? s.ships?.find(v=>v.id===app.ship)?.landing : undefined;
   const byRow: Record<number, (Building | Camp | Site)[]> = {};
   type Actor = ReturnType<typeof prepareCompany> | { ship: Ship; x: number; y: number };
   const actors: Actor[][] = [], hulls: {x:number,y:number}[][] = [];
@@ -631,7 +632,7 @@ export function draw(dt: number, now: number) {
       const i = y * s.w + x, t = s.terrain[i];
       if (!ex(x, y)) continue;
       if (t === T.FOREST || t === T.HILL) {
-        const alpha = coverOpacity(actors, x, y, t === T.FOREST ? 1.4 : 1.22);
+        const alpha = landing?.x===x && landing.y===y ? .24 : coverOpacity(actors, x, y, t === T.FOREST ? 1.4 : 1.22);
         ctx.globalAlpha = 1 - terrainFade * (1 - alpha);
         terrainSprite(s, x, y, ambient, !reduced);
         ctx.globalAlpha = 1;
@@ -676,6 +677,16 @@ export function draw(dt: number, now: number) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   atmosphere(ctx, sky, time, winter, lowFx);
   ctx.restore();
+  // Heraldry is a navigation aid. Keep its house colour and crown distinct
+  // from the night tint, while respecting foreground troops and the fog.
+  for (const row of Object.values(byRow)) for (const b of row) {
+    if (!('prog' in b) || b.type !== 'keep' || b.prog < 1) continue;
+    const k=s.kingdoms[b.owner];
+    if (!k) continue;
+    ctx.globalAlpha=coverOpacity(actors,b.x,b.y,SIZE.keep??1.3);
+    keepShield((b.x+.14)*TS,(b.y+.86)*TS,k.color);
+    ctx.globalAlpha=1;
+  }
   if (!app.place) {
     siteLabels(s, ex);
     for (const p of s.proj ?? []) if (ex(p.x, p.y) && p.x >= x0 && p.x <= x1 && p.y >= y0 - 1 && p.y <= y1 + 1) {
@@ -858,9 +869,7 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
   else if (b.owner === 0 && done && TIERS[b.type] && !app.place && !app.order && !app.sel.length && upMark(s, b)) { const ux = cx + w * 0.3, uy = by - w * 0.78 - Math.abs(Math.sin(now * 2.4 + b.id)) * 3, z = Math.max(1, 0.8 / Math.max(0.5, app.cam.z));
     ctx.fillStyle = '#f3c95a'; ctx.strokeStyle = '#5b3d12'; ctx.lineWidth = 2 * z; ctx.beginPath(); ctx.arc(ux, uy, 9 * z, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#3b2708'; ctx.beginPath(); ctx.moveTo(ux, uy - 6 * z); ctx.lineTo(ux + 5 * z, uy); ctx.lineTo(ux + 2 * z, uy); ctx.lineTo(ux + 2 * z, uy + 5 * z); ctx.lineTo(ux - 2 * z, uy + 5 * z); ctx.lineTo(ux - 2 * z, uy); ctx.lineTo(ux - 5 * z, uy); ctx.closePath(); ctx.fill(); }
-  // A crowned shield distinguishes the capital even in a crowded town.
-  if (b.type === 'keep') keepShield(cx - TS * 0.36, by - TS * 0.12, k.color);
-  else if (!k.human || app.cam.z < .9 || app.selB === b.id) { ctx.fillStyle = k.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx - TS * 0.36, by - TS * 0.12, 4.5, 0, 7); ctx.fill(); ctx.stroke(); }
+  if (b.type !== 'keep' && (!k.human || app.cam.z < .9 || app.selB === b.id)) { ctx.fillStyle = k.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx - TS * 0.36, by - TS * 0.12, 4.5, 0, 7); ctx.fill(); ctx.stroke(); }
   if (b.type === 'keep' && (!k.human || app.cam.z < 0.6)) label(k.human ? 'Your keep' : k.name, cx, by + 14, k.color);
 }
 function keepShield(x: number, y: number, color: string) {

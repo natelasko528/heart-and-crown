@@ -56,6 +56,7 @@ export function loadSettings() {
   st.sound = bool(saved.sound, d.sound); st.music = vol(saved.music, d.music); st.sfxVol = vol(saved.sfxVol, d.sfxVol);
   st.haptics = bool(saved.haptics, d.haptics); st.shake = bool(saved.shake, d.shake);
   if (typeof saved.musicWas === 'number') st.musicWas = vol(saved.musicWas, d.music);
+  return { hasViewPreference: typeof saved.three === 'boolean' };
 }
 export function saveSettings() { try { localStorage.setItem(KEYS.settings, JSON.stringify(app.settings)); } catch { /* private mode / full */ } }
 

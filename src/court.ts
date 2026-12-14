@@ -1,14 +1,14 @@
 import { view } from './world/view';
 import { app, img } from './app';
-import { ERA_NAMES, PACE } from './sim/data';
+import { ERA_NAMES, PACE, MAP_SIZES, type MapSize } from './sim/data';
 import { fmtTime, prestige, type State } from './sim/sim';
 
 const archive = 'hc_reigns_v1';
 const limit = 12;
 const ranks = ['Squire', 'Knight', 'King'];
 const roads = { conquest: 'Conquest', cathedral: 'Great Cathedral', learning: 'The Flowering', prestige: 'Prestige' };
-const sizes = ['small', 'medium', 'large'] as const;
-export type Setup = { seed: number; size: typeof sizes[number]; difficulty: number; pace: keyof typeof PACE; tutorial: boolean };
+const sizes = Object.keys(MAP_SIZES) as MapSize[];
+export type Setup = { seed: number; size: MapSize; difficulty: number; pace: keyof typeof PACE; tutorial: boolean };
 type Reign = Setup & { won: boolean; score: number; time: number; road: keyof typeof roads };
 export const escapeText = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -80,8 +80,11 @@ export function setupHtml(o: Setup) {
     <div class="panel parch">
     ${group('diff', 'Rivals', o.difficulty, [
       [0, 'diff_0', 'Squire', 'Slow to attack'], [1, 'diff_1', 'Knight', 'Form alliances'], [2, 'diff_2', 'King', 'Counter your army']])}
-    ${group('size', 'Map', o.size, [
-      ['small', 'size_small', 'Small', '2 rivals · 28×28'], ['medium', 'size_medium', 'Medium', '3 rivals · 34×34'], ['large', 'size_large', 'Large', '3 rivals · 42×42']])}
+    ${group('size', 'Map', o.size, sizes.map(size => {
+      const { dim, rivals } = MAP_SIZES[size];
+      const label = size[0].toUpperCase() + size.slice(1);
+      return [size, size === 'grand' ? 'size_large' : 'size_' + size, label, `${dim}×${dim} <span>${rivals} rivals</span>`];
+    }))}
     ${group('pace', 'Time limit at 1× speed', o.pace, [
       ['short', 'ui_speed', 'Short', '40 min'], ['standard', 'ui_time', 'Standard', '50 min'], ['long', 'ui_pause', 'Long', '1 hr 50 min']])}
     ${group('tut', 'Tutorial', +o.tutorial, [[1, '', 'On', 'Guided start'], [0, '', 'Off', 'Rule on your own']])}

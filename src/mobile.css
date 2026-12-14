@@ -270,3 +270,12 @@
   content:"";border:5px solid transparent;border-left:8px solid currentColor;
   border-right:0;width:0;height:0;margin-right:5px
 }
+@media (max-width:599px) {
+  #app #tut.mini:not(.fold,.over) .t:has([data-a="tutnext"]) {
+    display:flex;align-items:center;gap:8px;
+  }
+  #app #tut.mini:not(.fold,.over) .row:has([data-a="tutnext"]) {
+    margin-top:0;flex-shrink:0;max-width:38%;
+  }
+  #app #tut.mini .btn {padding-inline:9px}
+}

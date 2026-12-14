@@ -68,28 +68,137 @@ export function genMap(seed: number, w: number, h: number, nK: number) {
   const inlets = tributaries(ter, w, h, starts, seed);
   for (const [x, y] of starts) ensureTimber(ter, w, x, y, seed);
 
-  // Connect every keep on foot. If a river cuts a realm off, trace a short
-  // crossing that leaves the one water tile in each opening claim navigable.
-  const home = starts[0][1] * w + starts[0][0];
-  const reach = (addFords: boolean) => {
-    const prev = new Int32Array(ter.length).fill(-1);
-    prev[home] = home;
-    const queue = [home];
-    for (const i of queue) for (const j of neighbors(i, w, ter.length)) {
-      if (prev[j] !== -1 || (ter[j] === T.WATER && (!addFords || inlets.has(j)))) continue;
-      prev[j] = i; queue.push(j);
-    }
-    return prev;
-  };
-  const linked = reach(false);
-  let crossings: Int32Array | undefined;
-  for (const [x, y] of starts) {
-    const i = y * w + x;
-    if (linked[i] !== -1) continue;
-    crossings ??= reach(true);
-    for (let j = i; j !== home && j !== -1; j = crossings[j]) if (ter[j] === T.WATER) ter[j] = T.FORD;
-  }
+  openWaters(ter, w, h, starts, seed);
+  connectLand(ter, w, inlets);
   return { terrain: ter, starts };
+}
+
+// Extend the existing navigable network after placing opening resources. The
+// first scouting circle of every keep (including its trade run) stays intact.
+function openWaters(land: number[], w: number, h: number, starts: [number, number][], seed: number) {
+  const n = land.length, random = mulberry(seed ^ 0x57544552);
+  const wet = (i: number) => land[i] === T.WATER || land[i] === T.FORD;
+  const reserve = new Uint8Array(n);
+  const mouths: [number, number, number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const x = i % w, y = Math.floor(i / w);
+    if (starts.some(([sx, sy]) => (sx - x) ** 2 + (sy - y) ** 2 <= 26)) reserve[i] = 1;
+    if (!wet(i)) continue;
+    if (x === 0 || x === w-1) mouths.push([x, y, x ? -1 : 1, 0]);
+    if (y === 0 || y === h-1) mouths.push([x, y, 0, y ? -1 : 1]);
+  }
+  if (!mouths.length) return;
+
+  // Excavate just the contiguous part of each inlet. If a headland keeps the
+  // basin short of its river, join the closest banks with a narrow passage.
+  const flood = (cx: number, cy: number, inside: (x: number, y: number) => boolean) => {
+    const start = Math.round(cy) * w + Math.round(cx);
+    if (reserve[start]) return;
+    const from = new Int32Array(n).fill(-1), basin = [start];
+    from[start] = start;
+    let joined = false;
+    for (const i of basin) {
+      if (wet(i)) joined = true;
+      for (const j of neighbors(i, w, n)) {
+        if (wet(j)) joined = true;
+        if (from[j] !== -1 || reserve[j] || !inside(j % w, Math.floor(j / w))) continue;
+        from[j] = j;
+        basin.push(j);
+      }
+    }
+    if (!joined) {
+      const queue = basin.slice();
+      search: for (const i of queue) for (const j of neighbors(i, w, n)) {
+        if (from[j] !== -1) continue;
+        if (wet(j)) {
+          for (let k = i; from[k] !== k; k = from[k]) basin.push(k);
+          joined = true;
+          break search;
+        }
+        if (!reserve[j]) { from[j] = i; queue.push(j); }
+      }
+    }
+    if (joined) for (const i of basin) land[i] = T.WATER;
+  };
+
+  // Work in the mouth's local frame. The coast flares towards the map edge
+  // with a split bay on either side of a projecting tongue of land.
+  const [mx, my, dx, dy] = mouths[Math.floor(random() * mouths.length)];
+  const breadth = dx ? h : w, length = dx ? w : h;
+  const side = (dx ? my : mx) * .25 + (breadth - 1) * .375;
+  const span = breadth * (.29 + random() * .07), depth = length * (.21 + random() * .055);
+  const bend = random() - .5, cape = (random() < .5 ? -1 : 1) * (.19 + .16 * random());
+  const shore = (x: number, y: number) => .31 * (noise(x / 3.6, y / 3.6, seed + 67) - .5)
+    + .13 * (noise(x / 1.9, y / 1.9, seed + 79) - .5);
+  flood(dx ? mx : side, dy ? my : side, (x, y) => {
+    const v = ((x - mx) * dx + (y - my) * dy) / depth;
+    const u = ((dx ? y : x) - side) / span - bend * v * .42;
+    const headland = .56 * Math.max(0, 1 - Math.abs(u - cape) * 4);
+    return u * u + v * v + headland < 1 + shore(x, y);
+  });
+
+  // A longer freshwater basin inland, with a sheltered arm behind a spit.
+  // Vary the angle independently so the lake needn't follow the tile axes.
+  const offset = (random() - .5) * breadth * .14;
+  const inland = length * (.47 + random() * .12);
+  const lx = dx ? mx + dx * inland : (w - 1) / 2 + offset;
+  const ly = dy ? my + dy * inland : (h - 1) / 2 + offset;
+  const angle = random() * Math.PI, c = Math.cos(angle), s = Math.sin(angle);
+  const major = breadth * (.174 + random() * .038), minor = length * (.115 + random() * .03);
+  flood(lx, ly, (x, y) => {
+    const u = ((x - lx) * c + (y - ly) * s) / major;
+    const v = ((y - ly) * c - (x - lx) * s) / minor;
+    const arm = ((u - .64) / .6) ** 2 + ((v + .69) / .74) ** 2;
+    const lake = u * u + v * v + .76 * Math.max(0, 1 - Math.abs(u - .29) * 3) * Math.max(0, v);
+    return Math.min(lake, arm) < 1 + shore(x, y);
+  });
+
+  // Grand maps have room for a second, more deeply cut coast. The crooked
+  // headland between its two bays offers a shorter crossing by barge.
+  if (Math.min(w, h) >= 50) {
+    const far = (random() * .22 + .39) * breadth, inlet = .175 * breadth;
+    flood(dx ? w - 1 - mx : far, dy ? h - 1 - my : far, (x, y) => {
+      const u = ((dx ? y : x) - far) / inlet;
+      const v = (length - 1 - (x - mx) * dx - (y - my) * dy) / (.19 * length);
+      const spit = Math.max(0, 1 - 3.8 * Math.abs(u + v * .38 - .18));
+      return u * u + v * v + 1.85 * v * spit < 1 + shore(x, y);
+    });
+  }
+}
+
+// Find straight bank-to-bank runs after flooding. A ford that lost a bank
+// must not leave a bridge floating offshore. Reuse intact crossings, then
+// connect remaining land masses across the narrowest available straits.
+function connectLand(land: number[], w: number, inlets: Set<number>) {
+  const n = land.length, parent = Int32Array.from({ length: n }, (_, i) => i);
+  const root = (i: number) => {
+    while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; }
+    return i;
+  };
+  const spans: { a: number; b: number; step: number; length: number; intact: boolean }[] = [];
+  for (let a = 0; a < n; a++) {
+    if (land[a] === T.WATER || land[a] === T.FORD) continue;
+    for (const step of [1, w]) {
+      const end = step === 1 ? a - a % w + w : n;
+      let b = a + step, intact = true;
+      while (b < end && (land[b] === T.WATER || land[b] === T.FORD)) {
+        if (inlets.has(b)) { b = end; break; }
+        if (land[b] === T.WATER) intact = false;
+        b += step;
+      }
+      if (b >= end) continue;
+      if (b === a + step) parent[root(a)] = root(b);
+      else spans.push({ a, b, step, length: (b - a) / step - 1, intact });
+    }
+  }
+  for (let i = 0; i < n; i++) if (land[i] === T.FORD) land[i] = T.WATER;
+  spans.sort((p, q) => Number(q.intact) - Number(p.intact) || p.length - q.length);
+  for (const { a, b, step, intact } of spans) {
+    const left = root(a), right = root(b);
+    if (left === right && !intact) continue;
+    parent[left] = right;
+    for (let i = a + step; i < b; i += step) land[i] = T.FORD;
+  }
 }
 
 function neighbors(i: number, w: number, n: number) {

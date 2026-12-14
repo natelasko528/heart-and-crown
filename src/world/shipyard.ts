@@ -147,7 +147,10 @@ function caseOfGoods(g:Craft,x:number,y:number,z:number,d:number){
 }
 
 function lantern(g:Craft,x:number,y:number,z:number){
+  const before=g.finish;
+  g.finish=5;
   g.box(x,y,z,.038,.047,.038,0xffbe55);
+  g.finish=before;
   g.beam([x,y+.021,z],[x,y+.05,z],.039,iron,.009,4);
   g.box(x,y-.028,z,.048,.009,.048,brass);
   g.line([x,y-.027,z],[x,y+.024,z],.005,brass);
@@ -466,6 +469,7 @@ export class Shipyard{
         float detail=dot(texture2D(timberAtlas,st).rgb,vec3(.27,.61,.12));
         float value=grain.z<1.5?.22+4.92*detail:grain.z<2.5?.65+1.23*detail:.30+2.42*detail;
         vec3 tint=diffuseColor.rgb;
+        if(grain.z>3.5)totalEmissiveRadiance+=vec3(1.,.48,.09)*smoothstep(1.,1.56,tint.r);
         diffuseColor.rgb=mix(vec3(dot(tint,vec3(.27,.61,.12))),tint,.82)*value;
       `);
 
@@ -479,7 +483,7 @@ export class Shipyard{
           if(finish<1.5)grain=vec3((finish<.5?board:wall)*vec2(2.4,1.29),0.);
           else if(finish<2.5)grain=vec3(vec2(p.z*1.96,-p.y*1.45),1.);
           else if(finish<3.5)grain=vec3((p.xy+vec2(.61,.15)*p.z)*1.96,2.);
-          else grain=vec3(wall*1.48,3.);
+          else grain=vec3(wall*1.48,finish>4.5?4.:3.);
         `).replace('#include <color_vertex>',`
           vec3 tint=mix(vec3(1.),heraldry[int(instanceColor.r)],sail.x);
           vColor=vec4(color.rgb*tint*instanceColor.b,instanceColor.g);
@@ -526,7 +530,8 @@ export class Shipyard{
     const o=this.matrix;
     o.position.set(x,sea+.006*roll*Math.sin(phase),z);
     o.rotation.set(.018*roll*Math.cos(phase),heading,.042*roll*Math.sin(phase*.7),'YXZ');
-    o.scale.set(width,.18+.82*progress,1);o.updateMatrix();
+    const scale=hull||type==='foam'?.77:1;
+    o.scale.set(width,.18+.82*progress,1).multiplyScalar(scale);o.updateMatrix();
     f.mesh.setMatrixAt(i,o.matrix);
     // Use the three instance channels as house index, continuous opacity
     // and visibility. All faded docks share one batch as the camera turns.

@@ -1,10 +1,11 @@
 // Run with npx tsx scripts/navy-check.ts
 import assert from 'node:assert/strict';
 import { DT, T, U } from '../src/sim/data';
-import { canPlace, declareWar, demolish, isDone, makePeace, newGame, placeBuilding, step,
+import { looksLikeSave, canResume } from '../src/sim/checkpoint';
+import { armyInfo, armyRoster, companiesOf, computeRates, orderCompany, strength, trainCompany, canPlace, declareWar, demolish, isDone, makePeace, newGame, placeBuilding, step,
   type Building, type Company, type State } from '../src/sim/sim';
-import { isWater, launchWhy, orderShip, queueShip, SHIPS, shipCapacity, shipCount,
-  tickNavy, waterRoute, type ShipType } from '../src/sim/navy';
+import { embark, nearestPassenger, possibleLandings, landTroops, landingWhy, isWater, launchWhy, orderShip, queueShip, SHIPS, shipCapacity, shipCount,
+  tickNavy, tradeForecast, waterRoute, type ShipType } from '../src/sim/navy';
 
 const Y = 14;
 function arena() {
@@ -107,10 +108,14 @@ function launch(s: State, dock: Building, type: ShipType) {
   assert.equal(v.order.kind, 'trade');
   assert(orderShip(s, v, 'trade', 8, Y));
   assert.equal(orderShip(s, v, 'trade', 12, Y), '');
+  const forecast = tradeForecast(s, v);
+  assert.ok(forecast > 0 && forecast <= 6);
   for (let i = 0; i < 80 && !v.cargo; i++) tick(s);
   assert.equal(res.gold, gold);
   assert(v.cargo > 0);
   const value = v.cargo;
+  assert.equal(value, forecast);
+  assert.equal(tradeForecast(s, v), value);
   const copy: State = JSON.parse(JSON.stringify(s));
   tick(s, 30);
   tick(copy, 30);
@@ -312,4 +317,189 @@ for (const type of ['tower','keep'] as const) {
   assert(v.hp < v.maxHp);
   assert.equal(fort.shot, s.time);
 }
-console.log('Navy checks passed for queues, fog, navigation, trade, saves, AI, dock loss, combat, truce and shore defences.');
+
+function moored(s: State) {
+  const v = launch(s, port(s), 'barge');
+  assert.equal(orderShip(s, v, 'return'), '');
+  tick(s);
+  return v;
+}
+
+function company(s: State, x = 6, y = Y - 1): Company {
+  const c: Company = {id: s.nextId++, owner: 0, type: 'militia', x: x + .5, y: y + .5, hp: 89, maxHp: U.militia.hp,
+    stance: 2, mor: 72, ab: 90, order: {kind: 'hold', tx: x, ty: y, k: -1}, path: [], repath: 0, fight: 0};
+  s.companies.push(c);
+  return c;
+}
+
+// The same company occupies exactly one roster slot, including while the
+// barge crosses a ford. A voyage can be saved in transit and resumed.
+{
+  const s = arena(), k = s.kingdoms[0], v = moored(s), c = company(s);
+  const before = computeRates(s, k), power = strength(s, 0);
+  assert.equal(nearestPassenger(s, v), c);
+  assert.equal(embark(s, v), '');
+  assert.equal(v.passenger, c);
+  assert.equal(companiesOf(s, 0).length, 0);
+  assert.deepEqual(armyRoster(s, 0), [c]);
+  assert.equal(armyInfo(s, k).raised, 1);
+  assert.equal(strength(s, 0), power);
+  assert.deepEqual(computeRates(s, k).net, before.net);
+  k.rates.capCompanies = 1;
+  assert.match(trainCompany(s, k, 'militia'), /limit/);
+  assert(embark(s, v));
+  assert(orderShip(s, v, 'trade', 13, Y));
+  assert.equal(v.cargo, 0);
+  s.explored[(Y + 1) * s.w + 10] = 0;
+  s.terrain[Y * s.w + 17] = T.GRASS;
+  const targets = possibleLandings(s, v);
+  assert(targets.includes((Y + 1) * s.w + 14));
+  for (const [x, y] of [[10, Y + 1], [8, Y], [20, Y + 1], [7, Y + 2], [-1, Y], [0, 1000]]) {
+    assert(!targets.includes(y * s.w + x));
+    assert(landingWhy(s, v, x, y));
+    assert(landTroops(s, v, x, y));
+  }
+  assert.equal(landTroops(s, v, 14, Y + 1), '');
+  tick(s, 9);
+  assert(v.passenger && !s.companies.includes(c));
+  assert.equal(v.passenger.x, v.x);
+  assert.equal(v.passenger.y, v.y);
+  assert(c.x > 6.5 && c.x < 14.5);
+  assert(looksLikeSave(s) && canResume(s));
+  const copy: State = JSON.parse(JSON.stringify(s));
+  tick(s, 45);
+  tick(copy, 45);
+  assert.equal(JSON.stringify(s), JSON.stringify(copy));
+  assert.equal(s.companies.length, 1);
+  assert.equal(s.companies[0], c);
+  assert.deepEqual([c.id, c.x, c.y, c.hp, c.mor, c.ab, c.order.kind], [c.id, 14.5, Y + 1.5, 89, 72, 90, 'hold']);
+  assert(!v.landing && !v.passenger && !v.pickup);
+  assert(landTroops(s, v, 14, Y - 1));
+  assert.equal(orderShip(s, v, 'trade', 11, Y), '');
+}
+
+// A real march to the shore can be cancelled by either party, including
+// after restoring a pending pickup. A second barge cannot steal the order.
+{
+  const s = arena(), b = port(s), v = launch(s, b, 'barge');
+  orderShip(s, v, 'hold');
+  const peer = launch(s, b, 'barge'), c = company(s, 6, Y - 4);
+  assert.equal(embark(s, v), '');
+  assert.equal(v.pickup, c.id);
+  assert(embark(s, peer));
+  assert(looksLikeSave(s) && canResume(s));
+  const copy: State = JSON.parse(JSON.stringify(s));
+  assert.equal(orderShip(s, v, 'hold'), '');
+  assert(!v.pickup && !v.passenger);
+  assert.equal(c.order.kind, 'hold');
+  assert.equal(embark(s, v), '');
+  orderCompany(s, c, {kind:'move', tx:7, ty:Y - 4, k:-1});
+  step(s);
+  assert(!v.pickup && !v.passenger);
+  assert.equal(c.order.tx, 7);
+  for (let i = 0; i < 50; i++) step(copy);
+  const ferry = copy.ships![0];
+  assert.equal(ferry.passenger?.id, c.id);
+  assert.equal(copy.companies.filter(t => t.id === c.id).length, 0);
+}
+
+// An occupied shore or a changed order leaves the company safely aboard.
+{
+  const s = arena(), v = moored(s), c = company(s);
+  assert.equal(embark(s, v), '');
+  assert.equal(landTroops(s, v, 13, Y + 1), '');
+  const path = [...v.path];
+  assert(landTroops(s, v, 8, Y));
+  assert.deepEqual(v.path, path);
+  tick(s, 5);
+  assert.equal(orderShip(s, v, 'return'), '');
+  tick(s, 50);
+  assert(!v.landing && v.passenger);
+  assert.equal(landTroops(s, v, 12, Y + 1), '');
+  company(s, 12, Y + 1);
+  tick(s, 40);
+  assert.equal(v.passenger, c);
+  assert.equal(landTroops(s, v, 12, Y - 1), '');
+  assert(!v.passenger && s.companies.includes(c));
+}
+
+// A nearby company can escape when a port disbands its crew. An intact
+// second port takes the loaded ship home without unloading it mid-channel.
+for (const spare of [true, false]) {
+  const s = arena(), v = moored(s), c = company(s), dock = s.buildings.find(b => b.id === v.home)!;
+  const backup = spare ? port(s, 11) : undefined;
+  assert.equal(embark(s, v), '');
+  demolish(s, dock);
+  tick(s, 28);
+  if (backup) {
+    assert.equal(v.home, backup.id);
+    assert.equal(v.passenger, c);
+    assert.equal(c.x, backup.x + .5);
+    assert.equal(companiesOf(s, 0).length, 0);
+  } else {
+    assert(!s.ships?.includes(v));
+    assert.equal(companiesOf(s, 0)[0], c);
+    assert(!isWater(s, c.x, c.y));
+  }
+  assert.equal(armyRoster(s, 0).length, 1);
+}
+
+// Returning cargo is protected. A cutter, a distant company and a foreign
+// company are ineligible. Refusals must leave trading untouched.
+{
+  const s = arena(), dock = port(s), v = launch(s, dock, 'barge'), c = company(s, 12, Y - 1);
+  for (let i = 0; i < 60 && !v.cargo; i++) tick(s);
+  assert(v.cargo);
+  const pending = JSON.stringify(v);
+  assert(embark(s, v, c));
+  assert.equal(JSON.stringify(v), pending);
+  assert.equal(orderShip(s, v, 'return'), '');
+  tick(s, 55);
+  assert.equal(v.cargo, 0);
+  c.x = 20;
+  assert(embark(s, v, c));
+  c.x = v.x;
+  c.owner = 1;
+  assert(embark(s, v, c));
+  c.owner = 0;
+  assert(embark(s, launch(s, dock, 'cutter'), c));
+  assert(!v.pickup && !v.passenger);
+  assert(s.companies.includes(c));
+}
+
+// Bad manifests must never produce duplicate or fabricated companies.
+{
+  const s = arena(), v = moored(s), c = company(s);
+  assert.equal(embark(s, v), '');
+  assert(looksLikeSave(s));
+  s.companies.push(c);
+  assert(!looksLikeSave(s));
+  s.companies.pop();
+  v.cargo = 12;
+  assert(!looksLikeSave(s));
+  v.cargo = 0;
+  v.type = 'cutter';
+  assert(!looksLikeSave(s));
+  v.type = 'barge';
+  c.owner = 1;
+  assert(!looksLikeSave(s));
+  c.owner = 0;
+  c.id = v.id;
+  assert(!looksLikeSave(s));
+}
+
+// A sunk barge cannot drop a company onto water or release a duplicate.
+{
+  const s = arena(), v = moored(s);
+  const c = company(s), losses = s.kingdoms[0].stats.losses;
+  assert.equal(embark(s, v), '');
+  v.hp = 1;
+  placeBuilding(s, s.kingdoms[1], 'tower', 7, Y - 2, true);
+  declareWar(s, 0, 1);
+  for (let i = 0; i < 10; i++) step(s);
+  assert(!s.ships!.includes(v));
+  assert(!armyRoster(s, 0).includes(c));
+  assert.equal(s.kingdoms[0].stats.losses, losses + 1);
+  assert.equal(s.kingdoms[1].stats.kills, 1);
+}
+console.log('Navy checks passed for queues, fog, navigation, trade, troop pickup and landing, saves, AI, dock loss, combat, truce and shore defences.');

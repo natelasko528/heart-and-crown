@@ -1,7 +1,7 @@
 // The mission chain: chapters of concrete objectives that walk the player through a whole match, and the race status
 // ("who is winning, and what should I do about it"). Pure state logic, no DOM. Progress lives in state.mis as plain data,
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
-import { State, Kingdom, Building, countOf, companiesOf, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, researchRate, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
+import { State, Kingdom, Building, countOf, companiesOf, armyRoster, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, researchRate, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
 import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK, TOWER_NEAR, ROAD_NUDGE, QUESTS, QuestDef, QUEST_GAP, QUEST_WAIT, CHARTER } from './data';
 import { storeCap, canUpgradeNow, civicCost, unlockedB, civicWhy, goldIdle, setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef, armyInfo, armyCap, outputMultiplier } from './sim';
 import { etas, etaRange, leagueForecast, names, leagueAgainstMe, WARN_LEAD, marchAt } from './diplo';
@@ -80,7 +80,7 @@ function unitStep(c: Ctx, type: UType): Step {
   const { s, k } = c, d = U[type];
   if (d.tech && !has(k, d.tech)) { const r = techStep(c, d.tech); return { where: r.where, hint: `${d.name} need ${TECH[d.tech].name}. ${r.hint}` }; }
   if (d.barracks && !countOf(s, 0, 'barracks', true)) { const r = buildStep(c, 'barracks'); return { where: r.where, hint: `${d.name} are trained at a barracks. ${r.hint}` }; }
-  if (companiesOf(s, 0).length + k.training.length >= k.rates.capCompanies) { const r = buildStep(c, 'barracks'); return { where: r.where, hint: `Your army is at its limit of ${k.rates.capCompanies} companies. ${armyInfo(c.s, k).fix} ${r.hint}` }; }
+  if (armyRoster(s, 0).length + k.training.length >= k.rates.capCompanies) { const r = buildStep(c, 'barracks'); return { where: r.where, hint: `Your army is at its limit of ${k.rates.capCompanies} companies. ${armyInfo(c.s, k).fix} ${r.hint}` }; }
   if (k.pop < 5) return { where: { chip: 'pop' }, hint: 'Too few people to recruit: every company takes 2. Wait for settlers, or build a cottage.' };
   const sh = shortOf(k, costOfU(k, type)); if (sh) return { where: { tab: 'army', sel: '#train-' + type }, hint: `You are ${sh.text} short of a company of ${d.name}. ${sh.tip}` };
   return { where: { tab: 'army', sel: '#train-' + type }, hint: `Open Army and tap ${d.name}.` };
@@ -111,11 +111,17 @@ const CHAPTERS: ChapterDef[] = [
   ] },
   { title: 'Guard the hearth', intro: 'Rival courts share this valley and the fog hides them. See what is out there and be ready for it.', reward: { stone: 60, gold: 50 }, objs: c => {
     const list: ObjDef[] = [
-      { id: 'spears', label: 'Train a company of Spearmen', why: 'Soldiers scout the fog and hold your keep. Spearmen need no barracks.', cur: x => companiesOf(x.s, 0).length + x.k.training.length, target: 1, step: x => unitStep(x, 'militia') },
+      { id: 'spears', label: 'Train a company of Spearmen', why: 'Soldiers scout the fog and hold your keep. Spearmen need no barracks.', cur: x => armyRoster(x.s, 0).length + x.k.training.length, target: 1, step: x => unitStep(x, 'militia') },
       study('masonry', 'masonry', 'Masonry unlocks watchtowers and walls, and quarries cut a quarter more.'),
       build('quarry', 'quarry', 1, 'Build a quarry on a hill', 'Stone raises towers, monasteries and markets, and one day a cathedral.'),
       { id: 'scout', label: 'Find a rival court', why: 'Until you meet a rival you cannot trade, marry or bargain with them, nor see them coming. On the way your scouts find villages, ruins and caches worth the trip.', cur: x => (x.s.met ?? []).length ? 1 : 0, target: 1, blocked: x => !x.s.kingdoms.some(o => o.id !== 0 && o.alive),
-        step: x => { const mine = companiesOf(x.s, 0); if (!mine.length) { const r = unitStep(x, 'militia'); return { where: r.where, hint: `You need a company to scout. ${r.hint}` }; } return { where: scoutWhere(x.s), hint: `Here are your men. Tap them (or the "All in view" button at the lower left) to select them, then tap Scout in the bar that appears, or tap the fog ${rivalDir(x.s)} to send them there. Rival courts lie ${rivalDir(x.s)}.` }; } },
+        step: x => { if (!companiesOf(x.s, 0).length) {
+          const ferry = x.s.ships?.find(v => v.owner === 0 && v.passenger);
+          if (ferry) return {where: {tile: [Math.floor(ferry.x), Math.floor(ferry.y)]}, hint: 'Your troops are aboard a barge. Tap it, choose Land and select an open shore.'};
+          const r = unitStep(x, 'militia');
+          return { where: r.where, hint: `You need a company to scout. ${r.hint}` };
+        }
+        return { where: scoutWhere(x.s), hint: `Here are your men. Tap them (or the "All in view" button at the lower left) to select them, then tap Scout in the bar that appears, or tap the fog ${rivalDir(x.s)} to send them there. Rival courts lie ${rivalDir(x.s)}.` }; } },
     ];
     list.push({ ...build('tower', 'tower', 1, 'Build a watchtower beside your keep', 'A watchtower sees six tiles and shoots raiders within three: beside the keep it guards while your army is away.'),
       cur: x => x.s.buildings.some(b => b.owner === 0 && b.type === 'tower' && Math.hypot(b.x - x.k.hx, b.y - x.k.hy) <= TOWER_NEAR) ? 1 : 0 });
@@ -137,8 +143,8 @@ const CHAPTERS: ChapterDef[] = [
     if (c.ms.road === 'conquest') list.push(
       build('c_barracks', 'barracks', 1, 'Build a barracks', 'Each barracks lets you field 2 more companies and trains archers, knights and trebuchets.'),
       build('c_mine', 'mine', 1, 'Build an iron mine', 'Trebuchets and knights are bought with iron.'),
-      { id: 'c_siege', label: 'Train a trebuchet', why: 'Only trebuchets hurt a keep at full strength. Other troops do barely a quarter of their damage to it.', cur: x => companiesOf(x.s, 0).filter(q => q.type === 'siege').length + x.k.training.filter(q => q.type === 'siege').length, target: 1, step: x => unitStep(x, 'siege') },
-      { id: 'c_army', label: 'Field 5 companies at once', why: 'A wounded keep calls up two companies of levies. Bring more than they have.', cur: x => companiesOf(x.s, 0).length, target: 5, step: x => unitStep(x, has(x.k, 'fletching') && countOf(x.s, 0, 'barracks', true) ? 'archers' : 'militia') },
+      { id: 'c_siege', label: 'Train a trebuchet', why: 'Only trebuchets hurt a keep at full strength. Other troops do barely a quarter of their damage to it.', cur: x => armyRoster(x.s, 0).filter(q => q.type === 'siege').length + x.k.training.filter(q => q.type === 'siege').length, target: 1, step: x => unitStep(x, 'siege') },
+      { id: 'c_army', label: 'Field 5 companies at once', why: 'A wounded keep calls up two companies of levies. Bring more than they have.', cur: x => armyRoster(x.s, 0).length, target: 5, step: x => unitStep(x, has(x.k, 'fletching') && countOf(x.s, 0, 'barracks', true) ? 'archers' : 'militia') },
       { id: 'c_raze', label: 'Raze 2 enemy buildings', why: 'Raids pay plunder and cut the food and gold that feed their army. Storming a keep counts too.', cur: x => x.k.stats.razed - (x.k.stats.camps ?? 0) - base(x, 'raze', () => x.k.stats.razed - (x.k.stats.camps ?? 0)) + 2 * (x.k.stats.keeps ?? 0) /* round 7: a keep stormed counts, so the chapter never waits on raids a conqueror skipped */, target: 2, step: x => razeStep(x) });
     else if (c.ms.road === 'cathedral') list.push(
       build('h_quarries', 'quarry', 2, 'Run 2 quarries', 'Every stage of the cathedral eats hundreds of stone.'),
@@ -574,7 +580,7 @@ export function buildingNow(s: State, k: Kingdom, b: Building): string {
   switch (b.type) {
     case 'keep': return `Houses 8 people and gives 24 food, 21 timber, 7 gold and 36 learning a minute. It shoots attackers within 3 tiles. If it falls, your reign ends.`;
     case 'cottage': { const v = yieldAt(s, 0, 'cottage', b.x, b.y).v + (tierDef(b)?.loy ?? 0); return `Houses ${tierDef(b)?.housing ?? 6} of your ${k.pop} people (${r.popCap} beds in all).${v > 0 ? ` Its neighbours add ${v} loyalty.` : v < 0 ? ` Its neighbours cost ${-v} loyalty: cottages hate mines, quarries and barracks.` : ' Beside a market or monastery it would add loyalty.'}`; }
-    case 'barracks': return `Your army has ${companiesOf(s, k.id).length + k.training.length} of ${r.capCompanies} company slots filled. ${armyInfo(s, k).fix} Archers, knights and trebuchets are trained here.`;
+    case 'barracks': return `Your army has ${armyRoster(s, k.id).length + k.training.length} of ${r.capCompanies} company slots filled. ${armyInfo(s, k).fix} Archers, knights and trebuchets are trained here.`;
     case 'tower': return 'Watching the land six tiles around and shooting any enemy company within three.';
     case 'wall': return 'Blocking enemy companies here until it is broken. Only trebuchets break it quickly.';
     case 'granary': return `Adding 250 to your larder (${Math.floor(k.res.food)} of ${r.foodCap} stored) and halving the bite of the next hard winter.`;
@@ -615,7 +621,7 @@ export function endReport(s: State) {
   }
   else if (ms.ch <= 2 && cur) tip = `After ${mins} minutes you were still in chapter ${ms.ch + 1}, ${cur.title}${next ? ` (next was: ${next.label.toLowerCase()})` : ''}. Next time follow the tracker without pausing between objectives: aim to finish chapter 3 by minute 15 and choose a road at once.`;
   else if (!ms.road) tip = 'You never chose a road. Next time pick one as soon as chapter 4 opens: sword, spire or book each take about twenty minutes to finish.';
-  else if (road === 'cathedral') tip = `${w.name} finished a cathedral while you had ${companiesOf(s, 0).length} ${companiesOf(s, 0).length === 1 ? 'company' : 'companies'}. Next time, when the race warns of a cathedral at stage 2, send four companies with a trebuchet to raze the site: it sends them back to the first stone.`;
+  else if (road === 'cathedral') tip = `${w.name} finished a cathedral while you had ${armyRoster(s, 0).length} ${armyRoster(s, 0).length === 1 ? 'company' : 'companies'}. Next time, when the race warns of a cathedral at stage 2, send four companies with a trebuchet to raze the site: it sends them back to the first stone.`;
   else if (road === 'learning') tip = `${w.name} out-studied the valley. Next time, when the race warns that The Flowering has begun, raid their universities and monasteries, or take the Road of the Book yourself with three monasteries before minute 15.`;
   else if (road === 'conquest') tip = `${w.name} took every other keep. A trade pact with a weaker rival can buy time for both of you.`;
   else tip = `You lost on prestige by ${prestige(s, w) - prestige(s, me)}. Each study is worth 8, each cathedral stage 30 and each keep taken 90: next time finish chapter ${Math.min(CHAPTERS.length, ms.ch + 1)} sooner so your road is well under way before the clock runs out.`;

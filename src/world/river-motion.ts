@@ -25,10 +25,13 @@ export function shipPose(s:State,ship:Ship,now=battleTime(s)) {
   let x=start.x+(end.x-start.x)*fraction,y=start.y+(end.y-start.y)*fraction;
   // Leave room for another hull at a shared berth. A concealed enemy
   // cannot move a friendly ship's visual position or reveal itself this way.
-  const peer=s.ships?.find(v=>v!==ship&&v.owner===ship.owner&&Math.hypot(x-v.x,y-v.y)<.83);
+  const peer=s.ships?.find(v=>v!==ship&&v.owner===ship.owner&&Math.hypot(x-v.x,y-v.y)<1.25);
   if(peer){
     const a=peer.id<ship.id?peer.heading:ship.heading;
-    const gap=(ship.id<peer.id?-1:1)*.21*(1-Math.hypot(x-peer.x,y-peer.y)/.83);
+    // Separate the beams well before the bows meet, then ease both
+    // vessels back towards mid-channel as their sterns draw clear.
+    const t=Math.min(1,(1.25-Math.hypot(x-peer.x,y-peer.y))/.59);
+    const gap=(ship.id<peer.id?1:-1)*.204*t*t*(3-2*t);
     x+=Math.cos(a)*gap; y-=Math.sin(a)*gap;
   }
   return {x,y,heading,moving:ship.path.length>0};

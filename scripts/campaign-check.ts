@@ -2,8 +2,8 @@
 // --full also plays nine seeded, non-headless reigns. Seat zero uses the AI
 // planners, makes a road commitment and answers the actual decision cards.
 import assert from 'node:assert/strict';
-import { aiEconomy, aiHook, canAfford, computeRates, declareWar, EVENTS, fmtTime, getB, newGame, offerEvent, orderCompany, placeBuilding, prestige, researchRate, resolveEvent, signPact, State, step, techCost, victoryInfo } from '../src/sim/sim';
-import { CADENCE, CATHEDRAL_STAGES, DT, RES, U } from '../src/sim/data';
+import { aiEconomy, aiHook, canAfford, computeRates, declareWar, EVENTS, fmtTime, getB, newGame, offerEvent, orderCompany, placeBuilding, prestige, queueStudy, researchRate, resolveEvent, setResearch, signPact, State, step, techCost, victoryInfo } from '../src/sim/sim';
+import { CADENCE, CATHEDRAL_STAGES, DT, RES, T, U } from '../src/sim/data';
 import { baseOutput, chapterObjectives, chooseRoad, endReport, missionState, race, ROAD_ORDER, roadOpen, skipObjective } from '../src/sim/missions';
 import { aiProjects } from '../src/sim/projects';
 import { leagueStatus } from '../src/sim/diplo';
@@ -268,6 +268,70 @@ for (const difficulty of [0, 1, 2]) {
   for (let t = 0; t < 60; t++) step(s);
   assert.match(race(s).clock, /behind/);
   assert.equal(s.toasts.filter(x => x.go?.label === 'Standings').length, 1);
+}
+// Each local study depends on one completed site, with the same rate for a
+// queued study as a direct choice. Only a human sees the explored map.
+for (const [study, site, ground, neighbor] of [
+  ['crop_rotation', 'farm', T.FERTILE, T.FORD],
+  ['forestry', 'lumber', T.GRASS, T.FOREST],
+  ['masonry', 'quarry', T.HILL, T.HILL],
+  ['guilds', 'harbor', T.WATER, T.WATER],
+] as const) for (const seat of [0, 1]) {
+  const s = fixture(), k = s.kingdoms[seat], x = k.hx + 1, y = k.hy, at = y * s.w + x;
+  s.terrain.fill(T.GRASS);
+  s.terrain[at] = ground;
+  const base = researchRate(s, k, study), other = researchRate(s, k, 'folk_moots');
+  const b = placeBuilding(s, k, site, x, y, true)!;
+  if (site === 'lumber' || site === 'quarry') s.terrain[at + s.w] = s.terrain[at - s.w] = neighbor;
+  if (site !== 'harbor') assert.equal(researchRate(s, k, study), base);
+  s.terrain[at + 1] = neighbor;
+  b.prog = .99;
+  assert.equal(researchRate(s, k, study), base);
+  b.prog = 1;
+  const faster = base * 1.2;
+  assert(Math.abs(researchRate(s, k, study) - faster) < 1e-8);
+  assert.equal(researchRate(s, k, 'folk_moots'), other);
+  if (k.human) {
+    const hidden = site === 'harbor' ? at : at + 1;
+    s.explored[hidden] = 0;
+    assert.equal(researchRate(s, k, study), base);
+    s.explored[hidden] = 1;
+  }
+  if (site === 'farm') {
+    s.terrain[at] = T.GRASS;
+    assert.equal(researchRate(s, k, study), base);
+    s.terrain[at] = ground;
+    s.terrain[at + 1] = T.WATER;
+    assert(Math.abs(researchRate(s, k, study) - faster) < 1e-8);
+  }
+  if (site === 'quarry') {
+    placeBuilding(s, k, 'mine', x + 1, y, true);
+    assert.equal(researchRate(s, k, study), base);
+  }
+  if (site === 'harbor') {
+    const second = placeBuilding(s, k, site, x + 1, y, true)!;
+    assert(Math.abs(researchRate(s, k, study) - faster) < 1e-8);
+    second.hp = 0;
+  }
+  b.hp = 0;
+  assert.equal(researchRate(s, k, study), base);
+}
+{
+  const s = fixture(), k = s.kingdoms[0], x = k.hx + 1, y = k.hy;
+  for (const dy of [-1, 0, 1]) s.terrain[(y + dy) * s.w + x + 1] = T.FOREST;
+  const camp = placeBuilding(s, k, 'lumber', x, y, true)!;
+  assert(setResearch(s, k, 'folk_moots'));
+  assert(queueStudy(k, 'forestry'));
+  k.rprog = techCost(s, 'folk_moots');
+  step(s); step(s);
+  assert.equal(k.researching, 'forestry');
+  assert(Math.abs(k.rprog - researchRate(s, k) * DT) < 1e-8);
+  const saved: State = JSON.parse(JSON.stringify(s));
+  assert.equal(researchRate(saved, saved.kingdoms[0]), researchRate(s, k));
+  const progress = k.rprog;
+  camp.hp = 0;
+  step(s);
+  assert(Math.abs(k.rprog - progress - researchRate(s, k) * DT) < 1e-8);
 }
 console.log('Campaign checks passed for all four endings, chapter credit, diplomacy, research, income and defence.');
 if (process.argv.includes('--full')) fullCampaigns();

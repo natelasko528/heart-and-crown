@@ -1,7 +1,7 @@
 import { app } from '../app';
 import type { State } from '../sim/sim';
 import { hostile } from '../sim/sim';
-import { isWater } from '../sim/navy';
+import { isWater, possibleLandings } from '../sim/navy';
 import { active, density, project, view } from './view';
 import { battleTime } from './time';
 import { shipPose, reducedWaterMotion } from './river-motion';
@@ -28,7 +28,21 @@ export function riverOverlay(s:State,g:CanvasRenderingContext2D,visible:(s:State
     const pose=shipPose(s,v,now);
     const [x,y]=sea(pose.x,pose.y);
     const home=s.buildings.find(b=>b.id===v.home);
-    if(app.sail){
+    if(app.sail==='land'&&v.passenger){
+      const radius=Math.max(6,Math.min(24,tile*.32));
+      const ry=depth?radius*scale:radius*.78;
+      for(const i of possibleLandings(s,v)){
+        const [tx,ty]=project(i%s.w+.5,Math.floor(i/s.w)+.5);
+        if(tx< -radius||tx>view.width+radius||ty<app.hudTop-radius||ty>view.height+radius)continue;
+        g.beginPath();g.ellipse(tx,ty,radius,ry,0,0,Math.PI*2);
+        g.fillStyle='#074e45da';g.fill();line('#89ffe0',radius>11?2.25:1.6);
+        if(radius>11){
+          const size=radius*.38;
+          g.beginPath();g.moveTo(tx-size,ty-size*.3);g.lineTo(tx,ty+size*.45);g.lineTo(tx+size,ty-size*.3);
+          line('#f9fff0',2.2);
+        }
+      }
+    }else if(app.sail){
       // Mark only reachable destinations. Do not show channels in the fog.
       const origin=app.sail==='trade'&&home?home:v;
       const start=Math.floor(origin.y)*s.w+Math.floor(origin.x);
@@ -53,12 +67,34 @@ export function riverOverlay(s:State,g:CanvasRenderingContext2D,visible:(s:State
       const [tx,ty]=glyph(v.path[v.path.length-1]);
       g.beginPath();g.ellipse(tx,ty,tile*.16,tile*.16*scale,0,0,2*Math.PI);line(ink);
     }
+    const dock=v.landing??v.meeting;
+    if(dock&&!app.sail){
+      const [tx,ty]=project(dock.x+.5,dock.y+.5);
+      const last=v.path[v.path.length-1];
+      g.beginPath();g.moveTo(...(last===undefined?[x,y] as [number,number]:glyph(last)));g.lineTo(tx,ty);
+      g.setLineDash([4,5]);line('#89ffe0');g.setLineDash([]);
+      g.beginPath();g.ellipse(tx,ty,tile*.2,tile*.2*scale,0,0,2*Math.PI);line('#89ffe0',2);
+      g.beginPath();g.moveTo(tx,ty);g.lineTo(tx,ty-25);g.lineTo(tx+15,ty-21);g.lineTo(tx,ty-16);
+      line('#fff3cd');g.fillStyle='#57d3ae';g.fill();
+    }
     g.beginPath();g.ellipse(x,y,.47*tile,.47*tile*scale,0,0,2*Math.PI);line('#ffe199',2);
   }
   for(const v of s.ships){
+    // Crew and condition are already in the command panel. Leave the
+    // shoreline targets clear of the floating badge while choosing a bank.
+    if(v===selected&&app.sail==='land')continue;
     if(v.owner&&!visible(s,Math.floor(v.x),Math.floor(v.y)))continue;
     const pose=shipPose(s,v,now),[x,y]=sea(pose.x,pose.y);
     if(x< -tile||x>view.width+tile||y< -tile||y>view.height+tile)continue;
+    if(v.passenger&&!v.owner){
+      // A small shield over the mast follows the passenger until landfall.
+      const cy=y-.87*lift-25;
+      g.beginPath();g.moveTo(x-9,cy-7);g.lineTo(x+9,cy-7);g.lineTo(x+9,cy+1);
+      g.quadraticCurveTo(x+8,cy+7,x,cy+11);g.quadraticCurveTo(x-8,cy+7,x-9,cy+1);g.closePath();
+      g.fillStyle='#174c44';g.fill();line('#ffe5a8',1.6);
+      g.fillStyle='#fff7cc';g.beginPath();g.arc(x,cy-2,2.75,0,Math.PI*2);g.fill();
+      g.beginPath();g.arc(x,cy+5,4.8,Math.PI,Math.PI*2);g.fill();
+    }
     if(v.hp<v.maxHp||v===selected||v.owner){
       const w=Math.min(53,Math.max(23,tile*.55)), left=x-w/2, top=y-.87*lift-9;
       g.fillStyle='#1b1814e6';g.fillRect(left-1,top-1,w+2,5);

@@ -2,11 +2,12 @@
 // a shrine with a relic, caches of stone, iron, timber or gold. Also first contact: meeting a rival court reveals its capital.
 // Runs once a second for every game (see setSiteHook in sim.ts); the AI's scouts can claim sites too.
 import { State, Kingdom, Site, rnd, toast, chronicle, techCost, setSiteHook, offerEvent, findPath, threat } from './sim';
-import { T, TECH, PERSONALITY_BLURB, ResKey } from './data';
+import { T, TECH, PERSONALITY_BLURB, ResKey, type MapSize } from './data';
 import { trackEtas, SOUR_AT, coolRate } from './diplo';
 
-const COUNTS: Record<string, { village: number; abbey: number; shrine: number; cache: number }> = {
+const COUNTS: Record<MapSize, { village: number; abbey: number; shrine: number; cache: number }> = {
   small: { village: 1, abbey: 1, shrine: 1, cache: 2 }, medium: { village: 2, abbey: 1, shrine: 1, cache: 3 }, large: { village: 2, abbey: 2, shrine: 1, cache: 4 },
+  grand: { village: 4, abbey: 3, shrine: 2, cache: 7 },
 };
 const VILLAGES = ['Ashby', 'Thornwick', 'Millbrook', 'Oakhollow', 'Fenmere'];
 const CACHES: [ResKey, number, string][] = [['stone', 200, 'Old quarry'], ['iron', 110, 'Abandoned mine'], ['timber', 200, 'Woodcutters\' stacks'], ['gold', 110, 'Wrecked barge']];
