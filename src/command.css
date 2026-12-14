@@ -1,0 +1,239 @@
+/* The camera and countdown use the same glyphs on phones and larger screens. */
+#app #orbit-right .herald {transform:scaleX(-1)}
+#app #strip #clock span .herald {width:16px;height:16px}
+
+/* The map has three layers of controls. Stock and study share the top rail.
+   Orders sit on the left, with the five permanent realm tabs on the right. */
+@media (min-width:600px) {
+  #app {
+    --brass:#e2bc77;
+    --bone:#fff5dc;
+    --fillet:#e4c58742;
+    --rail:linear-gradient(180deg,#1c3330fa,#0f1d1dfa);
+    --inlay:inset 0 1px #fff4c80e,0 2px 9px #060d0b66;
+    --rim:1px solid #d7b36c99;
+    --edge-gap:clamp(8px,1vw,18px);
+  }
+  #app .herald {display:block;pointer-events:none;flex:none;width:23px;height:23px;color:var(--brass)}
+  #app #top {
+    background:var(--rail);color:var(--bone);border-bottom:var(--rim);
+    box-shadow:0 2px 9px #060d0b66;padding:calc(var(--sat) + 3px) var(--edge-gap) 3px;
+    gap:5px
+  }
+  #top #chips {gap:0}
+  #app #chips .chip {
+    display:grid;grid-template-columns:max-content max-content;
+    justify-items:start;align-content:center;column-gap:clamp(4px,.6vw,10px);row-gap:2px;
+    height:48px;border:0;background:none;border-radius:5px;font:600 12px/1.1 system-ui,sans-serif;
+    font-variant-numeric:tabular-nums
+  }
+  #app #chips .chip:not(:first-child)::before,
+  #app :is(#orbit,#nav,#speed,.fl) button+button::before {
+    content:'';position:absolute;left:0;top:18%;height:64%;width:1px;
+    background:linear-gradient(transparent,var(--fillet) 24% 76%,transparent)
+  }
+  #app #chips .chip .herald {
+    width:clamp(21px,2.05vw,28px);height:auto;grid-area:1/1/3;stroke-width:1.55;
+    fill:currentColor;fill-opacity:.09
+  }
+  #app #chips #chip-food .herald {color:#efc977}
+  #app #chips #chip-timber .herald {color:#e6aa79}
+  #app #chips #chip-stone .herald {color:#d6d0bd}
+  #app #chips #chip-iron .herald {color:#a7bece}
+  #app #chips #chip-gold .herald {color:#ffcb5f}
+  #app #chips #chip-pop .herald {color:#ebd6a9}
+  #app #chips #chip-loyalty .herald {color:#f99782;fill-opacity:.26}
+  #app #chips .chip b {
+    grid-area:1/2;
+    font:650 clamp(15px,1.4vw,18px)/1.1 system-ui,sans-serif;letter-spacing:-.025em;
+    font-variant-numeric:tabular-nums;color:var(--bone)
+  }
+  #chips #chip-pop {flex-grow:1.28}
+  #app #chips #chip-pop b {font-size:clamp(14px,1.26vw,17px)}
+  #app #chips .chip :is(i,small) {
+    grid-area:2/2;position:static;padding:0;font:600 clamp(11px,1vw,13px)/1.1 system-ui,sans-serif;
+    font-variant-numeric:tabular-nums;background:none;color:#c3cbc2
+  }
+  #app #chips .chip i.up {color:#9ddfb1}
+  #app #chips .chip i.dn {color:#ffa08c}
+  #app #chips #chip-loyalty:has(i) b {padding-right:12px}
+  #app #chips #chip-loyalty > i {grid-area:1/2;justify-self:end;font-size:10px}
+  #app #chips .chip.full {background:#f9d87b17;box-shadow:inset 0 -2px var(--brass)}
+  #app #chips .chip.full b {color:#ffdd8f}
+  #app #chips .chip.bad {background:#7d312b;box-shadow:inset 0 -2px #ff937c;animation:none}
+  #app #chips .chip.bad b {color:white}
+  #app #strip {padding:0;gap:clamp(8px,1vw,16px);color:var(--bone)}
+  #app #strip .era {
+    color:var(--brass);font:700 clamp(13px,1.17vw,16px)/1.15 Cinzel,Georgia,serif;
+    text-align:center;letter-spacing:.03em;white-space:normal;text-wrap:balance
+  }
+  #app #strip .era .sky {
+    display:flex;align-items:center;justify-content:center;gap:5px;margin-top:2px;
+    color:#e3e6dc;font:600 12px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums
+  }
+  #app #strip .sky .herald {width:17px;height:17px;stroke-width:1.8}
+  #app #strip .study {
+    border:1px solid var(--fillet);background:#0a15157a;border-radius:7px;
+    padding:0 clamp(6px,1vw,14px);gap:9px;min-width:0
+  }
+  #app #strip .study .herald {width:20px;height:20px}
+  #app #strip .study div {
+    height:30px;gap:6px;padding:0;background:none;border-radius:0;
+    font-size:16px;font-weight:600;line-height:1.2;white-space:normal
+  }
+  #app #strip .study:has(u) div {height:36px;padding-bottom:6px;line-height:1;text-wrap:balance}
+  #app #strip .study:has(u) span {text-align:left;font-size:min(15px,1em)}
+  #app #strip .study b {
+    margin-left:auto;font:600 13px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+    color:#f3d597
+  }
+  #app #strip .study u, #app #strip .study:has(u) div::before {
+    content:'';position:absolute;inset:auto 0 0;height:4px;border-radius:2px;background:#53605b
+  }
+  #app #strip .study u {background:linear-gradient(90deg,#c09051,#fadc97)}
+  #app #strip #clock {min-width:95px;border-radius:7px;justify-content:center}
+  #app #strip #clock span {
+    width:100%;padding:0 9px;min-height:40px;line-height:1;font-size:14px;color:var(--bone);
+    border-radius:7px;border:var(--rim);background:#e9cc8d0b
+  }
+  #app #strip #clock:not(.paused) span::before {
+    content:'';border-inline:3px solid var(--brass);height:12px;width:3px;margin-right:8px
+  }
+  #app #strip #clock.paused span {color:#1c221c;background:linear-gradient(#fce1a3,#dfb765)}
+  #app #strip #clock.paused span::before {margin-right:7px}
+
+  /* Journal, mission progress and notices. */
+  #app #mis {padding:0;gap:0}
+  #app #mis :is(.mline,.mhead,.mobj) {
+    background:none;border:0;color:var(--bone);gap:8px;min-height:44px;
+    border-radius:0;padding:4px 11px
+  }
+  #app #mis .mhead {min-height:50px}
+  #app #mis .mhead .t {gap:2px}
+  #app #mis .mhead .t>b {font-size:17px;color:var(--bone)}
+  #app #mis .mhead em {color:var(--brass);font-size:13px;margin-left:4px}
+  #app #mis .mhead .rc {color:#d5dcd1;font-size:14px}
+  #app #mis .mhead .dot {width:7px;height:7px;vertical-align:1px;margin-right:6px}
+  #app #mis :is(.mhead,.mline)>img {display:none}
+  #app #mis .mhead .chev {font-size:0}
+  #app #mis .mhead .chev::before {
+    content:'';display:block;transform:rotate(45deg);width:7px;height:7px;
+    border:solid var(--brass);border-width:2px 2px 0 0
+  }
+  #app #mis .race3 {width:64px}
+  #app #mis .race3:not(:has(u u:not([style="width:0%"]))) {display:none}
+  #app #mis .race3>span>u {background:#ffffff12}
+  #app #mis .race3 .me {background:#8bc9d6}
+  #app #mis .mobj {border-top:1px solid var(--fillet);background:#fce1a506}
+  #app #mis .mobj .l {font-size:16px;font-weight:500}
+  #app #mis .mobj i {font:600 13px system-ui,sans-serif;color:var(--brass)}
+  #app #mis .mobj b {font-size:13px;color:#c3dccb}
+  #app #mis .mobj .mk {width:10px;color:var(--brass)}
+  #app #mis .mobj:not(.urgent) .mk {
+    width:7px;height:7px;margin-inline:2px;transform:rotate(45deg);font-size:0;
+    border:1px solid currentColor;background:currentColor
+  }
+  #app #mis .mobj + .mobj:not(.urgent) .mk {background:none}
+  #app #mis .mobj u {height:3px;background:#8dd5aa}
+  #app #mis :is(.mobj.urgent,.v-danger) {background:#7d312b}
+  #app #mis .mobj.urgent u {background:#ff9581}
+  #app #mis .mobj.urgent :is(i,.mk) {color:#ffd6ac}
+  #app #mis .tick {box-shadow:inset 3px 0 #94ecb8;background:#70ea9d24}
+  #app #toasts .toast {border-radius:6px;box-shadow:0 2px 7px #060d0b66}
+  #app #keepar {
+    border:var(--rim);border-radius:9px;background:var(--rail);box-shadow:var(--inlay);
+    font:600 14px Georgia,serif;color:var(--bone)
+  }
+  #app #keepar .ar {
+    width:15px;height:15px;margin-bottom:3px;font-size:0;background:var(--brass);
+    clip-path:polygon(0 0,100% 50%,0 100%,20% 50%)
+  }
+
+  /* Camera, selection, time and navigation. */
+  #app #bottom #orbit, #app #bottom :is(#float .fl,#speed), #app #bottom #nav {
+    background:var(--rail);box-shadow:var(--inlay);border:var(--rim);border-radius:10px;gap:0
+  }
+  #app #orbit button {position:relative;border:0;border-radius:8px;color:var(--brass)}
+  #app #orbit button svg {width:22px;height:22px;pointer-events:none}
+  #app #orbit::after {background:var(--rail);color:var(--bone)}
+  #app #nav img,#app #float .fl img {display:none}
+  #app #bottom #nav {padding:2px 2px calc(var(--sab) + 2px);border-radius:0;border-width:1px 0 0}
+  #app #bottom #nav button, #app #bottom #float .fl button:not([hidden],#hud) {
+    position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    height:54px;gap:3px;background:none;box-shadow:none;border-radius:7px;
+    color:var(--bone);padding:0 7px;font:600 15px/1 Georgia,serif
+  }
+  #app #bottom #float .fl {padding:2px}
+  #app #bottom #float .fl button:not([hidden],#hud) {min-width:59px;height:48px}
+  #app #bottom #float .fl button :is(span,i) {
+    font:600 14px/1 Georgia,serif!important;color:inherit;white-space:nowrap
+  }
+  #app #bottom #float .fl #boxq:not([hidden]) {font-size:0;gap:1px}
+  #app #bottom #float .fl button .herald {width:21px;height:21px}
+  #app #bottom #float .fl :is(#home.lost,#boxq.on):not([hidden]) {
+    background:#eab76122;box-shadow:inset 0 0 0 1px var(--brass);animation:none
+  }
+  #app #bottom #nav button.on {
+    color:#ffe1ab;background:linear-gradient(#d7ac5744,#eac5690d);
+    box-shadow:inset 0 2px #f7d389
+  }
+  #app #nav button .dot {
+    right:calc(50% - 20px);top:6px;width:8px;height:8px;background:#ff986c;
+    border:0;box-shadow:0 0 0 2px #162a27;animation:none
+  }
+  #app #speed {padding:3px}
+  #app #speed button {
+    position:relative;height:46px;width:clamp(44px,3.8vw,54px);background:none;border:0;
+    color:var(--bone);border-radius:6px;font-size:15px;font-weight:600
+  }
+  #app #speed button.on {background:linear-gradient(#f9daa0,#dcae65);color:#162a27}
+  #app #speed button.on::before,#app #speed button.on+button::before {display:none}
+  #app #speed button:first-child {font-size:0}
+  #app #speed button:first-child::after {
+    content:'';display:inline-block;width:4px;height:13px;border-inline:3px solid currentColor
+  }
+  #app #speed button:first-child.on::after {
+    border:7px solid transparent;border-left:11px solid currentColor;border-right:0;
+    width:0;height:0;margin-left:3px
+  }
+}
+html.wide #app #chips {flex:1 1 57%;max-width:none}
+html.wide #app #strip {flex:1 1 43%;max-width:none}
+html.wide #app #strip .era {padding-left:var(--edge-gap);border-left:1px solid var(--fillet)}
+html.wide #app #mis,html.wide #app #tut,html.wide #app #toasts {
+  left:var(--edge-gap);width:clamp(314px,28vw,392px)
+}
+html.wide #app #mis {
+  top:calc(100% + 10px);background:var(--rail);overflow:hidden;
+  box-shadow:var(--inlay);border:var(--rim);border-radius:10px
+}
+html.wide #app #bottom #float {
+  right:auto;left:calc(100% - 100vw + var(--edge-gap));bottom:calc(var(--sab) + 10px);
+  gap:8px;align-items:center;width:max-content
+}
+html.wide #app #bottom #nav {
+  margin:8px var(--edge-gap) calc(var(--sab) + 8px) 0;
+  padding:2px;border:var(--rim);border-radius:10px
+}
+html.wide #app #bottom #nav:has(button.on) {margin-top:4px}
+html.wide #app #bottom #orbit {top:9px;right:var(--edge-gap)}
+html.tab #app #strip {gap:14px;border-top:1px solid var(--fillet);padding-top:3px}
+html.tab #app #mis {border-top:1px solid var(--fillet)}
+@media (min-width:600px) and (max-width:1099px) {
+  html.wide #app #strip .era {max-width:108px}
+  #app #strip .study {gap:6px}
+  #app #strip .study:has(u) .herald {display:none}
+  #app #strip .study div {font-size:14px}
+  #app #strip #clock {min-width:86px}
+  #app #strip #clock span {font-size:13px}
+  #app #chips .chip {column-gap:4px}
+  #app #chips #chip-loyalty small {font-size:10px}
+  #app #bottom #float .fl button:not([hidden],#hud) {min-width:52px;padding:0 6px}
+  #app #bottom #float .fl button :is(span,i) {font-size:13px!important}
+}
+@media (hover:hover) and (min-width:600px) {
+  #app #top :is(.chip,.study,#clock,.mhead,.mline,.mobj):hover,
+  #app #bottom #nav button:not(.on):hover,
+  #app #bottom #float :is(.fl button:not([hidden],#hud),#speed button:not(.on)):hover,
+  #app #bottom #orbit button:hover {background-color:#e2bc771a}
+}

@@ -5,6 +5,8 @@ import { view, active, paintTitle, orbit, setAngles, homeZoom, dragAngles, prepa
 import { atlasHtml } from './atlas';
 import './court.css';
 import './mobile.css';
+import './command.css';
+import './panels.css';
 import { archiveHtml, recent, setupFor, setupHtml, titleHtml, remember, escapeText } from './court';
 import { replaceContents, coverHud } from './focus';
 import { app, img, inputHtml } from './app';
@@ -21,7 +23,7 @@ import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
 import { chooseRoad, skipObjective, Road } from './sim/missions';
 import { registerServiceWorker, initLifecycle, haptic } from './platform';
-import { loadSettings, saveSettings, deleteAllData, settingsHtml, aboutHtml, privacyHtml, KEYS } from './settings';
+import { loadSettings, saveSettings, changeSky, deleteAllData, settingsHtml, aboutHtml, privacyHtml, KEYS } from './settings';
 
 const SAVE = KEYS.save; const $ = (id: string) => document.getElementById(id)!;
 const screen = $('screen'); let endShown = false;
@@ -325,6 +327,9 @@ function endScreen(s: State) {
     </div>`, bg);
   (won ? sfx.fanfare : sfx.dirge)(); music.setState({ screen: 'end', won }); save();
 }
+screen.addEventListener('change', ev => {
+  if (ev.target instanceof HTMLSelectElement) changeSky(ev.target);
+});
 screen.addEventListener('click', async ev => {
   const el = (ev.target as HTMLElement).closest('[data-s]') as HTMLElement | null; if (!el) return; const [a, arg] = el.dataset.s!.split(':'); sfx.tap();
   const readSeed = () => { const i = document.getElementById('seed') as HTMLInputElement | null; if (i) opts.seed = Math.max(1, Math.min(999999, parseInt(i.value.replace(/\D/g, '')) || 1)); };
@@ -652,7 +657,24 @@ for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEve
 // phones: no long-press menu on the map, no page rubber-banding from drags that start outside a scrolling panel (iOS before 16 ignores overscroll-behavior)
 document.getElementById('app')!.addEventListener('contextmenu', e => e.preventDefault()); // a right click is an order, not a browser menu
 const scrolls = (el: Element | null): boolean => { for (; el && el !== document.body; el = el.parentElement) { if (el.tagName === 'INPUT') return true; const o = getComputedStyle(el); if ((/auto|scroll/.test(o.overflowY) && el.scrollHeight > el.clientHeight + 1) || (/auto|scroll/.test(o.overflowX) && el.scrollWidth > el.clientWidth + 1)) return true; } return false; };
-document.addEventListener('touchmove', e => { if (e.cancelable && !scrolls(e.target as Element | null)) e.preventDefault(); }, { passive: false });
+// A slight fingertip wobble is still a tap. Cancelling its first move on
+// WebKit also cancels the native click. Only intercept a deliberate swipe.
+let touchOrigin:Touch | undefined;
+document.addEventListener('touchstart', e => { touchOrigin=e.touches.length===1?e.touches[0]:undefined; }, {passive:true});
+document.addEventListener('touchmove', e => {
+  if (!e.cancelable) return;
+  const target=e.target as Element;
+  if (touchOrigin && e.touches.length===1) {
+    const dx=e.touches[0].clientX-touchOrigin.clientX, dy=e.touches[0].clientY-touchOrigin.clientY;
+    if (Math.hypot(dx,dy)<10 && target.closest('button,[data-a],[data-s],select,input')) return;
+    if (Math.abs(dx)>Math.abs(dy)) {
+      const row=target.closest('.cards,.kchips');
+      if (!row || (dx>0 ? row.scrollLeft<=0 : row.scrollLeft>=row.scrollWidth-row.clientWidth-1)) e.preventDefault();
+      return;
+    }
+  }
+  if (!scrolls(target)) e.preventDefault();
+}, {passive:false});
 addEventListener('blur', () => {
   clearTimeout(lpT); ptr.clear(); lasso=rotating=false; app.lasso=null; hideTip();
 });

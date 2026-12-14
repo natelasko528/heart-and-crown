@@ -28,6 +28,7 @@ try{
     const {SightLines}=await import('/src/world/cover.ts');
     const lib=await import('/src/world/library.ts');
     const ground=await import('/src/world/ground.ts');
+    const {waterMaterial}=await import('/src/world/current.ts');
     const T=await import('/node_modules/three/build/three.module.js');
     const scene=new T.Scene();
     const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
@@ -90,10 +91,11 @@ try{
       return c.toDataURL().split(',')[1];
     };
     window.stage=async()=>{
-      const size=10, map={w:size,h:size,explored:new Uint8Array(100).fill(1),bAt:[]};
+      const size=10, map={seed:17,w:size,h:size,explored:new Uint8Array(100).fill(1),bAt:[]};
       map.terrain=Array.from({length:100},(_,i)=>i<60?4:0);
-      const bank=new T.Mesh(ground.groundGeometry(map),ground.groundMaterial(earth));
-      const water=new T.Mesh(ground.waterGeometry(map),ground.waterMaterial({value:1}));
+      const terrain=ground.landscape(map);
+      const bank=new T.Mesh(terrain.ground,ground.groundMaterial(earth));
+      const water=new T.Mesh(terrain.water,waterMaterial({value:1},earth));
       bank.position.set(-5.5,0,-5.5);water.position.set(-5.5,-.067,-5.5);
       bank.receiveShadow=true;water.receiveShadow=true;
       scene.add(water,bank);

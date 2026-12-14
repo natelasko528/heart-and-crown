@@ -10,6 +10,7 @@
 // The live wrapper at the bottom owns the single AudioContext, unlocks it on the first gesture and reads
 // app.settings ({ sound, music, sfxVol }) on every pump, so callers only flip settings.
 import { app } from './app';
+import { skyAt } from './sky';
 
 type Ctx = BaseAudioContext;
 export interface MusicState { screen: 'title' | 'game' | 'end'; era?: number; war?: boolean; danger?: boolean; calamity?: boolean; won?: boolean }
@@ -338,17 +339,24 @@ class Player {
     }
   }
 }
-// Wind, birds and fire. One looped noise source per bed, everything else is scheduled as it comes due.
+// Wind, rain, birds and fire. One looped noise source per bed, everything else is scheduled as it comes due.
 class Ambience {
-  private wind: GainNode; private fire: GainNode; private out: GainNode; private birds = 0; private pops = 0; private nextBird = 0; private nextPop = 0;
+  private wind: GainNode; private rain: GainNode; private fire: GainNode; private out: GainNode; private birds = 0; private pops = 0; private nextBird = 0; private nextPop = 0;
   constructor(private e: Engine) {
     const c = e.ctx; this.out = c.createGain(); this.out.connect(e.ambIn);
     const mk = (type: BiquadFilterType, f: number, q: number) => { const s = c.createBufferSource(); s.buffer = e.noise; s.loop = true; const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; const g = c.createGain(); g.gain.setValueAtTime(0, 0); s.connect(b).connect(g).connect(this.out); s.start(0); return { b, g }; };
     const w = mk('bandpass', 430, 0.7); this.wind = w.g; const r = mk('lowpass', 480, 0.5); this.fire = r.g;
+    const shower = mk('bandpass', 2250, 0.54); this.rain = shower.g;
     const lfo = (hz: number, depth: number, to: AudioParam) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = hz; g.gain.value = depth; o.connect(g).connect(to); o.start(0); };
+    lfo(.17, 260, shower.b.frequency); lfo(.31, 120, shower.b.frequency);
     lfo(0.07, 170, w.b.frequency); lfo(0.113, 110, w.b.frequency); const gust = c.createGain(); gust.gain.value = 1; w.g.disconnect(); w.g.connect(gust).connect(this.out); lfo(0.09, 0.35, gust.gain); lfo(0.23, 0.2, gust.gain);
   }
-  set(wind: number, birds: number, fire: number, t: number) { this.wind.gain.setTargetAtTime(wind * 0.5, t, 1.5); this.fire.gain.setTargetAtTime(fire * 0.3, t, 1.2); this.birds = birds; this.pops = fire; }
+  set(wind: number, birds: number, fire: number, rain: number, t: number) {
+    this.wind.gain.setTargetAtTime(wind * 0.5, t, 1.5);
+    this.fire.gain.setTargetAtTime(fire * 0.3, t, 1.2);
+    this.rain.gain.setTargetAtTime(rain * .14, t, .8);
+    this.birds = birds; this.pops = fire;
+  }
   private chirp(t: number, f0: number, f1: number, dur: number, v: number, out: AudioNode) { const c = this.e.ctx, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + dur * 0.25); g.gain.linearRampToValueAtTime(0, t + dur); o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.02); }
   private bird(t: number) {
     const e = this.e, c = e.ctx, r = e.rand, v = 0.05 + r() * 0.05, kind = r(); let out: AudioNode = this.out;
@@ -441,7 +449,7 @@ export class Engine {
   // Called every ~80 ms live (or stepped by hand offline): decide what should be playing, crossfade if that
   // changed, and schedule everything that falls due in the next LOOK seconds.
   tick(now: number) {
-    const s = this.st, until = now + LOOK; let key: string | null = null, level = 0, wind = 0, birds = 0, fire = 0;
+    const s = this.st, until = now + LOOK; let key: string | null = null, level = 0, wind = 0, birds = 0, fire = 0, rain = 0;
     if (s && this.vol.on) {
       if (s.screen === 'title') { key = 'title'; wind = 0.5; birds = 0.5; }
       else if (s.screen === 'end') { key = s.won ? 'victory' : 'defeat'; wind = s.won ? 0.3 : 0.9; birds = s.won ? 0.6 : 0; }
@@ -450,6 +458,12 @@ export class Engine {
         if (now < this.warUntil) { key = 'war'; level = now < this.dangerUntil ? 1 : 0; wind = 0.45; fire = level ? 1 : 0.4; }
         else if (now < this.calUntil) { key = 'calamity'; wind = 1; }
         else { key = 'peace'; level = clamp(Math.floor(s.era ?? 0), 0, 3); wind = 0.5; birds = 1; }
+        if (app.s) {
+          const sky = skyAt(app.s.time, app.s.seed, app.settings);
+          rain = sky.rain;
+          birds *= sky.daylight * (1 - rain);
+          wind = Math.min(1, wind * .62 + sky.wind * .82);
+        }
       }
     }
     const want = this.vol.music > 0.001 ? key : null;
@@ -461,7 +475,7 @@ export class Engine {
     }
     if (this.cur) this.player(this.cur).level = level;
     for (const p of this.players.values()) p.advance(now, until);
-    this.amb.set(key ? wind : 0, key ? birds : 0, key ? fire : 0, now); this.amb.advance(now, until);
+    this.amb.set(key ? wind : 0, key ? birds : 0, key ? fire : 0, rain, now); this.amb.advance(now, until);
   }
   info() { return { piece: this.cur, level: this.cur ? this.player(this.cur).level : 0, pass: this.cur ? this.player(this.cur).pass : 0, scheduled: this.count, players: [...this.players.values()].map(p => ({ key: p.key, active: p.active, on: p.on })), buffers: this.bufs.size }; }
 }

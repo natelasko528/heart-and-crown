@@ -2,9 +2,9 @@ import { clearShip, selectedShip, shipAt, fleetSheet, harborPanel, shipBar } fro
 import { SHIPS, queueShip, orderShip, isWater } from './sim/navy';
 import { marchFactor, terrainSpeed } from './sim/terrain';
 import './orders.css';
-import { syncHud, syncSheetControls } from './mobile';
+import { glyph, skyReadout, syncHud, syncSheetControls } from './mobile';
 import { project, anchor, pan, active, view, density } from './world/view';
-import { replaceContents } from './focus';
+import { replaceContents, pressed, directClick, trackPresses } from './focus';
 // HUD and bottom sheets. Everything you act with sits in the lower part of the screen.
 import { app, img, Tab, isFine, inputText, inputHtml } from './app';
 import { B, BType, BUILD_ORDER, U, UNIT_ORDER, SEL_HINT_MS, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, FORMATION, STANCE_DESC, OUTLAW } from './sim/data';
@@ -14,6 +14,7 @@ import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T } from './si
 import { battleState, battleEvents, useAbility, abilityWhy, onHillRanged, terrainOf, walled, bestVolleySpot, assaultOdds, autoSkills } from './sim/sim'; // tactics
 import { isVisible, orderMark as markAt, ping } from './render';
 import { haptic } from './platform';
+import { switchMark, volumeRow } from './settings';
 import { currentBattles } from './render';
 import { EventDef, State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU, canAfford, canPlace, yieldAt, placeBuilding, demolish, fundCathedral, availableTechs, setResearch, trainCompany, armyInfo, loyaltyDrags, loyaltyFalling, companiesOf, orderCompany, declareWar, proposePeace, proposePact, EVENTS, resolveEvent, victoryInfo, prestige, strength, fmtTime, countOf, toast, isDone, has, techCost, setEdict, AMB, ambReward } from './sim/sim';
 import { buildingSprite, centerOn, placeTiles, clampCam, TS } from './render';
@@ -36,9 +37,8 @@ import { peaceVerdict, peacePrice, buyPeace, pactTerms, leaguePrice, buyOut, gif
 
 const $ = (id: string) => document.getElementById(id)!;
 const last: Record<string, string> = {};
-let pressedRail: {id: string; pointer: number} | null = null;
 function set(id: string, html: string) {
-  if (pressedRail?.id === id || last[id] === html) return false;
+  if (last[id] === html || pressed($(id))) return false;
   last[id] = html;
   replaceContents($(id), inputHtml(html));
   return true;
@@ -73,7 +73,7 @@ const settling = (id:number) => newBuilding?.id === id && performance.now() < ne
 let mapTapAt = -Infinity, mapTapX = 0, mapTapY = 0; // when and where a finger last tapped the map
 /** Called for every real tap on the map (not for pans): the click that belongs to the same touch must not press a button that appears under it. */
 export function noteMapTap(x: number, y: number) { mapTapAt = performance.now(); mapTapX = x; mapTapY = y; }
-let sheetTouchEnd = -1e9; let placeInfo = false, builtHere = 0, lastSpeed = 1, sheetKind = '', placeKey = '', layoutKey = '', sheetTouch = false, sheetScrollAt = 0;
+let placeInfo = false, builtHere = 0, lastSpeed = 1, sheetKind = '', placeKey = '', layoutKey = '', sheetTouch = false, sheetScrollAt = -Infinity;
 export function resumeSpeed() { return lastSpeed; }
 const rowX: Record<string, number> = {}; // scroll position of each card row
 // the part of the screen where the map can be seen and touched (canvas pixels)
@@ -164,7 +164,11 @@ export function keepArrow(s: State, hide: boolean) {
   const cx = f.w / 2, cy = (f.top + f.bottom) / 2, dx = sx - cx, dy = sy - cy, hw = f.w / 2 - m - 32, hh = (f.bottom - f.top) / 2 - m - 8, kk = Math.min(hw / Math.max(1, Math.abs(dx)), hh / Math.max(1, Math.abs(dy)));
   let ax = cx + dx * kk, ay = cy + dy * kk; if (isWide() && ax < 410) { const col = Math.max($('mis').getBoundingClientRect().bottom, $('toasts').getBoundingClientRect().bottom) - $('app').getBoundingClientRect().top + 40; if (ay < col) ay = Math.min(f.bottom - m - 28, col); } /* the mission and news column stands at the top left of a wide screen */
   if (innerWidth < 600) home.style.setProperty('--direction', Math.round(Math.atan2(dy, dx) * 180 / Math.PI + 90) + 'deg');
-  el.hidden = false; el.style.left = ax + 'px'; el.style.top = ay + 'px'; (el.firstElementChild as HTMLElement).style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+  // Keep the edge marker out of the dock and camera controls, including the bottom safe area.
+  el.hidden = false;
+  el.style.left = ax + 'px';
+  el.style.top = isWide() ? `clamp(calc(var(--topH) + 92px), ${ay}px, calc(100% - var(--sab) - 104px))` : ay + 'px';
+  (el.firstElementChild as HTMLElement).style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
 }
 export function closeSheet() { app.tab = ''; app.goal = null; for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
 
@@ -186,46 +190,28 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
     }
   });
   $('nav').innerHTML = ([['build', 'Build', 'B'], ['army', 'Army', 'T'], ['learn', 'Learn', 'L'], ['realm', 'Realm', 'R'], ['menu', 'Menu', 'M']] as [Tab, string, string][]).map(([t, l, key]) => `<button data-a="tab:${t}" id="nav-${t}" title="${l} (${key})"><img src="${img('ui_' + t)}" alt="">${l}</button>`).join('');
-  // Lock just the pressed row so a clock or income tick cannot cancel a tap.
+  trackPresses();
   $('float').addEventListener('pointerdown',()=>{floatTapAt=performance.now()});
-  $('top').addEventListener('pointerdown',e=>{
-    const row=(e.target as Element).closest('#chips,#strip');
-    if(row && e.isPrimary)pressedRail={id:row.id,pointer:e.pointerId};
-  });
-  for(const type of ['pointerup','pointercancel'] as const) window.addEventListener(type,e=>{
-    if(e.pointerId===pressedRail?.pointer)pressedRail=null;
-  });
-  window.addEventListener('blur',()=>{pressedRail=null;});
-  // Health and cooldowns change mid-press. Keep a button alive through its click.
-  $('cmd').addEventListener('pointerdown', e => { orderPointer = e.pointerId; });
-  for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, e => {
-    if (orderPointer === e.pointerId) orderPointer = null;
-  });
-  window.addEventListener('blur', () => { orderPointer = null; });
   // "All in view" (a tap); a long press on it takes every company, wherever it is
   { const sa = $('selall'); let lp = 0, fired = false; sa.addEventListener('pointerdown', () => { fired = false; clearTimeout(lp); lp = window.setTimeout(() => { const s = app.s; if (!s) return; const mine = companiesOf(s, 0); if (!mine.length) return; fired = true; setSel(mine.map(c => c.id)); sfx.muster(); say(`All ${mine.length} companies are under your command.`, 'info'); app.tab = ''; app.ui++; refresh(); }, 450); });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) sa.addEventListener(ev, () => clearTimeout(lp)); sa.addEventListener('click', e => { if (fired) { e.stopPropagation(); fired = false; } }, true); }
   // the sheet is not rebuilt under a finger that is scrolling it: a rebuild would cut the scroll short
-  const shEl = $('sheet'); const touching = (e: TouchEvent) => { sheetTouch = e.touches.length > 0; if (!sheetTouch) sheetTouchEnd = performance.now(); }; // round 9: no rebuild in the 400 ms after a finger lifts, so the click that belongs to the tap still finds its button (a rebuilt sheet swallowed some taps on Learn)
-  for (const t of ['touchstart', 'touchend', 'touchcancel'] as const) shEl.addEventListener(t, touching, { passive: true });
-  shEl.addEventListener('click', () => { sheetTouchEnd = -1e9; }, true); // the click has arrived: rebuilding is safe again
+  const shEl = $('sheet');
+  shEl.addEventListener('touchstart', () => { sheetTouch = true; }, {passive:true});
+  for (const type of ['touchend','touchcancel'] as const) {
+    shEl.addEventListener(type, e => { sheetTouch=e.touches.length>0; }, {passive:true});
+  }
+  window.addEventListener('blur',()=>{sheetTouch=false;});
+  shEl.addEventListener('click',()=>{sheetScrollAt=-Infinity;},true);
   shEl.addEventListener('scroll', () => { sheetScrollAt = performance.now(); }, { capture: true, passive: true });
-  // A tap on the map can open a sheet under the same finger. The click that belongs to that touch must not press a button on it.
-  // A sideways swipe that nothing can scroll is the browser's "back" gesture, which would leave the game. Swallow it.
-  let tx0 = 0, ty0 = 0, trow: HTMLElement | null = null;
-  document.addEventListener('touchstart', e => { const t = e.touches[0]; tx0 = t.clientX; ty0 = t.clientY; trow = (e.target as HTMLElement).closest?.('.cards,.kchips') as HTMLElement | null; }, { passive: true });
-  document.addEventListener('touchmove', e => { if (!e.cancelable || e.touches.length !== 1) return; const t = e.touches[0], dx = t.clientX - tx0, dy = t.clientY - ty0; if (Math.abs(dx) <= Math.abs(dy)) return;
-    if (!trow || (dx > 0 ? trow.scrollLeft <= 0 : trow.scrollLeft >= trow.scrollWidth - trow.clientWidth - 1)) e.preventDefault(); }, { passive: false });
-  // the tracker's folded line is re-drawn several times a second in a war: a tap that lands as it is replaced lost its click, so it also opens on the finger lifting
-  document.getElementById('mis')?.addEventListener('pointerup', ev => { const tg = ev.target as HTMLElement; if (!tg.closest('#mis-line') || tg.closest('[data-a^="mgo"],#mis-peek')) return; misUpAt = performance.now(); actions.missions?.(); });
   document.getElementById('app')!.addEventListener('click', ev => {
     const el = (ev.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || el.hasAttribute('disabled')) return;
-    if (ev.detail && performance.now() - mapTapAt < 350 && Math.hypot(ev.clientX - mapTapX, ev.clientY - mapTapY) < 56) return; // only the tap-through of the same finger, never a quick press elsewhere
+    if (!directClick(ev) && performance.now() - mapTapAt < 350 && Math.hypot(ev.clientX - mapTapX, ev.clientY - mapTapY) < 56) return; // only the tap-through of the same finger, never a quick press elsewhere
     const [a, arg] = el.dataset.a!.split(':'); const s = app.s; if (!s) return; const k = s.kingdoms[0];
     if ((a === 'rush' || a === 'demolish') && settling(app.selB)) return;
     if (armed && armed.key !== el.dataset.a && !(a === 'demolish' && armed.key === 'demolish:' + app.selB)) armed = null;
     if (el.closest('#float')) floatTapAt = performance.now();
-    if ((a === 'ev' || a === 'noticeok') && performance.now() - cardAt < 600) return; // the card has only just appeared: this tap was aimed at what it covered
+    if (!directClick(ev) && (a === 'ev' || a === 'noticeok') && performance.now() - cardAt < 600) return; // the card has only just appeared: this tap was aimed at what it covered
     sfx.tap();
     switch (a) {
       case 'tab': openTab(arg as Tab); break;
@@ -369,7 +355,7 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
       case 'atlas': actions.atlas(); break;
       case 'quit': actions.quit(); break;
       case 'noticeok': notice = null; noticeEnd = performance.now(); break;
-      case 'mis': if (performance.now() - misUpAt > 600) actions.missions?.(); break;
+      case 'mis': actions.missions?.(); break;
       case 'brief': actions.briefing?.(); break;
       case 'settings': actions.settings?.(); break;
       case 'about': actions.about?.(); break;
@@ -616,7 +602,7 @@ function chooseShip(s:State, id:number, focus=false) {
   haptic(8);
   if(focus){refresh();camTo(ship.x*TS,ship.y*TS)}
 }
-let lastOwnTap = { id: 0, at: 0 }; let misUpAt = -1e9;
+let lastOwnTap = { id: 0, at: 0 };
 /** Every tap on the map that is not placing a building comes here. */
 export function mapTap(s: State, fx: number, fy: number, cmd = false, add = false) { // cmd: a right click, which orders the selection and never selects; add: Shift held, which adds to the selection
   orderPanel = '';
@@ -703,7 +689,6 @@ function cmdBar(s: State): string {
 // Only one panel opens at a time. Pause, Deselect and More stay under the same fingers.
 let orderPanel: '' | 'info' | 'skills' | 'more' = '';
 let addMode = false, volleySpeed = 0;
-let orderPointer: number | null = null;
 const stanceKeys = ['attack', 'defend', 'holdfire'];
 const stanceNames = ['Pursue', 'Defend', 'Hold fire'];
 const stanceNotes = ['Pursue nearby foes.', 'Fight nearby and fall back when wounded.', 'Wait for a direct attack order.'];
@@ -943,7 +928,7 @@ addEventListener('resize', () => {
 function snapSheet(sh: HTMLElement, kind: string) {
   // Preserve the current viewport through delayed measurements and live
   // updates. Clearing the height mid-scroll used to move targets under the nav.
-  if (kind !== sheetKind || sh.scrollTop > 4) return;
+  if (kind !== sheetKind || sh.scrollTop > 4 || pressed(sh)) return;
   const d = document.documentElement; sh.style.maxHeight = '';
   if (d.classList.contains('wide') || d.classList.contains('tab') || !sh.childElementCount || kind === 'place' || kind === 'order') return;
   const lim = Math.round(innerHeight * (innerWidth < 600 ? .4 : .48)), box = sh.getBoundingClientRect(); if (box.height <= 0) return;
@@ -1067,13 +1052,25 @@ export function refresh() {
   const s = app.s; if (!s) return; const k = s.kingdoms[0], r = k.rates; if (app.goal && !app.place) app.goal = null;
   // resource chips
   const yard = storeCap(s, k), isFull = (x: string) => x === 'food' ? k.res.food >= r.foodCap - 1 : x === 'timber' || x === 'stone' || x === 'iron' ? k.res[x as ResKey] >= yard - 1 : x === 'gold' ? goldIdle(s, k) : false; // a full store (or idle gold) wears a gold rim
-  const chip = (key: string, val: string, net?: number, bad = false, extra = '') => `<button class="chip${bad ? ' bad' : ''}${isFull(key) ? ' full' : ''}" aria-label="${NAME[key]} ${val}${net !== undefined ? `, ${rate(net)} per minute` : ''}${isFull(key) ? key === 'gold' ? ' (idle)' : ' (full)' : ''}" title="${key === 'loyalty' ? 'Loyalty: tap to see what pulls it down and what raises it' : NAME[key] + ': where it comes from and goes'}" data-a="chip:${key}" id="chip-${key}"><img src="${img(ICON[key])}" alt="${NAME[key]}"><b>${val}</b>${extra}${net !== undefined && Math.abs(net) > 0.004 ? `<i class="${net >= 0 ? 'up' : 'dn'}">${rate(net)}</i>` : ''}</button>`;
+  const roomy = innerWidth >= 600;
+  const chip = (key: string, val: string, net?: number, bad = false, extra = '') => `<button class="chip${bad ? ' bad' : ''}${isFull(key) ? ' full' : ''}" aria-label="${NAME[key]} ${val}${net !== undefined ? `, ${rate(net)} per minute` : ''}${isFull(key) ? key === 'gold' ? ' (idle)' : ' (full)' : ''}" title="${key === 'loyalty' ? 'Loyalty: tap to see what pulls it down and what raises it' : NAME[key] + ': where it comes from and goes'}" data-a="chip:${key}" id="chip-${key}">${roomy ? glyph(key) : `<img src="${img(ICON[key])}" alt="${NAME[key]}">`}<b>${val}</b>${extra}${net !== undefined && Math.abs(net) > 0.004 ? `<i class="${net >= 0 ? 'up' : 'dn'}">${rate(net)}</i>` : roomy ? `<small>${net === undefined ? NAME[key] : '±0'}</small>` : ''}</button>`;
   set('chips', RES.map(x => chip(x, num(k.res[x]), r.net[x], x === 'food' && (k.starving || (r.net.food < 0 && k.res.food < 40)))).join('') + chip('pop', `${k.pop}/${r.popCap}`, undefined, r.staff < 0.7) + chip('loyalty', `${Math.round(k.loyalty)}`, undefined, k.loyalty < LOYALTY.low || (loyaltyFalling(k) && k.loyalty < 60), loyaltyFalling(k) ? '<i class="dn">▼</i>' : r.loyTarget > k.loyalty + 2 ? '<i class="up">▲</i>' : ''));
   const t = k.researching ? TECH[k.researching] : null; const left = s.limit - s.time; const tc = k.researching ? techCost(s, k.researching) : 1;
   const am = s.amb ? AMB[s.amb.id] : null; const amHtml = am ? `<div class="amb"><img src="${img('ui_goal')}" alt=""><span>${esc(am.label(s.amb!.target))} <b>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</b></span><i>${ambReward(am)}</i></div>` : '';
-  set('strip', `<span class="era">${ERA_NAMES[k.era]}</span><button class="study" data-a="tab:learn" title="Study: open Learn (L)"><div>${t ? `<u style="width:${Math.min(100, k.rprog / tc * 100).toFixed(0)}%"></u><span>📖 ${esc(t.name)}</span>` : !availableTechs(k).length ? '<span>No studies available</span>' : k.chosen && k.idleAt !== undefined ? `<span>Pick a study · Auto in ${Math.max(0, Math.ceil(45 - s.time + k.idleAt))}s</span>` : '<span>Choose a study</span>'}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="${app.speed ? `Pause at ${fmtTime(s.time)}` : `Resume at ${lastSpeed}×`}" title="Pause or resume (Space)"><span>${app.speed === 0 ? 'Resume' : left < 300 ? '⌛ ' + fmtTime(Math.max(0, left)) : fmtTime(s.time)}</span></button>`);
+  const progress = Math.min(100, k.rprog / tc * 100).toFixed(0);
+  const study = t
+    ? `<span>${esc(t.name)}</span><b>${progress}%</b><u style="width:${progress}%"></u>`
+    : !availableTechs(k).length ? '<span>No studies available</span>'
+    : k.chosen && k.idleAt !== undefined ? `<span>Pick a study · Auto in ${Math.max(0, Math.ceil(45 - s.time + k.idleAt))}s</span>`
+    : '<span>Choose a study</span>';
+  const clock = app.speed === 0 ? 'Resume' : left < 300 ? glyph('hourglass') + fmtTime(Math.max(0, left)) : fmtTime(s.time);
+  set('strip', `<span class="era">${ERA_NAMES[k.era]}${skyReadout(s.time, s.seed)}</span><button class="study" data-a="tab:learn" title="Study: open Learn (L)">${glyph('learn')}<div>${study}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="${app.speed ? `Pause at ${fmtTime(s.time)}` : `Resume at ${lastSpeed}×`}" title="Pause or resume (Space)"><span>${clock}</span></button>`);
   void amHtml; // the ambition now shows on the mission page as a side goal (see missionui.ts)
-  set('speed', [[0, '❚❚'], [1, '1×'], [2, '2×'], [3, '3×']].map(([v, l]) => `<button data-a="speed:${v}" class="${app.speed === v ? 'on' : ''}" aria-pressed="${app.speed === v}" aria-label="${v ? `Speed ${l}` : 'Pause'}" title="${v ? 'Speed ' + l + ' (' + v + ')' : 'Pause (Space)'}">${l}</button>`).join(''));
+  set('speed', [0, 1, 2, 3].map(v => {
+    const resume = !v && roomy && !app.speed;
+    const label = v ? `Speed ${v}×` : resume ? `Resume at ${lastSpeed}×` : 'Pause';
+    return `<button data-a="speed:${resume ? 't' : v}" class="${app.speed === v ? 'on' : ''}" aria-pressed="${app.speed === v}" aria-label="${label}" title="${label} (${v || 'Space'})">${v ? v + '×' : resume ? '▶' : '❚❚'}</button>`;
+  }).join(''));
   for (const tb of ['build', 'army', 'learn', 'realm', 'menu']) $('nav-' + tb).className = (app.tab === tb || (tb==='army' && app.tab==='fleet')) && !app.breakdown && !app.place && !app.selB ? 'on' : '';
   const dot = (id: string, on: boolean) => { const el = $('nav-' + id); const has2 = !!el.querySelector('.dot'); if (on && !has2) el.insertAdjacentHTML('beforeend', '<span class="dot"></span>'); else if (!on && has2) el.querySelector('.dot')!.remove(); };
   dot('learn', !k.researching && availableTechs(k).length > 0); dot('army', companiesOf(s, 0).some(c => s.time - c.fight < 2)); dot('build', !!s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.prog === -1));
@@ -1154,7 +1151,7 @@ export function refresh() {
   const isWarn = isWarnT; set('toasts', battleChip(s) + raidChip(s) + liveToasts.filter(isWarn).map(toastHtml).join('') + pill + liveToasts.filter(x => !isWarn(x)).map(toastHtml).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore" aria-label="Read recent news, ${more} more">+${more}<span class="mw"> more</span></button>` : ''));
   // direct command: the bar, and the select-all / deselect buttons beside the map
   if (!app.sel.length) { addMode = false; orderPanel = ''; }
-  if (orderPointer === null) {
+  if (!pressed($('cmd'))) {
     const chips = $('cmd').querySelector('.kchips');
     const extra = $('order-extra');
     const html = app.place ? '' : cmdBar(s);
@@ -1175,7 +1172,7 @@ export function refresh() {
   // the sheet: keep each card row where the finger left it, and start a different sheet from its top
   const sh = $('sheet'); const row = sh.querySelector('.cards') as HTMLElement | null; if (row && row.id) rowX[row.id] = row.scrollLeft;
   const kind = app.place ? 'place' : app.order ? 'order' : app.breakdown ? 'b:' + app.breakdown : app.selB ? 'sel' + app.selB : app.tab + (app.tab === 'army' ? app.selC : '');
-  const holdSheet = kind === sheetKind && (sheetTouch || now - sheetScrollAt < 180 || now - sheetTouchEnd < 400);
+  const holdSheet = kind === sheetKind && (sheetTouch || now - sheetScrollAt < 180);
   let sheetNew = false;
   if (!holdSheet && set('sheet', sheet(s, k))) { sheetNew = true; const r2 = sh.querySelector('.cards') as HTMLElement | null; if (r2 && r2.id && rowX[r2.id]) r2.scrollLeft = rowX[r2.id]; }
   if (kind !== sheetKind) { sheetKind = kind; sh.scrollTop = 0; sheetNew = true; }
@@ -1200,7 +1197,7 @@ export function resetUI() { clearShip();
   newBuilding = undefined;
   targetHint = null;
   lastSpeed = app.speed || 1; volleySpeed = 0;
-  addMode = false; orderPanel = ''; orderPointer = null;
+  addMode = false; orderPanel = '';
   app.sel = []; app.selE = 0; app.boxNext = false; siegeAsk = null; app.ask = null; app.lasso = null;
   tutB = false; tutFocus = -1; tutSeen = -2; tutFold = false; resetMissionUI();
   // A new realm reuses company and message IDs and starts its clock over at zero.
@@ -1216,7 +1213,25 @@ export function resetUI() { clearShip();
   for (const key of Object.keys(last)) delete last[key];
 }
 
-function volRow(label: string, act: string, cur: number) { return `<div class="item" style="flex-wrap:wrap;opacity:${app.settings.sound ? 1 : 0.5}"><span class="t" style="flex:1 1 100%"><b>${label} volume</b></span><div class="seg" style="flex:1 1 100%">${[0, 0.25, 0.5, 0.75, 1].map(v => `<button data-a="${act}:${v}" id="${act}-${v * 100}" class="${Math.abs(cur - v) < 0.13 ? 'on' : ''}" style="min-height:48px;font-size:14px">${v ? v * 100 + '%' : 'Off'}</button>`).join('')}</div></div>`; }
+function menuSheet(s: State) {
+  return `${head('Menu', 'ui_menu', '', true)}
+    <div class="list menu-grid">
+      <button class="item" data-a="mis" id="menu-mission"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>Your mission</b>Goals and rewards</span></button>
+      <button class="item" data-a="tmore" id="menu-news"><img class="ic" src="${img('ui_realm')}" alt=""><span class="t"><b>Recent news</b>Find events</span></button>
+      <button class="item" data-a="settings" id="menu-settings">${glyph('menu')}<span class="t"><b>Settings</b>Time &amp; weather</span></button>
+      <button class="item" data-a="quit"><img class="ic" src="${img('ui_home')}" alt=""><span class="t"><b>Save and leave</b>Back to title</span></button>
+      ${s.tut >= 0 ? '<button class="item menu-link" data-a="tutskip" id="menu-skip">Skip tutorial</button>' : ''}
+      <button class="item menu-link" data-a="brief" id="menu-brief">Mission briefing</button>
+      <button class="item menu-link" data-a="about" id="menu-about">About &amp; privacy</button>
+      ${isFine() || isWide() ? `<button class="item menu-link" data-a="keys" id="menu-keys" aria-expanded="${keysOpen}"><span class="t"><b>Keyboard and mouse</b>${keysOpen ? KEYS_HELP : ''}</span></button>` : ''}
+      <button class="item" data-a="sound" role="switch" aria-checked="${app.settings.sound}"><img class="ic" src="${img('ui_sound')}" alt=""><b>Sound</b>${switchMark(app.settings.sound)}</button>
+      ${volumeRow('music', 'menu')}${volumeRow('sfx', 'menu')}
+    </div>
+    <div class="menu-summary">
+      <b>${paceName(s.limit)} reign · ${s.limit / 60} min</b> <span>Map seed ${s.seed}</span>
+      <p>Take every rival keep, finish the Great Cathedral or complete The Flowering. At the time limit, highest prestige wins.</p>
+    </div>`;
+}
 function head(title: string, icon?: string, tools = '', scroll = false) {
   const more = scroll ? '<button id="sheet-scroll" data-a="sheet-scroll" aria-controls="sheet" hidden>More ↓</button>' : '';
   return `<h2>${icon ? `<img src="${img(icon)}" width="28" height="28" alt="">` : ''}${title}${tools}${more}<button class="x" data-a="close" aria-label="Close">×</button></h2>`;
@@ -1235,18 +1250,7 @@ function sheet(s: State, k: Kingdom): string {
     case 'fleet': return head('River fleet','cutter','<button class="fleet-open" data-a="tab:army">Army</button>', true) + fleetSheet(s,costHtml);
     case 'learn': return learnSheet(s, k);
     case 'realm': return realmSheet(s, k);
-    case 'menu': return `${head('Menu', 'ui_menu', '', true)}<div class="list menu-grid">
-      <button class="item" data-a="mis" id="menu-mission"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>Your mission</b>Chapters, objectives, rewards and who is winning.</span></button>
-      <button class="item" data-a="tmore" id="menu-news"><img class="ic" src="${img('ui_realm')}" alt=""><span class="t"><b>Recent news</b>Review messages and find events on the map.</span></button>
-      <button class="item" data-a="settings" id="menu-settings"><img class="ic" src="${img('ui_menu')}" alt=""><span class="t"><b>Settings</b>Graphics, audio, vibration and saved data.</span></button>
-      <button class="item" data-a="quit"><img class="ic" src="${img('ui_home')}" alt=""><span class="t"><b>Save and leave</b>Your realm is saved every few seconds. Continue any time from the title screen.</span></button>
-      ${s.tut >= 0 ? '<button class="item" data-a="tutskip" id="menu-skip"><img class="ic" src="' + img('ui_tutor') + '" alt=""><span class="t"><b>Skip tutorial</b>Continue on your own.</span></button>' : ''}
-      <button class="item" data-a="brief" id="menu-brief"><img class="ic" src="${img('ui_tutor')}" alt=""><span class="t"><b>Mission briefing</b>Who you are, who your rivals are and the three ways to win.</span></button>
-      ${isFine() || isWide() ? `<button class="item" data-a="keys" id="menu-keys"><img class="ic" src="${img('ui_tutor')}" alt=""><span class="t"><b>Keyboard and mouse${keysOpen ? ' ▾' : ''}</b>${keysOpen ? KEYS_HELP : 'Shortcuts and mouse controls.'}</span></button>` : ''}
-      <button class="item" data-a="sound"><img class="ic" src="${img('ui_sound')}" alt=""><span class="t"><b>Sound: ${app.settings.sound ? 'on' : 'off'}</b>Tap to switch.</span></button>
-      ${volRow('Music', 'mus', app.settings.music)}${volRow('Effects', 'sfxv', app.settings.sfxVol)}
-      <button class="item" data-a="about" id="menu-about"><img class="ic" src="${img('ui_tutor')}" alt=""><span class="t"><b>About and privacy</b>Credits, version and the privacy policy.</span></button></div>
-      <p class="note" style="margin-top:8px">Three roads to victory: storm every rival keep, finish the Great Cathedral, or complete The Flowering. If none is done by the ${paceName(s.limit)} reign's limit of ${s.limit / 60} minutes (most end sooner), the chroniclers crown the most prestigious realm. Map seed ${s.seed}.</p>`;
+    case 'menu': return menuSheet(s);
   }
   void r; return '';
 }
@@ -1537,13 +1541,15 @@ function realmSheet(s: State, k: Kingdom): string {
   const vb = (o: Kingdom) => { const v = victoryInfo(s, o); const b = (ic: string, f: number, cls: string) => `<div class="row" style="gap:4px"><img src="${img(ic)}" width="18" height="18" alt=""><div class="bar ${cls} grow" style="margin:0"><u style="width:${f * 100}%"></u></div></div>`; return b('vic_conquest', v.conquest, 'r') + b('vic_cathedral', v.cathedral, 'y') + b('vic_learning', v.learning, ''); };
   const btn = (act: string, icon: string, label: string, cls = '', id = '') => `<button class="btn wide${cls ? ' ' + cls : ''}" data-a="${act}"${id ? ` id="${id}"` : ''}>${icon ? `<img src="${img(icon)}" width="24" height="24" alt="">` : ''}${label}</button>`;
   // each rival: how they feel about you and why, what they are doing, what they are really after (once met), and what you can do
-  const rivals = s.kingdoms.filter(o => o.id !== 0).map(o => { if (!o.alive) return `<div class="item done"><img class="portrait" src="${img('ruler_' + rulerIdx(o))}" alt="" style="filter:grayscale(1)"><span class="t"><b>${o.name}</b>Their keep has fallen.</span></div>`;
+  const courts = s.kingdoms.filter(o => o.id !== 0);
+  const scouting = courts.some(o => o.alive && !D.met(s, o.id)) ? '<p class="note">Send scouts to find new courts and open talks.</p>' : '';
+  const rivals = courts.map(o => { if (!o.alive) return `<div class="item done"><img class="portrait" src="${img('ruler_' + rulerIdx(o))}" alt="" style="filter:grayscale(1)"><span class="t"><b>${o.name}</b>Their keep has fallen.</span></div>`;
     const war = s.war[0][o.id], pact = s.pact[0][o.id], known = D.met(s, o.id); const cmp = armyCompare(s, o); const m = D.mood(s, o), wary = !!o.ai.wary && o.ai.wary.k === 0;
     const pill = war ? 'WAR' : wary ? 'ARMING' : pact ? 'PACT' : s.time < s.truce[0][o.id] ? 'TRUCE' : 'PEACE';
     // what matters first (mood, aim, what they are doing), then what you can do, then the detail
     const info = known ? `<span class="rl"><b class="mood ${m.cls}">${m.label} ${m.v > 0 ? '+' : m.v < 0 ? '−' : ''}${Math.abs(m.v)}</b> · aim: ${esc(D.aimName(o))}</span><span class="rl"><i>Now:</i> ${esc(D.intent(s, o))}</span>`
-      : `<span class="rl"><i>Now:</i> ${esc(D.intent(s, o))}</span>`;
-    const more = known ? `<span class="rl why">${D.moodWhy(s, o).map(esc).join(' · ')}</span><span class="rl">${ERA_NAMES[o.era]}. ${cmp}</span>` : `<span class="rl">${PERSONALITY_BLURB[o.personality]} Their court lies somewhere in the fog: scouts will find it, and then you can bargain with them.</span>`;
+      : `<span class="rl">${esc(D.intent(s, o))}</span>`;
+    const more = known ? `<span class="rl why">${D.moodWhy(s, o).map(esc).join(' · ')}</span><span class="rl">${ERA_NAMES[o.era]}. ${cmp}</span>` : `<span class="rl">${PERSONALITY_BLURB[o.personality]}</span>`;
     let acts = ''; const offWhy: string[] = []; const needG = (what: string, p: number) => { if (k.res.gold < p) offWhy.push(`${what}: you need ${Math.ceil(p - k.res.gold)} more gold.`); };
     if (war) { const why = peaceVerdict(s, o, k); const p = peacePrice(s, k, o); needG('Buy peace', p);
       acts = btn('peace:' + o.id, 'ui_peace', why ? 'Offer peace?' : 'Offer peace', '', 'peace-' + o.id) + btn('buypeace:' + o.id, '', `Buy peace · ${p} gold`, k.res.gold < p ? 'off' : '', 'buypeace-' + o.id); }
@@ -1564,7 +1570,7 @@ function realmSheet(s: State, k: Kingdom): string {
   const lf = D.leagueForecast(s);
   const ls = s.difficulty > 0 && s.time > 360 && !s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? D.leagueStatus(s) : '';
   const atlas = `<button class="item" data-a="atlas" id="realm-atlas" style="margin-bottom:8px"><img class="ic" src="${img('ui_realm')}" alt=""><span class="t"><b>Survey the map${isFine() ? ' (G)' : ''}</b>Find your keep, troops and sighted rivals.</span><span aria-hidden="true">›</span></button>`;
-  return head('Realm', 'ui_realm', '', true) + atlas + comm + `<label class="f"${comm ? '' : ' style="margin-top:0"'}>Rival courts</label>${lf ? `<p class="league${s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? ' hot' : ''}" id="league">${esc(lf)}</p>` : ''}${ls ? `<p class="note" id="league-status" style="margin:0 0 6px">${esc(ls)}</p>` : ''}<div class="list">${rivals}</div>
+  return head('Realm', 'ui_realm', '', true) + atlas + comm + `<label class="f"${comm ? '' : ' style="margin-top:0"'}>Rival courts</label>${scouting}${lf ? `<p class="league${s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? ' hot' : ''}" id="league">${esc(lf)}</p>` : ''}${ls ? `<p class="note" id="league-status" style="margin:0 0 6px">${esc(ls)}</p>` : ''}<div class="list">${rivals}</div>
     <label class="f">Your roads to victory</label><div class="item"><img class="ic" src="${img('banner_0')}" alt=""><span class="t">${vb(k)}<span class="note">Sword: rival keeps taken. Spire: cathedral stages. Book: the learning toward The Flowering.</span></span></div>
     <label class="f">Royal edict ${wait > 0 ? `<span class="note">· next change in ${wait}s</span>` : '<span class="note">· one at a time</span>'}</label><div class="list">${edicts}</div><label class="f">Taxes</label><div class="seg">${taxes}</div>
     <p class="note" style="margin-top:8px">If no one wins by the ${paceName(s.limit)} reign's limit, ${s.limit / 60}:00, prestige decides. ${rank}</p>`;

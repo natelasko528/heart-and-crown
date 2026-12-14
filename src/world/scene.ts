@@ -4,12 +4,14 @@ import { app } from '../app';
 import { T, DT } from '../sim/data';
 import { battleState } from '../sim/sim';
 import { battleTime } from './time';
+import { skyAt, type Sky } from '../sky';
 import { actor, advance, Motion, pose, type Actor, type Action, type Pose } from './motion';
 import { sfx } from '../audio';
 import { design, variant } from './kit';
 import { library, light, paint, textures, type Library } from './library';
 import { centre, density, project, unproject, view, type DrawContext } from './view';
-import { altitude, groundGeometry, groundMaterial, random, waterGeometry, waterMaterial, type MapData } from './ground';
+import { altitude, landscape, groundMaterial, random, mistMaterial, RIVER_LEVEL, type MapData, type Scenery } from './ground';
+import { waterMaterial } from './current';
 import { overlay } from './overlay';
 import { SightLines, CoverPass, trunkOffset } from './cover';
 import { RiverView } from './river-view';
@@ -49,13 +51,18 @@ export class World {
   private camera=new THREE.OrthographicCamera(-1,1,1,-1,.05,160);
   private sun=light(this.scene);
   private phase={value:0};
+  private darkness={value:0};
+  private riverSky={value:new THREE.Vector4()};
+  private sky=skyAt(0,0);
+  private sunAngle=0;
+  private haze=new THREE.Fog(0xc8d4cc,49.5,73);
   private mat:THREE.MeshLambertMaterial;
   private turf:THREE.Mesh;
   private water:THREE.Mesh;
   private backdrop:THREE.Mesh;
   private cover=frontispiece();
   private groups=new Map<string,Batch>();
-  private tileList:{x:number;z:number;id:string;v:number;size:number;angle:number}[]=[];
+  private tileList:Scenery[]=[];
   private lastMap:MapData|null=null;
   private lastTick=-1;
   private lastSignature=0;
@@ -88,11 +95,11 @@ export class World {
       for(let i=0;i<p.count;i++)rest[i]=p.getZ(i);
       this.fabric.set(key,rest);
     }
-    this.mat=paint(maps);this.coverPass=new CoverPass(paint(maps),this.sight);this.motion=new Motion(maps);
+    this.mat=paint(maps,this.darkness);this.coverPass=new CoverPass(paint(maps,this.darkness),this.sight);this.motion=new Motion(maps);
     this.turf=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(maps[1]));
-    this.water=new THREE.Mesh(new THREE.BufferGeometry(),waterMaterial(this.phase));
-    this.water.position.y=-.067;
-    this.backdrop=new THREE.Mesh(new THREE.PlaneGeometry(200,200), waterMaterial(this.phase,true));
+    this.water=new THREE.Mesh(new THREE.BufferGeometry(),waterMaterial(this.phase,maps[1],this.riverSky));
+    this.water.position.y=RIVER_LEVEL;
+    this.backdrop=new THREE.Mesh(new THREE.PlaneGeometry(200,200), mistMaterial(this.phase));
     this.backdrop.rotation.x=-Math.PI/2;
     this.backdrop.position.set(12,-.55,12);
     this.scene.add(this.turf,this.water,this.backdrop);
@@ -125,9 +132,10 @@ export class World {
     if(this.lastMap!==land){this.positions.clear();this.sites.clear();this.lastGeometry=''}
     this.lastMap=land;this.lastSignature=hash;this.shadowKey='';
     this.turf.geometry.dispose();this.water.geometry.dispose();
-    this.turf.geometry=groundGeometry(land);
-    this.water.geometry=waterGeometry(land);
-    this.tileList=[];
+    const terrain=landscape(land);
+    this.turf.geometry=terrain.ground;
+    this.water.geometry=terrain.water;
+    this.tileList=terrain.banks;
     const demo=land===this.cover.land;
     for(let i=0;i<land.explored.length;i++){
       if(!land.explored[i]||land.bAt[i])continue;
@@ -233,6 +241,28 @@ export class World {
       target.items.push(part);
     }
   }
+  private illuminate(current:Sky){
+    this.sky=current;
+    const {hour,wind,rain,warmth,cloud,mist,daylight}=current;
+    const shade=this.scratch,sun=this.sun,{sky,rim}=sun;
+    const gold=warmth*(1-cloud*.86);
+    const night=1-daylight;
+    this.darkness.value=night;
+    this.riverSky.value.set(wind,rain,cloud,gold);
+    // Cool sky fill keeps terrain and unit silhouettes legible in moonlight.
+    sun.color.setHex(0xffe8c8).lerp(shade.setHex(0x97bcff),night)
+      .lerp(shade.setHex(hour>12?0xff8c42:0xffab75),gold);
+    sun.intensity=(1.48+1.54*daylight)*(1-.79*cloud)*(1-.37*mist);
+    sky.color.setHex(0xd7e6ff).lerp(shade.setHex(0x668cd8),night).lerp(shade.setHex(0xe89c91),gold*.42);
+    sky.groundColor.setHex(0xc2a599).lerp(shade.setHex(0x494470),night);
+    sky.intensity=(1.39-.14*night)*(1+cloud*.19);
+    rim.color.setHex(0xffe3b7).lerp(shade.setHex(0x96c4ff),night).lerp(shade.setHex(0xe88053),gold);
+    rim.intensity=(.69+.54*night)*(1-.66*cloud);
+    this.haze.color.setHex(0xc8d4cc).lerp(shade.setHex(0x45587c),night).lerp(shade.setHex(0xffb47e),gold*.64);
+    this.haze.near=49.5-5*mist;this.haze.far=73-14*mist;
+    // Quantize the solar arc to reuse the shadow texture for nearby frames.
+    this.sunAngle=Math.round(48*Math.sin((hour-12)*Math.PI/12));
+  }
   private position(x:number,z:number,scale:number,yaw:number,pitch:number,demo:boolean) {
     const w=view.width,h=view.height;
     const budget=this.cpu?(demo?900000:410000):(demo?1800000:2050000);
@@ -247,19 +277,20 @@ export class World {
     Object.assign(cam,{left:-dx,right:dx,top:dy,bottom:-dy});
     cam.position.set(x+Math.sin(yaw)*Math.cos(pitch)*48,48*Math.sin(pitch),z+Math.cos(yaw)*Math.cos(pitch)*48);
     cam.lookAt(x,0,z);cam.updateProjectionMatrix();cam.updateMatrixWorld();
-    this.scene.fog=demo?new THREE.Fog(0xffdfb4,47.68,56):new THREE.Fog(0xc8d4cc,49.5,73);
+    this.scene.fog=demo?new THREE.Fog(0xffdfb4,47.68,56):this.haze;
     this.cameraPose={x,z,yaw,pitch,scale};
     this.sight.reset(yaw,pitch);
     this.trees.length=0;
     for(const b of this.groups.values())b.items.length=0;
     const r=Math.min(34,Math.ceil(Math.hypot(dx,dy/Math.sin(pitch)))+2);
     const ix=Math.round(x),iz=Math.round(z);
-    const shadowKey=ix+':'+iz+':'+r;
+    const shadowKey=ix+':'+iz+':'+r+':'+this.sunAngle;
     if(this.shadowKey!==shadowKey){
       this.shadowKey=shadowKey;
       const sc=this.sun.shadow.camera;
       Object.assign(sc,{left:-r,right:r,top:r,bottom:-r});sc.updateProjectionMatrix();
-      this.sun.position.set(ix-28,27,iz+12);
+      const arc=this.sunAngle/48;
+      this.sun.position.set(ix-28*Math.cos(arc),30-11*Math.abs(arc),iz+12+25*Math.sin(arc));
       this.sun.target.position.set(ix,0,iz);
       this.renderer.shadowMap.needsUpdate=true;
     }
@@ -275,8 +306,8 @@ export class World {
       if(Math.abs(c*x-s*z)>dx||Math.abs(s*x+c*z)>dz)continue;
       if(scale<62&&(t.id==='tuft'||t.size<.49))continue;
       const known=!ctx||ctx.visible(ctx.s,Math.floor(t.x),Math.floor(t.z));
-      const height=altitude(land,t.x,t.z);
-      this.place(t.id,t.v,t.x,t.z,height,t.size,t.angle,known?1:.375);
+      const height=t.y??altitude(land,t.x,t.z);
+      this.place(t.id,t.v,t.x,t.z,height,t.size,t.angle,known?1:.375,t.stretch);
     }
   }
   private flush(){
@@ -313,7 +344,7 @@ export class World {
         if(wind&&p.tone>.5){
           // Bend in world space with a common gust. Ground-level roots stay put.
           const wave=.72*Math.sin(1.43*this.clock-.92*p.x-.44*p.z)+.28*Math.sin(3.41*this.clock+.31*p.x-.77*p.z);
-          const bend=wind*wave*p.size;
+          const bend=wind*(.69+1.41*this.sky.wind)*wave*p.size;
           obj.matrix.elements[4]+=bend;
           obj.matrix.elements[6]+=bend*.37;
         }
@@ -334,7 +365,7 @@ export class World {
       const p=mesh.geometry.getAttribute('position');
       for(let i=0;i<p.count;i++){
         const x=p.getX(i);
-        if(x>.032)p.setZ(i,rest[i]+(reduce.matches?0:x*(.105*Math.sin(22*x-4.8*this.clock)+.041*Math.sin(37*x-7.7*this.clock))));
+        if(x>.032)p.setZ(i,rest[i]+(reduce.matches?0:x*(.78+this.sky.wind)*(.105*Math.sin(22*x-4.8*this.clock)+.041*Math.sin(37*x-7.7*this.clock))));
       }
       p.needsUpdate=true;
     }
@@ -356,6 +387,7 @@ export class World {
     this.lastGeometry='';
     this.river.hide();
     this.map(land,-1);
+    this.illuminate(skyAt(0,0,{light:'day',weather:'clear'}));
     const wide=view.width>=900, yaw=.463+.176*Math.sin(this.clock*.135);
     const tilt=.597, scale=wide?Math.max(view.width/6.43,view.height/4.95):Math.max(view.width/3.12,view.height/6.08);
     const u=wide?-view.width*.171/scale:0;
@@ -374,7 +406,7 @@ export class World {
       // Keep pointer feedback and the simulation independent of costly CPU
       // rasterization. Any change of framing or placement redraws at once.
       const key=[view.width,view.height,x,z,density(),view.yaw,view.pitch,this.lastSignature,
-        s.buildings.length,s.companies.length,s.ships?.length,app.place?.type,app.place?.x,app.place?.y,app.speed,reduce.matches].join('/');
+        app.settings.weather,app.settings.light,s.buildings.length,s.companies.length,s.ships?.length,app.place?.type,app.place?.x,app.place?.y,app.speed,reduce.matches].join('/');
       const busy=s.companies.some(c=>c.owner===0||ctx.visible(s,Math.floor(c.x),Math.floor(c.y)))||
         s.ships?.some(c=>c.owner===0||ctx.visible(s,Math.floor(c.x),Math.floor(c.y)))||
         s.buildings.some(b=>b.owner===0&&b.prog<1);
@@ -384,6 +416,7 @@ export class World {
       }
       this.updatedAt=time;this.lastGeometry=key;this.drawnTick=this.lastTick;
     } else this.lastGeometry='';
+    this.illuminate(skyAt(now,s.seed,app.settings));
     this.tracked.clear();
     const {w,h}=this.position(x,z,density(),view.yaw,view.pitch,false);
     const show=(x:number,z:number)=>{const [a,b]=project(x,z);const r=density()*2;return a>=-r&&b>=-r&&a<w+r&&b<h+r};

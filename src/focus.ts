@@ -23,3 +23,30 @@ export function coverHud(covered: boolean) {
     returnTo = '';
   }
 }
+
+// Keep the actual control under the pointer through the browser's native click.
+// Pen, mouse and touch can all span a HUD refresh. Never synthesize an action
+// on release: scroll, cancelled contact and long-press must not spend anything.
+let press: {id:number; control:Element} | undefined;
+const deliberate = new WeakSet<Event>();
+export const pressed = (root:Element) => !!press && root.contains(press.control);
+export const directClick = (event:MouseEvent) => !event.detail || deliberate.has(event);
+export function trackPresses() {
+  const control = (e:Event) => (e.target as Element)?.closest?.('[data-a], [data-s], button');
+  const clear = () => { press = undefined; };
+  window.addEventListener('pointerdown', e => {
+    if (!e.isPrimary) return;
+    const el = control(e);
+    press = el && !e.button ? {id:e.pointerId, control:el} : undefined;
+  }, true);
+  window.addEventListener('pointerup', e => {
+    const p = press;
+    if (p?.id === e.pointerId) window.setTimeout(() => { if (press === p) clear(); }, 450);
+  }, true);
+  window.addEventListener('pointercancel', e => { if (press?.id === e.pointerId) clear(); }, true);
+  window.addEventListener('blur', clear);
+  window.addEventListener('click', e => {
+    if (press && press.control === control(e)) deliberate.add(e);
+    clear();
+  }, true);
+}

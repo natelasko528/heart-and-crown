@@ -1,0 +1,320 @@
+/* In-game drawers and preferences. Keep the map's safe areas, paging and sticky
+   controls supplied by the HUD. A dark title bar stays visible while scrolling. */
+#sheet, #screen .shade:has(.preferences) {
+  --pine:#162a27;
+  --deep:#0f1d1d;
+  --brass:#e2bc77;
+  --ivory:#fff5df;
+  --rule:#93774759;
+  --paper:linear-gradient(145deg,#fffbefd9,#fff6dfb0);
+  --gilt:linear-gradient(#f2d69d,#d9ad64);
+  --header:linear-gradient(110deg,#23403a,var(--pine) 52%,var(--deep));
+}
+#app #sheet {
+  border-top:1px solid #cbab6d;
+  border-radius:11px 11px 0 0;
+  box-shadow:0 -3px 16px #080e1080;
+  color:#30291e;
+  scrollbar-width:thin;
+  scrollbar-color:#997642 transparent;
+  scroll-padding-top:54px;
+  font-variant-numeric:tabular-nums;
+}
+html.wide #app #sheet {
+  --sheet-zoom:1.16;
+  zoom:var(--sheet-zoom);
+  margin-right:calc(var(--edge-gap) / var(--sheet-zoom));
+  border:1px solid #b28d53;
+  border-radius:10px;
+  box-shadow:-4px -2px 20px #070e1059;
+}
+@media (min-width:1400px) {
+  html.wide #app #sheet {--sheet-zoom:1.25}
+}
+@media (max-height:795px) {
+  html.wide #app #sheet {--sheet-zoom:1.1}
+}
+#app #sheet h2 {
+  color:var(--ivory);
+  background:var(--header);
+  box-shadow:inset 0 -1px #cba361,0 1px 3px #38271433;
+  margin-bottom:7px;
+}
+#app #sheet h2 :is(button,.study-era,#shelf-page),
+#app #sheet h2 #sheet-scroll:not([hidden]) {color:#f3d69f;border-left-color:#e2bc773d}
+#app #sheet h2 .x {color:var(--ivory);font:400 24px/1 system-ui}
+#app #sheet h2 img {filter:drop-shadow(0 1px 1px #050505b3)}
+#app #sheet :is(.item,.card,.btn,.tabs button,.upg,.capbox,.uw) {border-radius:7px}
+#app #sheet :is(.card,.item):not(.lock,.sel,.urgent) {
+  background:var(--paper);
+  border:1px solid #a1824aa8;
+  box-shadow:inset 0 1px #fff9,0 1px 2px #3f32171c;
+}
+#app #sheet :is(.card,.item).lock {
+  border:1px solid var(--rule);
+  color:#544838;
+  background:#68573516;
+}
+#app #sheet .card.lock img.sp {filter:grayscale(.82) sepia(.15);opacity:.54}
+#app #sheet .card.lock small {color:#58442d}
+#app #sheet :is(.card,.item) .cost {color:#153b32}
+#app #sheet .cost .no {color:#9f261c}
+#app #sheet label.f {color:#22463f}
+#app #sheet .unitwhy {background:#fffbef85;border:1px solid var(--rule);border-radius:7px;gap:0}
+#app #sheet .uw {background:none;border:0;font-weight:500;padding-block:5px;border-radius:0}
+#app #sheet .uw+.uw {border-top:1px solid var(--rule)}
+#app #sheet .uw b {color:#264f47}
+#app #sheet .capbox:not(.full) {background:none;border:0;padding:2px 0}
+#app #sheet .capbox .ok {color:#1f543e}
+#app #sheet :is(.item,.card).sel, #app #sheet .tabs .on {
+  background:#ffe7b0;
+  border-color:#936b2f;
+  box-shadow:inset 0 0 0 1px #b3823d;
+}
+#app #sheet #cards+.note {text-align:center;margin-bottom:0}
+/* Five rows of three at tablet landscape width, including unlock conditions. */
+html.wide #sheet #cards {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:1px 0 4px}
+html.wide #sheet #cards .card {min-height:92px;padding:4px 2px 5px;gap:2px}
+html.wide #sheet #cards .card img.sp {width:clamp(44px,5.9dvh,56px);height:clamp(44px,5.9dvh,56px)}
+html.wide #sheet #cards .card.lock img.sp {width:41px;height:41px}
+html.wide #sheet #cards .card small {font:12px/1.1 Georgia,serif;text-wrap:balance}
+html.wide #sheet #cards .cost {gap:1px 4px}
+html.wide #sheet[data-panel=learn] .list .item {min-height:52px;padding-block:5px}
+html.wide #sheet[data-panel=learn] .note:last-child {margin-bottom:0}
+@media (max-width:599px) {
+  #app #sheet h2 {margin-bottom:4px}
+}
+
+/* Menu. Two rows of frequent actions, secondary links, then quick sound controls. */
+#app #sheet[data-panel=menu] {
+  background:linear-gradient(115deg,#1a312d,var(--deep));
+  color:var(--ivory);
+  scrollbar-color:#b9965e transparent;
+}
+#app #sheet[data-panel=menu]::after {display:none}
+#app #sheet .menu-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px;
+}
+#app #sheet .menu-grid .item {
+  min-height:58px;
+  padding:6px;
+  gap:6px;
+  border:1px solid #c8ac764d;
+  background:linear-gradient(#ffffff10,#ffffff05);
+  box-shadow:inset 0 1px #ffffff0a;
+}
+#app #sheet .menu-grid .item .ic {width:29px;height:29px;filter:drop-shadow(0 1px 2px #0006)}
+#app #sheet #menu-settings .herald {display:block;flex:none;width:29px;height:24px;color:var(--brass)}
+#app #sheet .menu-grid .item .t {font:12.5px/1.3 Georgia,serif;color:#d8d6c0}
+#app #sheet .menu-grid .item .t b {color:var(--ivory);font-size:14px}
+#app #sheet .menu-grid [data-a=quit] {background:var(--gilt);border-color:var(--brass)}
+#app #sheet .menu-grid [data-a=quit] .t, #app #sheet .menu-grid [data-a=quit] .t b {color:#372511}
+#app #sheet .menu-grid :is(.menu-link,[data-a=sound]) {
+  min-height:44px;
+  background:none;
+  border:0;
+  border-radius:0;
+  border-bottom:1px solid #e2bc7733;
+  color:#f7dcaa;
+  font:700 14px/1.2 Georgia,serif;
+  box-shadow:none;
+}
+#app #sheet .menu-link::after {content:"›";font-size:19px;margin-left:auto;color:var(--brass)}
+#app #sheet :is(#menu-skip,#menu-keys,[data-a=sound],.volume-row) {grid-column:1/-1}
+#app #sheet #menu-keys::after {content:"+"}
+#app #sheet #menu-keys[aria-expanded=true]::after {content:"−";align-self:flex-start}
+#app #sheet #menu-keys .keys {line-height:1.45}
+#app #sheet .menu-grid [data-a=sound] {border:0;color:var(--ivory)}
+#app #sheet .menu-grid [data-a=sound] .ic {width:23px;height:23px}
+#app #sheet .menu-summary {
+  padding:10px 4px 1px;
+  border-top:1px solid #e2bc7733;
+  margin-top:10px;
+  display:flex;
+  gap:4px 6px;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  color:#dfd5bc;
+  font-size:13px;
+}
+#app #sheet .menu-summary b {color:var(--brass)}
+#app #sheet .menu-summary b::first-letter {text-transform:uppercase}
+#app #sheet .menu-summary p {font-size:13px;margin:0}
+@media (max-width:599px) {
+  #app #sheet .menu-grid {gap:4px}
+  #app #sheet .menu-grid .item {min-height:46px;padding:5px}
+  #app #sheet .menu-grid .item .ic {width:24px;height:24px}
+  #app #sheet .menu-grid .menu-link {font-size:13.5px}
+  #app #sheet #menu-settings .herald {width:24px;height:21px}
+  #app #sheet .menu-grid .item:not(#menu-keys) .t {font:12px/1.2 Georgia,serif}
+}
+
+/* Shared switches and audio levels. All targets remain at least 44px tall. */
+.switch-mark {
+  flex:none;
+  margin-left:auto;
+  display:flex;
+  gap:4px;
+  justify-content:space-between;
+  align-items:center;
+  padding:3px 4px 3px 8px;
+  border-radius:18px;
+  background:#e4dac4;
+  box-shadow:inset 0 0 0 1px #a29170;
+  color:#423d33;
+  font:700 12px/1 system-ui,sans-serif;
+}
+.switch-mark::after {content:"";width:18px;height:18px;background:#776f61;border-radius:50%}
+[aria-checked=false]>.switch-mark {flex-direction:row-reverse;padding:3px 8px 3px 4px}
+[aria-checked=true]>.switch-mark {color:#fff5df;box-shadow:inset 0 0 0 1px #659582;background:#25564a}
+[aria-checked=true]>.switch-mark::after {background:var(--brass)}
+.volume-row {display:grid;grid-template-columns:52px minmax(0,1fr);gap:4px;align-items:center;font-size:14px}
+.volume-row .seg {gap:2px}
+#app .volume-row .seg button {
+  min-height:44px;
+  min-width:0;
+  border:1px solid var(--rule);
+  border-radius:4px;
+  padding:2px;
+  font:600 13px/1.2 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+#app #sheet .volume-row .seg button {background:#ffffff0a;border-color:#e2bc7755;font-size:12px}
+#app #sheet .volume-row .seg .on {background:var(--gilt);color:#2d1d09;box-shadow:none}
+#app [aria-checked=false]~.volume-row {opacity:.78}
+
+/* Full-screen preferences reuse the game's parchment and illustrated backdrop. */
+#screen .shade:has(.preferences) {
+  justify-content:center;
+  background:linear-gradient(#08171980,#0a1818bf);
+}
+#app #screen .shade :is(.prefs-head,.preferences) {width:100%;max-width:770px;margin:0 auto}
+#app #screen .prefs-head {
+  align-items:center;
+  justify-content:space-between;
+  padding:calc(var(--sat) + 6px) 8px 6px 18px;
+  color:var(--ivory);
+  background:var(--header);
+  box-shadow:none;
+  clip-path:none;
+  border:1px solid #c39d5a;
+  border-radius:11px 11px 0 0;
+}
+#app #screen .prefs-head h1 {background:none;border:none;padding:0;font:700 clamp(22px,3vw,29px)/1.2 Cinzel,Georgia,serif}
+#screen .prefs-head button {width:46px;height:44px;font:400 26px/1 system-ui;color:var(--ivory)}
+#app #screen .preferences {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  border-radius:0 0 11px 11px;
+  padding:18px 22px;
+  gap:16px 30px;
+  box-shadow:0 6px 36px #0007;
+  color:#31291f;
+}
+#screen .sky-pickers {
+  grid-column:1/-1;
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:30px;
+}
+#screen .sky-picker {
+  display:grid;
+  grid-template-columns:auto 1fr;
+  gap:4px 6px;
+  align-items:center;
+  color:#234b43;
+  font:700 17px/1.2 Georgia,serif;
+}
+#screen .sky-picker svg {width:21px;height:21px}
+#screen .sky-picker select {
+  grid-column:1/-1;
+  width:100%;
+  min-height:44px;
+  padding-inline:8px;
+  color:#302417;
+  background:#fffbefbc;
+  border:1px solid #a68956;
+  border-radius:6px;
+  font:600 16px/1.2 Georgia,serif;
+  cursor:pointer;
+  touch-action:manipulation;
+  scroll-margin-block:78px;
+}
+#screen .sky-picker select:focus-visible {outline:2px solid #234b43;outline-offset:1px}
+#screen .preferences h2 {
+  color:#234b43;
+  font:700 18px/1.2 Georgia,serif;
+  margin:0;
+  border-bottom:1px solid var(--rule);
+  padding-bottom:7px;
+}
+#screen .preferences p {margin:8px 0;font-size:15px;line-height:1.35}
+#screen .preferences [role=status] {grid-column:1/-1;text-align:center;color:#7f321d;font-weight:bold}
+#screen .pref-toggle {
+  width:100%;
+  min-height:48px;
+  display:flex;
+  align-items:center;
+  text-align:left;
+  gap:10px;
+  padding:9px 0;
+  border-bottom:1px solid #93774738;
+  font:14px/1.3 Georgia,serif;
+  color:#523e2a;
+}
+#screen .pref-toggle b {display:block;font-size:16px;color:#302417}
+#screen .pref-toggle:last-child {border:0}
+#screen .volume-row {margin:10px 0;font-size:15px}
+#screen .volume-row .seg button {background:#fffbefab}
+#screen .volume-row .seg button.on {background:#234b43;color:var(--ivory);box-shadow:none}
+#screen .pref-data,#screen .pref-links {
+  grid-column:1/-1;
+  display:grid;
+  align-items:center;
+  grid-template-columns:1fr auto;
+  gap:8px 16px;
+}
+#screen .pref-data h2 {grid-column:1/-1}
+#app #screen .pref-data button,#screen .pref-links button {
+  min-height:46px;
+  font:700 15px/1.2 Georgia,serif;
+  border-radius:6px;
+  padding:6px 14px;
+}
+#screen #del-ask {background:#fffcf13d;color:#8e3125;border:1px solid #9f513a96}
+#screen #del-yes {background:#943227;color:var(--ivory);border-color:#64160f;box-shadow:none}
+#screen .pref-links {border-top:1px solid var(--rule);padding-top:12px}
+#screen #set-about {color:#234b43;text-align:left;padding-left:0}
+#screen .pref-links [data-s=set-close] {
+  background:var(--header);
+  padding-inline:24px;
+  color:var(--ivory);
+  box-shadow:inset 0 0 0 1px #0e201d;
+}
+@media (max-width:679px) {
+  #app #screen .preferences {grid-template-columns:1fr;gap:13px;padding:13px}
+  #screen .sky-pickers {gap:8px}
+  #screen .sky-picker {font-size:15px;gap:4px}
+  #screen .sky-picker svg {width:18px;height:18px}
+  #screen .sky-picker select {padding-inline:4px}
+  #screen .pref-data {grid-template-columns:1fr;gap:4px}
+  #screen .pref-toggle {padding-block:6px}
+  #screen .preferences p,#screen .pref-toggle {font-size:13.5px}
+  #screen .preferences h2 {font-size:17px;padding-bottom:5px}
+  #screen .volume-row {grid-template-columns:1fr;gap:4px;margin-block:8px}
+  #screen .volume-row:last-child {margin-bottom:0}
+  #screen .pref-links {grid-template-columns:1fr 1fr;gap:6px}
+  #screen .pref-links button {font-size:14px;padding-inline:2px}
+  #screen .pref-links [data-s=set-close] {padding-inline:6px}
+}
+@media (min-width:370px) and (max-width:679px) {
+  #screen .volume-row {grid-template-columns:52px 1fr}
+}
+@media (hover:hover) {
+  #app #sheet :is(.card,.item):not(.lock,.sel):hover {border-color:#927038}
+  #app #sheet :is(.menu-link,h2 button):not(:disabled):hover,
+  #app #screen .prefs-head button:hover {background-color:#ffdeb21c}
+  #app #screen .preferences :is(.pref-toggle,#set-about,#del-ask):hover {background-color:#fff8}
+}

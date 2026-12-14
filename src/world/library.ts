@@ -14,6 +14,17 @@ export async function library(): Promise<Library> {
       const g: THREE.BufferGeometry = obj.geometry;
       g.computeVertexNormals();
       g.computeBoundingBox();
+      // The Blender kit uses the same gold pigment on glazing, flags and
+      // finials. Mark only glazed facades in a spare UV tile before instancing.
+      if (/^(hall|house|spire|minster)/.test(obj.name)) {
+        const uv=g.getAttribute('uv'), paint=g.getAttribute('color'), pos=g.getAttribute('position');
+        const ceiling = obj.name === 'hall1' || obj.name.startsWith('spire') ? .54 : .78;
+        for(let i=0;i<uv.count;i++){
+          const red=paint.getX(i);
+          if(uv.getX(i)<2 || pos.getY(i)>ceiling || red<.6)continue;
+          if(Math.abs(paint.getY(i)/red-.52)<.05 && Math.abs(paint.getZ(i)/red-.03)<.012)uv.setX(i,3.5);
+        }
+      }
       models.set(obj.name, g);
       obj.material.dispose();
     }
@@ -33,7 +44,7 @@ export function light(scene: THREE.Scene) {
   const rim = new THREE.DirectionalLight(0xffe3b7, .69);
   rim.position.set(3,4,-6);
   scene.add(sky, sun, sun.target, rim);
-  return sun;
+  return Object.assign(sun,{sky,rim});
 }
 export async function textures(renderer: THREE.WebGLRenderer) {
   const loader = new THREE.TextureLoader();
@@ -46,13 +57,14 @@ export async function textures(renderer: THREE.WebGLRenderer) {
   }
   return maps;
 }
-export function paint(maps:THREE.Texture[]) {
+export function paint(maps:THREE.Texture[], darkness={value:0}) {
   const mat = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true,side:THREE.DoubleSide});
   mat.onBeforeCompile = shader=>{
     shader.uniforms.walls = {value: maps[0]};
+    shader.uniforms.darkness=darkness;
     shader.uniforms.wilds = {value: maps[1]};
     shader.vertexShader='varying vec2 atlasUV;\n'+shader.vertexShader.replace('#include <uv_vertex>', 'atlasUV=uv;');
-    shader.fragmentShader='varying vec2 atlasUV;uniform sampler2D walls;uniform sampler2D wilds;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    shader.fragmentShader='varying vec2 atlasUV;uniform float darkness;uniform sampler2D walls;uniform sampler2D wilds;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 st=vec2(fract(atlasUV.x),atlasUV.y);
       vec3 pigment=diffuseColor.rgb;
@@ -69,6 +81,8 @@ export function paint(maps:THREE.Texture[]) {
         diffuseColor.rgb = texel*pigment*1.27;
       } else {
         diffuseColor.rgb=mix(vec3(dot(pigment,vec3(.31,.6,.09))),pigment,.79);
+        // Known but unwatched buildings carry a dim paint multiplier.
+        if(atlasUV.x>3.) totalEmissiveRadiance+=vec3(1.1,.46,.082)*darkness*smoothstep(.5,.75,pigment.r);
       }
     `);
   };

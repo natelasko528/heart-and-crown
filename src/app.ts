@@ -1,5 +1,6 @@
 import type { State } from './sim/sim';
 import type { BType } from './sim/data';
+import type { LightSetting, WeatherSetting } from './settings';
 export type Tab = '' | 'build' | 'army' | 'learn' | 'realm' | 'menu' | 'fleet';
 export const app = {
   s: null as State | null,
@@ -18,7 +19,7 @@ export const app = {
   hover: null as null | { x: number; y: number; ok: boolean }, // mouse only: the tile under the pointer (outlined on the map)
   goal: null as null | { type: BType; near: [number, number]; within: number; label: string }, // while placing: the tiles that satisfy the objective (within `within` tiles of `near`) are lit gold
   breakdown: '',
-  settings: { three:true, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: true }, // saved as hc_settings (src/settings.ts)
+  settings: { three:true, light: 'cycle' as LightSetting, weather: 'auto' as WeatherSetting, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: true }, // saved as hc_settings (src/settings.ts)
   flags: { moved: 0, breakdown: false, realm: false } as { moved: number; breakdown: boolean; realm: boolean; marched?: boolean },
   ui: 0, // bump to force a UI refresh
 };

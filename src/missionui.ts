@@ -1,4 +1,4 @@
-import { replaceContents } from './focus';
+import { replaceContents, pressed } from './focus';
 // Missions on screen: the objective tracker under the top bar, the mission page, the briefing, "show me where",
 // and the cause-and-effect feedback when a building starts doing something. State logic is in sim/missions.ts.
 import { app, img } from './app';
@@ -162,8 +162,11 @@ export function missionRefresh(s: State, k: Kingdom, st: { busy: boolean; mapMod
   const ms = M.missionState(s); if (lastChapter >= 0 && ms.ch > lastChapter) chapterFlash = performance.now() + 2500; lastChapter = ms.ch;
   const tutBanner = s.tut >= 0 && !app.tab && !app.selB && !app.breakdown; // the tutorial points at the banner: a skirmish of your scouts must not fold it away
   const mode = s.over || !k.alive || st.mapMode || (st.busy && !tutBanner) ? 'line' : s.tut >= 0 ? 'mini' : app.selC ? 'line' : st.card ? 'mini' : 'full'; // one line of text whenever the map is being worked on
-  const html = trackerHtml(s, mode); if (html !== lastHtml) { lastHtml = html; replaceContents(el, html); }
-  peekCheck(el, s, mode, html);
+  if (!pressed(el)) {
+    const html = trackerHtml(s, mode);
+    if (html !== lastHtml) { lastHtml = html; replaceContents(el, html); }
+    peekCheck(el, s, mode, html);
+  }
   feedback(s, k); applyGains(); applyGuide(s);
 }
 export function resetMissionUI() {

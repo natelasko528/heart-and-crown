@@ -1,5 +1,7 @@
 import { riverOverlay } from './river-overlay';
 import { app } from '../app';
+import { skyAt } from '../sky';
+import { atmosphere } from '../atmosphere';
 import { B, CATHEDRAL_STAGES, TACT, TIERS, VOLLEY } from '../sim/data';
 import { abilityOn, battleState, hostile, onHillRanged, walled, type Company } from '../sim/sim';
 import { projLabel, ZONE } from '../sim/projects';
@@ -23,6 +25,7 @@ export function overlay(ctx:DrawContext) {
   const {width,height}=view;
   const unit=density(), squash=Math.sin(view.pitch), lift=unit*Math.cos(view.pitch);
   const reduced=motion?.matches, t=reduced?0:battleTime(s), clock=performance.now();
+  atmosphere(g,skyAt(battleTime(s),s.seed,app.settings),t);
   const compact=width<600 || unit<54;
   const {place,order,hover,lasso}=app;
   const top=app.hudTop;

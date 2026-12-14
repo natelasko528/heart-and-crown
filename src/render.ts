@@ -1,12 +1,15 @@
 import { view, active, unproject, anchor, centre, fail3D, updateCamera } from './world/view';
 import { miniature } from './world/sprites';
 import { battleTime } from './world/time';
+import { atmosphere, flatLighting, glow } from './atmosphere';
+import { skyAt } from './sky';
 import { drawHarbor, drawShip } from './river-flat';
+import { riverBed, riverLight, verticalCrossing } from './river-surface';
 import { shipPose } from './world/river-motion';
 import { riverOverlay } from './world/river-overlay';
 import type { Ship } from './sim/navy';
 import { battleFx } from './world/battle-fx';
-import { cloudBanks, coverOpacity, firelight, glints, hoist, porter, shadow, wake, wind } from './world/flat-motion';
+import { cloudBanks, coverOpacity, firelight, hoist, porter, shadow, wake, wind } from './world/flat-motion';
 import { State, Building, Company, Camp, Site, reveal, getB, canPlace, yieldAt, unlockedB, hostile, canUpgradeNow, upgradeInfo } from './sim/sim';
 import { battleState, companiesOf, weigh, fortFire } from './sim/sim'; // battles: who is fighting where, and who is winning
 import { rangeOf, terrainOf, walled, abilityOn, onHillRanged } from './sim/sim'; // tactics on the map
@@ -22,7 +25,7 @@ export const TS = 64; // world pixels per tile
 let cv: HTMLCanvasElement, ctx: CanvasRenderingContext2D, W = 0, H = 0, dpr = 1;
 let atlas: HTMLImageElement | null = null; let frames: Record<string, number[]> = {};
 const tex: Record<string, HTMLImageElement> = {}; const splats = new Map<string, HTMLCanvasElement>();
-const TEX_IDS = ['tex_grass', 'tex_grass2', 'tex_grass3', 'tex_fertile', 'tex_fertile2', 'tex_water', 'tex_water2', 'tex_fog', 'tex_forest', 'tex_hill', 'tex_dirt'];
+const TEX_IDS = ['tex_grass', 'tex_grass2', 'tex_grass3', 'tex_fertile', 'tex_fertile2', 'tex_fog', 'tex_forest', 'tex_hill', 'tex_dirt'];
 
 // ---- critical art: the atlas, its frame table and the ground textures. Each is fetched with a stall watchdog (no bytes
 //      for STALL_MS: abort) and retried with backoff; if any still fails initRender rejects, and the boot screen offers a
@@ -299,18 +302,21 @@ function buildGround(s: State, ch: Chunk, cx: number, cy: number, R: number) {
     if ((x & 3) === 0) { const c = splat('tex_grass', x + 2, y + 1); if (c) g.drawImage(c, x * TS - SP / 2, y * TS - off, SP, SP); }
     if ((y & 3) === 0) { const c = splat('tex_grass', x + 1, y + 2); if (c) g.drawImage(c, x * TS - off, y * TS - SP / 2, SP, SP); }
   }
-  // layered patches, lowest first: meadow variants, fields, rock, forest floor, water, trodden earth
-  const layers: [number, number, string][][] = [[], [], [], [], [], []];
+  // layered patches, lowest first: meadow variants, fields, rock, forest floor, trodden earth
+  const layers: [number, number, string][][] = [[], [], [], [], []];
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     if (!ex(x, y)) continue; const i = y * s.w + x, t = s.terrain[i];
-    if (t === T.WATER || t === T.FORD) layers[4].push([x, y, 'tex_water']);
-    else if (t === T.FERTILE) layers[1].push([x, y, 'tex_fertile']);
+    if (t === T.WATER || t === T.FORD) continue;
+    if (t === T.FERTILE) layers[1].push([x, y, 'tex_fertile']);
     else if (t === T.HILL) layers[2].push([x, y, 'tex_hill']);
     else if (t === T.FOREST) layers[3].push([x, y, 'tex_forest']);
     else { const rg = region(x, y, 3); if (rg < 0.4) layers[0].push([x, y, 'tex_grass2']); else if (rg > 0.62) layers[0].push([x, y, 'tex_grass3']); }
-    if (s.bAt[i] && t !== T.HILL && t !== T.WATER && t !== T.FORD) layers[5].push([x, y, 'tex_dirt']);
+    if (s.bAt[i] && t !== T.HILL) layers[4].push([x, y, 'tex_dirt']);
   }
   layers.forEach((layer, li) => { g.globalAlpha = li === 0 ? 0.55 : li === 1 ? 0.92 : 1; for (const [x, y, id] of layer) { const c = splat(id, x, y); if (c) g.drawImage(c, x * TS - off + (h2(x, y, 11) - 0.5) * 14, y * TS - off + (h2(x, y, 12) - 0.5) * 14, SP, SP); } });
+  for (let y = cy * CT; y < (cy + 1) * CT && y < s.h; y++)
+    for (let x = cx * CT; x < (cx + 1) * CT && x < s.w; x++)
+      if (x >= 0 && y >= 0) riverBed(g, s, x, y, TS, R);
 }
 function buildFog(s: State, ch: Chunk, cx: number, cy: number, R: number, solid = false) {
   const g = chunkCanvas(ch, cx, cy, R), ex = (x: number, y: number) => !solid && x >= 0 && y >= 0 && x < s.w && y < s.h && s.explored[y * s.w + x] === 1;
@@ -453,7 +459,6 @@ function bakeTerrain(g: CanvasRenderingContext2D, s: State, k: number, ox: numbe
   const x0 = Math.max(0, Math.floor(-ox / k / TS) - 1), x1 = Math.min(s.w - 1, Math.floor((vw - ox) / k / TS) + 1), y0 = Math.max(0, Math.floor(-oy / k / TS) - 1), y1 = Math.min(s.h - 1, Math.floor((vh - oy) / k / TS) + 2);
   const keep = ctx; ctx = g; g.setTransform(k, 0, 0, k, ox, oy); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'medium';
   try {
-    const SP = TS * 2, off = (SP - TS) / 2; if (tex.tex_water2) { g.globalAlpha = 0.42; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = s.terrain[y * s.w + x]; if ((t !== T.WATER && t !== T.FORD) || s.explored[y * s.w + x] !== 1) continue; const c = splat('tex_water2', x + 1, y + 2); if (c) g.drawImage(c, x * TS - off, y * TS - off, SP, SP); } g.globalAlpha = 1; }
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (s.explored[y * s.w + x] === 1 && !terrainSprite(s, x, y, 0, false) && !s.bAt[y * s.w + x] && app.cam.z > 0.5) drawDecor(s, x, y, s.terrain[y * s.w + x], h2(x, y, 1), 0); // the tufts, stones and flowers too (still)
   } finally { ctx = keep; g.setTransform(1, 0, 0, 1, 0, 0); }
 }
@@ -465,7 +470,20 @@ function terrainSprite(s: State, x: number, y: number, now: number, sway: boolea
     if (!lowFx) shadow(ctx, cx + 7 - gust, by - 11, 77, 29, .42);
     const v = r < 0.34 ? 'forest' : r < 0.6 ? 'forest_2' : r < 0.82 ? 'forest_3' : r < 0.93 ? 'forest_5' : 'forest_4'; spr(frames[v] ? v : 'forest', cx + (h2(x, y, 2) - 0.5) * 8, by + 3, TS * (1.3 + r * 0.14), { skew: gust * .032 }); return true; }
   if (t === T.HILL && !s.bAt[i]) { if (!lowFx) shadow(ctx, cx + 4, by - 10, 68, 25, .37); const v = r < 0.45 ? 'hill' : r < 0.85 ? 'hill_2' : 'hill_3'; spr(frames[v] ? v : 'hill', cx, by, TS * 1.22); return true; }
-  if (t === T.FORD) { spr('ford', cx, by + 2, TS * 1.12); return true; }
+  if (t === T.FORD) {
+    const vertical = verticalCrossing(s, x, y), cy = (y + .5) * TS;
+    shadow(ctx, cx + 4, cy + 9, vertical ? 48 : 98, vertical ? 105 : 48, .62);
+    ctx.save();
+    if (vertical) {
+      ctx.translate(cx, cy);
+      ctx.rotate(Math.PI * .46);
+      ctx.translate(-cx, -cy);
+    }
+    const height = vertical ? 48 : 70;
+    spr('ford', cx, cy + height / 2, TS * 1.34, { sy: height / (TS * 1.34) });
+    ctx.restore();
+    return true;
+  }
   return false;
 }
 function dropChunks() { warm = 8; groundL.ok = veilL.ok = false; groundL.at = veilL.at = -Infinity; for (const m of [gChunks, fChunks]) { for (const ch of m.values()) freeChunk(ch); m.clear(); } }
@@ -543,6 +561,7 @@ export function draw(dt: number, now: number) {
   // The wall clock still drives camera movement and UI acknowledgements.
   // Scenery and combat share the exact interpolated simulation clock.
   const time = battleTime(s);
+  const sky = skyAt(time, s.seed, app.settings);
   const elapsed = previousTime < 0 || !app.speed ? 0 : Math.max(0, Math.min(.35, time - previousTime));
   previousTime = time;
   const ambient = reduced ? 0 : time;
@@ -557,17 +576,11 @@ export function draw(dt: number, now: number) {
   farNow = z <= OVERVIEW_ZOOM; drawLayer(groundL, s, false, camX, camY); const baked = farNow && !!groundL.baked && !groundL.blank;
   // Blend into the static overview so pinching across its threshold never pops a canopy.
   const terrainFade = smooth((z - OVERVIEW_ZOOM) / .16);
-  const SP = TS * 2, off = (SP - TS) / 2;
-  if (tex.tex_water2 && !baked) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    const t = s.terrain[y * s.w + x];
-    if ((t !== T.WATER && t !== T.FORD) || !ex(x, y)) continue;
-    const c = splat('tex_water2', x + 1, y + 2);
-    if (!c) continue;
-    const phase = ambient * .85 - x * .5 + y * .26;
-    ctx.globalAlpha = .39 + .17 * Math.sin(phase);
-    ctx.drawImage(c, x * TS - off + Math.sin(phase) * 3, y * TS - off + Math.cos(phase * .7), SP, SP);
-    ctx.globalAlpha = 1;
-    if (detail && !lowFx && z > .75) glints(ctx, (x + .5) * TS, (y + .5) * TS, ambient, h2(x, y, 32));
+  if (!baked && detail && !lowFx && !reduced && z > .75) {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const t = s.terrain[y * s.w + x];
+      if ((t === T.WATER || t === T.FORD) && ex(x, y)) riverLight(ctx, s, x, y, TS, ambient, sky);
+    }
   }
   // a hard winter whitens your valley (one fill, cheap); snow falls in front of the sprites below
   const winter = s.kingdoms[0] && s.time < s.kingdoms[0].famineUntil; if (winter) { ctx.fillStyle = 'rgba(232,242,255,0.34)'; ctx.fillRect(x0 * TS, y0 * TS, (x1 - x0 + 1) * TS, (y1 - y0 + 1) * TS); }
@@ -644,6 +657,25 @@ export function draw(dt: number, now: number) {
     drawProject(s, p, ambient, true);
     ctx.globalAlpha = 1;
   }
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  flatLighting(ctx, sky);
+  ctx.restore();
+  if (sky.daylight < .98) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const row of Object.values(byRow)) for (const b of row) {
+      if (!('prog' in b) || b.prog < 1 || b.hp < b.maxHp * .6 || !isVisible(s, b.x, b.y)) continue;
+      const size = SIZE[b.type] ?? 1.3;
+      const intensity = (1 - sky.daylight) * (.87 + .06 * Math.sin(ambient * 5 + b.id)) * coverOpacity(actors, b.x, b.y, size);
+      glow(ctx, buildingSprite(s, b), (b.x + .5) * TS, (b.y + .98) * TS, size * TS, intensity);
+    }
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  atmosphere(ctx, sky, time, winter, lowFx);
+  ctx.restore();
   if (!app.place) {
     siteLabels(s, ex);
     for (const p of s.proj ?? []) if (ex(p.x, p.y) && p.x >= x0 && p.x <= x1 && p.y >= y0 - 1 && p.y <= y1 + 1) {
