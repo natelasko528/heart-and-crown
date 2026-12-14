@@ -103,16 +103,27 @@ export function goWhere(w: M.Where, said: string) {
   else if (w.tab) { if (app.tab !== w.tab || app.place || app.selB || app.breakdown || app.order) { closeSheet(); openTab(w.tab); } }
   else if (w.chip) { closeSheet(); app.breakdown = w.chip; }
   guide = { sels: w.sel ? w.sel.split(',') : w.chip ? ['#chip-' + w.chip] : [], nav: w.tab ? '#nav-' + w.tab : '', until: performance.now() + 14000, scrolled: false };
-  const text = said.trim(), now = performance.now(); if (text !== lastSaid.text || now - lastSaid.at > 6000) { lastSaid = { text, at: now }; say(text, 'info'); } app.ui++; // a second tap on the same objective does not stack the same words again
+  const text = said.trim(), now = performance.now();
+  if (text !== lastSaid.text || now - lastSaid.at > 6000) {
+    lastSaid = { text, at: now };
+    // Keep requested scout instructions visible through selection and a pending event.
+    say(text, guide.sels[0] === '#cmd-scout' ? 'warn' : 'info');
+  }
+  app.ui++;
 }
 function applyGuide(s: State) {
   for (const g of lit) g.classList.remove('pulse'); lit = [];
-  if (!guide) return; if (performance.now() > guide.until || s.tut >= 0 || s.over) { guide = null; return; }
+  if (!guide) return;
+  if (guide.sels[0] === '#cmd-scout' && s.companies.some(c => app.sel.includes(c.id) && c.order.kind === 'scout')) {
+    guide = null; return; // Scout closes More. Don't prompt the player to reopen it.
+  }
+  const study = app.tab === 'learn' && guide.sels[0]?.startsWith('#tech-');
+  if (performance.now() > guide.until || (s.tut >= 0 && !study) || s.over) { guide = null; return; }
   let el: HTMLElement | null = null;
   if (app.place) el = document.querySelector(app.place.x >= 0 ? '#confirm' : '#nothing');
   else { for (const sel of guide.sels) { const e = document.querySelector(sel) as HTMLElement | null; if (e && e.offsetWidth && !e.hidden) { el = e; break; } } if (!el && guide.nav && guide.sels.length && !app.tab) el = document.querySelector(guide.nav); }
   if (!el) return; el.classList.add('pulse'); lit.push(el);
-  if (!guide.scrolled && el.closest('#sheet')) { guide.scrolled = true; const row = el.closest('.cards') as HTMLElement | null; if (row) row.scrollLeft = Math.max(0, el.offsetLeft - row.clientWidth / 2 + el.offsetWidth / 2); else el.scrollIntoView({ block: 'nearest' }); }
+  if (!guide.scrolled && el.closest('#sheet')) { guide.scrolled = true; const row = el.closest('.cards') as HTMLElement | null; if (row) row.scrollLeft = Math.max(0, el.offsetLeft - row.clientWidth / 2 + el.offsetWidth / 2); else el.scrollIntoView({ block: study ? 'center' : 'nearest' }); }
 }
 
 // ---------- the tracker ----------
@@ -158,18 +169,23 @@ export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
   if (quick) {
     const next = nextObjective(s, objs.slice(0,2));
     const target = move ? 'personal' : next?.id;
-    const label = move?.label ?? next?.label ?? o?.label ?? p.title;
+    const label = target === 'frontier' && innerWidth < 365 ? 'Scout land'
+      : move?.label ?? next?.label ?? o?.label ?? p.title;
     // Reveal the remaining tasks. Repeating the same button in the first
     // expanded row would leave no room to see a second task on small phones.
     const more = objs.filter(o => o.id !== target);
     const action = target ? shortGoal && (innerWidth < 365 || shortGoal.length > 11) ? 'Go' : 'Show me' : 'Your mission';
     const progress = p.total ? `${p.done}/${p.total}` : '✓';
+    // Give the task its own count. The left button identifies the chapter.
+    const task = move ? undefined : next ?? o;
+    const count = task?.txt.match(/^\d+(?:\/\d+|%)/)?.[0];
+    const amount = count && !label.includes(count) ? count : '';
     return `<div class="mission-mini${next?.urgent || r.verdict === 'danger' ? ' urgent' : ''}">
-      <button id="mis-head" data-a="mis" aria-label="Your mission, ${chap}, ${progress}" title="${chap}">
-        <img src="${img('ui_goal')}" alt=""><b>${progress}</b>
+      <button id="mis-head" data-a="mis" aria-label="Your mission, chapter ${chap}, ${progress} objectives" title="${chap} · ${progress}">
+        <img src="${img('ui_goal')}" alt=""><b>${p.total ? 'Ch. ' + (p.ch + 1) : '✓'}</b>
       </button>
       <button id="mis-next" data-a="${target ? 'mgo:' + target : 'mis'}">
-        <b>${esc(label)}</b><span>${shortGoal ? esc(shortGoal) + ' · ' : ''}${action} ›</span>
+        <strong><b>${esc(label)}</b>${amount ? `<em>${esc(amount)}</em>` : ''}</strong><span>${shortGoal ? esc(shortGoal) + ' · ' : ''}${action} ›</span>
       </button>
       <button id="mis-peek" class="pk" data-a="mispeek" aria-label="Show or hide the objectives">▾</button>
     </div>${(more.length ? more : objs).slice(0, rows).map((x, i) => objRow(x, i === 0, now)).join('')}`;
@@ -308,20 +324,20 @@ export function missionPageHtml(s: State): string {
   if (!document.querySelector('#screen [data-s="mis-close"]')) roadAsk.r = '';
   mflags.opened = true; const ms = M.missionState(s), r = M.race(s), k = s.kingdoms[0];
   const objHtml = (o: M.ObjView, first: boolean) => o.done || o.skipped ? `<div class="item done"><span class="mk">${o.done ? '✓' : '–'}</span><span class="t"><b>${esc(o.label)}</b>${o.skipped ? 'Set aside.' : ''}</span></div>`
-    : `<div class="orow"><button class="item${first ? ' sel' : ''}" data-s="mgo:${o.id}" id="mp-${o.id}"><span class="mk">${first ? '➤' : '○'}</span><span class="t"><b>${esc(o.label)}${o.txt ? ` <em>${esc(o.txt)}</em>` : ''}</b>${esc(o.why)}<div class="bar y"><u style="width:${pct(o.frac)}%"></u></div><i class="go">Show me where ›</i></span></button>${o.canSkip ? `<button class="btn sm" data-s="mskip:${o.id}">Set aside</button>` : ''}</div>`;
+    : `<div class="orow"><button class="item${first ? ' sel' : ''}" data-s="mgo:${o.id}" id="mp-${o.id}"><span class="mk">${first ? '➤' : '○'}</span><span class="t"><b>${esc(o.label)}${o.txt ? ` <em>${esc(o.txt)}</em>` : ''}</b>${esc(o.why)}<div class="bar y"><u style="width:${pct(o.frac)}%"></u></div><i class="go">Show me where ›</i></span></button>${o.canSkip ? `<button class="btn sm" data-s="mskip:${o.id}">Set aside${o.opt || ms.passed?.includes(ms.ch) ? '' : '<br>Lose reward'}</button>` : ''}</div>`;
   const progress = M.chapterProgress(s);
-  const chapters = Array.from({ length: M.CHAPTER_COUNT }, (_, i) => { const c = M.chapterInfo(i,s); const done = ms.chDone.includes(i), cur = i === ms.ch; const tag = done ? '<span class="pill pact">DONE</span>' : cur ? `<span class="pill war">NOW</span>${progress.total ? `<span class="chapter-count">${progress.done}/${progress.total}</span>` : ''}` : '<span class="pill peace">LATER</span>';
+  const chapters = Array.from({ length: M.CHAPTER_COUNT }, (_, i) => { const c = M.chapterInfo(i,s); const done = ms.chDone.includes(i), cur = i === ms.ch, passed = ms.passed?.includes(i); const tag = done ? '<span class="pill pact">DONE</span>' : cur ? `<span class="pill war">NOW</span>${progress.total ? `<span class="chapter-count">${progress.done}/${progress.total}</span>` : ''}` : passed ? '<span class="pill">PASSED</span>' : '<span class="pill peace">LATER</span>';
     let body = '';
     if (cur) { const objs = M.chapterObjectives(s, i); let first = true; body = `<p class="note chapter-intro" style="margin:2px 0 6px">${esc(c.intro)}</p><div class="list">${objs.map(o => { const h = objHtml(o, first && !o.done && !o.skipped); if (!o.done && !o.skipped) first = false; return h; }).join('')}</div>${i >= 3 && !ms.road ? '<p class="note" style="margin:6px 0 0">The milestones of your road appear here once you have chosen it.</p>' : ''}`; }
     else if (!done) body = `<p class="note" style="margin:2px 0 0">${esc(c.intro)}</p>`;
-    return `<div class="chap${cur ? ' cur' : ''}"><label class="f">Chapter ${i + 1} · ${esc(c.title)} ${tag}</label>${body}${c.reward ? `<p class="note chapter-pay" style="margin:4px 0 0">${done ? 'Reward received' : 'Reward'}: ${c.reward}.</p>` : i === M.CHAPTER_COUNT - 1 ? '<p class="note chapter-pay" style="margin:4px 0 0">Reward: the crown.</p>' : ''}</div>`; }).join('');
-  const canChoose = M.roadOpen(s);
+    return `<div class="chap${cur ? ' cur' : ''}"><label class="f">Chapter ${i + 1} · ${esc(c.title)} ${tag}</label>${body}${c.reward ? `<p class="note chapter-pay" style="margin:4px 0 0">${passed ? 'No reward. You set aside a required objective.' : `${done ? 'Reward received' : 'Reward'}: ${c.reward}.`}</p>` : i === M.CHAPTER_COUNT - 1 ? '<p class="note chapter-pay" style="margin:4px 0 0">Reward: the crown.</p>' : ''}</div>`; }).join('');
+  const canChoose = M.roadOpen(s), wait = M.roadWait(s);
   const next = nextObjective(s, M.activeObjectives(s, 2));
   const opening = next?.urgent || r.verdict === 'danger' ? undefined : firstMove(s);
   const jump = opening ? `<button class="btn sm go" data-s="mgo:personal" id="mission-next" style="flex:1;margin-right:8px">Show · ${opening.label} ›</button>` : next ? `<button class="btn sm go" data-s="mgo:${next.id}" id="mission-next" style="flex:1;min-width:0;margin-right:8px">
     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${next.urgent ? '⚠' : 'Next ·'} ${esc(next.label)}</span> ›</button>` : '';
-  const roads = `<section class="mission-roads"><label class="f">Your road to victory${ms.road ? '' : canChoose ? ' <span class="pill war">CHOOSE ONE</span>' : ''}</label><div class="list">${M.ROAD_ORDER.map(rd => { const R = M.ROADS[rd], on = ms.road === rd;
-    return `<button class="item${on ? ' sel' : ''}" data-s="road:${rd}" id="road-${rd}" ${canChoose && !on ? '' : 'disabled'}><img class="ic" src="${img(R.icon)}" alt=""><span class="t"><b>${R.name}${on ? ' <span class="pill pact">YOUR ROAD</span>' : ''}</b>${R.win} ${R.needs}${canChoose && !on ? (roadAsk.r === rd && performance.now() - roadAsk.at < 6000 ? `<i class="go" style="color:#b3312a">${ms.road ? `Tap again to switch. Loyalty −${ROAD_PERK.switchLoy} for a while.` : 'Tap again to choose this road.'} ›</i>` : `<i class="go">${ms.road ? `Switch road · −${ROAD_PERK.switchLoy} loyalty ›` : 'Choose this road ›'}</i>`) : ''}</span></button>`; }).join('')}</div>${canChoose ? (ms.road ? '<p class="note" style="margin:6px 0 0">Switching replaces your current perk and temporarily lowers loyalty.</p>' : '') : '<p class="note" style="margin:6px 0 0">Choose a road in chapter 3 or after four minutes, whichever comes first. Your opening leaves all three roads open.</p>'}<p class="mission-tie note">If time runs out, prestige decides.</p></section>`;
+  const roads = `<section class="mission-roads"><label class="f">Your road to victory${wait ? ' · Pledged for ' + fmtTime(wait) : ''}${ms.road ? '' : canChoose ? ' <span class="pill war">CHOOSE ONE</span>' : ''}</label><div class="list">${M.ROAD_ORDER.map(rd => { const R = M.ROADS[rd], on = ms.road === rd;
+    return `<button class="item${on ? ' sel' : ''}" data-s="road:${rd}" id="road-${rd}" ${canChoose && !wait && !on ? '' : 'disabled'}><img class="ic" src="${img(R.icon)}" alt=""><span class="t"><b>${R.name}${on ? ' <span class="pill pact">YOUR ROAD</span>' : ''}</b>${R.win} ${R.needs}${canChoose && !wait && !on ? (roadAsk.r === rd && performance.now() - roadAsk.at < 6000 ? `<i class="go" style="color:#b3312a">${ms.road ? `Tap again to switch. Loyalty −${ROAD_PERK.switchLoy}, recovering 3 per minute.` : 'Tap again to pledge for one minute.'} ›</i>` : `<i class="go">${ms.road ? `Switch road · −${ROAD_PERK.switchLoy} loyalty ›` : 'Choose this road ›'}</i>`) : ''}</span></button>`; }).join('')}</div>${canChoose ? (ms.road ? '<p class="note" style="margin:6px 0 0">Each choice lasts at least one minute. Switching replaces the perk and adds a temporary loyalty penalty.</p>' : '') : '<p class="note" style="margin:6px 0 0">Choose a road in chapter 3 or after four minutes, whichever comes first. Your opening leaves all three roads open.</p>'}<p class="mission-tie note">If time runs out, prestige decides.</p></section>`;
   const am = s.amb ? AMB[s.amb.id] : null;
   const side = am ? `<label class="f">Side goal from your court</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>${esc(am.label(s.amb!.target))} <em>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</em></b>Optional. Reward: ${ambReward(am) || 'prestige'}. It lapses in ${fmtTime(Math.max(0, (s.amb!.until ?? s.time) - s.time))}.</span></div>` : '';
   return `<div class="mbar">${jump}<button class="btn sm skipb" data-s="mis-close">Close ›</button></div><h1 class="mission-title" style="font-size:30px">Your mission<small>${ERA_NAMES[k.era]} · ${fmtTime(s.time)} of ${fmtTime(s.limit)}<span>. Win by sword, spire or book. If time runs out, prestige decides.</span></small></h1>
@@ -332,8 +348,9 @@ export function missionPageHtml(s: State): string {
 export function endReportHtml(s: State): string {
   const e = M.endReport(s);
   const DID: Record<string, string> = { conquest: s.kingdoms[0].alive ? 'outlasted every other court' : 'captured your keep', cathedral: 'raised the Great Cathedral through all five stages', learning: 'completed The Flowering' }; const who = e.winner === 'You' ? 'You' : esc(e.winner);
-  const head = `<div class="row" style="align-items:center"><img src="${img(e.icon)}" width="44" height="44" alt=""><p style="margin:0"><b>${e.road === 'prestige' ? `${who} won on prestige.` : `${who} won by the ${e.roadName}.`}</b> ${e.road === 'prestige' ? 'Nobody finished a road before the chroniclers closed their books.' : `${e.won ? 'You' : 'They'} ${DID[e.road]}.`}${e.myRoad ? (e.myRoad === e.road && e.won ? '' : ` Your road was the ${M.ROADS[e.myRoad].name}.`) : ' You had not chosen a road.'}</p></div>`;
+  const head = `<div class="row" style="align-items:center"><img src="${img(e.icon)}" width="44" height="44" alt=""><p style="margin:0"><b>${e.road === 'prestige' ? `${who} won on prestige.` : `${who} won by the ${e.roadName}.`}</b> ${e.road === 'prestige' ? 'Nobody finished a road before the chroniclers closed their books.' : `${e.won ? 'You' : 'They'} ${DID[e.road]}.`}${e.myRoad ? (e.myRoad === e.road && e.won ? '' : ` You pledged to the ${M.ROADS[e.myRoad].name}.`) : e.won ? ' You won without a pledge.' : ' You made no pledge.'}</p></div>`;
   const table = `<label class="f">How far each realm got</label><div class="endt"><div class="h"><span></span>${M.ROAD_ORDER.map(r => `<span><img src="${img(M.ROADS[r].icon)}" alt="${M.ROADS[r].name}"></span>`).join('')}</div>${e.rows.map(row => `<div class="${row.winner ? 'win' : ''}"><span><b>${esc(row.name)}</b>${row.alive ? '' : ' †'}<small>prestige ${row.prestige}</small></span>${M.ROAD_ORDER.map((r, i) => `<span><u><u style="width:${pct(row.v[r])}%"></u></u><small>${esc(row.txt[i].replace(' rival keeps taken', ' keeps taken').replace(/, \d+ fell to others/, '').replace(/ of \d+ studies/, ' studies').replace(', building', '').replace(', awaiting gold', ''))}</small></span>`).join('')}</div>`).join('')}</div>`;
-  const chaps = `<label class="f">Your chapters</label><div class="chaps">${e.chapters.map((c, i) => `<span class="${c.done ? 'ok' : c.current ? 'cur' : ''}">${c.done ? '✓' : c.current ? '➤' : '○'} ${i + 1}. ${esc(c.title)}${c.current && c.total ? ` (${c.n}/${c.total})` : ''}</span>`).join('')}</div>`;
-  return `${head}${table}${chaps}<label class="f">For next time</label><p style="margin:0 0 6px">${esc(e.tip)}</p>`;
+  const chaps = `<label class="f">Your chapters</label><div class="chaps">${e.chapters.map((c, i) => `<span class="${c.done ? 'ok' : c.current ? 'cur' : ''}">${c.done ? '✓' : c.current ? '➤' : '○'} ${i + 1}. ${esc(c.title)}${c.passed ? ' · no reward' : ''}${c.current && c.total ? ` (${c.n}/${c.total})` : ''}</span>`).join('')}</div>`;
+  const tip = `<section class="next-reign"><label class="f">For next time</label><p>${esc(e.tip)}</p></section>`;
+  return e.won ? head + table + chaps + tip : tip + head + table + chaps;
 }

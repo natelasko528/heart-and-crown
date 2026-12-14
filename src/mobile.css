@@ -1,6 +1,18 @@
 /* The phone HUD has a single resource rail and a thumb-sized map toolbar.
    Keep camera controls out of the map's measured bottom inset until opened. */
 #camera-toggle, #orbit #hide-hud, .herald {display:none}
+/* The compact steward hides the text heading. Keep the step number on
+   the portrait so advancing or folding a lesson never shifts its controls. */
+#tut .tpic {position:relative}
+#tut .lesson-progress {
+  position:absolute;bottom:-2px;left:50%;transform:translateX(-50%);
+  font:700 11.5px/15px system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  color:#fff1c8;background:#25332d;border:1px solid #d3b06e;border-radius:10px;
+  padding-inline:4px;white-space:nowrap
+}
+@media (min-width:600px) {
+  #tut:not(.mini,.fold) .lesson-progress {display:none}
+}
 @media (max-width:599px) {
   #app {
     --bronze:#b38c55; --ivory:#ffedc1; --accent:#ffd481;
@@ -117,6 +129,12 @@
   #app #speed.open button:not(.on) {background:#251912fa}
   #app #float:has(#speed.open) #armyall,#app #float:has(#speed.open) #boxq {display:none}
   #app #float .fl {margin-right:auto}
+  #app #float #weather-note:not([hidden]) {
+    display:flex;align-items:center;gap:5px;margin-right:auto;padding:5px 9px;
+    font:600 12px/1 system-ui,sans-serif;color:var(--ivory);white-space:nowrap;
+    border-radius:8px;background:#171b20db;pointer-events:none
+  }
+  #app #float #weather-note .herald {width:18px;height:18px;color:#d3eaff}
   #app.depth #camera-toggle {display:grid}
   #app.depth #camera-toggle .herald {width:26px;height:26px;transform:rotate(var(--bearing,0deg))}
   #app.depth:not(.hudoff) #hud,#app.depth:not(.camera-open) #orbit {display:none}
@@ -184,7 +202,7 @@
   #app #traincards {padding:2px 0 4px;gap:4px}
   #app #traincards .card {min-height:98px;padding:3px 1px 4px}
   #app #traincards .card img.sp {height:40px;width:40px}
-  #app #traincards .card small {font:12px/1.08 Georgia,serif;overflow-wrap:anywhere}
+  #app #traincards .card small {font:13px/1.1 Georgia,serif;letter-spacing:-.18px;overflow-wrap:anywhere}
   #app #traincards .cost {gap:2px clamp(6px,2.5vw,12px)}
   #app #sheet #fleet-build {padding-block:3px;min-height:50px}
   #app #sheet #fleet-build>img {height:40px;width:40px}
@@ -279,3 +297,36 @@
   }
   #app #tut.mini .btn {padding-inline:9px}
 }
+
+/* Keep the destination and its action side by side during a raid. */
+#toasts .raid-row {display:flex;gap:4px;align-items:center;max-width:100%;min-width:0;pointer-events:none}
+#toasts .raid-row .toast {pointer-events:auto;min-width:0;margin:0;padding:4px 8px}
+#toasts .raid-row .raidsend {flex-shrink:0;font-size:12px}
+#toasts .raid-row #raid .bt {white-space:normal;line-height:1.13;overflow-wrap:break-word}
+#toasts .more .news-alert {color:#872017;font-size:11px}
+#app #toasts:has(.raid-row) #evpill {display:flex}
+#toasts .raid-row+.toast.battle {display:flex}
+@media (min-width:600px) {
+  #toasts:has(.more) .raid-row:first-child {padding-right:60px}
+}
+
+@media(max-width:369px) and (min-height:540px){
+  #app #traincards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+  #app #traincards .card {
+    display:grid;grid-template-columns:38px minmax(0,1fr);grid-template-rows:auto auto;
+    align-content:center;column-gap:2px;row-gap:1px;
+    min-height:62px;width:100%;align-items:center;padding:3px
+  }
+  #app #traincards .card img.sp {grid-row:1/3;align-self:center;width:38px;height:42px}
+  #app #traincards .card b {font-size:14px;line-height:1.12}
+  #app #traincards .card small {font-size:13px;line-height:1.06;color:#46351d}
+  #app #traincards .card .cost {font-size:14px;gap:5px;justify-content:center}
+  #app #traincards .card .cost img {width:16px;height:16px}
+}
+
+/* Give military alerts a different surface to routine parchment news. */
+#app #toasts :is(.toast.bad,.toast.raid,.toast.danger) {
+  background:linear-gradient(105deg,#6d261e,#421d18f7);
+  border-color:#ee9566;color:#fff3da;
+}
+#app #toasts :is(.toast.bad,.toast.raid,.toast.danger) :is(b,.bt,.toast-title){color:#ffdaa1}

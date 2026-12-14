@@ -1,5 +1,7 @@
+import { drawGenerals } from './general-markers';
 import { previewStudy, type StudyPreview } from './sim/studies';
 import { marketNeighbors } from './sim/district';
+import { baseYield } from './sim/missions';
 import { view, active, unproject, anchor, centre, fail3D, updateCamera } from './world/view';
 import { miniature } from './world/sprites';
 import { battleTime } from './world/time';
@@ -13,7 +15,8 @@ import type { Ship } from './sim/navy';
 import { battleFx } from './world/battle-fx';
 import { cloudBanks, coverOpacity, firelight, hoist, porter, shadow, wake, wind } from './world/flat-motion';
 import { State, Building, Company, Camp, Site, foundingSite, reveal, getB, canPlace, yieldAt, unlockedB, hostile, canUpgradeNow, upgradeInfo } from './sim/sim';
-import { battleState, companiesOf, weigh, fortFire } from './sim/sim'; // battles: who is fighting where, and who is winning
+import { battleState } from './sim/sim';
+import { fieldBattles, type Battle } from './battle-report';
 import { rangeOf, terrainOf, walled, abilityOn, onHillRanged } from './sim/sim'; // tactics on the map
 import { VOLLEY, TACT } from './sim/data';
 import { COMBAT } from './sim/data';
@@ -321,34 +324,86 @@ function buildGround(s: State, ch: Chunk, cx: number, cy: number, R: number) {
     for (let x = cx * CT; x < (cx + 1) * CT && x < s.w; x++)
       if (x >= 0 && y >= 0) riverBed(g, s, x, y, TS, R);
 }
-function buildFog(s: State, ch: Chunk, cx: number, cy: number, R: number, solid = false) {
-  const g = chunkCanvas(ch, cx, cy, R), ex = (x: number, y: number) => !solid && x >= 0 && y >= 0 && x < s.w && y < s.h && s.explored[y * s.w + x] === 1;
-  const SP = TS * 2, off = (SP - TS) / 2, fq = tex.tex_fog ? tex.tex_fog.width / 4 : 0;
-  // solid parchment first, each tile also bleeding softly into its neighbours, then the torn edge beside known land on top:
-  // the edge ring fades toward what is known but never lets the meadow show through on its far side
-  const edges: [number, number][] = [];
-  for (let y = cy * CT - 2; y <= cy * CT + CT + 1; y++) for (let x = cx * CT - 2; x <= cx * CT + CT + 1; x++) {
+// Blend the edges of a single continuous parchment once. Both fully hidden
+// chunks and partly explored ones use exactly this texture at the same phase.
+let parchment: HTMLCanvasElement | undefined;
+function fogPaper() {
+  if (parchment) return parchment;
+  const src = tex.tex_fog;
+  if (!src) return;
+  const size = CW * 2;
+  const paper = document.createElement('canvas');
+  paper.width = paper.height = size;
+  const g = paper.getContext('2d')!;
+  g.drawImage(src, 0, 0, size, size);
+  for (const horizontal of [true, false]) {
+    const wrap = document.createElement('canvas');
+    wrap.width = wrap.height = size;
+    const w = wrap.getContext('2d')!;
+    for (const offset of [-size / 2, size / 2]) {
+      w.drawImage(paper, horizontal ? offset : 0, horizontal ? 0 : offset);
+    }
+    const fade = w.createLinearGradient(0, 0, horizontal ? size : 0, horizontal ? 0 : size);
+    fade.addColorStop(0, '#000'); fade.addColorStop(.28, 'transparent');
+    fade.addColorStop(.72, 'transparent'); fade.addColorStop(1, '#000');
+    w.globalCompositeOperation = 'destination-in'; w.fillStyle = fade;
+    w.fillRect(0, 0, size, size); g.drawImage(wrap, 0, 0);
+  }
+  // Overlay several scales, so no four-tile block repeats. Keep one shared
+  // sheet (4 MiB) for every zoom level, even beyond the edge of the map.
+  const sheet = document.createElement('canvas');
+  sheet.width = sheet.height = 4 * CW;
+  const ctx = sheet.getContext('2d')!;
+  ctx.fillStyle = '#4b3524';
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  for (const [repeat, opacity] of [[1,.76],[2,.28],[5,.35]]) {
+    ctx.globalAlpha = opacity;
+    // Vary the grain direction across scales. Blur the lowest frequency
+    // base to remove straight joins inside the source atlas.
+    ctx.translate(sheet.width,0); ctx.rotate(Math.PI/2);
+    ctx.filter = repeat===1 ? 'blur(6px)' : 'none';
+    const dim = sheet.width / repeat;
+    for (let j = 0; j < repeat; j++) for (let i = 0; i < repeat; i++) {
+      const x = Math.round(i * dim), y = Math.round(j * dim);
+      if (repeat===1) {
+        ctx.save();
+        ctx.scale(dim/size,dim/size);
+        ctx.fillStyle=ctx.createPattern(paper,'repeat')!;
+        ctx.fillRect(-12,-12,size+24,size+24);
+        ctx.restore();
+        continue;
+      }
+      ctx.drawImage(paper, x, y, Math.round((i+1)*dim)-x, Math.round((j+1)*dim)-y);
+    }
+  }
+  return parchment = sheet;
+}
+function paintPaper(g: CanvasRenderingContext2D, cx:number, cy:number, x:number, y:number, w:number, h:number) {
+  const paper = fogPaper();
+  if (paper) g.drawImage(paper, (cx & 3) * CW, (cy & 3) * CW, CW, CW, x, y, w, h);
+  else { g.fillStyle = '#3b2a1a'; g.fillRect(x, y, w, h); }
+}
+function buildFog(s: State, ch: Chunk, cx: number, cy: number, R: number) {
+  const g = chunkCanvas(ch, cx, cy, R);
+  const ex = (x: number, y: number) => x >= 0 && y >= 0 && x < s.w && y < s.h && s.explored[y * s.w + x] === 1;
+  // Keep the old soft shoreline of the fog, but only use it for opacity.
+  // Unknown tiles beyond its edge must always be completely opaque.
+  const mask = splat('tex_fog', 0, 0);
+  for (let y = cy * CT - 1; y <= (cy + 1) * CT; y++) for (let x = cx * CT - 1; x <= (cx + 1) * CT; x++) {
     if (ex(x, y)) continue;
-    let edge = false; for (let dy = -1; dy <= 1 && !edge; dy++) for (let dx = -1; dx <= 1; dx++) if (ex(x + dx, y + dy)) { edge = true; break; }
-    if (edge) { edges.push([x, y]); continue; }
-    if (tex.tex_fog) g.drawImage(tex.tex_fog, (x & 3) * fq, (y & 3) * fq, fq, fq, x * TS, y * TS, TS + 0.6, TS + 0.6); else { g.fillStyle = '#3b2a1a'; g.fillRect(x * TS, y * TS, TS + 0.6, TS + 0.6); }
-    if (!solid) { const c = splat('tex_fog', x, y); if (c) g.drawImage(c, x * TS - off, y * TS - off, SP, SP); }
+    let edge = false;
+    for (let dy = -1; dy <= 1 && !edge; dy++) for (let dx = -1; dx <= 1; dx++) if (ex(x + dx, y + dy)) { edge = true; break; }
+    if (!edge || !mask) g.fillRect(x * TS, y * TS, TS, TS);
+    if (mask) g.drawImage(mask, (x - .5) * TS, (y - .5) * TS, 2 * TS, 2 * TS);
   }
-  for (const [x, y] of edges) { const c = splat('tex_fog', x, y); if (c) g.drawImage(c, x * TS - off, y * TS - off, SP, SP); else { g.fillStyle = '#3b2a1a'; g.fillRect(x * TS, y * TS, TS + 0.6, TS + 0.6); } }
-  // Restrict seam blending to the veil. A patch must never obscure a known tile.
-  g.globalCompositeOperation = 'source-atop';
-  for (let y = cy * CT - 1; y <= cy * CT + CT; y++) for (let x = cx * CT - 1; x <= cx * CT + CT; x++) {
-    // Feather offset patches across the 4×4 repeat seams, including on the
-    // reusable all-parchment chunk. A tint per cell left visible checkerboards.
-    if ((x & 3) === 0) { const c = splat('tex_fog', x + 2, y + 1); if (c) g.drawImage(c, x * TS - TS, y * TS - off, SP, SP); }
-    if ((y & 3) === 0) { const c = splat('tex_fog', x + 1, y + 2); if (c) g.drawImage(c, x * TS - off, y * TS - TS, SP, SP); }
-  }
+  g.globalCompositeOperation = 'source-in';
+  paintPaper(g,cx,cy,cx*CW,cy*CW,CW,CW);
   g.globalCompositeOperation = 'source-over';
 }
-const solidFog = new Map<number, Chunk>(); let gBuiltAt = -1;
+let gBuiltAt = -1;
 function getChunk(map: Map<string, Chunk>, s: State, cx: number, cy: number, R: number, fog: boolean): Chunk | null {
   const key = chunkKey(s, cx, cy, fog); lastKey = key; if (keyEmpty) return null;
-  if (keyFull) { let f = solidFog.get(R); if (!f) { f = { c: null, key: 0, used: 0, empty: false, R }; buildFog(s, f, 0, 0, R, true); solidFog.set(R, f); } return f; } // every solid chunk is the same picture
+  if (keyFull) return null; // drawn straight from the shared sheet
   const id = R + ':' + cx + ':' + cy; let ch = map.get(id);
   if (!ch || ch.key !== key) {
     // painting is spread over frames once the budget for this frame is spent: show the old picture, or the same
@@ -369,8 +424,15 @@ function paintChunks(g: CanvasRenderingContext2D, map: Map<string, Chunk>, s: St
   g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'; // chunk edges are snapped to whole device pixels so neighbours meet without a hairline
   for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
     if (!fog) { chunkKey(s, cx, cy, true); if (keyFull) continue; } // ground that solid fog will cover is neither painted nor drawn
-    const ch = getChunk(map, s, cx, cy, R, fog); if (!ch || !ch.c) continue; if (ch.R !== R || (ch !== solidFog.get(R) && ch.key !== lastKey)) pending = true;
     const X0 = Math.round(cx * CW * k + ox), X1 = Math.round((cx + 1) * CW * k + ox), Y0 = Math.round(cy * CW * k + oy), Y1 = Math.round((cy + 1) * CW * k + oy);
+    const ch = getChunk(map, s, cx, cy, R, fog);
+    if (keyFull) {
+      paintPaper(g,cx,cy,X0,Y0,X1-X0,Y1-Y0);
+      drew++;
+      continue;
+    }
+    if (!ch || !ch.c) continue;
+    if (ch.R !== R || ch.key !== lastKey) pending = true;
     g.drawImage(ch.c, X0, Y0, X1 - X0, Y1 - Y0); drew++;
   }
   trimChunks();
@@ -532,7 +594,7 @@ export function placeTiles(s: State, type: BType) {
     const market = type==='market' ? marketNeighbors(s,k,x,y) : undefined;
     // Market tags rank nearby homes and usable plots. The actual current
     // income stays visible on the confirmation before a site is paid for.
-    const v = market ? market.homes + market.plots : yieldAt(s, 0, type, x, y).v;
+    const v = market ? market.homes + market.plots : baseYield(s,k,{owner:0,type,x,y}).v;
     best = Math.max(best, v);
     list.push({ x, y, v, ok: true, market, district: foundingSite(s,type,x,y), ...study(x, y) });
   }
@@ -672,7 +734,7 @@ export function draw(dt: number, now: number) {
         terrainSprite(s, x, y, ambient, false);
         ctx.globalAlpha=1;
       }
-      else if (!s.bAt[i] && detail) drawDecor(s, x, y, t, h2(x, y, 1), ambient, elapsed);
+      else if (!s.bAt[i] && detail) drawDecor(s, x, y, t, h2(x, y, 1), ambient, elapsed, 1 - sky.daylight);
     }
     const row = byRow[y]; if (!row) continue;
     for (const e of row) {
@@ -698,13 +760,16 @@ export function draw(dt: number, now: number) {
     for (const row of Object.values(byRow)) for (const b of row) {
       if (!('prog' in b) || b.prog < 1 || b.hp < b.maxHp * .6 || !isVisible(s, b.x, b.y)) continue;
       const size = SIZE[b.type] ?? 1.3;
-      const intensity = (1 - sky.daylight) * (.87 + .06 * Math.sin(ambient * 5 + b.id)) * coverOpacity(actors, b.x, b.y, size);
+      const flicker = b.type === 'keep' ? 0 : .06 * Math.sin(ambient * 5 + b.id);
+      const intensity = (1 - sky.daylight) * (.87 + flicker) * coverOpacity(actors, b.x, b.y, size);
       glow(ctx, buildingSprite(s, b), (b.x + .5) * TS, (b.y + .98) * TS, size * TS, intensity);
     }
     ctx.restore();
   }
   ctx.save();
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(dpr,0,0,dpr,sx*dpr,sy*dpr);
+  drawGenerals(s,ctx,isVisible,false);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
   atmosphere(ctx, sky, time, winter, lowFx);
   ctx.restore();
   // Heraldry is a navigation aid. Keep its house colour and crown distinct
@@ -780,7 +845,18 @@ export function draw(dt: number, now: number) {
   drawMissionFx(dt, ambient);
 }
 
-function drawDecor(s: State, x: number, y: number, t: number, r: number, now: number, elapsed = 0) {
+function drawDecor(s: State, x: number, y: number, t: number, r: number, now: number, elapsed = 0, moonlight = 0) {
+  // Pick up moonlight on the small silhouettes before the common night
+  // tint. The overview cache and anything behind cover stay untouched.
+  function litDecor(id: string, x: number, y: number, size: number, rot = 0) {
+    spr(id, x, y, size, {rot});
+    if (moonlight > .01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      spr(id, x, y, size, {rot, alpha:moonlight});
+      ctx.restore();
+    }
+  }
   const cx = (x + 0.5) * TS, by = (y + 0.9) * TS; const q = h2(x, y, 5); const ox = (h2(x, y, 6) - 0.5) * 22, oy = (h2(x, y, 8) - 0.5) * 14;
   if (t === T.WATER) {
     // Only playable vessels should look like boats on the river.
@@ -788,7 +864,7 @@ function drawDecor(s: State, x: number, y: number, t: number, r: number, now: nu
       const size = 19, phase = now * .37 + r * 6;
       const wx = cx + Math.sin(phase) * 10, wy = by - 8 + Math.sin(now * 1.7 + r * 5) * 1.2;
       if (!lowFx && app.cam.z > .7) wake(ctx, wx, wy - size * .21, size, now + r * 2);
-      spr('decor_14', wx, wy, size, { rot: Math.sin(phase * 3) * .037 });
+      litDecor('decor_14', wx, wy, size, Math.sin(phase * 3) * .037);
     } else if (q < .12) spr('decor_3', cx + ox, by + oy * .4, 30, { skew: wind(x,y,now) * .055 });
     return;
   }
@@ -800,16 +876,16 @@ function drawDecor(s: State, x: number, y: number, t: number, r: number, now: nu
   const step = Math.sin(drift * 7) * .65;
   if (q < 0.05) spr('decor_1', cx + ox, by + oy, 30, { skew: wind(x, y, now) * .046 });
   else if (q < 0.085) spr('decor_2', cx + ox, by + oy, 30);
-  else if (q < 0.105) spr('decor_4', cx + ox + drift * 6, by + oy - step, 40);
-  else if (q < 0.12) spr('decor_5', cx + ox + Math.sin(now * 0.08 + r * 30) * 4, by + oy, 42);
-  else if (q < 0.132) spr('decor_6', cx + ox + drift * 8, by + oy - step, 42);
+  else if (q < 0.105) litDecor('decor_4', cx + ox + drift * 6, by + oy - step, 40);
+  else if (q < 0.12) litDecor('decor_5', cx + ox + Math.sin(now * 0.08 + r * 30) * 4, by + oy, 42);
+  else if (q < 0.132) litDecor('decor_6', cx + ox + drift * 8, by + oy - step, 42);
   else if (q < 0.15) spr('decor_15', cx + ox, by + oy, 30, { skew: wind(x, y, now) * .055 });
   else if (q < 0.162) spr('decor_11', cx + ox, by + oy, 30);
   else if (q < 0.172) spr('decor_16', cx + ox * 0.4, by, 52, { skew: wind(x, y, now) * .025 });
   else if (q < 0.178) spr('decor_7', cx, by, 54);
   else if (q < 0.184) spr('decor_8', cx, by, 56);
   else if (q < 0.19) spr('decor_9', cx + ox * 0.5, by, 34);
-  else if (q < 0.195) { spr('decor_12', cx, by, 34); if ((now + r * 1.65) % 1.65 < elapsed) emit('fx_smoke', cx - 4, by - 26, { vy: -12, vx: 4, max: 2, size: 8, grow: 12, a: 0.5 }); }
+  else if (q < 0.195) { litDecor('decor_12', cx, by, 34); if ((now + r * 1.65) % 1.65 < elapsed) emit('fx_smoke', cx - 4, by - 26, { vy: -12, vx: 4, max: 2, size: 8, grow: 12, a: 0.5 }); }
 }
 
 // which of your buildings can be upgraded right now (worked out a few times a second, not every frame)
@@ -1085,19 +1161,14 @@ function combatFx(s: State) {
   cevSeen = s.cev[s.cev.length - 1].t;
 }
 const def0 = (c: Company) => U[c.type];
-// ---- battles the human realm is in: clusters of its companies that fought in the last 3 s, the foes around them, and the odds (shared with the HUD chip in ui.ts)
-export interface Battle { x: number; y: number; mine: Company[]; foes: Company[]; share: number; key: number }
+// Reuse the same local force snapshot across the map and HUD.
 let battles: Battle[] = [], battleT = -1;
 export function currentBattles(s: State): Battle[] {
-  if (battleT === s.tick) return battles; battleT = s.tick; const out: Battle[] = []; const all = companiesOf(s, 0);
-  for (const c of all) { if (s.time - c.fight >= 3) continue; let b = out.find(o => Math.hypot(o.x - c.x, o.y - c.y) < 4.5); if (!b) { b = { x: c.x, y: c.y, mine: [], foes: [], share: 0.5, key: 0 }; out.push(b); } b.mine.push(c); b.x = b.mine.reduce((a, m) => a + m.x, 0) / b.mine.length; b.y = b.mine.reduce((a, m) => a + m.y, 0) / b.mine.length; }
-  for (const b of out) {
-    for (const c of all) if (!b.mine.includes(c) && Math.hypot(c.x - b.x, c.y - b.y) < 3.5 && c.type !== 'siege') b.mine.push(c); // those standing with them count too
-    b.foes = s.companies.filter(e => e.owner !== 0 && hostile(s, 0, e.owner) && Math.hypot(e.x - b.x, e.y - b.y) < 5);
-    const near = { x: b.x, y: b.y, r: 4 }; const fo = b.foes.find(e => e.owner > 0)?.owner;
-    b.share = weigh(s, b.mine, b.foes, fortFire(s, 0, near), fo !== undefined ? fortFire(s, fo, near) : 0).share; b.key = Math.round(b.x / 6) * 100 + Math.round(b.y / 6);
+  if (battleT !== s.tick) {
+    battleT = s.tick;
+    battles = fieldBattles(s);
   }
-  battles = out.filter(b => b.foes.length); return battles;
+  return battles;
 }
 // "-N": harm a company took over the last second, rising from it (summed, not per blow, so it can be read on a phone)
 const dmgF: { x: number; y: number; life: number; text: string; col: string }[] = [];
@@ -1131,17 +1202,17 @@ function drawBattleFx(s: State, dt: number, now: number) {
   for (let i = dmgF.length - 1; i >= 0; i--) { const f = dmgF[i]; f.life += dt; if (f.life > 1.3) { dmgF.splice(i, 1); continue; } if (!on(f.x, f.y)) continue; const k = f.life / 1.3; ctx.globalAlpha = k < 0.7 ? 1 : (1 - k) / 0.3; drawTxt(f.text, f.x, f.y - (reduced ? 8 : 26 * k) * pz, 15, f.col, pz); }
   ctx.globalAlpha = 1;
   if (z >= 0.45) for (const b of s.buildings) if (b.supp !== undefined && b.supp > s.time && (b.type === 'keep' || b.type === 'tower') && on((b.x + 0.5) * TS, (b.y + 0.5) * TS) && isVisible(s, b.x, b.y)) drawTxt(W < 600 ? 'Suppressed' : `Heads down · −${Math.round((1 - VOLLEY.suppFire) * 100)}% fire`, (b.x + 0.5) * TS, (b.y - 0.55) * TS, 13, '#ffd24a', pz); // a volley swept the wall-walk: it shoots half as hard
-  // over each fight of yours in view: a tug-of-war bar, your blue against their red (all bars in one pass of each colour)
+  // over each fight of yours in view: the health of your surviving local companies
   if (z >= 0.45) { const bars: [number, number, number, string][] = [];
     for (const bt of currentBattles(s)) { if (!bt.mine.length) continue; let top = 1e9, sx = 0, n = 0; for (const c of bt.mine) { const v = cvis.get(c.id); if (v) { top = Math.min(top, v.y); sx += v.x; n++; } } for (const c of bt.foes) { const v = cvis.get(c.id); if (v) top = Math.min(top, v.y); }
       if (!n || !on(sx / n, top)) continue;
       const y = labelSpot(sx / n, top - TS * 1.05, 96 * pz, 23 * pz);
-      bars.push([sx / n, y, bt.share, bt.share > 0.62 ? 'Winning' : bt.share > 0.53 ? 'Ahead' : bt.share >= 0.47 ? 'Even' : bt.share >= 0.38 ? 'Behind' : 'Losing']); }
+      bars.push([sx / n, y, bt.health / 100, `Your HP ${bt.health}%`]); }
     const compact = W < 600;
     const w = (compact ? 58 : 92) * pz, h = (compact ? 4 : 9) * pz;
     if (bars.length) { ctx.fillStyle = '#000b'; ctx.beginPath(); for (const [x, y] of bars) roundRect(ctx, x - w / 2 - 2 * pz, y - 2 * pz, w + 4 * pz, h + 4 * pz, 4 * pz); ctx.fill(); // beginPath first: without it the fill took the last cloud shadow's ellipse along (the hard dark ellipse)
-      ctx.fillStyle = '#e2352a'; for (const [x, y] of bars) ctx.fillRect(x - w / 2, y, w, h); ctx.fillStyle = '#4f8fff'; for (const [x, y, f] of bars) ctx.fillRect(x - w / 2, y, w * f, h); ctx.fillStyle = '#fff'; for (const [x, y, f] of bars) ctx.fillRect(x - w / 2 + w * f - pz, y - 2 * pz, 2 * pz, h + 4 * pz);
-      if (!compact) for (const [x, y, f, t] of bars) drawTxt('⚔ ' + t, x, y - 8 * pz, 12, f >= 0.47 ? '#fff3d3' : '#ffb0a6', pz); } }
+      ctx.fillStyle = '#352d26'; for (const [x, y] of bars) ctx.fillRect(x - w / 2, y, w, h); ctx.fillStyle = '#4f8fff'; for (const [x, y, f] of bars) ctx.fillRect(x - w / 2, y, w * f, h); ctx.fillStyle = '#fff'; for (const [x, y, f] of bars) ctx.fillRect(x - w / 2 + w * f - pz, y - 2 * pz, 2 * pz, h + 4 * pz);
+      if (!compact) for (const [x, y, f, t] of bars) drawTxt('⚔ ' + t, x, y - 8 * pz, 12, f > 0.5 ? '#fff3d3' : '#ffb0a6', pz); } }
   // aiming a volley: the reach of each ready archer company, so the spot can be chosen
   if (app.order && app.order.kind === 'volley') for (const c of s.companies) if (c.owner === 0 && app.sel.includes(c.id) && c.type === 'archers' && (c.ab ?? 0) <= s.time) { const v = cvis.get(c.id); if (!v) continue; const r = (VOLLEY.reach + (onHillRanged(s, c) ? TACT.hillRange : 0)) * TS;
     ctx.fillStyle = 'rgba(255,210,74,0.07)'; ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 3 * pz; ctx.setLineDash([10 * pz, 7 * pz]); ctx.lineDashOffset = -now * 30; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, r, r * 0.86, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); }

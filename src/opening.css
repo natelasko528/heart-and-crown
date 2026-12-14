@@ -92,6 +92,8 @@
     border-inline:1px solid #e8be7044;border-radius:0;background:#f3dd9612;
     font:700 clamp(14px,3.9vw,16px)/1.12 Georgia,serif
   }
+  #top #mis #mis-next strong {max-width:100%;display:flex;align-items:center;gap:3px}
+  #top #mis #mis-next em {flex:none;font:700 12px/1 system-ui;color:var(--accent);margin-right:3px}
   #top #mis #mis-next b {max-width:100%;padding-inline:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #top #mis #mis-next span {font:600 12px/1.12 system-ui;color:var(--accent)}
   #top #mis .mission-mini #mis-peek {color:var(--accent);font-size:17px}
@@ -164,3 +166,8 @@
 .opening-summary small {font:600 12px/1.15 system-ui,sans-serif}
 .opening-summary b {font:700 16px/1.18 Georgia,serif}
 @media(max-width:365px) {.opening-summary b {font-size:14.5px}}
+
+#app #sheet #cards .card.lock .unlock {color:#18513f;text-decoration:underline;text-underline-offset:2px}
+#app #screen .next-reign {margin:9px 0 12px;padding:2px 0 2px 10px;border-left:3px solid #81602f}
+#app #screen .next-reign label {margin:0 0 3px}
+#app #screen .next-reign p {margin:0;line-height:1.22}

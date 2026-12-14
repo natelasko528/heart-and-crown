@@ -64,12 +64,16 @@ export function skyAt(time:number,seed:number,{light,weather}:Preferences={},win
   const blend=(k:keyof typeof a)=>a[k]+(b[k]-a[k])*progress;
   const cloud=blend('cloud'),mist=blend('mist'),wet=blend('rain');
   const squall=gust(time*.19,seed+101),pulse=gust(time*.93,seed-962);
-  const rain=winter ? 0 : wet*(.68+.25*squall+.07*pulse);
+  const precipitation=winter ? 0 : wet;
+  const rain=precipitation*(.68+.25*squall+.07*pulse);
+  // Keep the storm front visible between gusts and lightning strikes. Ease
+  // it in over the wettest half of the weather transition, including in 2D.
+  const storm=winter ? 0 : smooth(2*wet-1);
   const wind=blend('wind')*(.61+.36*squall+.13*pulse);
   const direction=gust(time*.088,seed+266)*2-1;
   const sky=winter?'Snow':wet>.75?'Storm':wet>.1?'Rain':mist>.54?'Mist':cloud>.42?'Cloudy':'Clear';
   const strike=sky==='Storm'?lightning(time,seed):null;
   const flash=strike?strike.strength*Math.exp(-5.6*strike.age):0;
-  return {hour,daylight,warmth,cloud,mist,rain,wind,weather:sky,label,seed,direction,strike,flash};
+  return {hour,daylight,warmth,cloud,mist,rain,precipitation,storm,wind,weather:sky,label,seed,direction,strike,flash};
 }
 export type Sky=ReturnType<typeof skyAt>;

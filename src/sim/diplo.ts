@@ -1,6 +1,6 @@
 // Reading the rival courts: who leads the race and how soon they could win, who would join a league against a leader and
 // why (or why not), how each ruler feels about you and what they are doing now. Pure state reads, no DOM, no changes.
-import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs, researchRate, warSlowed } from './sim';
+import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, racing, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs, researchRate, warSlowed } from './sim';
 import { B, U, FORT_MUL, CATHEDRAL_STAGES, ERA_NAMES, LEAGUE } from './data';
 
 /** A league against a leader forms at this share of the way to victory (cathedral stages, or The Flowering begun): by difficulty (LEAGUE in data.ts). */
@@ -63,7 +63,13 @@ function leagueTrigger(s: State, road: 'cathedral' | 'learning') {
 export function leagueForecast(s: State): string {
   const me = s.kingdoms[0]; if (!me.alive || !CONTAINS[s.difficulty]) return '';
   const wary = s.kingdoms.filter(o => o.alive && o.ai.wary && o.ai.wary.k === 0);
-  if (wary.length) { const at = Math.min(...wary.map(o => marchAt(s, o))); return `${names(wary)} ${wary.length > 1 ? 'march' : 'marches'} on you in ${fmtTime(Math.max(0, at - s.time))} to stop your ${projectOf(s, me)}, unless you pay them off.`; }
+  if (wary.length) {
+    const at = Math.min(...wary.map(o => marchAt(s, o)));
+    const open = wary.filter(o=>!racing(s,o));
+    const advice = !open.length ? 'No court will negotiate. Rally your defenders.' :
+      open.length < wary.length ? `Only ${names(open)} will accept payment.` : 'You can still pay them to stand down.';
+    return `${names(wary)} ${wary.length > 1 ? 'march' : 'marches'} on you in ${fmtTime(Math.max(0, at - s.time))} to stop your ${projectOf(s, me)}. ${advice}`;
+  }
   const th = threat(s, me); const c = s.buildings.find(b => b.owner === 0 && b.type === 'cathedral');
   const near = th < containAt(s) && (has(me, 'printing_press') || me.researching === 'printing_press' || (!!c && c.stage >= 1));
   const lead = leader(s);
@@ -188,10 +194,23 @@ export const aimName = (o: Kingdom) => { const a = AIM_NAME[o.ai.aim] ?? 'not ye
 /** What the rival is doing right now, in a few words. Before you have met them only what is public is known. */
 export function intent(s: State, o: Kingdom): string {
   const plan = s.sq?.plan; if (plan && plan.k === o.id) { const b = s.buildings.find(x => x.id === plan.b); return `Gathering riders to raid your ${b ? B[b.type].name.toLowerCase() : 'lands'} in ${fmtTime(Math.max(0, plan.at - s.time))}`; }
-  if (o.ai.wary && o.ai.wary.k === 0) return `Wary of your ${projectOf(s, s.kingdoms[0])}: marches in ${fmtTime(Math.max(0, marchAt(s, o) - s.time))} unless paid`;
+  if (o.ai.wary && o.ai.wary.k === 0) return `Wary of your ${projectOf(s, s.kingdoms[0])}: marches in ${fmtTime(Math.max(0, marchAt(s, o) - s.time))}${racing(s,o)?'. They refuse payment.':' unless paid'}`;
   const army = companiesOf(s, o.id);
-  if (s.war[o.id][0]) { const on = army.filter(c => (c.order.kind === 'raid' || c.order.kind === 'assault') && c.order.k === 0).length;
-    if (o.ai.muster && o.ai.muster.k === 0) return 'Massing troops to storm your keep'; return on ? `Raiding your lands with ${on} ${on === 1 ? 'company' : 'companies'}` : 'At war with you, gathering strength'; }
+  if (s.war[o.id][0]) {
+    // A host can march towards the border before it sights a target. Orders
+    // to a muster point carry no enemy ID, so check the departing roster.
+    const wave = o.ai.waveGo;
+    const forming = o.ai.muster?.k === 0 && !o.ai.muster.go;
+    const orders = army.filter(c =>
+      c.order.k === 0 && ['amove', 'raid', 'assault'].includes(c.order.kind) ||
+      forming && c.order.kind === 'amove' && c.order.k === -1 && wave?.k === 0 && wave.ids?.includes(c.id));
+    const count = `${orders.length} ${orders.length === 1 ? 'company' : 'companies'}`;
+    if (orders.some(c => c.order.kind === 'assault')) return `Storming your keep with ${count}`;
+    if (orders.some(c => c.order.kind === 'amove')) return `Marching on your lands with ${count}`;
+    if (orders.length) return `Raiding your lands with ${count}`;
+    if (forming) return 'Massing troops to storm your keep';
+    return 'At war with you, gathering strength';
+  }
   const foe = s.kingdoms.find(x => x.alive && x.id !== 0 && s.war[o.id][x.id]); if (foe) return `At war with ${foe.name}${warSlowed(s, o) && o.researching ? '; its studies falter' : ''}`;
   if (o.ai.wary) { const t = s.kingdoms[o.ai.wary.k]; return `Wary of ${t.name}'s ${projectOf(s, t)}`; }
   if (!met(s, o.id)) return 'Unknown: you have not met them';

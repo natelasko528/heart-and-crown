@@ -39,15 +39,16 @@ const icons:Record<string,string>={
   box:'<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="2"/>',
 };
 export const glyph=(k:string)=>'<svg aria-hidden="true" focusable="false" class="herald" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65">'+icons[k]+'</svg>';
+const skyGlyph=(weather:string,label:string)=>
+  glyph(weather!=='Clear'?weather:label==='Night'?'moon':label==='Day'?'sun':'horizon');
 // Keep the readout on the same cadence as the elapsed clock in the rail.
 export function skyReadout(time:number,seed:number){
   if(innerWidth<1100)return '';
   const {hour,weather,label}=skyAt(Math.floor(time),seed,app.settings,time<(app.s?.kingdoms[0].famineUntil??0));
-  const icon=weather!=='Clear'?weather:label==='Night'?'moon':label==='Day'?'sun':'horizon';
   const minutes=Math.floor(hour*60+1e-6);
   const hhmm=[Math.floor(minutes/60),minutes%60].map(v=>String(v).padStart(2,'0')).join(':');
   const title=`${hhmm}, ${label} · ${weather}`;
-  return `<small class="sky" title="${title}" role="img" aria-label="${title}">${glyph(icon)}${hhmm}</small>`;
+  return `<small class="sky" title="${title}" role="img" aria-label="${title}">${skyGlyph(weather,label)}${hhmm}</small>`;
 }
 let cameraOpen=false;
 const controls=()=>el('camera-toggle');
@@ -95,6 +96,7 @@ export function syncSheetControls() {
   }
 }
 export function initMobile(){
+  controls().insertAdjacentHTML('beforebegin','<small id="weather-note" hidden></small>');
   for(const name of ['build','army','learn','realm','menu','home','selall','armyall','boxq','hud','camera-toggle','hide-hud']){
     const button=el(['build','army','learn','realm','menu'].includes(name)?'nav-'+name:name);
     const key:Record<string,string>={'camera-toggle':'compass',hud:'view','hide-hud':'view',selall:'view',armyall:'flag',boxq:'box'};
@@ -129,6 +131,16 @@ let previous='',bearing=0;
 export function syncHud(kind:string,progress:number,research:string) {
   const root=el('app');
   const hidden=root.classList.contains('hudoff');
+  // On phones the desktop sky clock is hidden. Use the free space between
+  // controls when weather effects are still, yielding it to the army tools.
+  const note=el('weather-note');
+  note.hidden=!phone.matches || !reduce.matches || hidden || !el('armyall').hidden || el('speed').classList.contains('open');
+  if(!note.hidden && app.s){
+    const {time,seed,kingdoms}=app.s;
+    const {weather,label}=skyAt(time,seed,app.settings,time<kingdoms[0].famineUntil);
+    const text=label+' · '+weather;
+    if(note.textContent!==text)note.innerHTML=skyGlyph(weather,label)+text;
+  }
   el('hud').setAttribute('aria-pressed',String(hidden));
   el('hud').setAttribute('aria-label',hidden?'Show controls':'Hide interface');
   const tutorial=app.s?.tut??-1;

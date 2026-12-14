@@ -1,8 +1,10 @@
+import { openGeneral } from './hero';
+import { firstPerson } from './hero-view';
 import { tradeChoices } from './trade';
 import { foundingBenefit, foundingSite, siteWorkers, foundingLabel, taxTerms } from './sim/sim';
 import './worksites.css';
 import { practicalStudy, PRACTICE_BONUS } from './sim/studies';
-import { measureTradePanels, clearShip, selectedShip, shipAt, fleetSheet, harborPanel, shipBar, vesselRow } from './fleet';
+import { surveyPanel, measureTradePanels, clearShip, selectedShip, shipAt, fleetSheet, harborPanel, shipBar, vesselRow } from './fleet';
 import { SHIPS, claimSurvey, tradeRoute, exploreRiver, queueShip, orderShip, isWater, embark, landTroops, landingWhy } from './sim/navy';
 import { marchFactor, terrainSpeed } from './sim/terrain';
 import './orders.css';
@@ -13,14 +15,15 @@ import { replaceContents, pressed, directClick, trackPresses, trackSettledTap } 
 import { app, img, Tab, isFine, inputText, inputHtml } from './app';
 import { B, BType, BUILD_ORDER, U, UNIT_ORDER, SEL_HINT_MS, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, FORMATION, STANCE_DESC, OUTLAW } from './sim/data';
 import { Company, Camp, Building, hostile, orderGroup, formationSlots, canReach, spawnTutorialBandit } from './sim/sim';
-import { researchRate, warSlowed, WAR_DRAG, weigh, fortFire, keepTogether, queueStudy, RQ_MAX, buyArms, armsWhy, armsTier, armsCost } from './sim/sim'; // combat: battle odds, group pace, study queue, armoury
+import { researchRate, warSlowed, WAR_DRAG, weigh, keepTogether, queueStudy, RQ_MAX, buyArms, armsWhy, armsTier, armsCost } from './sim/sim'; // combat: battle odds, group pace, study queue, armoury
 import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T } from './sim/data';
 import { battleState, battleEvents, useAbility, abilityWhy, onHillRanged, terrainOf, walled, bestVolleySpot, assaultOdds, autoSkills } from './sim/sim'; // tactics
 import { isVisible, orderMark as markAt, ping } from './render';
 import { haptic } from './platform';
 import { switchMark, volumeRow } from './settings';
 import { currentBattles } from './render';
-import { EventDef, State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU, canAfford, canPlace, yieldAt, placeBuilding, demolish, fundCathedral, availableTechs, setResearch, trainCompany, armyInfo, armyRoster, loyaltyDrags, loyaltyFalling, companiesOf, orderCompany, declareWar, proposePeace, proposePact, EVENTS, resolveEvent, victoryInfo, prestige, strength, fmtTime, countOf, toast, isDone, has, techCost, setEdict, AMB, ambReward } from './sim/sim';
+import { reportFights } from './battle-report';
+import { EventDef, State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU, canAfford, canPlace, placeBuilding, demolish, fundCathedral, availableTechs, setResearch, trainCompany, armyInfo, armyRoster, loyaltyDrags, loyaltyFalling, companiesOf, orderCompany, declareWar, proposePeace, proposePact, EVENTS, resolveEvent, victoryInfo, prestige, strength, fmtTime, countOf, toast, isDone, has, techCost, setEdict, AMB, ambReward } from './sim/sim';
 import { buildingSprite, centerOn, placeTiles, bestSite, clampCam, TS } from './render';
 import { sfx } from './audio';
 import { missionRefresh, missionGo, goWhere, resetMissionUI, togglePeek, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
@@ -31,9 +34,9 @@ import { masonKeep, UpOpt, upgradeAll, upgradeAllInfo, levyWhy, callLevy, swords
 import { LEVY, SELLSWORDS, LABOUR, LOYALTY } from './sim/data';
 import { gateReserve, siegeHireWhy, hireSiege, hireOver, goldIdle, endowFloor, CATH_RULES, siteTask, computeRates, tradeLot, sinkKeep, demandCardUp, ruinShare, ruinPrice, woodless } from './sim/sim'; // idle gold, the cathedral's gates
 import { ENDOW, PICK } from './sim/data';
-import { upgradeInfo, startUpgrade, tradeQuote, trade, canFeast, holdFeast, cathedralGate, cathedralStatus, cathedralEta, stageBill, stageSecs, pendingWork, chooseWork, workCost, cottageLoyDelta, sickCottages, tierDef } from './sim/sim';
+import { upgradeEffect, upgradeInfo, startUpgrade, tradeQuote, trade, canFeast, holdFeast, cathedralGate, cathedralStatus, cathedralEta, stageBill, stageSecs, pendingWork, chooseWork, workCost, cottageLoyDelta, sickCottages, tierDef } from './sim/sim';
 import { TIERS, TRADE_RES, FEAST, WORKS, CATH_STAGE_NAMES } from './sim/data';
-import { baseOutput } from './sim/missions';
+import { baseOutput, baseYield } from './sim/missions';
 import * as M from './sim/missions';
 import { leagueForecast } from './sim/diplo';
 import * as D from './sim/diplo'; // diplomacy: moods, intents, leagues
@@ -121,7 +124,12 @@ function suggestSite(s: State, mode: string) {
   if (!best) return;
   p.x = best.x; p.y = best.y;
   placeInfo = false;
-  centreTile(p.x, p.y);
+  const home=s.kingdoms[0];
+  if (isWide() && Math.hypot(p.x-home.hx,p.y-home.hy)<=3) {
+    // Include the keep and neighbouring plots when comparing opening sites.
+    camTo((home.hx+p.x+1)*TS/2,(home.hy+p.y+1)*TS/2);
+    keepTileVisible(p.x,p.y);
+  } else centreTile(p.x, p.y);
 }
 // bring the glowing tiles of the building being placed into the visible map area
 function focusPlace(s: State) {
@@ -151,14 +159,30 @@ function focusPlace(s: State) {
 function keepTileVisible(tx: number, ty: number) {
   keepPositionVisible(tx + 0.5, ty + 0.5);
 }
-function keepPositionVisible(x: number, y: number, margin = .75) {
-  const f = freeWindow(), radius = density() * margin;
+function keepPositionVisible(x: number, y: number, margin = .75, f = freeWindow(), ease = 1) {
+  const radius = density() * margin;
   const marginX = Math.min(f.w / 2, radius);
   const marginY = Math.min((f.bottom - f.top) / 2, radius);
   const [sx, sy] = project(x, y);
   const dx = sx - Math.max(marginX, Math.min(f.w - marginX, sx));
   const dy = sy - Math.max(f.top + marginY, Math.min(f.bottom - marginY, sy));
-  if (dx || dy) { pan(dx, dy); clampCam(); }
+  if (dx || dy) { pan(dx * ease, dy * ease); clampCam(); }
+}
+// Re-measure after the order panel changes height. Short phones need the
+// space below the alerts for both the hull and the first leg of its route.
+function riverWindow() {
+  const area = freeWindow();
+  if (!isWide() && $('app').classList.contains('toastlow')) {
+    area.bottom = Math.max(area.top+72,Math.min(area.bottom,$('toasts').getBoundingClientRect().top));
+  }
+  area.top = Math.min(area.bottom-72, Math.max(area.top,app.hudTop));
+  return area;
+}
+function focusRiver(x:number, y:number) {
+  const area = riverWindow();
+  anchor(x,y,area.w/2,(area.top+area.bottom)/2);
+  clampCam();
+  return area;
 }
 // Follow just this voyage. Manual camera input releases the view immediately.
 let follow: {ship:number; x:number; y:number; z:number; framed?:boolean; landed?:boolean} | undefined;
@@ -167,11 +191,12 @@ export function followCutter(s: State) {
   const v = selectedShip(s), c = app.cam;
   if (!v || v.id !== follow.ship || app.tab || app.sail || app.place || s.over ||
       Math.hypot(c.x-follow.x,c.y-follow.y,c.z-follow.z) > .01) { follow = undefined; return; }
-  if (!app.speed && v.order.survey !== undefined) {
+  const sailing=v.order.survey!==undefined || v.order.kind==='return';
+  if (!app.speed && sailing) {
     if (follow.framed) return;
     // Frame both ends while the player is deciding when to sail. Measure
     // in screen space to account for tilt and rotation in the 3D view.
-    const f = freeWindow(), x = v.order.tx + .5, y = v.order.ty + .5;
+    const f = riverWindow(), x = v.order.tx + .5, y = v.order.ty + .5;
     const [a,b] = project(v.x,v.y), [u,w] = project(x,y);
     const pad = 36;
     if (Math.min(a,u) < pad || Math.max(a,u) > f.w-pad ||
@@ -179,26 +204,52 @@ export function followCutter(s: State) {
       const fit = Math.min(1, (f.w-2*pad)/Math.max(1,Math.abs(a-u)),
         (f.bottom-f.top-2*pad)/Math.max(1,Math.abs(b-w)));
       c.z = Math.min(c.z,Math.max(active() ? .55 : .34, c.z*fit));
-      camTo((x+v.x)*TS/2,(y+v.y)*TS/2);
+      focusRiver((x+v.x)/2,(y+v.y)/2);
       follow.z = c.z;
     }
     follow.framed = true;
-  } else if (v.order.survey === undefined && !isWide()) {
+  } else if (!sailing && !isWide()) {
     // The order panel changes height on the first landing. Its reward row
     // appears on the next UI refresh, after this frame has been drawn.
     if (!follow.landed) { follow.landed=true; app.ui++; return; }
-    const area=freeWindow();
-    const top=Math.min(area.bottom-72,Math.max(area.top,app.hudTop));
-    anchor(v.x,v.y,area.w/2,(top+area.bottom)/2);
-    clampCam();
+    focusRiver(v.x,v.y);
   } else {
     keepPositionVisible(v.x, v.y, 1.85);
   }
   follow.x = c.x; follow.y = c.y;
-  if (v.order.survey === undefined) follow = undefined;
+  if (!sailing) follow = undefined;
+}
+// Follow one scout, even if the selected companies fan out. A pan, zoom or
+// change of selection releases the camera without changing anyone's orders.
+let scoutView: {
+  unit: Company; selection: number[]; moved: number; x: number; y: number; z: number;
+  area?: ReturnType<typeof freeWindow>;
+} | undefined;
+function watchScout(unit: Company) {
+  selKey = app.sel.join(','); // supersede the delayed framing of a fresh selection
+  scoutView = { unit, selection: app.sel, moved: app.flags.moved, ...app.cam };
+}
+export function followScout(s: State, dt: number) {
+  const shot = scoutView;
+  if (!shot) return;
+  const { unit } = shot, c = app.cam;
+  if (app.sel !== shot.selection || app.tab || app.place || app.selB || app.breakdown || app.ship ||
+      app.order || app.ask || app.lasso || s.over || unit.order.kind !== 'scout' ||
+      unit.route !== undefined || !s.companies.includes(unit) || currentBattles(s).length ||
+      app.flags.moved !== shot.moved || Math.hypot(c.x-shot.x, c.y-shot.y, c.z-shot.z) > .001) {
+    scoutView = undefined;
+    app.ui++;
+    return;
+  }
+  if (!shot.area || cardForced) return;
+  // Leave room for the next discovery. Ease only near the edges so small
+  // course corrections don't move the whole map.
+  keepPositionVisible(unit.x, unit.y, 2.1, shot.area, 1 - Math.exp(-dt * 13));
+  shot.x = c.x; shot.y = c.y; shot.z = c.z;
 }
 function revealSelection(s: State) {
-  if (isWide() || !app.sel.length || app.order || app.place || app.tab || app.breakdown || app.selB) return;
+  // The scout camera already follows changes in the size of the order panel.
+  if (scoutView || isWide() || !app.sel.length || app.order || app.place || app.tab || app.breakdown || app.selB) return;
   const f = freeWindow(), deck = $('cmd').offsetHeight;
   // Leave distant troops off camera. Move just enough to clear the new controls.
   const nearby = selected(s).filter(c => {
@@ -231,6 +282,15 @@ export function keepArrow(s: State, hide: boolean) {
   el.style.top = isWide() ? `clamp(calc(var(--topH) + 92px), ${ay}px, calc(100% - var(--sab) - 104px))` : ay + 'px';
   (el.firstElementChild as HTMLElement).style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
 }
+export function commandGeneral(s:State){
+  if(cardForced){say('Finish the court decision first.');return}
+  closeSheet();
+  setSel([]);
+  app.selE=0;app.boxNext=false;app.hover=null;
+  openGeneral(s);
+  refresh();
+}
+
 export function closeSheet() { app.tab = ''; app.goal = null; for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
 
 export function initUI(actions: { atlas: () => void; quit: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
@@ -281,18 +341,14 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
         const dock = getB(s, +arg);
         if (dock?.type === 'harbor' && !dock.owner) {
           closeSheet(); setSel([]); app.selB=dock.id; app.selE=0; refresh();
-          const area = freeWindow();
-          const seenTop = isWide() ? area.top : Math.max(area.top,app.hudTop);
-          const top = Math.min(seenTop,area.bottom-72);
-          anchor(dock.x+.5,dock.y+.5,area.w/2,(top+area.bottom)/2);
-          clampCam();
+          const area = focusRiver(dock.x+.5,dock.y+.5);
           // Keep the home crest below the alerts when returning to a near port.
-          if(!isWide() && top>area.top) {
-            const [hx,hy]=project(k.hx+.5,k.hy+.5);
-            const [,dy]=project(dock.x+.5,dock.y+.5);
-            if(hx>0 && hx<area.w && hy>=area.top-10 && hy<top+20) {
-              pan(0,-Math.max(0,Math.min(top+20-hy,area.bottom-dy-28)));clampCam();
-            }
+          const [hx,hy]=project(k.hx+.5,k.hy+.5);
+          const [,dy]=project(dock.x+.5,dock.y+.5);
+          const alerts=$('toasts').getBoundingClientRect();
+          const top = isWide() && hx<alerts.right+density()*.5 ? alerts.bottom : app.hudTop;
+          if(hx>0 && hx<area.w && hy>=$('top').getBoundingClientRect().bottom-10 && hy<top+20) {
+            pan(0,-Math.max(0,Math.min(top+20-hy,area.bottom-dy-28)));clampCam();
           }
         }
         break;
@@ -305,9 +361,20 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
         if(why){say(why,'warn');sfx.deny()}else sfx.place();
         break;
       }
+      case 'charts': {
+        surveyPanel(s,arg==='routes');
+        const v=selectedShip(s);
+        if(v) {app.ui++; refresh(); focusRiver(v.x,v.y);}
+        break;
+      }
       case 'survey': {
         const why=claimSurvey(s,arg);
-        if(why){warnTarget(why);sfx.deny()}else {sfx.place();dismissTargetHint()}
+        if(why){warnTarget(why);sfx.deny();break}
+        sfx.place();dismissTargetHint();
+        const ship=selectedShip(s);
+        if(ship && !isWide() && !app.sail && ship.order.kind==='hold'){
+          refresh();focusRiver(ship.x,ship.y);
+        }
         break;
       }
       case 'best-run': {
@@ -320,14 +387,14 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
         const why=orderShip(s,ship,'trade',route.x,route.y);
         if(why){warnTarget(why);sfx.deny();break;}
         dismissTargetHint();app.sail='';sfx.sail();
-        refresh();camTo(ship.x*TS,ship.y*TS);
+        refresh();focusRiver(ship.x,ship.y);
         orderMark(route.x+.5,route.y+.5,'move');
         break;
       }
       case 'sail': {
         const v=selectedShip(s);
         if(!v)break;
-        if(arg==='focus')camTo(v.x*TS,v.y*TS);
+        if(arg==='focus')focusRiver(v.x,v.y);
         else if(arg==='explore' || arg==='alternate'){
           const why=exploreRiver(s,v,arg==='alternate',el.dataset.survey);
           if(why){warnTarget(why);sfx.deny()}
@@ -353,19 +420,20 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
             const best=tradeChoices(s,v).best;
             if(best){
               refresh();
-              const area=freeWindow();
-              const top=Math.min(area.bottom-48,Math.max(area.top,app.hudTop));
-              anchor(best.x+.5,best.y+.5,area.w/2,(top+area.bottom)/2);
-              clampCam();
+              focusRiver(best.x+.5,best.y+.5);
             }
           }
         }
         else if(arg==='stop'||arg==='home'||arg==='cancel-pickup'){
           const why=orderShip(s,v,arg==='home'?'return':'hold');
-          if(why){say(why,'warn');sfx.deny()}else {dismissTargetHint();app.sail='';if(arg==='home')sfx.sail();else sfx.ship()}
+          if(why){say(why,'warn');sfx.deny()}else {dismissTargetHint();app.sail='';if(arg==='home'){
+            follow={ship:v.id, x:app.cam.x, y:app.cam.y, z:app.cam.z};
+            sfx.sail();
+          } else sfx.ship()}
         }
         break;
       }
+      case 'general': commandGeneral(s);return;
       case 'armyinfo': {
         const sh = $('sheet');
         const top = sh.scrollTop > 16 ? 0 : $('traincards').getBoundingClientRect().bottom - sh.querySelector('h2')!.getBoundingClientRect().bottom;
@@ -392,7 +460,11 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
       case 'home': centreTile(k.hx, k.hy); break;
       case 'ly-up': { const b = getB(s, +arg); if (b) { app.breakdown = ''; app.tab = ''; app.place = null; app.selB = b.id; centreTile(b.x, b.y); say('Choose Almshouse in this cottage\'s sheet.', 'info'); } break; }
       case 'chip': clearShip(); app.breakdown = app.breakdown === arg ? '' : arg; app.flags.breakdown = true; app.place = null; app.order = null; app.selB = 0; break;
-      case 'build': clearShip(); if(arg==='harbor')setSel([]); app.place = app.place?.type === arg ? null : { type: arg as BType, x: -1, y: -1 }; placeInfo = false; builtHere = 0; app.order = null; app.selB = 0; app.breakdown = ''; break;
+      case 'build': {
+        const study = M.buildingStudy(s, arg as BType);
+        if (study) { goWhere(study.where, study.hint); break; }
+        clearShip(); if(arg==='harbor')setSel([]); app.place = app.place?.type === arg ? null : { type: arg as BType, x: -1, y: -1 }; placeInfo = false; builtHere = 0; app.order = null; app.selB = 0; app.breakdown = ''; break;
+      }
       case 'suggest': suggestSite(s, arg); break;
       case 'pinfo': placeInfo = !placeInfo; placeKey = ''; break;
       case 'confirm': {
@@ -615,8 +687,11 @@ function command(s: State, kind: string) {
   }
   orderPanel = '';
   if (kind === 'focus') {
+    if (scoutView) { scoutView = undefined; return; }
+    const unit = sel.find(c => c.order.kind === 'scout') ?? sel[0];
     refresh();
-    camTo(sel[0].x * TS, sel[0].y * TS);
+    camTo(unit.x * TS, unit.y * TS);
+    if (unit.order.kind === 'scout') watchScout(unit);
     return;
   }
   if (kind === 'ability' || kind.startsWith('skill-')) {
@@ -660,6 +735,8 @@ function command(s: State, kind: string) {
     sfx.place();
   } else if (kind === 'scout') {
     for (const c of sel) if (c.type !== 'siege') orderCompany(s, c, { kind: 'scout', tx: -1, ty: -1, k: -1 });
+    const scout = sel.find(c => c.order.kind === 'scout');
+    if (scout) watchScout(scout);
     sfx.muster();
   } else if (kind === 'recall') {
     for (const c of sel) orderCompany(s, c, { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 });
@@ -743,7 +820,7 @@ function chooseShip(s:State, id:number, focus=false) {
   if(!ship)return;
   closeSheet(); setSel([]); app.ship=id; app.selE=0; app.boxNext=false; addMode=false;
   haptic(8); sfx.ship();
-  if(focus){refresh();camTo(ship.x*TS,ship.y*TS)}
+  if(focus){refresh();focusRiver(ship.x,ship.y)}
 }
 let lastOwnTap = { id: 0, at: 0 };
 /** Every tap on the map that is not placing a building comes here. */
@@ -802,10 +879,10 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
   else closeSheet();
 }
 let keysOpen = false;
-const KEYS_HELP = '<span class="keys">Space: pause or resume<br>1 2 3: game speed<br>B Build, T Army, L Learn, R Realm, M Menu<br>I selects the next idle company<br>Esc: close the sheet, cancel, deselect (then opens the menu)<br>Arrow keys or W A S D: pan (hold Shift for faster)<br>+ and -: zoom, H: home, G: survey the map<br>In 3D, Q and E rotate, V tilts, 0 resets the camera.<br>Alt+drag or middle drag to orbit and tilt.<br>Enter: confirm a placement, or the steward\'s Go on<br>Click: select, place, order. Drag: pan. Right click: order the selected companies<br>Shift+drag: box-select, Shift+click: add. Wheel: zoom</span>';
+const KEYS_HELP = '<span class="keys">Space: pause or resume<br>1 2 3: game speed<br>B Build, T Army, L Learn, R Realm, M Menu<br>J opens your general and first-person controls.<br>I selects the next idle company<br>Esc: close the sheet, cancel, deselect (then opens the menu)<br>Arrow keys or W A S D: pan (hold Shift for faster)<br>+ and -: zoom, H: home, G: survey the map<br>In 3D, Q and E rotate, V tilts, 0 resets the camera.<br>Alt+drag or middle drag to orbit and tilt.<br>Enter: confirm a placement, or the steward\'s Go on<br>Click: select, place, order. Drag: pan. Right click: order the selected companies<br>Shift+drag: box-select, Shift+click: add. Wheel: zoom</span>';
 const CMD_TIP: Record<string, string> = {
   amove: 'March to a spot and fight foes along the way', stop: 'Stop and hold this ground',
-  scout: 'Explore the fog, then return', patrol: 'Patrol between two points',
+  scout: 'Follow the scouts into the fog. Drag the map to stop following.', patrol: 'Patrol between two points',
   recall: 'Return to the keep to heal', autoab: 'Toggle automatic skills for the whole army',
   brace: 'Stop spearmen on dry ground to resist charges', more: 'Stances and other orders'
 };
@@ -947,6 +1024,7 @@ function formationStatus(s: State, sel: Company[], st: number) {
   if (sel.some(c => c.form !== undefined && s.time - c.form < 1)) return 'Forming up';
   if (sel.some(c => (c.mor ?? 100) < 50)) return 'Shaken';
   const fighting = sel.some(c => c.swing || (c.fight > 0 && s.time - c.fight < 2));
+  if (!fighting && scoutView && scoutView.selection === app.sel && scoutView.unit.order.kind === 'scout') return 'Following scout';
   if(!fighting && sel.some(c=>c.order.kind!=='hold' && marchFactor(s,c)<1))return paceLabel(s,sel);
   const doing = fighting ? 'In combat' : sel.every(c => c.order.kind === sel[0].order.kind) ? shortOrders[sel[0].order.kind] : 'Mixed orders';
   return st >= 0 && doing !== 'Mixed orders' ? `${doing} · ${stanceNames[st]}` : doing;
@@ -1020,7 +1098,9 @@ function nextIdle(s: State) {
 /** Quick-select chips over the command bar: all the army, the idle ones, one kind (all archers...), and a Box toggle on a touch screen. */
 function kindChips(s: State, sel: Company[]): string {
   const mine = companiesOf(s, 0), all: Record<string, number> = {}; for (const c of mine) all[c.type] = (all[c.type] ?? 0) + 1; const cnt: Record<string, number> = {}; for (const c of sel) cnt[c.type] = (cnt[c.type] ?? 0) + 1;
-  const kinds = (Object.keys(all) as UType[]).filter(t => !(cnt[t] === all[t] && sel.length === all[t])); const chips: string[] = ['<button data-a="cmd:focus" id="cmd-focus" class="kchip">Find</button>'];
+  const kinds = (Object.keys(all) as UType[]).filter(t => !(cnt[t] === all[t] && sel.length === all[t]));
+  const focus = scoutView ? 'Unfollow' : sel.some(c => c.order.kind === 'scout') ? 'Follow' : 'Find';
+  const chips: string[] = [`<button data-a="cmd:focus" id="cmd-focus" class="kchip">${focus}</button>`];
   if (!isFine()) chips.push(`<button data-a="addmode" id="seladd" class="kchip${addMode ? ' on' : ''}" aria-pressed="${addMode}">+ Add</button>`);
   if (!isFine()) chips.push(`<button data-a="selbox" id="selbox" class="kchip${app.boxNext ? ' on' : ''}" aria-pressed="${app.boxNext}">▢ Box</button>`);
   chips.push(`<button data-a="cmd:speedcycle" id="cmd-speedcycle" class="kchip" title="Change speed (1, 2 or 3)">Speed ${app.speed || lastSpeed}×</button>`);
@@ -1037,7 +1117,7 @@ export function counterLine(t: UType) { const others = (['militia', 'archers', '
   return `strong vs ${U[best].name} / weak vs ${U[worst].name}`; }
 interface Notice { reward?: string; at: number; born: number; pillAt?: number; title: string; html: string; urgent?: boolean }
 let notice: Notice | null = null, noticeEnd = -1e9; const noticeQ: Notice[] = []; /* round 8: when the last card closed; the next ordinary one waits NOTICE_GAP s (an urgent one does not) */ // announcements wait their turn; none is dropped unread
-interface LiveToast { n: number; at: number; html: string; bad?: boolean; text?: string; cnt?: number }
+interface LiveToast { time?: number; n: number; at: number; html: string; bad?: boolean; text?: string; cnt?: number }
 const isWarnT = (x: LiveToast) => x.html.startsWith('<div class="toast warn');
 // Targeting errors belong only to the current order, unlike battle news.
 let targetHint: {id:number; ship:number; sail:typeof app.sail; place:typeof app.place} | null = null;
@@ -1079,7 +1159,23 @@ function snapSheet(sh: HTMLElement, kind: string) {
   // updates. Clearing the height mid-scroll used to move targets under the nav.
   if (kind !== sheetKind || sh.scrollTop > 4 || pressed(sh)) return;
   const d = document.documentElement; sh.style.maxHeight = '';
-  if (d.classList.contains('wide') || d.classList.contains('tab') || !sh.childElementCount || kind === 'place' || kind === 'order') return;
+  if (!sh.childElementCount || kind === 'place' || kind === 'order') return;
+  if (d.classList.contains('wide') || d.classList.contains('tab')) {
+    // A side sheet uses CSS zoom. Fit whole roster and armoury rows inside
+    // its visible space, leaving the rest reachable via More or scrolling.
+    if (kind.startsWith('army') && sh.offsetHeight) {
+      const box = sh.getBoundingClientRect(), scale = box.height / sh.offsetHeight;
+      for (const item of sh.querySelectorAll<HTMLElement>('.list > .item, .unitwhy > .uw')) {
+        const row = item.getBoundingClientRect();
+        if (row.top >= box.bottom) break;
+        if (row.bottom > box.bottom && row.top > box.top + box.height * .62) {
+          sh.style.maxHeight = Math.floor((row.top - box.top - 2) / scale) + 'px';
+          break;
+        }
+      }
+    }
+    return;
+  }
   const lim = Math.round(innerHeight * (innerWidth < 600 ? .4 : .48)), box = sh.getBoundingClientRect(); if (box.height <= 0) return;
   // Leave the map clear above the unit picker. The rest of the army
   // sheet scrolls under its heading, including the unlock paths and roster.
@@ -1095,23 +1191,35 @@ function snapSheet(sh: HTMLElement, kind: string) {
   for (let i = 0; i < rows.length; i++) { const need = Math.ceil((i + 1 < rows.length ? rows[i + 1].top : rows[i].bottom + 20) - box.top); if (need <= lim && need > best) best = need; } // the cut falls where the next row begins, so no sliver of it shows
   sh.style.maxHeight = (best >= 150 ? best : lim) + 'px';
 }
-// ---- battles you are in: who is fighting where, and who is winning (the chip under the top bar, and the alert when it starts out of sight) ----
-const hitLog: { t: number; lost: boolean }[] = []; // folded alerts (see the toast loop in refresh)
-const raidLog: { t: number; x: number; y: number; name: string }[] = [];
-/** One sticky alert per raid: where raiders are at your buildings, how many buildings; it stays until 25 s after the last blow. Tap to look. */
+// ---- Battles and raids in progress ----
+const raidLog: { t?: number; x: number; y: number; name: string }[] = [];
+// Keep recent enemy strikes for 25 s. Outlaw bands have a fixed destination,
+// so use the live orders, including while travelling and after a reload.
+function updateRaids(s: State) {
+  for (let i = raidLog.length - 1; i >= 0; i--) {
+    const r = raidLog[i];
+    if (r.t === undefined || s.time - r.t > 25 || !s.bAt[r.y * s.w + r.x]) raidLog.splice(i, 1);
+  }
+  for (const c of s.companies) {
+    const o = c.order;
+    if (c.owner >= 0 || c.hp <= 0 || o.kind !== 'raid' || o.k !== 0 || !o.id) continue;
+    const b = getB(s, o.id);
+    if (b && b.owner === 0 && b.hp > 0) raidLog.push({ x: b.x, y: b.y, name: B[b.type].name.toLowerCase() });
+  }
+}
 function raidChip(s: State): string {
-  while (raidLog.length && s.time - raidLog[0].t > 25) raidLog.shift(); if (!raidLog.length) return '';
+  if (!raidLog.length) return '';
   const at = new Map<string, string>(); for (const r of raidLog) at.set(r.x + ',' + r.y, r.name); const names = [...new Set(at.values())]; const last = raidLog[raidLog.length - 1];
-  const send = companiesOf(s, 0).length ? `<button class="toast good battle raidsend" data-a="raidsend:${last.x},${last.y}" id="raid-send"><span class="bt">Send army ›</span></button>` : '';
-  return send + `<button class="toast bad battle raid" data-a="toast:${last.x},${last.y}" id="raid"><span class="bt">⚠ Raiders at your ${esc(names.slice(0, 2).join(', '))}${names.length > 2 ? '…' : ''} (${at.size} building${at.size > 1 ? 's' : ''})</span><span class="go">›</span></button>`;
+  const send = companiesOf(s, 0).length && !app.sel.length
+    ? `<button class="toast good battle raidsend" data-a="raidsend:${last.x},${last.y}" id="raid-send">Select army</button>` : '';
+  const location = at.size > 1 ? `${at.size} sites` : names[0];
+  return `<div class="raid-row"><button class="toast bad battle raid" data-a="toast:${last.x},${last.y}" id="raid"><span class="bt">Raid · ${esc(location)}</span><span class="go">›</span></button>${send}</div>`;
 }
 let alertAt = -1e9; const seenBattle = new Map<number, number>();
-// Lanchester odds: a 42/58 split already means the larger side wins with three quarters of its strength left, so the words are tight around even
+// Pre-fight comparison for an outlaw camp.
 const ODDS = (f: number) => f > 0.62 ? 'Winning' : f > 0.53 ? 'Ahead' : f >= 0.47 ? 'Even' : f >= 0.38 ? 'Behind' : 'Losing';
-// ---- why a fight is going the way it is: the deciding factor now (on the chip), and one line of why when it ends (a toast) ----
+// Tactical conditions at the current positions.
 type Side = { kind: string; ty?: UType; w?: number }; // w: how much it is deciding the fight right now
-const factorCache = new WeakMap<object, { tick: number; v: Side[] }>(); // a battle's factors, once per sim tick (the chip and the fight memory both ask)
-function factors(s: State, b: { mine: Company[]; foes: Company[] }): Side[] { const c = factorCache.get(b); if (c && c.tick === s.tick) return c.v; const v = factorsNow(s, b); factorCache.set(b, { tick: s.tick, v }); return v; }
 function factorsNow(s: State, b: { mine: Company[]; foes: Company[] }): Side[] {
   const out: Side[] = []; const rec = (c: Company) => c.flank !== undefined && s.time - c.flank < 2.5; const ty = (cs: Company[]) => cs[0]?.type;
   const n = (cs: Company[]) => cs.length / Math.max(1, b.mine.length + b.foes.length); // share of the fight it touches
@@ -1139,49 +1247,28 @@ function factorsNow(s: State, b: { mine: Company[]; foes: Company[] }): Side[] {
 }
 const nm = (t?: UType) => t ? U[t].name.toLowerCase() : 'men';
 const poss = (n: string) => n.endsWith('s') ? n + "'" : n + "'s"; // knights' flank, spearmen's flank
-const GOOD = new Set(['routT', 'wallM', 'braceM', 'weakT', 'flankT', 'hillM', 'fordT', 'ctrM', 'numM', 'vol', 'chg']);
+const GOOD = new Set(['routT', 'wallM', 'braceM', 'weakT', 'flankT', 'hillM', 'fordT', 'ctrM', 'numM']);
 const NOW_TXT: Record<string, (f: Side) => string> = {
-  braceM: () => 'Your spearmen resist charges', braceT: () => 'Braced spears. Use archers.',
-  weakM: () => 'Low cohesion. Bring troops together.', weakT: () => 'Their formation is breaking',
+  braceM: () => 'Your spearmen resist charges', braceT: () => 'Their spearmen are braced',
+  weakM: () => 'Your line has low cohesion', weakT: () => 'Their formation is breaking',
   numM: () => 'You far outnumber them', numT: () => 'They far outnumber you', routT: f => `Their ${nm(f.ty)} are routing`, routM: f => `Your ${nm(f.ty)} are routing`, wallT: () => 'Their shield wall holds', wallM: () => 'Your shield wall holds', flankT: f => `You have their ${poss(nm(f.ty))} flank`, flankM: f => `Your ${nm(f.ty)} are flanked`, hillM: () => 'Your archers hold the hill', hillT: () => 'Their archers hold the hill', fordT: () => 'They are caught in the ford', fordM: () => 'You are caught in the ford', forestT: () => 'They shelter in the forest', ctrM: f => `Your ${nm(f.ty)} counter them`, ctrT: f => `Their ${nm(f.ty)} counter you` };
-const WHY_TXT: Record<string, (f: Side) => string> = {
-  braceM: () => 'your spearmen held firm', braceT: () => 'their spearmen held firm',
-  weakM: () => 'your line lost cohesion', weakT: () => 'their line lost cohesion',
-  numM: () => 'your greater numbers', numT: () => 'their greater numbers', routT: f => `their ${nm(f.ty)} broke`, routM: f => `your ${nm(f.ty)} broke`, wallT: () => 'their shield wall held', wallM: () => 'your shield wall held', flankT: f => `their ${nm(f.ty)} were flanked`, flankM: f => `your ${nm(f.ty)} were flanked`, hillM: () => 'your archers on the hill', hillT: () => 'their archers on the hill', fordT: () => 'they were caught in the ford', fordM: () => 'you were caught in the ford', forestT: () => 'they sheltered in the forest', ctrM: f => `your ${nm(f.ty)} were the right counter`, ctrT: f => `their ${nm(f.ty)} countered yours`, vol: () => 'your volleys', chg: () => "your knights' charge" };
-interface FightMem { x: number; y: number; mine: Set<number>; foes: Set<number>; tally: Record<string, [number, Side]>; t0: number; seen: number }
-const fights: FightMem[] = [];
-function rememberFights(s: State, bs: { x: number; y: number; mine: Company[]; foes: Company[] }[]) {
-  const now = performance.now();
-  for (const b of bs) { let m = fights.find(f => Math.hypot(f.x - b.x, f.y - b.y) < 9); if (!m) { m = { x: b.x, y: b.y, mine: new Set(), foes: new Set(), tally: {}, t0: s.time, seen: now }; fights.push(m); }
-    m.x = b.x; m.y = b.y; m.seen = now; for (const c of b.mine) m.mine.add(c.id); for (const c of b.foes) m.foes.add(c.id); for (const f of factors(s, b)) { const t = m.tally[f.kind] ??= [0, f]; t[0]++; t[1] = f; } }
-  for (let i = fights.length - 1; i >= 0; i--) { const m = fights[i]; if (now - m.seen < 12000) continue; /* a lull of a few seconds is the same fight */ fights.splice(i, 1); fightOver(s, m); }
-}
-function fightOver(s: State, m: FightMem) {
-  if (s.time - m.t0 < 6) return; const alive = new Set(s.companies.map(c => c.id)); const ml = [...m.mine].filter(i => !alive.has(i)).length, fl = [...m.foes].filter(i => !alive.has(i)).length;
-  const mineLeft = s.companies.filter(c => m.mine.has(c.id) && c.route === undefined && Math.hypot(c.x - m.x, c.y - m.y) < 8).length, foesLeft = s.companies.filter(c => m.foes.has(c.id) && c.route === undefined && Math.hypot(c.x - m.x, c.y - m.y) < 8).length;
-  const won = foesLeft === 0 && mineLeft > 0, lost = mineLeft === 0 && foesLeft > 0;
-  for (const e of s.cev ?? []) if (e.o === 0 && e.t >= m.t0 && Math.hypot(e.x - m.x, e.y - m.y) < 8) { if (e.k === 'volley') { const t = m.tally.vol ??= [0, { kind: 'vol' }]; t[0] += 4; } if (e.k === 'charge') { const t = m.tally.chg ??= [0, { kind: 'chg' }]; t[0] += 4; } }
-  const good = ['braceM', 'weakT', 'hillM', 'flankT', 'routT', 'wallM', 'fordT', 'ctrM', 'vol', 'chg', 'numM'], bad = ['braceT', 'weakM', 'hillT', 'flankM', 'routM', 'wallT', 'fordM', 'forestT', 'ctrT', 'numT'];
-  const pick = (keys: string[]) => keys.filter(k => m.tally[k]).sort((a, b) => m.tally[b][0] - m.tally[a][0]).slice(0, 2).map(k => WHY_TXT[k](m.tally[k][1]));
-  const why = won ? pick(good) : lost ? pick(bad) : pick([...good, ...bad]);
-  const head = won ? 'Won' : lost ? 'Lost' : 'The fight broke off'; const tail = why.length ? why.join(', ') : won ? `${fl} of theirs fell, ${ml} of yours` : lost ? `outnumbered: ${ml} of yours fell, ${fl} of theirs` : `${ml} of yours and ${fl} of theirs fell`;
-  toast(s, 0, `${head}: ${tail}.`, won ? 'good' : lost ? 'bad' : 'info', Math.floor(m.x), Math.floor(m.y));
-}
 function battleChip(s: State): string {
-  const bs = currentBattles(s); rememberFights(s, bs); if (!bs.length) return keepRaceChip(s); const now = performance.now();
+  const bs = currentBattles(s); if (!bs.length) return keepRaceChip(s); const now = performance.now();
   const b = bs.slice().sort((a, c) => c.mine.length + c.foes.length - a.mine.length - a.foes.length)[0];
   const [sx, sy] = scr(b), f = freeWindow(); const off = sx < 0 || sx > f.w || sy < f.top || sy > f.bottom;
   // a fight that starts out of sight is announced (once per place, at most every 20 s)
   for (const x of bs) { const seen = seenBattle.get(x.key); if (seen === undefined || now - seen > 15000) { const [ax, ay] = scr(x); const away = ax < 0 || ax > f.w || ay < f.top || ay > f.bottom; if (away && now - alertAt > COMBAT.hitToast * 1000) { alertAt = now; sfx.warn(); } } seenBattle.set(x.key, now); }
-  const lead = b.mine.slice().sort((a, c) => c.hp - a.hp)[0], tag = lead ? U[lead.type].name : 'companies';
-  while (hitLog.length && s.time - hitLog[0].t > 25) hitLog.shift(); const hits = hitLog.filter(h => !h.lost).length, lost = hitLog.filter(h => h.lost).length;
-  const what = (off ? `${esc(tag)} attacked` : `${b.mine.length} vs ${b.foes.length}`) + (hits ? ` · ${hits} hit` : '') + (lost ? ` · ${lost} lost` : '');
-  const pc = Math.round(b.share * 100), odds = ODDS(b.share); const fac = factors(s, b)[0]; const why = fac ? NOW_TXT[fac.kind](fac) : ''; const whyGood = !!fac && GOOD.has(fac.kind);
+  const what = `${b.mine.length} vs ${b.foes.length || 'fort'}` + (b.lost ? ` · ${b.lost} lost` : '');
+  const danger = b.health <= 50 || b.lost >= b.mine.length || b.mine.some(c => c.route !== undefined);
+  const fac = factorsNow(s, b).find(f => !danger || !GOOD.has(f.kind));
+  const why = b.fortFire ? 'Your troops took fort fire' :
+    fac ? NOW_TXT[fac.kind](fac) : danger ? 'Heavy losses' : '';
+  const whyGood = !b.fortFire && !!fac && GOOD.has(fac.kind);
   // the share race for a keep two realms are breaking: whoever did more of the damage takes it (sim shares())
   const kr = keepRace(s, b); let race = kr && kr.n >= 2 && kr.mine ? 'Keep: ' + kr.text : '';
   if (!race) { const g = keepRace(s); if (g && (g.kb.owner === 0 || g.mine || g.n >= 2)) race = `${g.kb.owner === 0 ? 'Your keep' : 'Keep of ' + s.kingdoms[g.kb.owner].name} ${Math.round(g.kb.hp / g.kb.maxHp * 100)}%: ${g.text}`; } // a keep under assault elsewhere still shows its race
-  // one line: where (or how many against how many), and a tug-of-war bar of the odds; tap to look (it says › when the fight is out of sight)
-  return `<button class="toast battle ${b.share < 0.47 ? 'bad' : b.share > 0.53 ? 'good' : 'warn'}${off ? ' off' : ''}" data-a="toast:${Math.floor(b.x)},${Math.floor(b.y)}" id="battle"><span class="bt">⚔ ${what}${bs.length > 1 ? ` <i>+${bs.length - 1}</i>` : ''}</span><span class="odds"><u style="width:${pc}%"></u><b>${odds}</b></span>${off ? '<span class="go">›</span>' : ''}${why ? `<span class="why ${whyGood ? 'g' : 'b'}">${esc(why)}</span>` : ''}${race ? `<span class="why race">${esc(race)}</span>` : ''}</button>`;
+  // A comparison of local troop counts cannot predict a keep assault.
+  return `<button class="toast battle ${danger || b.fortFire ? 'bad' : 'warn'}${off ? ' off' : ''}" data-a="toast:${Math.floor(b.x)},${Math.floor(b.y)}" id="battle"><span class="bt">⚔ ${what}${bs.length > 1 ? ` <i>+${bs.length - 1}</i>` : ''}</span><span class="hp"><u style="width:${b.health}%"></u><b>Your HP ${b.health}%</b></span>${off ? '<span class="go">›</span>' : ''}${why ? `<span class="why ${whyGood ? 'g' : 'b'}">${esc(why)}</span>` : ''}${race ? `<span class="why race">${esc(race)}</span>` : ''}</button>`;
 }
 /** The share race for a keep being broken: whoever did more of the damage takes it (sim shares()). Nearest such keep to (near), or any keep hurt in the last 6 s. */
 function keepRace(s: State, near?: { x: number; y: number }): { kb: Building; text: string; n: number; mine: boolean } | null {
@@ -1223,17 +1310,24 @@ export function refresh() {
   for (const tb of ['build', 'army', 'learn', 'realm', 'menu']) $('nav-' + tb).className = (app.tab === tb || (tb==='army' && app.tab==='fleet')) && !app.breakdown && !app.place && !app.selB ? 'on' : '';
   const dot = (id: string, on: boolean) => { const el = $('nav-' + id); const has2 = !!el.querySelector('.dot'); if (on && !has2) el.insertAdjacentHTML('beforeend', '<span class="dot"></span>'); else if (!on && has2) el.querySelector('.dot')!.remove(); };
   dot('learn', !k.researching && availableTechs(k).length > 0); dot('army', companiesOf(s, 0).some(c => s.time - c.fight < 2)); dot('build', !!s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.prog === -1));
+  reportFights(s, currentBattles(s));
   // toasts: the same news twice in a row is one toast with a count; ordinary news sits top right, bad news top left
   for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; if (ts.pic) { const same = (n: Notice | null) => !!n && n.title === (ts.title ?? 'News') && n.html.includes(esc(ts.text)); if (same(notice) || noticeQ.some(same)) continue; noticeQ.push({ at: performance.now(), born: performance.now(), urgent: ts.kind === 'bad', reward: ts.reward, title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; }
-    // while a battle chip is up, "under attack" and "destroyed" news is counted on the chip instead of stacking toasts over the fight
-    // raids: every "under attack", "pillaging", "riding for", "burned" about your buildings becomes one sticky alert until the raid is over
-    { const m = /your ([A-Z][\w' ]*?)(?: is under attack| to the ground|[.!,])/.exec(ts.text); if (m && ts.x !== undefined && /is under attack!|are pillaging your|riding for your|burned your|probing your border/.test(ts.text)) { raidLog.push({ t: s.time, x: ts.x, y: ts.y!, name: m[1].toLowerCase() }); continue; } }
-    if (ts.kind === 'bad' && /under attack!|are pillaging your|were destroyed\./.test(ts.text) && currentBattles(s).length) { hitLog.push({ t: s.time, lost: /destroyed/.test(ts.text) }); continue; }
+    // Outlaw warnings are represented by live orders. Let the outcome
+    // (including a building burning down) through as ordinary news.
+    if (/are pillaging your|riding for your/.test(ts.text)) continue;
+    const raidTarget = /^Your ([A-Z][\w' ]*?) is under attack!/.exec(ts.text);
+    if (raidTarget && ts.x !== undefined && ts.y !== undefined) {
+      raidLog.push({ t: ts.t, x: ts.x, y: ts.y, name: raidTarget[1].toLowerCase() });
+      continue;
+    }
+    if (ts.kind === 'bad' && /under attack!|are pillaging your|were destroyed\./.test(ts.text) && currentBattles(s).length) continue;
+    if (s.time-ts.t > 30) { foldAt.push(performance.now()); continue; }
     const q = ts.kind === 'bad' ? badQ : liveToasts, dup = [...liveToasts, ...badQ].find(x => x.text === ts.text);
     // at most two lines (the rest shows on a tap); a toast with a place jumps there on a second tap
-    const mk = (n: number) => `<div class="toast ${ts.kind}${openToast.has(ts.n) ? ' open' : ''}" data-a="tx:${ts.n}"><span class="tx">${esc(ts.text)}${n > 1 ? ` <b class="cnt">×${n}</b>` : ''}</span>${ts.x !== undefined ? '<i>›</i>' : ''}${ts.go ? `<button class="tgo" data-a="${ts.go.a}" id="toast-go">${esc(ts.go.label)}</button>` : ''}</div>`; toastAt.set(ts.n, ts.x !== undefined ? [ts.x, ts.y!] : null); toastMk.set(ts.n, mk);
-    if (dup) { dup.cnt = (dup.cnt ?? 1) + 1; dup.at = performance.now(); dup.html = mk(dup.cnt); continue; }
-    q.push({ n: ts.n, at: performance.now(), bad: ts.kind === 'bad', text: ts.text, html: mk(1) }); sfx.toast(ts); }
+    const mk = (n: number) => `<div class="toast ${ts.kind}${ts.text.endsWith(' under attack!')?' danger':''}${openToast.has(ts.n) ? ' open' : ''}" data-a="tx:${ts.n}"><span class="tx">${esc(ts.text)}${n > 1 ? ` <b class="cnt">×${n}</b>` : ''}</span>${ts.x !== undefined ? '<i>›</i>' : ''}${ts.go ? `<button class="tgo" data-a="${ts.go.a}" id="toast-go">${esc(ts.go.label)}</button>` : ''}</div>`; toastAt.set(ts.n, ts.x !== undefined ? [ts.x, ts.y!] : null); toastMk.set(ts.n, mk);
+    if (dup) { dup.cnt = (dup.cnt ?? 1) + 1; dup.time=ts.t; dup.at = performance.now(); dup.html = mk(dup.cnt); continue; }
+    q.push({ n: ts.n, time:ts.t, at: performance.now(), bad: ts.kind === 'bad', text: ts.text, html: mk(1) }); sfx.toast(ts); }
   // a hint that no longer holds goes away: "Your scholars are busy with X" once they are on something else, or free
   for (let i = liveToasts.length - 1; i >= 0; i--) { const m = /^Your scholars are busy with (.+?);/.exec(liveToasts[i].text ?? ''); if (m && (!k.researching || TECH[k.researching].name !== m[1])) liveToasts.splice(i, 1); }
   if (targetHint && (targetHint.place !== app.place || targetHint.ship !== app.ship ||
@@ -1262,7 +1356,7 @@ export function refresh() {
   // Tapping its countdown opens the full card and pauses the simulation.
   const compactCard = shortScreen() || view.width < 600 || $('speed').classList.contains('open');
   const cardBusy = !cardForced && (busy || commanding || compactCard);
-  const cardFrozen = !cardForced && (busy || commanding); // its clock stops only while a sheet is open or you command or fight, not because the screen is short
+  const cardFrozen = !cardForced && (busy || commanding || firstPerson(s)); // its clock stops only while a sheet is open or you command or fight, not because the screen is short
   if (volleySpeed && app.order?.kind !== 'volley') { if (app.speed === 1) app.speed = volleySpeed; volleySpeed = 0; } // back to the speed you had before aiming
   if (s.event && cardFrozen && lastSimT >= 0 && s.time > lastSimT) s.event.until += s.time - lastSimT; lastSimT = s.time;
   const appEl = $('app'); appEl.classList.toggle('busy', busy || troops); appEl.classList.toggle('selmode', troops && !app.tab && !app.place); appEl.classList.toggle('mapmode', mapMode); appEl.classList.toggle('cardup', !cardBusy && !!(s.event || notice));
@@ -1271,17 +1365,35 @@ export function refresh() {
     if (n >= 0) liveToasts.splice(n,1);
     pausedConstruction = undefined;
   }
-  // old toasts expire; when there are too many, only ordinary news is dropped. Bad news (an attack, a fire) waits in line until it has been shown.
+  // Retire expired alerts before choosing what is relevant now. The journal
+  // still holds the original message and its location in every case.
+  for (let i = badQ.length - 1; i >= 0; i--) {
+    const b = badQ[i];
+    if (now-b.at > 12000 || s.time-(b.time ?? s.time)>25) {
+      badQ.splice(i,1);
+      foldAt.push(now);
+    }
+  }
+  // Bound the map of tap targets to current news, including paused play.
+  if (toastAt.size > 60) for (const n of toastAt.keys()) {
+    if (n > shownToast-40 || liveToasts.some(t=>t.n===n) || badQ.some(t=>t.n===n)) continue;
+    toastAt.delete(n); toastMk.delete(n); openToast.delete(n);
+  }
   for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) ? 10000 : 6500)) liveToasts.splice(i, 1);
-  // never more than two on screen: bad news waits its turn, ordinary news is folded into a "+N" (tap it to see what is waiting)
+  // During a decision, collect routine messages behind a single Journal button.
   const warnT = liveToasts.filter(x => isWarnT(x) && now - x.at < 4500).slice(-1); for (const w of warnT) liveToasts.splice(liveToasts.indexOf(w), 1); /* a hint for a dead tap never counts against the room for news and is never folded */
-  { const phone = matchMedia('(max-width:599px)').matches; const room = currentBattles(s).length || (phone && warnT.length > 0) ? 0 : s.event || notice ? (raidLog.some(r => s.time - r.t <= 25) || phone ? 0 : 1) : phone ? 1 : 2; /* On a phone give the single news slot to the active warning. */ /* one toast at most while a decision card or notice is up */ /* in a fight only the chip shows: other news waits behind "+N" */
+  {
+    const phone = matchMedia('(max-width:599px)').matches;
+    updateRaids(s);
+    const raid = raidLog.length > 0;
+    const atSea = app.ship || (app.selB && getB(s,app.selB)?.type==='harbor');
+    const room = currentBattles(s).length || raid || (warnT.length && (phone || atSea)) ? 0
+      : s.event || notice ? (phone || atSea ? 0 : 1) : phone || atSea ? 1 : 2;
     while (liveToasts.length > room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); }
     while (room && badQ.length && liveToasts.length >= room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); } // bad news (yards full, a fire) takes the place of ordinary news rather than waiting behind it until it goes stale
     while (liveToasts.length < room && badQ.length) { const b = badQ.shift()!; b.at = now; liveToasts.push(b); }
     while (liveToasts.length > room) { badQ.unshift(liveToasts.pop()!); }
-    for (let i = badQ.length - 1; i >= 0; i--) if (now - badQ[i].at > 30000) badQ.splice(i, 1); /* stale bad news (a raid long over) is dropped, not queued forever */
-    while (foldAt.length && now - foldAt[0] > 30000) foldAt.shift(); folded = Math.min(foldAt.length, 9); }
+    while (foldAt.length && now - foldAt[0] > 12000) foldAt.shift(); folded = foldAt.length; }
   liveToasts.unshift(...warnT);
   // decision card and announcements: a full card when the map is free, a small pill under the top bar while a sheet is open
   // a card never lands under a finger that has just used the speed or home buttons it would cover
@@ -1291,21 +1403,31 @@ export function refresh() {
   if (notice && !notice.urgent && cardBusy && !ev && !(cardForced && notice === forcedNotice) && now - (notice.pillAt ??= now) > 8000) { notice = null; noticeEnd = now; }
   if (notice) { if (cardFrozen || ev || (cardForced && notice === forcedNotice)) notice.at = now; else if (now - notice.at > (cardBusy ? 15000 : 9000)) { notice = null; noticeEnd = now; } } // the time runs only while it can be read (as a card, or as a pill on a short screen); one tapped open waits for its OK; then the next in line
   evEl.className = 'parch';
-  if (ev && cardBusy) { evEl.style.display = 'none'; last.event = ''; pill = `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)}" alt="" onerror="this.remove()"><span><b>${esc(EVENTS[ev.id].title)}</b> · ${cardFrozen ? '⏸ ' : ''}${Math.max(0, Math.ceil(ev.until - s.time))}s · <u>tap to decide</u> ›</span></button>`; }
+  if (ev && cardBusy) {
+    evEl.style.display = 'none'; last.event = '';
+    const title = esc(EVENTS[ev.id].title);
+    const timer = (cardFrozen ? '⏸ ' : '') + Math.max(0, Math.ceil(ev.until - s.time)) + 's';
+    // While setting a course, share one row with a live warning. Both
+    // messages still open independently, including the paused decision.
+    pill = app.ship && view.width < 600 && warnT.length
+      ? `<button class="toast warn fleet-event" data-a="evopen" id="evpill"><span><b>${title}</b><br>${timer} · <u>Decide</u> ›</span></button>`
+      : `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)}" alt="" onerror="this.remove()"><span><b>${title}</b> · ${timer} · <u>${view.width<380 ? 'Decide' : 'tap to decide'}</u> ›</span></button>`;
+  }
   else if (ev) { const d = EVENTS[ev.id]; evEl.style.display = ''; const pct = Math.min(100, Math.max(0, (ev.until - s.time) / 45 * 100));
     if (set('event', `<div class="pic" style="background-image:url(${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)})"><h3>${esc(d.title)}</h3></div><div class="timer"><u id="evt"></u></div><p>${esc(d.text(s, ev.data))}</p><div class="ch">${d.choices.map((c, i) => evChoice(s, k, c, i, ev.data)).join('')}</div>`)) sfx.card(ev.id + ev.until);
     const u = document.getElementById('evt'); if (u) u.style.width = pct + '%';
   }
-  else if (notice && !notice.urgent && !(cardForced && notice === forcedNotice) && currentBattles(s).length) { notice.at = now; evEl.style.display = 'none'; last.event = ''; } // ordinary news waits while the battle chip is up
+  else if (notice && !notice.urgent && !(cardForced && notice === forcedNotice) &&
+    (currentBattles(s).length || (!notice.reward && warnT.length &&
+      (app.ship || (app.selB && getB(s,app.selB)?.type==='harbor'))))) { notice.at = now; evEl.style.display = 'none'; last.event = ''; } // ordinary news waits while the battle chip is up
   else if (notice && now - floatTapAt >= 900 && cardBusy) { evEl.style.display = 'none'; last.event = ''; pill = notice.reward
     ? `<button class="toast receipt" data-a="evopen" id="evpill"><span><b>${esc(notice.title)} ›</b><br>${esc(notice.reward)}</span></button>`
     : `<button class="toast ${notice.urgent ? 'bad' : 'warn'}" data-a="evopen" id="evpill"><span><b>${esc(notice.title)}</b> · tap to read ›</span></button>`; }
   else if (notice && now - floatTapAt >= 900) { evEl.style.display = ''; set('event', notice.html); }
   else { evEl.style.display = 'none'; last.event = ''; }
   { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
-  if (toastMk.size > 150) for (const key of [...toastMk.keys()]) if (key < shownToast - 60) { toastMk.delete(key); toastAt.delete(key); openToast.delete(key); }
   const more = badQ.length + folded; const toastHtml = (x: LiveToast) => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }; /* a hint for a dead tap rides above the event pill, so it is always seen */
-  const isWarn = isWarnT; set('toasts', battleChip(s) + raidChip(s) + liveToasts.filter(isWarn).map(toastHtml).join('') + pill + liveToasts.filter(x => !isWarn(x)).map(toastHtml).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore" aria-label="Read recent news, ${more} more"><span>${more}</span><span class="mw">more</span></button>` : ''));
+  const isWarn = isWarnT; set('toasts', battleChip(s) + raidChip(s) + liveToasts.filter(isWarn).map(toastHtml).join('') + pill + liveToasts.filter(x => !isWarn(x)).map(toastHtml).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore" aria-label="Read recent news"><span>News</span>${badQ.length ? '<span class="news-alert">Alerts</span>' : ''}</button>` : ''));
   // direct command: the bar, and the select-all / deselect buttons beside the map
   if (!app.sel.length) { addMode = false; orderPanel = ''; }
   if (!pressed($('cmd'))) {
@@ -1336,6 +1458,7 @@ export function refresh() {
   if (sheetNew) sh.dataset.panel = kind.split(':')[0].replace(/\d+$/, '');
   if (sheetNew) { snapSheet(sh, kind); syncSheetControls(); setTimeout(() => snapSheet(sh, kind), 350); } /* again once the pictures have their size */
   const threat = s.companies.some(c => c.owner !== 0 && hostile(s, 0, c.owner) && !(c.owner < 0 && c.order.kind === 'hold') /* outlaws guarding their lair or a road project do not come for you */ && Math.hypot(c.x - k.hx, c.y - k.hy) < 9) || Object.keys(k.warn).some(key => key.startsWith('atk') && s.time - k.warn[key] < 20);
+  if (threat || raidLog.length) scoutView = undefined;
   missionRefresh(s, k, { busy: busy || commanding || threat, mapMode, card: !cardBusy && !!(s.event || notice) }); // while you command, fight or are threatened, the tracker folds to one row
   tutorial(s, k);
   syncHud(kind, t ? Math.min(1,k.rprog/tc) : -1, t?.name??'');
@@ -1348,8 +1471,9 @@ export function refresh() {
   const upperToasts = !isWide() && !appEl.classList.contains('toastlow') && $('toasts').childElementCount;
   app.hudBottom = (app.place || s.ships?.length) && !isWide() ? $('bottom').getBoundingClientRect().top : Infinity;
   app.hudTop = Math.max($('top').getBoundingClientRect().bottom, upperToasts ? $('toasts').getBoundingClientRect().bottom : 0);
+  if (scoutView) scoutView.area = riverWindow();
   if (app.place && !isWide()) app.hudTop = Math.max(app.hudTop, $('mis').getBoundingClientRect().bottom, document.getElementById('clock')?.getBoundingClientRect().bottom ?? 0);
-  if (app.sail==='trade') measureTradePanels();
+  if (app.sail==='trade' || (app.ship && selectedShip(s)?.order.kind==='trade')) measureTradePanels();
   // a chosen tile must never end up under the placement bar
   const pk = app.place && app.place.x >= 0 ? app.place.x + ',' + app.place.y : ''; if (pk !== placeKey) { placeKey = pk; if (pk) keepTileVisible(app.place!.x, app.place!.y); }
 }
@@ -1362,9 +1486,10 @@ export function resetUI() { clearShip();
   tutB = false; tutFocus = -1; tutSeen = -2; tutFold = false; resetMissionUI();
   // A new realm reuses company and message IDs and starts its clock over at zero.
   follow = undefined;
+  scoutView = undefined;
   news = []; shownToast = app.s?.toastN ?? 0; liveToasts.length = badQ.length = foldAt.length = folded = 0;
   openToast.clear(); toastAt.clear(); toastMk.clear();
-  hitLog.length = raidLog.length = fights.length = 0; seenBattle.clear(); alertAt = -1e9;
+  raidLog.length = 0; seenBattle.clear(); alertAt = -1e9;
   selKey = ''; selHintUntil = 0; lastOwnTap = { id: 0, at: 0 };
   cardKey = ''; cardForced = false; forcedNotice = notice = null; noticeQ.length = 0;
   lastSimT = -1; speedBeforeCard = 0; noticeEnd = -1e9;
@@ -1469,8 +1594,10 @@ function breakdown(s: State, k: Kingdom, key: string): string {
 
 function buildSheet(s: State, k: Kingdom): string {
   const cards = BUILD_ORDER.map(t => { const un = unlockedB(k, t), c = costOfB(s, k, t), d = B[t]; const uniqueDone = d.unique && countOf(s, 0, t) > 0;
-    const why = k.era < d.era ? ERA_NAMES[d.era] : d.tech && !has(k, d.tech) ? 'Needs ' + TECH[d.tech].name : '';
-    return `<button class="card${!un || uniqueDone ? ' lock' : ''}${un && !canAfford(k, c) ? ' poor' : ''}" data-a="build:${t}" ${!un || uniqueDone ? 'disabled' : ''} id="card-${t}" title="${esc(d.name + ': ' + d.desc + (why ? ' (' + why + ')' : '')).replace(/"/g, '&quot;')}"><img class="sp" src="${img(buildingSprite(s, { type: t, owner: 0 }))}" alt=""><b>${d.name}</b>${un ? (uniqueDone ? '<small>Built</small>' : costHtml(k, c)) : `<small>${why}</small>`}${un && t === 'lumber' && woodless(s, k) ? '<small>No woodcutters left: paid in stone</small>' : ''}</button>`; }).join('');
+    const need = k.era < d.era ? ERA_NAMES[d.era] : d.tech && !has(k, d.tech) ? TECH[d.tech].name : '';
+    const why = need && k.era >= d.era ? 'Learn ' + need : need;
+    const action = uniqueDone ? 'disabled' : !un ? `aria-label="${d.name} needs ${need}. Show the next study"` : '';
+    return `<button class="card${!un || uniqueDone ? ' lock' : ''}${un && !canAfford(k, c) ? ' poor' : ''}" data-a="build:${t}" ${action} id="card-${t}" title="${esc(d.name + ': ' + d.desc + (why ? ' (' + why + ')' : '')).replace(/"/g, '&quot;')}"><img class="sp" src="${img(buildingSprite(s, { type: t, owner: 0 }))}" alt=""><b>${d.name}</b>${un ? (uniqueDone ? '<small>Built</small>' : costHtml(k, c)) : `<small class="unlock">${why}&nbsp;›</small>`}${un && t === 'lumber' && woodless(s, k) && (c.stone || c.gold) ? '<small>Includes timber shortfall</small>' : ''}</button>`; }).join('');
   const pager = '<span class="shelf-controls"><button data-a="shelf:-1" aria-label="Previous buildings" aria-controls="cards">‹</button><span id="shelf-page" aria-live="polite"></span><button data-a="shelf:1" aria-label="Next buildings" aria-controls="cards">›</button></span>';
   return head('Build', 'ui_build', pager, true) + `<div class="cards" id="cards">${cards}</div><p class="note" style="margin:0">Each repeat costs a little more.</p>`;
 }
@@ -1507,20 +1634,21 @@ function placeBar(s: State, k: Kingdom): string {
   const benefit = selected?.loss
     ? selected.loss === selected.gain ? 'Masonry slows until this quarry opens.' : 'Fills a hill. Removes your Masonry bonus.'
     : selected?.gain ? `✦ Study ${TECH[selected.gain].name} ${pct} faster once built.`
-    : study && !chosen && !goal && showV ? `✦ Study ${TECH[study].name} ${pct} faster. Numbers show ${d.out}/min.` : '';
+    : study && !chosen && !goal && showV ? `✦ Study ${TECH[study].name} ${pct} faster. Base ${d.out}/min.` : '';
   const hint = p.type==='market' && pc.list.length ? 'Numbers count nearby cottages and open plots.' : options && !selected?.loss
-    ? `First site · ${d.out}/min${study?'<br>✦ Study '+TECH[study].name+' '+pct+' faster':''}`
+    ? `Base ${d.out}/min${study?'<br>✦ Study '+TECH[study].name+' '+pct+' faster':''}`
     : benefit && !outside ? benefit : p.type==='harbor' ? !pc.list.length?'Claim a riverbank by building within two tiles of deep water.':chosen?'The pier faces the bank. Leave fords open.':'Tap highlighted water beside a bank.'
     : !pc.list.length ? (p.type === 'quarry' || p.type === 'mine' ? 'No free hill inside your lands. Build toward the hills to claim them.' : p.type === 'lumber' ? 'No free tile beside a forest in your lands. Build toward the woods.' : 'No free tile in your lands. Buildings claim the land two tiles around them.')
     : p.type === 'cathedral' ? CATH_RULES + (chosen ? ' Tap another tile to move it.' : ' Pick a spot near them.')
     : goal && !sites.length ? 'No free tile meets this objective. Make room near the marker.'
     : outside ? 'This site is outside the objective. Pick a gold tile to count.'
     : goal && !chosen && !builtHere ? `Pick a gold tile for this goal. ${esc(goal.label)}.`
-    : chosen ? (cot ? 'Homes below the average score lower loyalty. Tap another tile to move it.' : 'Tap another tile to move it.') : !afford ? buildForecast(s,k,c)+'. Pick a site now.' : builtHere ? 'Built. Tap another glowing tile for one more, or Done.' : showV ? `Tap a tile to preview. Numbers show ${cot ? 'loyalty' : d.out + ' per minute'}.` : 'Tap a glowing tile.';
+    : chosen ? (cot ? 'Homes below the average score lower loyalty. Tap another tile to move it.' : 'Tap another tile to move it.') : !afford ? buildForecast(s,k,c)+'. Pick a site now.' : builtHere ? 'Built. Tap another glowing tile for one more, or Done.' : showV ? `Tap a tile to preview. Numbers show ${cot ? 'loyalty' : 'base ' + d.out + ' per minute'}.` : 'Tap a glowing tile.';
   let info = '', act = '';
-  const y = chosen ? yieldAt(s, 0, p.type, p.x, p.y) : null; const val = (v: number) => (cot ? v : v * 60).toFixed(cot ? 0 : 1);
+  const y = chosen ? baseYield(s, k, { ...p, owner: 0 }) : null; const val = (v: number) => (cot ? v : v * 60).toFixed(cot ? 0 : 1);
   const workers = district==='local' ? Math.max(0,d.workers-1) : d.workers;
-  if (placeInfo) info = `<div class="pinfo"><p>${d.desc}${workers ? ` Needs ${workers} worker${workers===1?'':'s'}.` : ''}</p>${y && y.parts.length ? y.parts.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span><b class="${v >= 0 ? 'p' : 'n'}">${v >= 0 ? '+' : '−'}${val(Math.abs(v))}</b></div>`).join('') + (showV ? `<div class="kv tot"><span>Here it gives</span><b>${val(y.v)}${unit}</b></div>` : '') : ''}</div>`;
+  if (placeInfo) info = `<div class="pinfo"><p>${d.desc}${workers ? ` Needs ${workers} worker${workers===1?'':'s'}.` : ''}</p>${y && y.parts.length ? y.parts.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span><b class="${v >= 0 ? 'p' : 'n'}">${v >= 0 ? '+' : '−'}${val(Math.abs(v))}</b></div>`).join('') + (showV ? `<div class="kv tot"><span>${cot ? 'Site loyalty' : 'Base yield'}</span><b>${val(y.v)}${unit}</b></div>` : '') : ''}</div>`;
+  if (placeInfo && d.out) info += '<p>Base yield includes completed studies. Staffing, loyalty, winter and edicts can change the final amount.</p>';
   if (options && placeInfo) {
     const trade = p.type==='lumber' ? 'Local crews return timber. Frontier foresters supply scribes with writing materials.'
       : p.type==='quarry' ? 'Local crews deliver stone. Frontier quarries sell stone to passing traders.'
@@ -1535,8 +1663,8 @@ function placeBar(s: State, k: Kingdom): string {
   if (chosen) { const ok = afford && !canPlace(s, k, p.type, p.x, p.y); const dl = cot ? cottageLoyDelta(s, k, p.x, p.y) : 0; const site = p.type === 'cathedral' ? (() => { const fake = { owner: 0, x: p.x, y: p.y } as Building; return ([['cottage:3:3', 'cottages'], ['market:1:3', 'market'], ['monastery:1:4', 'monastery']] as [string, string][]).map(([n, l]) => { const t = siteTask(s, fake, n)!; return `${l} ${Math.min(t[0], t[1])}/${t[1]}${t[0] >= t[1] ? ' ✓' : ''}`; }).join(' · '); })() : '';
     const route = p.type === 'harbor' && selected ? tradeRoute(s, {owner:0, x:p.x, y:p.y}) : null;
     const gives = !afford ? buildForecast(s,k,c) : selected?.market && y ?
-      `${Math.round(y.v*60)} gold/min · ${selected.market.homes} homes + ${selected.market.plots} plots` : district && y ?
-      `${Math.round(y.v*60)} ${d.out}/min · ${foundingLabel(p.type,district)}` : route ? (route.gold ? `Barge · ${route.gold} gold every ~${Math.ceil(route.seconds)}s` : 'Explore 3 river steps to trade') : site ? `near here: ${site}` : cot && y ? `realm loyalty ${dl >= 0 ? '+' : '−'}${Math.abs(dl).toFixed(1)} (home score ${y.v >= 0 ? '+' : ''}${y.v})` : showV && y ? `gives ${val(y.v)}${unit}` : '';
+      `${Math.round(y.v*60)} base gold/min · ${selected.market.homes} homes + ${selected.market.plots} plots` : district && y ?
+      `${Math.round(y.v*60)} base ${d.out}/min · ${foundingLabel(p.type,district)}` : route ? (route.gold ? `Barge · ${route.gold} gold every ~${Math.ceil(route.seconds)}s` : 'Explore 3 river steps to trade') : site ? `near here: ${site}` : cot && y ? `${dl>=0?'+':'−'}${Math.abs(dl).toFixed(1)} loyalty vs planned homes · Site ${Math.max(-10,Math.min(12,y.v))}` : showV && y ? `Base yield · ${val(y.v)}${unit}` : '';
     act = `<div class="row act"><button class="btn go wide" data-a="confirm" id="confirm" ${ok ? '' : 'disabled'}>${afford ? 'Build ' + d.name + ' here' : needText(k, c, 'Not enough resources')}${gives ? `<small>${gives}</small>` : ''}</button></div>`; }
   const best = sites.reduce((v, t) => Math.max(v, t.v), -Infinity);
   const switchToStudy = study && showV && !selected?.gain &&
@@ -1575,13 +1703,13 @@ function buildingSheet(s: State, k: Kingdom, b: any): string {
     if (b.type === 'cathedral') body = cathedralBlock(s, k, b) + body;
     else if (!isDone(b)) body += `<p class="note">Under construction: ${Math.round(b.prog * 100)}%.</p><div class="row" style="margin:4px 0"><button class="btn${k.res.gold >= rushPrice(b) ? ' go' : ''} wide" data-a="rush" id="rush" ${!settling(b.id) && k.res.gold >= rushPrice(b) ? '' : 'disabled'}>Hire artisans to finish it now<small>${rushPrice(b)} gold${k.res.gold >= rushPrice(b) ? '' : ': not enough gold'}</small></button></div>`;
     else { body = (b.type === 'market' ? tradeRows(s, k, TRADE_RES, false) : '') + (TIERS[b.type as BType] ? upBlock(s, k, b) : '') + (b.type === 'keep' ? ruinsRow(s, k) + feastRow(s, k) + defenceRow(s, k, true, true, true) + tributaryRow(s, k) : b.type === 'market' ? defenceRow(s, k, false, true) : '') + body + (b.type === 'keep' ? civicBlock(s, k) : ''); // the primary action first, so it is never below the fold
-      if (d.out || b.type === 'cottage') { const y = yieldAt(s, 0, b.type, b.x, b.y); body += y.parts.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span><b class="${v >= 0 ? 'p' : 'n'}">${v >= 0 ? '+' : '−'}${Math.abs(b.type === 'cottage' ? v : v * 60).toFixed(b.type === 'cottage' ? 0 : 1)}</b></div>`).join('') + `<p class="note">${b.type === 'cottage' ? 'Loyalty from this cottage\'s surroundings.' : `Base yield each minute, before staffing (${Math.round(k.rates.staff * 100)}%), loyalty and studies.`}</p>`; } }
+      if (d.out || b.type === 'cottage') { const y = baseYield(s, k, b); body += y.parts.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span><b class="${v >= 0 ? 'p' : 'n'}">${v >= 0 ? '+' : '−'}${Math.abs(b.type === 'cottage' ? v : v * 60).toFixed(b.type === 'cottage' ? 0 : 1)}</b></div>`).join('') + `<p class="note">${b.type === 'cottage' ? 'Loyalty from this cottage\'s surroundings.' : `Base yield per minute with studies and upgrades, before staffing (${Math.round(k.rates.staff * 100)}%), loyalty, winter and edicts.`}</p>`; } }
     if ((b.type === 'keep' || b.type === 'barracks') && isDone(b)) body += `<div class="row" style="margin-top:8px"><button class="btn wide" data-a="rally" id="rally"><img src="${img('banner_0')}" width="24" height="24" alt="">${k.rally ? 'Move rally point' : 'Set rally point'}<small>where new companies muster</small></button>${k.rally ? '<button class="btn sm" data-a="rallyclr" id="rallyclr">Clear</button>' : ''}</div>`;
     if (b.type==='harbor'){
       if(isDone(b))body=harborPanel(s,b,costHtml)+body;
       if(b.launch||s.ships?.some(v=>v.home===b.id))body+='<p class="note">Demolition cancels construction. Ships without another reachable berth will be lost.</p>';
     }
-    if (b.type==='keep')body+='<button class="btn wide" data-a="tab:fleet">River fleet</button>';
+    if (b.type==='keep')body+='<button class="btn wide" data-a="general">General · First person</button><button class="btn wide" data-a="tab:fleet">River fleet</button>';
     if (b.type !== 'keep') body += isArmed('demolish:' + b.id) ? `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="disarm" id="keepit" style="flex:2">Keep it</button><button class="btn war wide" data-a="demolish" id="demolish">Yes, pull it down</button></div>` : `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="demolish" id="demolish" ${settling(b.id) ? 'disabled' : ''}><img src="${img('ui_demolish')}" width="24" height="24" alt="">Pull it down</button></div>`;
   } else {
     const war = s.war[0][b.owner]; const n = companiesOf(s, 0).length;
@@ -1595,11 +1723,11 @@ const RES_NAME: Record<string, string> = { food: 'food', timber: 'timber', stone
 function upBlock(s: State, k: Kingdom, b: Building): string {
   const u = upgradeInfo(s, k, b), d = B[b.type], ts = TIERS[b.type]!;
   if (b.up !== undefined) { const to = ts[(b.upTo ?? 2) - 1]; return `<div class="upg"><b>Becoming a ${to.name}</b> · ${Math.round(b.up * 100)}%<div class="bar"><u style="width:${b.up * 100}%"></u></div><span class="note">It goes on working while the builders are at it. Idle labourers speed them.</span></div>`; }
-  if ((b.tier ?? 1) > 1) return `<p class="note" style="margin-top:0">${esc(u.cur!.name)}: ${esc(u.cur!.desc ?? '')}. Specialised for good.</p>`;
+  if ((b.tier ?? 1) > 1) return `<p class="note" style="margin-top:0">${esc(u.cur!.name)} · ${esc(upgradeEffect(u.cur!, k.rates.staff))}. Specialised for good.</p>`;
   if (u.why) return `<p class="note" style="margin-top:0">${esc(u.why)}</p>`;
   const now = d.out ? baseOutput(s, k, b) : 0;
-  const row = (o: UpOpt) => { const all = upgradeAllInfo(s, k, b.type, o.tier); const eff = d.out ? `${RES_NAME[d.out]} ${Math.round(now)} → ${Math.round(now * o.def.mul)}${o.def.workers > u.cur!.workers ? ', +1 worker' : ''}` : `homes ${u.cur!.housing} → ${o.def.housing}`;
-    return `<div class="row uprow"><span class="ln grow"><b>${o.def.name}</b> · ${esc(o.def.desc ?? '')}<br><span class="note" style="margin:0">${eff}</span>${o.why ? `<span class="note" style="color:#8a2a20;margin:0">${esc(o.why)}</span>` : ''}</span>
+  const row = (o: UpOpt) => { const all = upgradeAllInfo(s, k, b.type, o.tier); const eff = d.out ? `Base ${RES_NAME[d.out]} ${Math.round(now)} → ${Math.round(now * o.def.mul)}${o.def.workers > u.cur!.workers ? ', +1 worker' : ''}` : `homes ${u.cur!.housing} → ${o.def.housing}`;
+    return `<div class="row uprow"><span class="ln grow"><b>${o.def.name}</b> · ${esc(upgradeEffect(o.def, k.rates.staff))}<br><span class="note" style="margin:0">${eff}</span>${o.why ? `<span class="note" style="color:#8a2a20;margin:0">${esc(o.why)}</span>` : ''}</span>
       <button class="btn${o.ok ? ' go' : ''}" data-a="upg:${o.tier}" id="upg-${o.tier}" ${o.ok ? '' : 'disabled'}>${o.ok || o.why ? 'Upgrade' : 'Too dear'}${costHtml(k, o.cost)}</button>${all.n >= 2 ? `<button class="btn all" data-a="upgall:${o.tier}" id="upgall-${o.tier}" ${o.why || !o.afford ? 'disabled' : ''}>All<small>${all.n} ${d.plural.toLowerCase()}</small></button>` : ''}</div>`; };
   return `<div class="upg"><span class="ln"><b>Specialise it</b>, once and for good:</span>${u.opts.map(row).join('')}</div>`;
 }
@@ -1648,7 +1776,7 @@ function tradeRows(s: State, k: Kingdom, goods: ResKey[], compact: boolean): str
   if (!has1) return compact ? `<p class="note">${unlockedB(k, 'market') ? 'Build a market to sell what piles up and buy what runs short.' : 'With Guilds (Feudal Age) a market lets you sell what piles up and buy what runs short.'}</p>` : '';
   const rows = goods.map(r => { const sq = tradeQuote(s, k, r, false), bq = tradeQuote(s, k, r, true); const trend = sq.mul < 0.97 ? ' <i class="dn">price low</i>' : sq.mul > 1.03 ? ' <i class="up">price high</i>' : '';
     return `<div class="trow"><img src="${img(ICON[r])}" alt="${r}"><span class="tn">${num(k.res[r])}${trend}</span><button class="btn" data-a="sell:${r}" id="sell-${r}" ${k.res[r] >= sq.lot ? '' : 'disabled'}>Sell ${sq.lot}<small>+${sq.gold} gold</small></button><button class="btn" data-a="buy:${r}" id="buy-${r}" ${k.res.gold >= bq.gold ? '' : 'disabled'}>Buy ${bq.lot}<small>−${bq.gold} gold</small></button></div>`; }).join('');
-  const ord = k.sellAbove ?? 0, ordRow = `<button class="item" data-a="sellabove" id="sellabove" style="min-height:48px;margin:4px 0"><span class="t"><b>Standing order: ${ord ? `sell anything above ${ord}` : 'off'}</b>${ord ? 'Your factor sells a lot whenever a good rises past it. Tap to change.' : 'Tap to have your factor sell surplus by himself.'}</span></button>`;
+  const ord = k.sellAbove ?? 0, ordRow = `<button class="item" data-a="sellabove" id="sellabove" style="min-height:48px;margin:4px 0"><span class="t"><b>Standing order · ${ord ? `keep ${ord}` : 'off'}</b>${ord ? `Sell ${tradeLot(k)} at a time from the surplus.${ord > k.rates.foodCap - 40 ? ' Keep ' + (k.rates.foodCap - 40) + ' food.' : ''} Tap to change.` : 'Tap to sell surplus in whole lots.'}</span></button>`;
   return `<div class="trade">${compact ? '' : '<label class="f" style="margin:6px 0 2px">Trade</label>'}${compact ? '' : ordRow}${rows}${compact ? `<button class="item" data-a="gomarket" style="min-height:48px;margin-top:4px"><img class="ic" src="${img(buildingSprite(s, { type: 'market', owner: 0 }))}" alt=""><span class="t"><b>All goods at the market ›</b></span></button>` : '<p class="note">Prices sag with every lot you sell and climb with every lot you buy; they recover in a minute or two.</p>'}</div>`;
 }
 /** A feast: a full larder turned into loyalty. */
@@ -1719,8 +1847,8 @@ function armySheet(s: State, k: Kingdom): string {
   const allButton = mine.length > 1 ? `<button data-a="selc:-1" id="selall-sheet" class="${selAll ? 'on' : ''}">${selAll ? 'Deselect all' : `Select all ${mine.length}`}</button>` : '';
   const idleButton = idle ? `<button data-a="nextidle" id="army-nextidle" aria-keyshortcuts="I" title="Find the next idle company (I)">${idle === 1 ? 'Find idle company' : `Next idle · ${idle}`}${isFine() ? ' (I)' : ''}</button>` : '';
   const selection = allButton || idleButton ? `<div class="tabs">${allButton}${idleButton}</div>` : '';
-  const info = '<button class="fleet-open" id="fleet-open" data-a="tab:fleet">Fleet</button><button class="army-info" data-a="armyinfo" aria-controls="sheet"><span>Details ↓</span><span>Train ↑</span></button>';
-  return head(`Army ${ai.raised + ai.training}/${cap}`, 'ui_army', info, true) + `${capBox}<div class="cards fit" id="traincards">${train}</div>${selection}${q}${aboard}${why}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div><label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div>${capacity}<p class="note">Spears beat knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Tap <b>More</b> to choose a stance. <b>Brace</b> stops spearmen on dry ground. After ${FORMATION.brace}s they resist charges if cohesion is at least ${FORMATION.braceMin}. Keep allies within ${FORMATION.support} tiles to restore cohesion. Moving interrupts an attack in progress.</p>`;
+  const info = '<button data-a="general" id="general-open" aria-keyshortcuts="J" title="Command your general (J)">General</button><button class="fleet-open" id="fleet-open" data-a="tab:fleet">Fleet</button><button class="army-info" data-a="armyinfo" aria-controls="sheet"><span>Details ↓</span><span>Train ↑</span></button>';
+  return head(`Army ${ai.raised + ai.training}/${cap}`, 'ui_army', info, true) + `${capBox}<div class="cards fit" id="traincards">${train}</div>${selection}${q}${aboard}${why}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div><label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div>${capacity}<p class="note">Braced spearmen counter knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Tap <b>More</b> to choose a stance. <b>Brace</b> stops spearmen on dry ground. After ${FORMATION.brace}s they resist charges if cohesion is at least ${FORMATION.braceMin}. Keep allies within ${FORMATION.support} tiles to restore cohesion. Moving interrupts an attack in progress.</p>`;
 }
 
 function learnSheet(s: State, k: Kingdom): string {
@@ -1755,8 +1883,16 @@ function learnSheet(s: State, k: Kingdom): string {
 function armyCompare(s: State, o: Kingdom): string {
   const mine = companiesOf(s, 0), theirs = companiesOf(s, o.id); if (!mine.length && !theirs.length) return 'No armies on either side.';
   const w = (f: number) => f > 0.62 ? 'you are far stronger' : f > 0.56 ? 'you are stronger' : f > 0.52 ? 'you have the edge' : f >= 0.48 ? 'even' : f >= 0.44 ? 'they have the edge' : f >= 0.38 ? 'they are stronger' : 'they are far stronger';
-  const field = weigh(s, mine, theirs).share, atTheirs = weigh(s, mine, theirs, 0, fortFire(s, o.id)).share;
-  return `Armies (${mine.length} v ${theirs.length}, counters and studies counted): ${w(field)} in the field; ${w(atTheirs)} at their keep.`;
+  const field = weigh(s, mine, theirs).share;
+  const comparison = `Field armies (${mine.length} v ${theirs.length}) · ${w(field)}.`;
+  if (!mine.length) return comparison + ' Train a company before marching.';
+  // The keep is a separate objective. Use the same calculation as the order
+  // preview, without its speculative reinforcement plan, before a war or bribe.
+  const odds = assaultOdds(s,mine,o.id,{}).ratio;
+  const verdict = odds >= 1.5 ? 'likely to win' : odds >= .85 ? 'close fight' : 'likely to fail';
+  const advice = odds >= 1.5 ? '' : mine.some(c=>c.type==='siege')
+    ? ' Bring escorts or draw out defenders.' : ' Raid outposts or train trebuchets first.';
+  return `${comparison} Keep assault with all companies · ${verdict} (${odds.toFixed(1)} / 1.5).${advice}`;
 }
 function lockWhy(k: Kingdom, id: string) { const t = TECH[id]; if (t.advance) { const n = k.techs.filter(x => TECH[x].era === k.era && !TECH[x].advance).length; return `Master ${ADVANCE_NEEDS - n} more ${ADVANCE_NEEDS - n === 1 ? 'study' : 'studies'} of this age first.`; } if (t.req) return 'Needs ' + t.req.filter(r => !k.techs.includes(r)).map(r => TECH[r].name).join(', ') + '.'; return ''; }
 
@@ -1793,7 +1929,7 @@ function realmSheet(s: State, k: Kingdom): string {
     let acts = ''; const offWhy: string[] = []; const needG = (what: string, p: number) => { if (k.res.gold < p) offWhy.push(`${what}: you need ${Math.ceil(p - k.res.gold)} more gold.`); };
     if (war) { const why = peaceVerdict(s, o, k); const p = peacePrice(s, k, o); needG('Buy peace', p);
       acts = btn('peace:' + o.id, 'ui_peace', why ? 'Offer peace?' : 'Offer peace', '', 'peace-' + o.id) + btn('buypeace:' + o.id, '', `Buy peace · ${p} gold`, k.res.gold < p ? 'off' : '', 'buypeace-' + o.id); }
-    else if (wary) { const p = leaguePrice(s, [o], k); needG('Pay them to stand down', p); acts = racing(s, o) ? `<span class="note" style="flex:1">No price will keep ${esc(o.name)} home: it is close to its own ${projectOf(s, o)}, and your gold would only help it finish.</span>` : btn('buyout:' + o.id, '', `Pay them to stand down · ${p} gold`, k.res.gold < p ? 'off' : '', 'buyout-' + o.id); }
+    else if (wary) { const p = leaguePrice(s, [o], k); if (!racing(s,o)) needG('Pay them to stand down', p); acts = racing(s, o) ? `<span class="note" style="flex:1">No price will keep ${esc(o.name)} home: it is close to its own ${projectOf(s, o)}, and your gold would only help it finish.</span>` : btn('buyout:' + o.id, '', `Pay them to stand down · ${p} gold`, k.res.gold < p ? 'off' : '', 'buyout-' + o.id); }
     else if (known) { const t = pactTerms(s, k, o);
       acts = isArmed('war:' + o.id) ? `<button class="btn wide" data-a="disarm">Stay at peace</button><button class="btn war wide" data-a="war:${o.id}" id="waryes-${o.id}">Yes, declare war${s.time < s.truce[0][o.id] ? ' (breaks the truce)' : ''}</button>`
         : btn('war:' + o.id, 'ui_war', 'Declare war', 'war') + (pact ? '' : btn('pact:' + o.id, 'ui_pact', t.ok ? `Trade pact · ${t.price} gold` : 'Trade pact?', '', 'pact-' + o.id)); }
@@ -1832,7 +1968,7 @@ function buildStep(type: BType, why: string, where: string) {
 const TUT_MARCH = 9; // the step that asks for a tap on open ground
 const STEPS: Step[] = [
   { text: 'I’m your steward. Let’s build a town and train your first company.', mood: 'advisor_happy' },
-  { text: () => [active() ? (isFine() ? 'Drag to pan and scroll to zoom. Hold Alt while dragging to rotate and tilt.' : 'Drag to pan. Pinch to zoom. Twist or tap the compass to turn.') : isFine() ? 'Drag or use WASD to pan. Scroll to zoom.' : 'Drag to explore. Pinch to zoom.', ''], done: () => app.flags.moved > 140 },
+  { text: () => [active() ? (isFine() ? 'Drag to pan and scroll to zoom. Hold Alt while dragging to rotate and tilt.' : 'Drag to pan. Pinch to zoom. Twist or tap the compass to turn.') : isFine() ? 'Drag or use WASD to pan. Scroll to zoom.' : 'Drag to explore. Pinch to zoom.', ''], done: s => app.flags.moved > 140 || app.tab === 'build' || !!app.place || countOf(s, 0, 'farm') > 0 },
   { text: buildStep('farm', 'Your people must eat.', '<b>Tap a green tile.</b> Higher numbers give you more food each minute.'), done: s => countOf(s, 0, 'farm') > 0 },
   { text: buildStep('lumber', 'Now timber.', '<b>Tap a tile beside trees</b> for more timber.'), done: s => countOf(s, 0, 'lumber') > 0 },
   { text: buildStep('cottage', 'Your workers need homes.', '<b>Place a cottage</b> on a glowing tile. Markets make good neighbours.'), done: s => countOf(s, 0, 'cottage') > 0 },
@@ -1847,6 +1983,14 @@ const STEPS: Step[] = [
   { text: s => { if (!selected(s).length) return ['Tap your spearmen again to select them.', '']; return ['The white ring marks your company. <b>Tap open ground</b> to march.', '']; }, done: () => !!app.flags.marched },
   { text: s => { const b = spawnTutorialBandit(s); if (b) { if (!tutB) { tutB = true; const k = s.kingdoms[0]; if (active()) centreTile(Math.floor(b.x), Math.floor(b.y)); else centreTile(Math.round((b.x + k.hx) / 2), Math.round((b.y + k.hy + 1) / 2)); } ping(Math.floor(b.x), Math.floor(b.y), 1.2); } else tutB = true;
       if (app.ask) return ['That is a neighbour at peace. Tap <b>Stay at peace</b>.', '#ask-no'];
+      if (b) {
+        const engaged=companiesOf(s,0).find(c=>c.tgt===b.id || (c.order.kind==='attack' && c.order.id===b.id));
+        if (engaged) {
+          const contact=s.time-engaged.fight<2.5 && (engaged.hp<engaged.maxHp || b.hp<b.maxHp);
+          return [contact ? '<b>In combat.</b> Watch the health bars. Your company fights until the scout breaks.' :
+            '<b>Attack ordered.</b> Your spearmen will close the distance and fight.', ''];
+        }
+      }
       if (!selected(s).length) return ['A bandit scout is skulking near your keep. First <b>tap your spearmen</b> to select them.', ''];
       return ['Tap the <b>bandit in the red ring</b> to attack. Watch for the wind-up.', '']; }, done: s => tutB && !s.companies.some(c => c.tut) },
   { text: () => {
@@ -1871,7 +2015,8 @@ function tutorial(s: State, k: Kingdom) {
   // The last steward card is part of the mission page, above its paused HUD.
   el.inert = $('screen').classList.contains('on') && !over;
   el.className = 'parch on' + (s.tut > 0 || app.tab || app.selB || app.breakdown || app.place || app.order || app.sel.length ? ' mini' : '') + (tutFold ? ' fold' : '') + (over ? ' over' : '');
-  set('tut', `<button class="tpic" data-a="tuttoggle" aria-label="${tutFold ? 'Show the steward' : 'Hide the steward'}"><img src="${img(st.mood ?? 'advisor')}" alt=""></button><div class="t"><span class="who">Steward · ${s.tut + 1} of ${STEPS.length}</span><span class="lesson">${text}</span><div class="row">${st.done ? '' : `<button class="btn go" data-a="tutnext">${s.tut === STEPS.length - 1 ? 'Begin my reign' : 'Go on'}</button>`}<button class="skip" data-a="tutskip">Skip tutorial</button></div></div>`);
+  const step = s.tut + 1;
+  set('tut', `<button class="tpic" data-a="tuttoggle" aria-label="${tutFold ? 'Show the steward' : 'Hide the steward'}, step ${step} of ${STEPS.length}"><img src="${img(st.mood ?? 'advisor')}" alt=""><span class="lesson-progress" aria-hidden="true">${step}/${STEPS.length}</span></button><div class="t"><span class="who">Steward · ${step} of ${STEPS.length}</span><span class="lesson">${text}</span><div class="row">${st.done ? '' : `<button class="btn go" data-a="tutnext">${s.tut === STEPS.length - 1 ? 'Begin my reign' : 'Go on'}</button>`}<button class="skip" data-a="tutskip">Skip tutorial</button></div></div>`);
   if (glow) for (const sel of glow.split(',')) { const g = document.querySelector(sel); if (g) { g.classList.add('pulse'); glowing.push(g); } }
   tutPlace(el, glow);
 }

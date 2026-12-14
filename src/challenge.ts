@@ -36,6 +36,26 @@ export function bestTimes(source:Reign, history:Reign[]): BestTimes {
   return times;
 }
 
+// Preserve the familiar recent list. Older victories only need one entry
+// per ruleset, containing all of its personal bests. Avoid a second write
+// that could leave the Hall out of sync when a device runs out of space.
+export const RECENT_REIGNS = 12;
+export const RECORD_MAPS = 48;
+export function retainResults(record:Reign, history:Reign[]) {
+  const all = [record,...history];
+  const kept = all.slice(0,RECENT_REIGNS);
+  kept[0] = {...record, bestTimes:bestTimes(record,history)};
+  for (const r of all.slice(RECENT_REIGNS)) {
+    if (kept.length >= RECENT_REIGNS + RECORD_MAPS) break;
+    const existing = kept.findIndex(k=>sameSetup(k,r));
+    const times = bestTimes(r,all);
+    if (Object.keys(times).length===0) continue;
+    if (existing>=0) kept[existing]={...kept[existing],bestTimes:times};
+    else kept.push({...r,bestTimes:times});
+  }
+  return kept;
+}
+
 export function replayFor(source: Reign, history: Reign[]): Replay {
   const matches = [source, ...history.filter(r => sameSetup(source, r))];
   const times = bestTimes(source, history);
@@ -87,11 +107,13 @@ export function goalTitle(g: Goal) {
 // Never count a quarry as a stage of the cathedral or a scout as a keep.
 function preparation(s:State, road:Road) {
   if (s.opening !== road || s.over) return;
-  const n = Math.min(3, s.mis?.ch ?? 0);
+  const completed = (s.mis?.chDone ?? []).filter(i => i < 3);
+  const n = completed.length;
+  if (s.mis?.passed?.some(i => i < 3) && (s.mis?.ch ?? 0) >= 3) return;
   if (n === 3 && victoryInfo(s,s.kingdoms[0])[road] > 0) return;
   return {
     short: n === 0 ? 'Opening' : n === 3 ? 'Ready' : 'Prep ' + n + '/3',
-    detail: n ? `✓ ${chapterInfo(n - 1,s).title} · ${n}/3 opening chapters` : '',
+    detail: n ? `✓ ${chapterInfo(completed[n - 1],s).title} · ${n}/3 opening chapters` : '',
   };
 }
 

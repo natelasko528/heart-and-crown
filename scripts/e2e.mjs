@@ -375,6 +375,10 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
   assert.ok(over);
   await page.waitForSelector(screen('again'), { visible: true });
   assert.equal(await page.$eval('#screen h1', el => el.firstChild.textContent), over.winner === 0 ? 'Victory' : 'Defeat');
+  if (over.winner !== 0) {
+    const tip = await rect('.next-reign');
+    assert.ok(tip && tip.top < (await rect('.stack.pin')).top, 'Defeat advice is visible above replay actions');
+  }
   await shot('report');
   await tap(screen('rematch'));
   assert.equal(await page.$eval('#seed', e => e.value), seed);
@@ -392,4 +396,16 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
   assert.equal(await evalJs(() => window.__hc.app.s.seed), Number(seed));
   assert.equal((await state()).buildings.length, 1);
   log('Passed through report, history and replay', over.type);
+  await tab('build', 'b');
+  const prior = (await state()).researching;
+  await tap('#card-wall');
+  assert.equal((await state()).tab, 'learn');
+  assert.equal((await state()).researching, prior, 'Unlock guidance cannot change your study');
+  await until(() => {
+    const study = document.querySelector('#tech-masonry.pulse');
+    if (!study) return false;
+    const { x, y, width, height } = study.getBoundingClientRect();
+    return study.contains(document.elementFromPoint(x + width/2, y + height/2));
+  });
+  await shot('masonry');
 }

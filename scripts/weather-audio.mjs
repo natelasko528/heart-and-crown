@@ -62,4 +62,58 @@ export default async function weatherAudio({ page, evalJs }) {
   assert.deepEqual([near.calls.length, far.calls.length, snow.calls.length], [1, 1, 0]);
   assert.ok(near.calls[0] > .1 && far.calls[0] > near.calls[0] + .5, 'Thunder follows the flash at a distance');
   assert.ok(near.peak > storm.peak && near.peak < 1, 'Thunder should be audible without clipping');
+
+  // Play the real instruments and weather together. Leave the stereo master
+  // on channels 0/1 and meter each bus separately on two spare channels.
+  const mix = await evalJs(async () => {
+    const { app } = window.__hc, { Engine } = window.__hcAudio;
+    const original = { s: app.s, settings: app.settings };
+    const rate = 44100, seconds = 34;
+    const ctx = new OfflineAudioContext(4, seconds * rate, rate);
+    const engine = new Engine(ctx), meters = ctx.createChannelMerger(4);
+    engine.musicIn.connect(meters, 0, 2);
+    engine.ambIn.connect(meters, 0, 3);
+    meters.connect(ctx.destination);
+    const changes = [];
+    try {
+      app.s = { seed: 1, time: 0 };
+      app.settings = { ...original.settings };
+      for (let t = 0; t < seconds; t += .08) {
+        app.s.time = t;
+        app.settings.light = t < 20 ? 'day' : 'night';
+        app.settings.weather = t < 5 ? 'clear' : t < 11 ? 'rain' : t < 19 ? 'storm' : t < 24 ? 'rain' : 'clear';
+        engine.setState({ screen: 'game', sailing: true, danger: t >= 9 && t < 13 });
+        engine.tick(t);
+        const { piece, level, since } = engine.info();
+        if (piece !== changes.at(-1)?.piece) changes.push({ piece, level, since });
+      }
+    } finally {
+      Object.assign(app, original);
+    }
+    const buffer = await ctx.startRendering();
+    const meter = (channel, start = 0, end = seconds) => {
+      const samples = buffer.getChannelData(channel);
+      let peak = 0, power = 0;
+      for (let i = Math.round(start * rate); i < Math.round(end * rate); i++) {
+        peak = Math.max(peak, Math.abs(samples[i]));
+        power += samples[i] ** 2;
+      }
+      return { rms: Math.sqrt(power / ((end - start) * rate)), peak };
+    };
+    const master = [meter(0), meter(1)];
+    const music = changes.map(({ since }) => meter(2, since, since + 5));
+    const weather = [meter(3, 2, 5), meter(3, 7, 10), meter(3, 15, 18), meter(3, 28, 31)];
+    let floor = Infinity;
+    for (let t = 1; t < seconds; t += .25) {
+      floor = Math.min(floor, meter(0, t, t + .25).rms, meter(1, t, t + .25).rms);
+    }
+    return { master, changes, music, weather, floor };
+  });
+  console.log(mix);
+  assert.deepEqual(mix.changes.map(c => [c.piece, c.level]), [['river', 0], ['war', 1], ['vigil', 0]]);
+  assert.ok(mix.music.every(m => m.rms > .005), 'Missing instruments during the weather changes');
+  const [wind, shower, thunder, calm] = mix.weather;
+  assert.ok(shower.rms > wind.rms && thunder.peak > shower.peak && calm.rms < shower.rms, 'Missing weather transition');
+  assert.ok(mix.master.every(m => m.peak < .95 && m.rms > .005), 'Silent or clipped stereo mix');
+  assert.ok(mix.floor > .001, 'Dropout while the score and weather change');
 }

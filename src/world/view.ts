@@ -6,7 +6,7 @@ import type { World } from './scene';
 // One world coordinate per tile. Both cameras store the same point at the
 // viewport centre so zoom, changing renderer and reloading preserve location.
 export const view = {
-  width:0, height:0, yaw:.50, target:.50, pitch:.835, tilt:.835,
+  field:false, width:0, height:0, yaw:.50, target:.50, pitch:.835, tilt:.835,
   world:null as World|null, pending:false, failed:false,
 };
 const unit=64;
@@ -21,7 +21,7 @@ export function dragAngles(dx:number,dy:number) {
   view.target+=dx*.0075;
   view.tilt=Math.max(minPitch, Math.min(maxPitch, view.tilt+dy*.005));
 }
-export function active() {return app.settings.three && !!view.world && !view.failed}
+export function active() {return (view.field || app.settings.three) && !!view.world && !view.failed}
 export function density(){return unit*app.cam.z*(active()?1.21:1)}
 export function centre():[number,number]{
   return [(app.cam.x+view.width/(2*app.cam.z))/unit,(app.cam.y+view.height/(2*app.cam.z))/unit];
@@ -93,7 +93,7 @@ export function fail3D(e:unknown) {
 }
 export async function prepare3D(automatic=false){
   root().classList.toggle('depth',active());
-  if(!app.settings.three){view.world?.leaveMap();root().classList.remove('landscape');return}
+  if(!view.field&&!app.settings.three){view.world?.leaveMap();root().classList.remove('landscape');return}
   if(view.failed||view.pending||view.world)return;
   view.pending=true;
   try {

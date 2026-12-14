@@ -4,7 +4,7 @@ import { battleAudio } from '../src/world/battle-audio';
 import { setBattleTime } from '../src/world/time';
 import { CADENCE, DT, FORMATION, T, TACT, U, type UType } from '../src/sim/data';
 import {
-  battleEvents, battleState, declareWar, demolish, dps, getB, makePeace, newGame, orderCompany,
+  battleEvents, battleState, canReach, declareWar, demolish, dps, getB, homeSlot, makePeace, newGame, orderCompany, orderGroup,
   placeBuilding, spawnTutorialBandit, step, useAbility, type Company, type State,
 } from '../src/sim/sim';
 
@@ -114,6 +114,164 @@ for (const action of ['withdraw', 'dodge', 'peace', 'remove', 'route'] as const)
   if (action === 'dodge') assert.equal(battleEvents(s)[0]?.result, 'miss');
   else assert.equal(battleEvents(s).length, 0, action);
 }
+
+// Getting hit on the way out must not turn a withdrawal into an attack-move.
+for (const kind of ['move', 'recall', 'fallback'] as const) for (const stance of kind === 'fallback' ? [1] : [0, 1, 2]) {
+  const s = arena(), c = company(s, 0, 'militia', 13), bow = company(s, 1, 'archers', 14);
+  c.stance = stance;
+  bow.stance = 1;
+  attack(s, bow, c);
+  tick(s);
+  assert.equal(battleState(s, bow).phase, 'windup');
+  if (kind === 'fallback') c.hp = .34 * c.maxHp;
+  else orderCompany(s, c, {kind, tx: 8, ty: 14, k: -1});
+  const [tx, ty] = kind === 'move' ? [8, 14] : homeSlot(s, s.kingdoms[0], c);
+  const distance = () => Math.hypot(c.x - tx - .5, c.y - ty - .5);
+  const start = distance(), hp = c.hp;
+  for (let i = 0; i < 30; i++) {
+    tick(s);
+    assert.equal(c.tgt, undefined, `${kind} in stance ${stance} turned back to fight`);
+    assert(!battleEvents(s).some(e => e.source === c.id));
+  }
+  assert(c.hp < hp && c.hp > 0, 'the company must take fire and survive');
+  assert(start - distance() > 4.5, `${kind} failed to make progress`);
+  if (kind === 'move') {
+    assert.equal(c.order.kind, 'hold', 'the company should be defending its new post');
+    if (stance === 0) {
+      tick(s, 12);
+      assert.equal(c.tgt, bow.id, 'an aggressive company should resume pursuit after regrouping');
+    }
+  }
+  if (kind === 'fallback') {
+    assert.equal(c.resume?.kind, 'hold');
+    orderCompany(s, bow, {kind: 'move', tx: 19, ty: 14, k: -1});
+    tick(s, 165);
+    assert.equal(c.order.kind, 'hold');
+    assert.equal(c.order.tx, 13);
+    assert(!c.resume && c.hp >= .85 * c.maxHp, 'healed defenders must return to their post');
+  }
+}
+{
+  const s = arena(), c = company(s, 0, 'militia', 13), foe = company(s, 1, 'archers', 14);
+  c.stance = 0;
+  orderCompany(s, c, {kind: 'amove', tx: 6, ty: 14, k: -1});
+  tick(s);
+  assert.equal(battleState(s, c).target?.id, foe.id);
+  c.stance = 2;
+  attack(s, c, foe);
+  tick(s);
+  assert.equal(battleState(s, c).target?.id, foe.id, 'an explicit target overrides hold fire');
+}
+
+// Keep the whole formation on reachable ground, including the last rank
+// against a river and at the corner of the map.
+for (const [tx, ty] of [[14, 14], [0, 0]]) {
+  const s = arena();
+  for (let y = 0; y < s.h; y++) s.terrain[y * s.w + 15] = T.WATER;
+  const types = ['militia', 'archers', 'knights', 'siege'] as const;
+  const army = Array.from({length: 10}, (_, i) => company(s, 0, types[i % 4], 8 + i % 2, 12 + (i >> 1)));
+  assert(army.every(c => canReach(s, c, tx, ty)));
+  orderGroup(s, army, 'move', tx, ty);
+  const slots = army.map(c => [c.order.tx, c.order.ty]);
+  assert.equal(new Set(slots.map(([x, y]) => y * s.w + x)).size, army.length);
+  for (const c of army) assert(canReach(s, c, c.order.tx, c.order.ty), 'formation assigned an unreachable tile');
+  tick(s, 200);
+  for (const [i, c] of army.entries()) {
+    assert.equal(c.order.kind, 'hold');
+    assert.deepEqual([Math.floor(c.x), Math.floor(c.y)], slots[i], 'company stopped short of its assigned tile');
+  }
+}
+{
+  // Offset patrol endpoints can land across a river even when both centers
+  // are connected. A neutral wall closing the ford also blocks a route.
+  const s = arena();
+  for (let y = 0; y < s.h; y++) s.terrain[y * s.w + 15] = T.WATER;
+  s.terrain[5 * s.w + 15] = T.FORD;
+  const wall = placeBuilding(s, s.kingdoms[2], 'wall', 15, 5, true)!;
+  const army = Array.from({length: 12}, (_, i) => company(s, 0, 'knights', 8, 10 + i));
+  orderGroup(s, army, 'patrol', 9, 14, {px: 14, py: 14});
+  assert.equal(new Set(army.map(c => c.order.py! * s.w + c.order.px!)).size, army.length);
+  for (const c of army) {
+    assert.equal(c.order.kind, 'patrol');
+    assert(canReach(s, c, c.order.px!, c.order.py!));
+  }
+  demolish(s, wall);
+  orderGroup(s, army, 'amove', 16, 14);
+  assert(army.some(c => c.order.tx === 16 && c.order.ty === 14), 'the reopened ford must work on the next order');
+}
+
+// A bonus against cavalry, even a previous target, cannot draw a posted
+// company off an enemy it can actually strike.
+for (const kind of ['hold', 'guard'] as const) {
+  const s = arena(), line = company(s, 0, 'militia', 14), bow = company(s, 1, 'archers', 15);
+  const horse = company(s, 1, 'knights', 13, 13);
+  line.order.kind = kind;
+  line.stance = bow.stance = 1;
+  line.tgt = horse.id;
+  tick(s, 20);
+  assert.equal(line.tgt, bow.id);
+  assert(bow.hp < bow.maxHp && battleState(s, line).braced, 'spearmen must strike without losing their brace');
+  close(horse.hp, horse.maxHp);
+  close(line.x, 14.5);
+  close(line.y, 14.5);
+}
+{
+  const s = arena(), bow = company(s, 0, 'archers', 12), target = company(s, 1, 'militia', 15);
+  bow.stance = 1;
+  tick(s, 5);
+  assert.equal(bow.tgt, undefined);
+  s.terrain[14 * s.w + 12] = T.HILL;
+  tick(s, CADENCE.archers.windup + 1);
+  assert(target.hp < target.maxHp, 'defenders can use the extra range from a hill');
+}
+
+// A hand order and Charge can arrive between the same two simulation ticks.
+for (const delay of [0, 1]) {
+  const s = arena(), horse = company(s, 0, 'knights', 12), spears = company(s, 1, 'militia', 12, 12);
+  const bow = company(s, 1, 'archers', 16);
+  attack(s, horse, bow);
+  tick(s, delay);
+  horse.ab = undefined;
+  assert.equal(useAbility(s, horse), '');
+  assert.equal(horse.order.id, bow.id);
+  tick(s, 12);
+  assert(bow.hp < bow.maxHp && horse.chgHit === horse.ab, 'charge must hit the ordered archers');
+  close(spears.hp, spears.maxHp);
+}
+{
+  const s = arena(), horse = company(s, 0, 'knights', 12), bow = company(s, 1, 'archers', 16);
+  for (let y = 0; y < s.h; y++) s.terrain[y * s.w + 15] = T.WATER;
+  attack(s, horse, bow);
+  horse.ab = undefined;
+  assert.equal(useAbility(s, horse), 'No foe within reach');
+  assert.equal(horse.ab, undefined, 'an unreachable charge must not spend the cooldown');
+}
+{
+  const s = arena(), horse = company(s, 0, 'knights', 12), spears = company(s, 1, 'militia', 16);
+  company(s, 1, 'archers', 12, 12);
+  s.kingdoms[0].autoAb = true;
+  attack(s, horse, spears);
+  horse.ab = undefined;
+  horse.cmdAt = horse.seen = -30;
+  tick(s, 5);
+  assert.equal(horse.order.id, spears.id);
+  assert.equal(horse.ab, undefined, 'automatic Charge must not redirect the attack or charge spearmen');
+}
+{
+  // A ready automatic Charge cannot take over a long journey or a recall.
+  for (const kind of ['move', 'recall'] as const) {
+    const s = arena(), c = company(s, 0, 'knights', 13);
+    company(s, 1, 'archers', 15);
+    s.kingdoms[0].autoAb = true;
+    c.stance = 0;
+    c.ab = c.cmdAt = undefined;
+    c.seen = -10;
+    c.order = {kind, tx: 5, ty: 14, k: -1};
+    tick(s, 5);
+    assert.equal(c.order.kind, kind);
+    assert.equal(c.abOn, undefined);
+  }
+}
 {
   // Two hits due on one tick. Only one can take credit, even with a new
   // company standing within reach of the second attacker.
@@ -222,6 +380,59 @@ function charge(stance: number, terrain: number, cohesion = 100) {
   assert(firm.damage < plain.damage * .5 && plain.damage < ford.damage);
   assert(firm.nerve < plain.nerve);
 }
+
+// Clicking past a posted line cannot take a charge through it. A side
+// approach, a ford, a broken line and ranged fire still reach the rear.
+for (const dir of [-1, 1]) for (const variant of ['front', 'side', 'flanked', 'ford', 'shaken', 'ranged'] as const) {
+  const s = arena(), line = company(s, 1, 'militia', 14), bow = company(s, 1, 'archers', 14 + dir);
+  line.stance = bow.stance = 1;
+  if (variant === 'ford') s.terrain[14 * s.w + 14] = T.FORD;
+  if (variant === 'shaken') line.cohesion = 10;
+  tick(s, Math.round(FORMATION.brace / DT) + 1);
+  if (variant === 'flanked') {
+    attack(s, company(s, 0, 'archers', 14 + 2 * dir), line);
+    tick(s, CADENCE.archers.windup + 1);
+    assert(battleState(s, line).braced && line.prevAtk);
+  }
+  const attacker = variant === 'side' ? company(s, 0, 'knights', 14 + dir, 17)
+    : variant === 'flanked' ? company(s, 0, 'knights', 14 - dir)
+    : variant === 'ranged' ? company(s, 0, 'archers', 14 - dir) : company(s, 0, 'knights', 14 - 3 * dir);
+  attack(s, attacker, bow);
+  tick(s);
+  if (attacker.type === 'knights') {
+    attacker.ab = undefined;
+    assert.equal(useAbility(s, attacker), '');
+  }
+  const screened = variant === 'front', target = screened ? line : bow;
+  for (let i = 0; i < 30 && !battleEvents(s).some(e => e.source === attacker.id); i++) {
+    tick(s);
+    if (screened) assert((attacker.x - line.x) * dir < 0, 'charge crossed a braced line');
+    const lock = battleState(s, attacker).target;
+    if (lock) assert.equal(lock.id, target.id, 'windup should show actual contact');
+  }
+  const hit = battleEvents(s).find(e => e.source === attacker.id);
+  assert.equal(hit?.target, target.id, variant);
+  assert.equal(hit?.result, screened ? 'block' : 'hit');
+  assert.equal(attacker.order.id, bow.id, 'an interception must preserve the original order');
+  if (screened) {
+    close(bow.hp, bow.maxHp);
+    orderCompany(s, line, {kind: 'move', tx: 14, ty: 10, k: -1});
+    tick(s, CADENCE.knights.cycle + 2);
+    assert.equal(battleState(s, attacker).target?.id, bow.id, 'the attack resumes when the line moves');
+  }
+}
+{
+  const s = arena(), line = company(s, 1, 'militia', 14);
+  line.stance = 1;
+  tick(s, Math.round(FORMATION.brace / DT));
+  const horse = company(s, 0, 'knights', 12);
+  orderCompany(s, horse, {kind: 'move', tx: 17, ty: 14, k: -1});
+  tick(s, 12);
+  assert(horse.x < line.x && horse.x > 12.5 && horse.tgt === undefined, 'a ground order cannot bypass the line');
+  orderCompany(s, horse, {kind: 'move', tx: 9, ty: 14, k: -1});
+  tick(s, 15);
+  assert(Math.abs(horse.x - 9.5) <= .3, 'a line must not obstruct disengagement');
+}
 {
   const alone = duel('archers'), line = duel('archers');
   const ally = company(line.s, 1, 'militia', 15);
@@ -278,3 +489,39 @@ for (const type of ['militia','archers','siege'] as const) {
   }
 }
 console.log('Combat checks passed for timing, damage, locks, saves, formations, terrain, forts, camps, tutorial and audio.');
+
+// Direction, not selection order or distance to the target, determines
+// which companies cover the vulnerable back rank.
+for (const dir of [1,-1]) {
+  const s=arena();
+  const siege=company(s,0,'siege',14-3*dir,14);
+  const spears=company(s,0,'militia',14-6*dir,14);
+  const archers=company(s,0,'archers',14-5*dir,14);
+  orderGroup(s,[siege,archers,spears],'amove',14,14);
+  assert.equal(spears.order.tx,14+dir);
+  assert.equal(archers.order.tx,14);
+  assert.equal(siege.order.tx,14-dir);
+}
+
+for(const dir of [-1,1]) {
+  const s=arena();
+  const column=(['militia','archers','siege'] as const).map((type,i)=>company(s,0,type,14,14-(i+4)*dir));
+  orderGroup(s,column,'move',14,14);
+  assert.deepEqual(column.map(c=>c.order.ty),[14+dir,14,14-dir]);
+}
+
+// A slow formation must be able to swap ranks without cancelling a
+// marching company's entire stride against its neighbour each tick.
+for (const ranks of ['AMS','ASM','SAM','SMA','MAS','MSA']) {
+  const types:Record<string,UType>={A:'archers',M:'militia',S:'siege'};
+  for(let distance=4;distance<=9;distance++){
+    const s=arena();
+    const army=[...ranks].map((r,i)=>company(s,0,types[r],14-distance+i));
+    for(const c of army)c.stance=1;
+    orderGroup(s,army,'move',14,14);
+    for(let i=0;i<150&&army.some(c=>c.order.kind==='move');i++)step(s);
+    assert(army.every(c=>c.order.kind==='hold'),`${ranks} failed to settle after ${distance} tiles`);
+    assert.deepEqual(army.map(c=>Math.floor(c.x)),[...ranks].map(r=>r==='S'?13:r==='M'?15:14));
+  }
+}
+console.log('All 36 rank crossing and arrival checks passed.');

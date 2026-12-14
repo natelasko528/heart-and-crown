@@ -1,6 +1,6 @@
 // npx tsx scripts/challenge-check.ts
 import assert from 'node:assert/strict';
-import { bestTimes, pickRace, openingAdvice, challengeHtml, challengeLabel, replayFor } from '../src/challenge';
+import { retainResults, RECENT_REIGNS, RECORD_MAPS, bestTimes, pickRace, openingAdvice, challengeHtml, challengeLabel, replayFor } from '../src/challenge';
 import type { Reign } from '../src/court';
 import { canResume } from '../src/sim/checkpoint';
 import { newGame, prestige, step, type State } from '../src/sim/sim';
@@ -115,3 +115,15 @@ const forged={...copy,challenge:{kind:'time',before:4100,road:'bad'}} as unknown
 assert.equal(challengeLabel(forged),'');
 assert.equal(challengeHtml(forged),'');
 console.log('Personal records verified for the same rules, faster wrong paths, ties and separate timed victories.');
+
+{
+  let hall:Reign[]=[other,record];
+  for(let i=1; i<=15; i++) hall=retainResults({...loss,seed:i},hall);
+  assert.equal(hall.length, RECENT_REIGNS+1);
+  assert.deepEqual(hall[RECENT_REIGNS].bestTimes,{cathedral:1460,learning:12});
+  hall=retainResults(loss,hall);
+  assert.deepEqual(hall[0].bestTimes,{cathedral:1460,learning:12});
+  for(let i=1;i<=80;i++) hall=retainResults({...record,seed:i},hall);
+  assert.equal(hall.length,RECENT_REIGNS+RECORD_MAPS);
+  assert.equal(new Set(hall.map(r=>r.seed)).size,hall.length);
+}

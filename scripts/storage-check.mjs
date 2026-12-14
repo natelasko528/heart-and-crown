@@ -284,15 +284,31 @@ try {
   }
 
   const base = JSON.stringify(saved);
-  for (const field of ['camps', 'sites', 'proj', 'cev']) {
-    await run((base, field) => {
-      const original = JSON.parse(base);
+  const damage = [
+    ...['camps', 'sites', 'proj', 'cev'].map(field => [field, s => { (s[field] ??= [])[0] = null; }]),
+    ['missing loyalty', s => { delete s.kingdoms[0].loyalty; }],
+    ['rival population', s => { s.kingdoms[1].pop = '6'; }],
+    ['research queue', s => { s.kingdoms[0].rq = ['bad-study']; }],
+    ['loyalty breakdown', s => { s.kingdoms[0].rates.parts.loyalty = [null]; }],
+    ['diplomacy', s => { s.rel[0][1] = null; }],
+    ['construction progress', s => { delete s.buildings[0].prog; }],
+    ['attack target', s => { s.buildings[0].swing = {started: 0, impact: 10, ready: 20}; }],
+    ['unknown envoy', s => { s.event = {id:'tribute', until:100, data:{from:99}}; }],
+    ['counter collision', s => { s.nextId = s.buildings[0].id; }],
+    // Both inputs are finite. Only a trial turn reveals the overflowing sum.
+    ['income overflow', s => {
+      s.tick = 1;
+      s.kingdoms[0].res.gold = s.kingdoms[0].rates.net.gold = Number.MAX_VALUE;
+    }],
+  ];
+  for (const [field, corrupt] of damage) {
+    const next = JSON.parse(base);
+    next.tick++;
+    corrupt(next);
+    await run((base, next) => {
       localStorage.hc_save_v1 = base;
-      const records = original[field]?.slice() ?? [];
-      records[0] = null;
-      const next = JSON.stringify({...original, tick:original.tick + 1, [field]:records});
       localStorage.hc_exit_test = JSON.stringify({base, next});
-    }, base, field);
+    }, base, JSON.stringify(next));
     await page.reload();
     await title();
     assert.equal(await run(() => localStorage.hc_save_v1), base, 'Damaged recovery field ' + field);
@@ -301,10 +317,18 @@ try {
   await action('continue');
   await map();
   assert.equal(await run(() => window.__hc.app.s.tick), saved.tick);
+  assert.equal(await run(() => window.__hc.app.s.kingdoms[0].loyalty), saved.kingdoms[0].loyalty);
+  assert.ok(await run(() => {
+    const { app, step } = window.__hc;
+    for (let i = 0; i < 10; i++) step(app.s);
+    return app.s.kingdoms.every(k => Number.isFinite(k.loyalty) && Number.isFinite(k.res.gold));
+  }));
   await quit();
   await title();
   console.log('PASS  Corrupt exit data cannot displace a playable checkpoint');
-  const bad = ['{','null', ...[{v:2}, {terrain:[]}, {kingdoms:[null]}, {camps:[null]}, {sites:[null]}, {rubble:[null]}, {log:[null]}, {toasts:[null]}]
+  const missingLoyalty = JSON.parse(base);
+  delete missingLoyalty.kingdoms[0].loyalty;
+  const bad = ['{','null', JSON.stringify(missingLoyalty), ...[{v:2}, {terrain:[]}, {kingdoms:[null]}, {camps:[null]}, {sites:[null]}, {rubble:[null]}, {log:[null]}, {toasts:[null]}]
     .map(change => JSON.stringify({...saved,...change}))];
   for (const raw of bad) {
     await saveRaw(raw);

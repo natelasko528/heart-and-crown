@@ -142,12 +142,38 @@ export function riverOverlay(s:State,g:CanvasRenderingContext2D,visible:(s:State
       }
     }else if(v.path.length){
       const ink=v.order.kind==='trade'?'#ffe086':'#acf4fc';
+      const [tx,ty]=glyph(v.path[v.path.length-1]);
+      const destination = v.order.kind !== 'trade' || clearOfPanels(tx,ty,tile*.16+3);
+      let arrow: [number,number,number] | undefined;
       g.beginPath();g.moveTo(x,y);
-      for(const i of v.path)g.lineTo(...glyph(i));
+      if (!destination && clearOfPanels(x,y,20)) {
+        // Stop the dashes at the arrow, leaving room for its tip and an
+        // open gap before the first panel. A panned-away ship still shows
+        // the rest of the route when the player looks ahead.
+        let ax=x, ay=y;
+        outer: for (const i of v.path) {
+          const [bx,by]=glyph(i), dx=bx-ax, dy=by-ay;
+          const pieces=Math.ceil(Math.hypot(dx,dy)/5);
+          for(let j=1;j<=pieces;j++) {
+            if(clearOfPanels(ax+j*dx/pieces,ay+j*dy/pieces,20))continue;
+            const u=ax+(j-1)*dx/pieces, w=ay+(j-1)*dy/pieces;
+            g.lineTo(u,w);
+            if(Math.hypot(u-x,w-y)>tile*.68+9)arrow=[u,w,Math.atan2(dy,dx)];
+            break outer;
+          }
+          g.lineTo(bx,by);
+          ax=bx;ay=by;
+        }
+      } else for(const i of v.path)g.lineTo(...glyph(i));
       g.setLineDash([5,7]);g.lineDashOffset=reducedWaterMotion()?0:-now*12;
       line(ink);g.setLineDash([]);
-      const [tx,ty]=glyph(v.path[v.path.length-1]);
-      g.beginPath();g.ellipse(tx,ty,tile*.16,tile*.16*scale,0,0,2*Math.PI);line(ink);
+      if (destination) {
+        g.beginPath();g.ellipse(tx,ty,tile*.16,tile*.16*scale,0,0,2*Math.PI);line(ink);
+      } else if(arrow){
+        g.save();g.translate(arrow[0],arrow[1]);g.rotate(arrow[2]);
+        g.beginPath();g.moveTo(9,0);g.lineTo(-7,-6);g.lineTo(-4,0);g.lineTo(-7,6);g.closePath();
+        g.strokeStyle='#1e160e';g.lineWidth=3;g.stroke();g.fillStyle=ink;g.fill();g.restore();
+      }
     }
     const dock=v.landing??v.meeting;
     if(dock&&!app.sail){

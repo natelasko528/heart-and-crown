@@ -80,7 +80,9 @@ export function trackSettledTap(sheet: HTMLElement, lastScroll: () => number) {
     if (!e.isTrusted || e.touches.length !== 1 || time < movingUntil || time - lastScroll() > 350 ||
         !(button instanceof HTMLButtonElement) || !sheet.contains(button) || !hit(button, t)) return;
     const {top, left} = button.getBoundingClientRect();
-    tap = {button, id:t.identifier, x:t.clientX, y:t.clientY, time, top, left};
+    // Use the actual touch interval. Rendering or a busy main thread can delay
+    // delivery of touchend long after a short tap has physically finished.
+    tap = {button, id:t.identifier, x:t.clientX, y:t.clientY, time:e.timeStamp, top, left};
   }, {passive:true});
   sheet.addEventListener('touchmove', e => {
     if (e.touches.length !== 1 || !still(e.touches[0])) cancel();
@@ -93,7 +95,7 @@ export function trackSettledTap(sheet: HTMLElement, lastScroll: () => number) {
     const start = tap, t = e.changedTouches[0], same = t && still(t) && settled();
     cancel();
     if (!start || !same || e.touches.length || !e.cancelable || e.defaultPrevented ||
-        performance.now() - start.time > 450 || press?.control !== start.button || !hit(start.button, t)) return;
+        e.timeStamp - start.time > 450 || press?.control !== start.button || !hit(start.button, t)) return;
     e.preventDefault(); // suppress the browser's compatibility click
     start.button.click();
   }, {passive:false});

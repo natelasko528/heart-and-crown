@@ -325,8 +325,13 @@ function shores(s: State, v: Ship, limit = Infinity) {
   }
   // Hide only occupied cells the captain can see. At long range the
   // destination may change while the ship is sailing toward it.
-  if (v.passenger) for (const c of s.companies) {
-    if (c.owner === v.owner || Math.hypot(c.x - v.x, c.y - v.y) <= 1.8) result.delete(index(s, c));
+  if (v.passenger) {
+    const sight=new Uint8Array(s.w*s.h);
+    reveal(s,sight,v.owner);
+    for (const c of s.companies) {
+      const cell=index(s,c);
+      if (c.owner===v.owner || sight[cell])result.delete(cell);
+    }
   }
   return result;
 }

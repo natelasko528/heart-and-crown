@@ -1,3 +1,7 @@
+import { firstPerson } from '../hero-view';
+import { generals } from '../sim/generals';
+import { GeneralModels } from './generals-art';
+import { HeroCamera } from './hero-camera';
 import { software } from './quality';
 import * as THREE from 'three';
 import { app } from '../app';
@@ -45,6 +49,9 @@ type Instance={x:number;z:number;y:number;size:number;stretch:number;yaw:number;
 type Batch={mesh:THREE.InstancedMesh;front?:THREE.InstancedMesh;items:Instance[]};
 export class World {
   private scene=new THREE.Scene();
+  private heroes=new GeneralModels(this.scene);
+  private eyes?:HeroCamera;
+  private inField=false;
   private river:RiverView;
   private sight=new SightLines();
   private coverPass:CoverPass;
@@ -114,7 +121,14 @@ export class World {
     this.sun.shadow.normalBias=.009;
     this.sun.shadow.bias=-.00014;
   }
+  private leaveField(){
+    this.heroes.hide();
+    this.eyes?.hide();
+    this.inField=false;
+    this.backdrop.visible=true;
+  }
   leaveMap(){
+    this.leaveField();
     this.river.hide();
     this.positions.clear();this.sites.clear();this.tracked.clear();
     this.lastMap=null;this.lastGeometry='';
@@ -199,6 +213,13 @@ export class World {
         x:x+k*(p.x*c+p.z*s),z:z+k*(p.z*c-p.x*s),y:y+k*sy*p.y,
         yaw:yaw+p.yaw,size:k*p.scale,stretch:sy*p.sy,roll:0,tone:key==='tuft'?tone*1.26:key==='bridge'?tone*(1.09+.94*this.darkness.value):tone,hit,
       };
+      // Keep moonlight on the banners, the hall and tiny grazing animals.
+      // Preserve the much lower tone of unwatched territory.
+      if(tone>.5&&this.darkness.value){
+        if(standard)part.tone+=3.7*this.darkness.value;
+        else if(key.startsWith('hall'))part.tone+=.52*this.darkness.value;
+        else if(/^(sheep|cow|deer|hare|duck)$/.test(key))part.tone+=1.12*this.darkness.value;
+      }
       if(action){
         if(!standard){
           const aim=key==='siege'?0:trunkOffset(this.trees,part.x,part.z,s,c,p.x,key==='knights');
@@ -248,7 +269,7 @@ export class World {
   }
   private illuminate(current:Sky){
     this.sky=current;
-    const {hour,wind,rain,warmth,cloud,mist,daylight}=current;
+    const {hour,wind,rain,warmth,cloud,mist,daylight,storm}=current;
     const shade=this.scratch,sun=this.sun,{sky,rim}=sun;
     const gold=warmth*(1-cloud*.86);
     const night=1-daylight;
@@ -258,11 +279,18 @@ export class World {
     sun.color.setHex(0xffe8c8).lerp(shade.setHex(0x97bcff),night)
       .lerp(shade.setHex(hour>12?0xff8c42:0xffab75),gold);
     sun.intensity=(1.48+1.54*daylight)*(1-.79*cloud)*(1-.37*mist);
-    sky.color.setHex(0xd7e6ff).lerp(shade.setHex(0x779be0),night).lerp(shade.setHex(0xe89c91),gold*.42);
+    sky.color.setHex(0xd7e6ff).lerp(shade.setHex(0x95b7ee),storm)
+      .lerp(shade.setHex(0x779be0),night).lerp(shade.setHex(0xe89c91),gold*.42);
     sky.groundColor.setHex(0xc2a599).lerp(shade.setHex(0x595781),night);
     sky.intensity=(1.39-.04*night)*(1+cloud*.19);
     rim.color.setHex(0xffe3b7).lerp(shade.setHex(0x96c4ff),night).lerp(shade.setHex(0xe88053),gold);
-    rim.intensity=(.69+.54*night)*(1-.66*cloud);
+    rim.intensity=(.69+.72*night)*(1-.66*cloud);
+    // The rain scatters cool light back onto exposed leaf and roof edges.
+    // Keep the shadowed faces readable as the storm obscures the sun.
+    if(storm){
+      rim.color.lerp(shade.setHex(0x86c9ff),storm);
+      rim.intensity+=storm*(.47+.16*night);
+    }
     if(!reduce.matches&&current.flash>.001){
       rim.color.lerp(shade.setHex(0xc6daff),current.flash);
       rim.intensity+=2.4*current.flash;
@@ -275,7 +303,7 @@ export class World {
   }
   private position(x:number,z:number,scale:number,yaw:number,pitch:number,demo:boolean) {
     const w=view.width,h=view.height;
-    const budget=this.cpu?(demo?900000:410000):(demo?1800000:2050000);
+    const budget=this.cpu?(demo?900000:this.inField?147456:410000):(demo?1800000:2050000);
     const gpuScale=Math.min(devicePixelRatio||1,2,Math.sqrt(budget/(w*h)));
     if(this.lastScale!==gpuScale||this.renderer.domElement.width!==Math.round(w*gpuScale)||this.renderer.domElement.height!==Math.round(h*gpuScale)){
       this.lastScale=gpuScale;
@@ -313,8 +341,11 @@ export class World {
     const dx=view.width/scale*.5+1.3,dz=view.height/scale*.5/Math.sin(pitch)+1.68;
     for(const t of this.tileList) {
       const x=t.x-cx,z=t.z-cz;
-      if(Math.abs(c*x-s*z)>dx||Math.abs(s*x+c*z)>dz)continue;
-      if(scale<62&&(t.id==='tuft'||t.size<.49))continue;
+      if(this.inField){
+        if(x*x+z*z>(t.id==='tuft'?16:64))continue;
+        if(this.cpu&&!this.eyes!.sees(t.x,t.z,1.35))continue;
+      }else if(Math.abs(c*x-s*z)>dx||Math.abs(s*x+c*z)>dz)continue;
+      if(!this.inField&&scale<62&&(t.id==='tuft'||t.size<.49))continue;
       const known=!ctx||ctx.visible(ctx.s,Math.floor(t.x),Math.floor(t.z));
       const height=t.y??altitude(land,t.x,t.z);
       this.place(t.id,t.v,t.x,t.z,height,t.size,t.angle,known?1:.375,t.stretch);
@@ -323,7 +354,8 @@ export class World {
   private flush(){
     const obj=this.model;
     this.hitList.length=0;
-    this.sight.project(this.camera);
+    if(this.inField)this.sight.count.value=0;
+    else this.sight.project(this.camera);
     for(const b of this.groups.values()){
       const n=b.items.length;
       let mesh=b.mesh;
@@ -354,7 +386,8 @@ export class World {
         if(wind&&p.tone>.5){
           // Bend in world space with a common gust. Ground-level roots stay put.
           const wave=.72*Math.sin(1.43*this.clock-.92*p.x-.44*p.z)+.28*Math.sin(3.41*this.clock+.31*p.x-.77*p.z);
-          const bend=wind*(.69+1.41*this.sky.wind)*wave*p.size;
+          const gust=this.sky.storm ? this.sky.storm*(.56+.32*Math.sin(2.65*this.clock-.84*p.x-.34*p.z)) : 0;
+          const bend=wind*(.69+1.41*this.sky.wind)*(wave+gust)*p.size;
           obj.matrix.elements[4]+=bend;
           obj.matrix.elements[6]+=bend*.37;
         }
@@ -383,14 +416,15 @@ export class World {
     // frame, then gathers shadow casters with the next frame's key. Give
     // that pass its own key so the next draw uploads changed instances even
     // when shadows are cached. A paused reinforcement may get only one draw.
-    const shadowPass=this.renderer.shadowMap.needsUpdate;
-    this.renderer.render(this.scene,this.camera);
+    const shadowPass=this.renderer.shadowMap.enabled&&this.renderer.shadowMap.needsUpdate;
+    this.renderer.render(this.scene,this.inField?this.eyes!.camera:this.camera);
     if(shadowPass)this.renderer.info.render.frame++;
   }
   title(time:number) {
     if(!view.width||!view.height)return;
     const size=view.width+'x'+view.height+'@'+devicePixelRatio+'/'+reduce.matches;
     if(this.lastMap===this.cover.land&&this.titleSize===size&&(this.cpu||reduce.matches||time-this.frame<1/24))return;
+    this.leaveField();
     this.titleSize=size;
     this.frame=time;this.clock=this.phase.value=reduce.matches?0:time;
     const {land,town}=this.cover;
@@ -411,8 +445,14 @@ export class World {
     const {s,time}=ctx, now=battleTime(s);
     this.phase.value=this.clock=reduce.matches?0:now;
     this.map(s,s.tick);
-    const [x,z]=centre();
-    if(this.cpu||!app.speed||reduce.matches){
+    const field=firstPerson(s), leaders=generals(s);
+    if(this.inField!==field)this.shadowKey='';
+    this.inField=field;
+    this.renderer.shadowMap.enabled=!(field&&this.cpu);
+    this.backdrop.visible=!field;
+    if(!field)this.eyes?.hide();
+    const [x,z]=field?[leaders[0].x,leaders[0].y]:centre();
+    if(!field && (this.cpu||!app.speed||reduce.matches)){
       // Keep pointer feedback and the simulation independent of costly CPU
       // rasterization. Any change of framing or placement redraws at once.
       const key=[view.width,view.height,x,z,density(),view.yaw,view.pitch,this.lastSignature,
@@ -428,8 +468,11 @@ export class World {
     } else this.lastGeometry='';
     this.illuminate(skyAt(now,s.seed,app.settings,s.time<s.kingdoms[0].famineUntil));
     this.tracked.clear();
-    const {w,h}=this.position(x,z,density(),view.yaw,view.pitch,false);
-    const show=(x:number,z:number)=>{const [a,b]=project(x,z);const r=density()*2;return a>=-r&&b>=-r&&a<w+r&&b<h+r};
+    const {w,h}=field
+      ?this.position(x,z,Math.max(view.width,view.height)/13,0,1.25,false)
+      :this.position(x,z,density(),view.yaw,view.pitch,false);
+    if(field)(this.eyes??=new HeroCamera(this.scene,this.cpu)).enter(ctx,this.sky,reduce.matches,this.haze.color);
+    const show=(x:number,z:number)=>{if(field)return Math.hypot(x-leaders[0].x,z-leaders[0].y)<9&&(!this.cpu||this.eyes!.sees(x,z,1.8));const [a,b]=project(x,z);const r=density()*2;return a>=-r&&b>=-r&&a<w+r&&b<h+r};
     const seen=(x:number,z:number)=>s.explored[x+z*s.w]&&show(x+.5,z+.5);
     const units=s.companies.filter(c=>show(c.x,c.y)&&(c.owner===0||ctx.visible(s,Math.floor(c.x),Math.floor(c.y))));
     const formations=units.map(c=>{
@@ -452,6 +495,11 @@ export class World {
       const {x,y}=shipPose(s,ship,now);
       if(!show(x,y))continue;
       this.sight.watch(x,y,-.067,.4,.61);
+    }
+    if(!field) for(const h of leaders){
+      if(h.hp<=0||!s.kingdoms[h.owner]?.alive||!show(h.x,h.y))continue;
+      if(h.owner!==0&&!ctx.visible(s,Math.floor(h.x),Math.floor(h.y)))continue;
+      this.sight.watch(h.x,h.y,Math.max(0,altitude(s,h.x,h.y)),.2,.54);
     }
     this.scenery(ctx);
     for(const b of s.buildings){
@@ -500,10 +548,21 @@ export class World {
     for(const id of this.positions.keys())if(!this.tracked.has(id))this.positions.delete(id);
     if(time-this.frame>(this.cpu?1.8:.25)){this.renderer.shadowMap.needsUpdate=true;this.frame=time}
     this.river.draw(ctx,now,this.darkness.value);
+    this.heroes.draw(s,ctx.visible,field?0:-1);
     this.flush();
-    overlay(ctx);
+    if(field)this.eyes!.overlay(ctx,this.sky,reduce.matches);
+    else overlay(ctx);
   }
   coverOpacity(x:number,z:number,baseY:number,radius:number,modelHeight:number){
+    if(this.inField) {
+      const eye=this.eyes!.camera.position;
+      if(baseY+modelHeight<eye.y-.18 || baseY>eye.y+.2)return 1;
+      const gap=Math.hypot(x-eye.x,z-eye.z);
+      // Retain the silhouette of individual trunks when stepping behind
+      // their branches. Surface opacity recovers gradually with distance.
+      const edge=Math.min(.46,radius*.85);
+      return .1+.9*THREE.MathUtils.smoothstep(gap,edge,edge+.15);
+    }
     return this.sight.opacity(x,z,baseY,radius,modelHeight);
   }
   companyCentre(id:number):[number,number]|undefined{
@@ -534,6 +593,7 @@ export class World {
   }
   dispose(){
     for(const batch of this.groups.values()){batch.front?.dispose();batch.mesh.dispose()}
+    this.heroes.dispose();this.eyes?.dispose();
     this.river.dispose();this.coverPass.dispose();
     for(const geo of this.lib.values())geo.dispose();
     for(const mesh of [this.turf,this.water,this.backdrop]){mesh.geometry.dispose();(mesh.material as THREE.Material).dispose()}

@@ -267,12 +267,12 @@ html.wide #app.depth:not(.busy,.cardup,.hudoff) #orbit {position:absolute;top:12
 
 #app #screen .crowns ul {gap:5px}
 #app #screen .crowns li {border:0}
-#app #screen .crowns li.won button {
+#app #screen .crowns li button {
   display:grid;align-content:center;justify-items:center;gap:2px;
   font:15px/1.1 Georgia,serif;color:#fff2ce;border-radius:7px;border:1px solid #cdab64;
   background:linear-gradient(145deg,#544022,#33261a);width:100%;height:100%;padding:5px 1px
 }
-#app #screen .crowns li.won button:is(:focus-visible,:hover) {background:#75552b}
+#app #screen .crowns li button:is(:focus-visible,:hover) {background:#75552b}
 #app #screen .setup .racing button.on::after {content:none}
 #app #screen .setup .racing .seg button small {font:700 14px/1.15 Georgia,serif}
 #app #screen .setup .racing .race-title {
@@ -293,3 +293,7 @@ html.wide #app.depth:not(.busy,.cardup,.hudoff) #orbit {position:absolute;top:12
   #app #screen .setup .racing .seg button {width:auto}
   #app #screen .setup .racing .race-title {font-size:15px}
 }
+
+#app #screen .crowns li.open button {background:#173933;border-color:#86a48c}
+#app #screen .crowns li.open button:is(:hover,:focus-visible) {background:#2f594e}
+#screen .kept-maps summary {min-height:44px;padding:11px;cursor:pointer;font-weight:bold;color:#284539}

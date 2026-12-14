@@ -1,5 +1,7 @@
 # Hearth & Crown · 13 December 2026
 
+The current [ten-part RTS review](RTS-REVIEW.md) covers fun, strategic play and the reliability of the game. The results below document an earlier review.
+
 **Recommendation — continue closed playtesting.** The web build is playable. Public launch still needs real player sessions, hardware profiling, native checks and store preparation.
 
 ## Six rounds of playtesting

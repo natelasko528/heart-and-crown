@@ -525,3 +525,20 @@ console.log('Navy checks passed for queues, fog, navigation, trade, troop pickup
   assert.equal(v.earned,value);
   assert.equal(s.kingdoms[0].res.gold,before+value);
 }
+
+// A visible landing belongs to the whole fleet's current sight, even
+// beyond melee reach. A company under fog must not leak its position.
+{
+  const s=arena(),v=moored(s);
+  company(s);
+  assert.equal(embark(s,v),'');
+  const x=Math.floor(v.x)+2,y=Y+1,cell=x+s.w*y;
+  assert(possibleLandings(s,v).includes(cell));
+  const rival=company(s,x,y);
+  rival.owner=1;
+  assert(!possibleLandings(s,v).includes(cell));
+  assert(landTroops(s,v,x,y));
+  assert(v.passenger);
+  rival.x=15.5;
+  assert(possibleLandings(s,v).includes(cell));
+}

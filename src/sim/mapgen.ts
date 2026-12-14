@@ -1,4 +1,5 @@
 import { T } from './data';
+import { N8 } from './terrain';
 
 export function mulberry(seed: number) {
   let a = seed >>> 0;
@@ -66,7 +67,13 @@ export function genMap(seed: number, w: number, h: number, nK: number) {
         for (const [x, y] of ring.slice(0, 2)) ter[y * w + x] = T.HILL; } }
   }
   const inlets = tributaries(ter, w, h, starts, seed);
-  for (const [x, y] of starts) ensureTimber(ter, w, x, y, seed);
+  for (const [x, y] of starts) {
+    ensureTimber(ter, w, x, y, seed);
+    ensureQuarries(ter, w, x, y, seed);
+  }
+  balanceDeposits(ter, w, starts, seed, T.HILL);
+  balanceDeposits(ter, w, starts, seed, T.FOREST);
+  balanceFields(ter, w, starts, seed);
 
   openWaters(ter, w, h, starts, seed);
   connectLand(ter, w, inlets);
@@ -230,6 +237,98 @@ function ensureTimber(land: number[], w: number, sx: number, sy: number, seed: n
     if (score > best) { best = score; grove = i; }
   }
   if (grove >= 0) land[grove] = T.FOREST;
+}
+
+// Recount the actual building sites after each terrain change. As in yieldAt,
+// neighbours outside the claim count towards production.
+function openingPlots(land: number[], w: number, sx: number, sy: number) {
+  const plots = [];
+  for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+    if (!dx && !dy) continue;
+    const x = sx + dx, y = sy + dy, i = y * w + x;
+    if (land[i] !== T.GRASS && land[i] !== T.FERTILE && land[i] !== T.HILL) continue;
+    let hills = 0, trees = 0, wet = false;
+    for (const [a, b] of N8) {
+      const tile = land[i + a + b * w];
+      if (tile === T.HILL) hills++;
+      if (tile === T.FOREST) trees++;
+      if (tile === T.WATER || tile === T.FORD) wet = true;
+    }
+    plots.push({ x, y, i, hills, trees, wet, quarry: land[i] === T.HILL,
+      ring: Math.max(Math.abs(dx), Math.abs(dy)), frontier: Math.abs(dx) + Math.abs(dy) > 3 });
+  }
+  return plots;
+}
+
+// Inside the starting claim only the four corners count as frontier plots.
+// Extend a ridge into the missing district, favouring bare ground over
+// fertile soil and lumber clearings. Leave the inner ring open.
+function ensureQuarries(land: number[], w: number, sx: number, sy: number, seed: number) {
+  const ring = openingPlots(land, w, sx, sy).filter(p => p.ring === 2);
+  for (const frontier of [true, false]) {
+    const district = ring.filter(p => p.frontier === frontier);
+    if (!district.length || district.some(p => p.quarry)) continue;
+    const score = (p: typeof ring[number]) =>
+      p.hills - p.trees - (land[p.i] === T.FERTILE ? 5 : 0) + hash(p.x, p.y, seed);
+    land[district.sort((a, b) => score(b) - score(a))[0].i] = T.HILL;
+  }
+}
+
+// Match the eight neighbours used by production. Two adjoining hills put a
+// quarry within one hill of the cap. Three trees support a sawmill, or four
+// when another kingdom can already reach the five-tree cap.
+function balanceDeposits(land: number[], w: number, starts: [number, number][], seed: number, resource: typeof T.HILL | typeof T.FOREST) {
+  const quarry = resource === T.HILL;
+  const count = quarry ? 'hills' : 'trees';
+  const claims = starts.map(([sx, sy]) => {
+    const sites = openingPlots(land, w, sx, sy).filter(p => p.quarry === quarry);
+    const best = Math.max(...sites.map(p => p[count]));
+    return { sx, sy, best, sites };
+  });
+  const target = quarry ? 2 : claims.some(c => c.best >= 5) ? 4 : 3;
+  for (const { sx, sy, best, sites } of claims) {
+    if (best >= target) continue;
+    let cost = Infinity, additions: { i: number; cost: number }[] = [];
+    for (const site of sites) {
+      const { x, y } = site;
+      const need = target - site[count];
+      const plots: typeof additions = [];
+      for (const [a, b] of N8) {
+        const i = (y + b) * w + x + a;
+        const ring = Math.max(Math.abs(x + a - sx), Math.abs(y + b - sy));
+        if (land[i] !== T.GRASS || ring < 2) continue;
+        // Even four additions beyond the claim cost less than one building plot.
+        // On a crowded bank spare existing lumber and waterside farm sites first.
+        if (ring === 3) plots.push({ i, cost: 1 });
+        else {
+          const valuable = N8.some(([u, v]) => {
+            const t = land[i + u + v * w];
+            return t === T.FOREST || t === T.WATER || t === T.FORD;
+          });
+          plots.push({ i, cost: valuable ? 8 : 5 });
+        }
+      }
+      if (plots.length < need) continue;
+      const plan = plots.sort((a, b) => a.cost - b.cost).slice(0, need);
+      const score = plan.reduce((sum, p) => sum + p.cost, hash(x, y, seed));
+      if (score < cost) { cost = score; additions = plan; }
+    }
+    for (const { i } of additions) land[i] = resource;
+  }
+}
+
+// Preserve dry valleys. When one claim has fertile riverbank, give every
+// other claim a matching choice. A change of soil never removes a building
+// site or changes navigation.
+function balanceFields(land: number[], w: number, starts: [number, number][], seed: number) {
+  const claims = starts.map(([sx, sy]) => openingPlots(land, w, sx, sy).filter(p => !p.quarry));
+  const irrigated = claims.some(fields => fields.some(p => p.wet && land[p.i] === T.FERTILE));
+  for (const fields of claims) {
+    const sites = fields.filter(p => p.wet === irrigated);
+    if (!sites.length || sites.some(p => land[p.i] === T.FERTILE)) continue;
+    const score = (p: typeof sites[number]) => p.ring - p.trees + hash(p.x, p.y, seed);
+    land[sites.sort((a, b) => score(b) - score(a))[0].i] = T.FERTILE;
+  }
 }
 
 // Follow the valley from each starting claim into the same river system.

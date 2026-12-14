@@ -1,3 +1,7 @@
+import { hitGeneral } from './general-markers';
+import { clearHeroInput, leaveGeneral, updateHero } from './hero';
+import { firstPerson } from './hero-view';
+import { generals, commandOrder } from './sim/generals';
 import { initMobile, rotateCompass, dismissTools } from './mobile';
 import { battleAudio } from './world/battle-audio';
 import { setBattleTime } from './world/time';
@@ -18,7 +22,7 @@ import { canResume, looksLikeSave } from './sim/checkpoint';
 import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { centreTile, followCutter, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
+import { commandGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
@@ -270,6 +274,9 @@ function start(s: Save, continued = false) {
   const snapshot = continued ? s.resume : undefined;
   setAngles(snapshot?.yaw,snapshot?.tilt);
   delete s.resume;
+  // Input is session-only. A mid-march autosave reopens on the map
+  // with the general and the escort holding their saved positions.
+  if(continued && s.generals?.[0]?.guards.length)commandOrder(s,0,'hold');
   app.s = s; endShown = false; saveError = ''; saveT = acc = 0;
   app.speed = continued ? savedSpeed(snapshot?.speed) : 1;
   closeSheet(); resetVisuals(); resetUI();
@@ -382,10 +389,14 @@ screen.addEventListener('click', async ev => {
   if (a === 'continue') { const sv = loadSave(); if (sv) whenReady(() => continueSave(sv)); else title(); }
   else if (a === 'new' || a === 'again') { replay = undefined; opts.seed = Math.floor(Math.random() * 99999) + 1; app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
   else if (a === 'history') { historyList = recent(); show(archiveHtml(historyList), 'screen_chronicle'); }
-  else if (a === 'rematch' || a === 'replay' || a === 'crown') {
-    const r = a!=='replay' && app.s?.over ? resultFor(app.s) : historyList[a==='crown'?0:+arg];
+  else if (a === 'rematch' || a === 'replay' || a === 'crown' || a === 'hunt') {
+    const r = a!=='replay' && app.s?.over ? resultFor(app.s) : historyList[a==='replay'?+arg:0];
     if (!r) return;
     replay = replayFor(r, recent());
+    if(a==='hunt') {
+      replay.picked=replay.goals.find(g=>g.kind==='road' && g.road===arg);
+      if(!replay.picked)return;
+    }
     if(a==='crown'&&!pickRace(replay,arg))return;
     opts.seed = r.seed; opts.size = r.size; opts.difficulty = r.difficulty;
     opts.pace = r.pace; opts.tutorial = r.tutorial;
@@ -568,7 +579,11 @@ function cameraControl(action:string) {
   } else orbit(Number(action));
 }
 function tap(px: number, py: number, add = false) {
-  const s = app.s!; const [fx, fy] = pick(px, py); const tx = Math.floor(fx), ty = Math.floor(fy); if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return; sfx.tap();
+  const s = app.s!;
+  if(!add&&s.tut<0&&!app.place&&!app.order&&!app.ship&&!app.sel.length&&!app.boxNext&&!app.ask&&hitGeneral(s,px,py)){
+    sfx.tap();commandGeneral(s);return;
+  }
+  const [fx, fy] = pick(px, py); const tx = Math.floor(fx), ty = Math.floor(fy); if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return; sfx.tap();
   if (app.place) {
     const why = canPlace(s, s.kingdoms[0], app.place.type, tx, ty);
     if (!why) {
@@ -614,6 +629,10 @@ addEventListener('keydown', e => {
     return;
   }
   if (!app.s || app.s.over || pageOn || rotateBlocked || e.defaultPrevented) return;
+  if(key==='j'){
+    if(!e.repeat)commandGeneral(app.s);
+    e.preventDefault();return;
+  }
   if(active() && ['q','e','v','0'].includes(key)){
     if(!e.repeat) cameraControl(key==='q'?'-1':key==='e'?'1':key==='v'?'0':'reset');
     e.preventDefault(); return;
@@ -646,17 +665,23 @@ addEventListener('resize', checkRotation);
 checkRotation();
 function onScreen(s: State, x: number, y: number) {
   if (!isVisible(s, Math.floor(x), Math.floor(y))) return false;
+  if(firstPerson(s)){
+    const h=generals(s)[0];
+    return Math.hypot(x-h.x,y-h.y)<5;
+  }
   const [px, py] = project(x, y);
   return px >= 0 && py >= 0 && px < view.width && py < view.height;
 }
 let frameErrs = 0;
 function frame(t: number) { requestAnimationFrame(frame); try { frameBody(t); frameErrs = 0; } catch (e) { if (frameErrs++ < 5) console.error(e); } }
 function frameBody(t: number) {
-  const dt = lastT ? Math.min(active() ? .3 : .1, (t - lastT) / 1000) : 0; lastT = t; if (rotateBlocked) return; const s = app.s; keyPan(dt);
+  const dt = lastT ? Math.min(active() ? .3 : .1, (t - lastT) / 1000) : 0; lastT = t; if (rotateBlocked && !view.field) return; const s = app.s;
+  const commander=updateHero(s,dt,screen.classList.contains('on'));
+  if(commander)held.clear();else keyPan(dt);
   if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
   if (s) setBattleTime(s, acc);
   if (!screen.classList.contains('on')) {
-    if (s) followCutter(s);
+    if (s && !commander) { followCutter(s); followScout(s, dt); }
     draw(dt, t / 1000);
     rotateCompass();
     if (s) battleAudio(s, !!app.speed && !s.over && !document.hidden && app.settings.sound && app.settings.sfxVol > 0, onScreen, sfx);
@@ -676,6 +701,7 @@ function frameBody(t: number) {
 let awayAt = 0, speedAway = -1;
 initLifecycle({
   background() {
+    clearHeroInput();
     // A reload can interrupt a pending departure. Stage its checkpoint too,
     // unless a failed save is already waiting for a retry or discard decision.
     if (!screen.querySelector('[data-s="save-discard"]')) void save(true);
@@ -688,7 +714,7 @@ initLifecycle({
 });
 /** Android back: close whatever is open, step back through pages, open the menu on the bare map. Never leaves a realm. */
 function androidBack(): boolean {
-  if(dismissTools())return true;
+  if(leaveGeneral()||dismissTools())return true;
   const s = app.s, on = screen.classList.contains('on'), sv = (sel: string) => !!screen.querySelector(sel);
   if (on) {
     if (sv('[data-s="privacy-close"]')) aboutPage();

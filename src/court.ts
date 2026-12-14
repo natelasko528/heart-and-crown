@@ -2,11 +2,11 @@ import { view } from './world/view';
 import { app, img } from './app';
 import { ERA_NAMES, PACE, MAP_SIZES, type MapSize } from './sim/data';
 import { fmtTime, prestige, type State } from './sim/sim';
-import { bestTimes, type BestTimes, goalTitle, recordTime, roadNames, type Replay } from './challenge';
+import { retainResults, RECENT_REIGNS, RECORD_MAPS, bestTimes, type BestTimes, goalTitle, recordTime, roadNames, type Replay } from './challenge';
 import { ROAD_ORDER, ROADS, OPENINGS, openingOf, type Opening } from './sim/missions';
 
 const archive = 'hc_reigns_v1';
-const limit = 12;
+const limit = RECENT_REIGNS + RECORD_MAPS;
 const ranks = ['Squire', 'Knight', 'King'];
 const roads = { conquest: 'Conquest', cathedral: 'Great Cathedral', learning: 'The Flowering', prestige: 'Prestige' };
 const sizes = Object.keys(MAP_SIZES) as MapSize[];
@@ -40,8 +40,8 @@ export function remember(s: State) {
   const record = resultFor(s);
   if (!valid(record)) return false;
   const history=recent();
-  record.bestTimes=bestTimes(record,history);
-  try { localStorage.setItem(archive, JSON.stringify([record, ...history].slice(0, limit))); return true; }
+  const entries=retainResults(record,history);
+  try { localStorage.setItem(archive, JSON.stringify(entries)); return true; }
   catch { return false; }
 }
 
@@ -56,9 +56,9 @@ export function crownsHtml(source:Reign, history:Reign[]) {
       const content=`<img src="${img(ROADS[road].icon)}" alt=""><b>${roadNames[road]}</b>
         <span>${time?'✓ '+recordTime(time):'Unwon'}</span>`;
       return time ? `<li class="won"><button data-s="crown:${road}" aria-label="Race ${roadNames[road]} before ${recordTime(time)}">${content}</button></li>` :
-        `<li class="open">${content}</li>`;
+        `<li class="open"><button data-s="hunt:${road}" aria-label="Win the ${roadNames[road]} crown">${content}</button></li>`;
     }).join('')}</ul>
-    <small>${count ? 'Tap a crown to race that path’s best time.' : 'Win on each path with the same map and rules.'}</small>
+    <small>${complete ? 'Tap a crown to race that path’s best time.' : 'Choose an unwon crown to play for it.' + (count ? ' Tap a won crown to race your best.' : '')}</small>
   </section>`;
 }
 
@@ -69,17 +69,26 @@ function openingLine(r: Reign) {
   return `<br>${name} opening`;
 }
 
-export function archiveHtml(list: Reign[]) {
+export function archiveHtml(history: Reign[]) {
+  const list = history.slice(0,RECENT_REIGNS);
+  const older = history.slice(RECENT_REIGNS);
+  const shelf = older.length ? `<details class="kept-maps"><summary>Earlier records · ${older.length}</summary><div class="list">${older.map((r,i)=>{
+    const times=bestTimes(r,[]);
+    const crowns=ROAD_ORDER.filter(road=>times[road]).map(road=>roadNames[road]);
+    return `<button class="item" data-s="replay:${i+RECENT_REIGNS}">
+      <span class="t"><b>Map #${r.seed} · ${crowns.length}/3 crowns</b>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name}${r.tutorial?' · Guided':''}<br>${crowns.join(' · ')||'Prestige'}</span>
+      <strong>Replay ›</strong></button>`;
+  }).join('')}</div></details>` : '';
   const total = list.length, wins = list.filter(r => r.won).length;
   const best = Math.max(0, ...list.map(r => r.score));
   return `<div class="mbar"><button class="btn sm skipb" data-s="history-close">Back to title</button></div>
     <h1>Hall of Reigns<small>Last ${total} on this device · ${wins} ${wins === 1 ? 'victory' : 'victories'} · Best prestige ${best}</small></h1>
-    <div class="panel parch">${list.length ? crownsHtml(list[0],list) : ''}<div class="list">${list.map((r, i) =>
+    <div class="panel parch">${list.length ? crownsHtml(list[0],list) : ''}${shelf}<div class="list">${list.map((r, i) =>
       `<button class="item" data-s="replay:${i}"><img class="ic" src="${img('diff_' + r.difficulty)}" alt="">
       <span class="t"><b>${r.won ? 'Victory' : 'Defeat'} · ${roads[r.road]}</b>
       ${recordTime(r.time)} · ${r.score} prestige<br>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name} · #${r.seed}${openingLine(r)}</span>
       <strong>Replay ›</strong></button>`).join('')}</div>
-    <p>Replay the same map to try a personal goal. Changing the rules clears the goal.</p></div>`;
+    <p>Changing the rules clears the goal. This device keeps the last ${RECENT_REIGNS} reigns and up to ${RECORD_MAPS} earlier winning maps.</p></div>`;
 }
 
 export function titleHtml(sv: State | null, note: string, speed: number) {
@@ -132,7 +141,7 @@ function replayHtml({ source: r, goals, picked, times }: Replay) {
   return `<fieldset class="replay-pick">
     <legend>${r.won ? roads[r.road] + ' victory' : 'Defeat'} · ${recordTime(r.time)} · ${r.score} prestige</legend>
     <div class="seg">${cards.join('')}</div>
-    <small>${picked ? goalTitle(picked) + ' · Tap again to clear.' : clock.kind==='time' ? 'Pick a path or tap a time to race.' : 'Pick a path or beat your prestige.'}</small></fieldset>`;
+    <small>${picked ? goalTitle(picked) + ' · Tap again to clear.' : clock.kind==='time' ? 'Tap Win before to race any crown.' : 'Pick a path or beat your prestige.'}</small></fieldset>`;
 }
 
 export function setupHtml(o: Setup, replay?: Replay) {
@@ -144,7 +153,7 @@ export function setupHtml(o: Setup, replay?: Replay) {
     <div class="panel parch">
     ${replay ? replayHtml(replay) : ''}
     ${group('diff', 'Rivals', o.difficulty, [
-      [0, 'diff_0', 'Squire', 'Slow to attack'], [1, 'diff_1', 'Knight', 'Form alliances'], [2, 'diff_2', 'King', 'Counter units']])}
+      [0, 'diff_0', 'Squire', 'Late raids'], [1, 'diff_1', 'Knight', 'Alliances'], [2, 'diff_2', 'King', 'Counters']])}
     ${group('size', 'Map', o.size, sizes.map(size => {
       const { dim, rivals } = MAP_SIZES[size];
       const label = size[0].toUpperCase() + size.slice(1);

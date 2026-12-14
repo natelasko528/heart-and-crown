@@ -29,6 +29,24 @@ Use Node 24 and a recent Chrome or Chromium. Run `npm ci` then `npm test` for th
 campaign, combat, terrain and navy tests, three browser journeys and save/offline checks. Set `CHROME_PATH` if
 the executable is outside the usual locations. See [QA.md](QA.md) for longer runs.
 
+## Lead your army in first person
+
+Each kingdom starts with a named general outside its keep. The general travels separately from the companies and takes no training slot. Tap the winged crown over your general, choose **Army → General**, or press **J**. Order the general to hold, follow your field army or return home. **Rally** restores morale and cohesion to friendly companies within four tiles for ten seconds. It is available every 45 seconds.
+
+Choose **Take control** to enter the same match at 1×. A 2D map opens the 3D view temporarily. Direct control needs WebGL 2. On devices without it you can still give orders on the map.
+
+| Action | Keyboard or mouse | Touch |
+| --- | --- | --- |
+| Walk or strafe | W A S D | Left stick |
+| Look around | Drag the scene or use the arrows | Drag the scene |
+| Call or release up to three free companies | G | Escort or Release |
+| Rally nearby companies | R | Rally |
+| Strike a nearby enemy in front of you | Space | Strike |
+| Pause or resume | P | Pause button |
+| Return to the strategy map | Escape or J | Map |
+
+The arrow points home and the number beside Keep shows distance in tiles. Blue dots show nearby allies and red diamonds show visible enemies. The match continues while you lead. Returning to the map leaves your general and escort holding position. A defeated general recovers at the keep after 24 game seconds. Saving preserves your general’s position, health and recovery time. Resuming starts on the strategy map.
+
 ## Valley camera and artwork
 
 Open `?view=3d` or `?view=2d` to pick the starting view. Switch during a game under **Menu → Settings → 3D valley**. Both views share the same realm. A missing or lost WebGL 2 context switches play to 2D.

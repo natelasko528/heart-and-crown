@@ -49,7 +49,8 @@ export async function startReplay({page, evalJs, wait, state, tapSel, tapXY, dra
   await tap(button('history'));
   await show('hall','.crowns');
   assert.match(await page.$eval('.crowns',e=>e.innerText.replace(/\s+/g,' ')),/1\/3.*Sword.*6:50.*Spire.*Unwon.*Book.*Unwon/);
-  for(const s of ['replay:0','goal:0']) await tap(button(s));
+  await tap(button('hunt:cathedral'));
+  assert.match(await page.$eval('.replay-pick',e=>e.innerText),/Spire/);
   await show('replay','#screen');
   assert.ok(await page.$(button('goal:2')));
   await tap(button('start'));
@@ -146,7 +147,7 @@ export default async function strategy(api) {
   assert.ok((await realm()).ships[0].order.survey!==undefined);
   await show('sailing','#cmd');
   assert.match(await page.$eval('#ship-focus',e=>e.innerText),/Route ready/);
-  assert.match(await page.$eval('.voyage-ticket',e=>e.innerText),/\+5 gold.*tiles[\s\S]*Tap Play[\s\S]*(risk|range|view)/);
+  assert.match(await page.$eval('.voyage-ticket',e=>e.innerText),/\+5 gold[\s\S]*~36 new tiles[\s\S]*Tap Play[\s\S]*(risk|range|view)/);
   const framed = await evalJs(()=>{
     const {app,project}=window.__hc;
     const {tx,ty}=app.s.ships[0].order;
@@ -161,6 +162,12 @@ export default async function strategy(api) {
   assert.equal(arrived.ships[0].order.kind,'hold');
   assert.ok(arrived.explored>known);
   await show('arrival','#cmd');
+  if(await page.$('[data-a="charts:routes"]')) {
+    await tap('[data-a="charts:routes"]');
+    assert(await page.$('#ship-explore'));
+    await tap('[data-a="charts:reward"]');
+    assert(await page.$('#grant-stone'));
+  }
   const beforeGrant = await realm();
   await tap('#grant-stone');
   const collected = await realm();

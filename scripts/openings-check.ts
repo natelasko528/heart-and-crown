@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import type { BType } from '../src/sim/data';
 import { canAfford, costOfB, canPlace, companiesOf, missionHook, newGame, orderCompany, placeBuilding, setResearch, step, trainCompany, type State } from '../src/sim/sim';
-import { chapterInfo, chapterObjectives, chapterProgress, chooseOpening, chooseRoad, openingOf, ROAD_ORDER, roadOpen } from '../src/sim/missions';
+import { chapterInfo, activeObjectives, objectiveStep, chapterObjectives, chapterProgress, chooseOpening, chooseRoad, openingOf, skipObjective, ROAD_ORDER, roadOpen } from '../src/sim/missions';
 import { marketNeighbors } from '../src/sim/district';
 import { N8 } from '../src/sim/terrain';
 import { canResume } from '../src/sim/checkpoint';
@@ -180,3 +180,41 @@ for(const plan of ROAD_ORDER) {
   console.log(plan,'completed third chapter at', Math.round(s.time),'seconds, switched to',other);
 }
 assert.equal(titles.size,12);
+
+// A chapter may be passed voluntarily, but never farmed for free resources.
+for (const road of ROAD_ORDER) {
+  const s=newGame({...opts,pace:'short'});
+  assert(chooseOpening(s,road));
+  skipObjective(s,chapterObjectives(s)[0].id);
+  assert.deepEqual(s.mis!.skipped,[]);
+  while(s.time<245 || s.tick%5) step(s);
+  const goals=chapterObjectives(s).filter(o=>o.canSkip&&!o.opt);
+  assert(goals.length);
+  for (const goal of goals) skipObjective(s,goal.id);
+  assert.equal(chapterProgress(s).done,0);
+  const resumed:State=JSON.parse(JSON.stringify(s));
+  assert(canResume(resumed));
+  assert.deepEqual(resumed.mis!.passed,[0]);
+  const before={...resumed.kingdoms[0].res};
+  missionHook(resumed);
+  assert.equal(resumed.mis!.ch,1);
+  assert.deepEqual(resumed.mis!.chDone,[]);
+  assert.deepEqual(resumed.kingdoms[0].res,before);
+}
+console.log('Timed skips, resume and unpaid chapters verified');
+
+for (const plan of ['learning','cathedral'] as const) {
+  const s=newGame(opts),k=s.kingdoms[0];
+  chooseOpening(s,plan);
+  assert.equal(objectiveStep(s,'earlySite'),null);
+  if (plan==='cathedral') { build(s,'quarry'); build(s,'lumber'); }
+  else build(s,'monastery');
+  assert(setResearch(s,k,plan==='learning'?'forestry':'masonry'));
+  const before={...k.res};
+  const upcoming=objectiveStep(s,'earlySite');
+  assert(upcoming && upcoming.where.tab==='build',JSON.stringify(upcoming));
+  assert(activeObjectives(s,2).some(o=>o.id==='earlySite'));
+  assert.deepEqual(k.res,before);
+  assert.equal(s.mis!.ch,0);
+  console.log(plan,upcoming.label,upcoming.hint);
+}

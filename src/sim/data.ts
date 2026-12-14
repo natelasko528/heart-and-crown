@@ -59,16 +59,16 @@ export interface TierDef { name: string; era: number; cost: Cost; time: number; 
 export const TIERS: Partial<Record<BType, [TierDef, TierDef, TierDef]>> = {
   farm: [{ name: 'Field', era: 0, cost: {}, time: 0, mul: 1, workers: 2 },
     { name: 'Granary farm', era: 1, cost: { timber: 70, stone: 60, gold: 30 }, time: 14, mul: 1.4, workers: 3, need: 'water_or_farm', desc: 'food +40%, larder +100', extra: { foodCap: 100 } },
-    { name: 'Market garden', era: 1, cost: { timber: 70, stone: 60, gold: 30 }, time: 14, mul: 1.15, workers: 2, desc: 'food +15%, +8 gold a minute', extra: { gold: 8 } }],
+    { name: 'Market garden', era: 1, cost: { timber: 70, stone: 60, gold: 30 }, time: 14, mul: 1.15, workers: 2, desc: 'food +15%', extra: { gold: 8 } }],
   lumber: [{ name: 'Lumber camp', era: 0, cost: {}, time: 0, mul: 1, workers: 2 },
     { name: 'Sawmill', era: 1, cost: { timber: 40, stone: 90, gold: 40 }, time: 14, mul: 1.5, workers: 3, need: 'forest3', desc: 'timber +50%' },
-    { name: 'Charcoal burners', era: 1, cost: { timber: 40, stone: 90, gold: 40 }, time: 14, mul: 1.1, workers: 2, desc: 'timber +10%, +6 iron a minute', extra: { iron: 6 } }],
+    { name: 'Charcoal burners', era: 1, cost: { timber: 40, stone: 90, gold: 40 }, time: 14, mul: 1.1, workers: 2, desc: 'timber +10%', extra: { iron: 6 } }],
   quarry: [{ name: 'Quarry', era: 0, cost: {}, time: 0, mul: 1, workers: 3 },
     { name: 'Deep cut', era: 1, cost: { timber: 110, stone: 40, gold: 40 }, time: 14, mul: 1.5, workers: 4, need: 'masonry', desc: 'stone +50%' },
-    { name: 'Masons\' yard', era: 1, cost: { timber: 110, stone: 40, gold: 40 }, time: 14, mul: 1.15, workers: 3, desc: 'stone +15%, +8 gold a minute for dressed stone', extra: { gold: 8 } }],
+    { name: 'Masons\' yard', era: 1, cost: { timber: 110, stone: 40, gold: 40 }, time: 14, mul: 1.15, workers: 3, desc: 'stone +15%', extra: { gold: 8 } }],
   mine: [{ name: 'Iron mine', era: 1, cost: {}, time: 0, mul: 1, workers: 3 },
     { name: 'Deep shaft', era: 1, cost: { timber: 120, stone: 100, gold: 50 }, time: 14, mul: 1.5, workers: 4, desc: 'iron +50%' },
-    { name: 'Smelter', era: 1, cost: { timber: 120, stone: 100, gold: 50 }, time: 14, mul: 1.15, workers: 3, desc: 'iron +15%, +8 gold a minute', extra: { gold: 8 } }],
+    { name: 'Smelter', era: 1, cost: { timber: 120, stone: 100, gold: 50 }, time: 14, mul: 1.15, workers: 3, desc: 'iron +15%', extra: { gold: 8 } }],
   market: [{ name: 'Market', era: 1, cost: {}, time: 0, mul: 1, workers: 2 },
     { name: 'Market hall', era: 1, cost: { timber: 120, stone: 130, gold: 80 }, time: 16, mul: 1.4, workers: 3, need: 'cottages3', desc: 'gold +40%' },
     { name: 'Exchange', era: 1, cost: { timber: 120, stone: 130, gold: 80 }, time: 16, mul: 1.1, workers: 2, desc: 'gold +10%, every trade 10% better', extra: { trade: 0.1 } }],
@@ -164,7 +164,7 @@ export const isFort = (t: BType) => t === 'keep' || t === 'wall' || t === 'tower
 export type UType = 'militia' | 'archers' | 'knights' | 'siege' | 'bandits' | 'brigands';
 export interface UDef { name: string; desc: string; cost: Cost; time: number; hp: number; atk: number; bld: number; speed: number; range: number; food: number; gold: number; tech?: string; barracks: boolean; outlaw?: boolean; }
 export const U: Record<UType, UDef> = {
-  militia: { name: 'Spearmen', desc: 'Cheap levy. Spears stop knights; arrows stop them.', cost: { food: 40, timber: 20 }, time: 10, hp: 110, atk: 7, bld: 6, speed: 1.1, range: 1.1, food: 0.10, gold: 0.03, barracks: false },
+  militia: { name: 'Spearmen', desc: 'Brace on dry ground to stop charges. Vulnerable to archers.', cost: { food: 40, timber: 20 }, time: 10, hp: 110, atk: 7, bld: 6, speed: 1.1, range: 1.1, food: 0.10, gold: 0.03, barracks: false },
   archers: { name: 'Archers', desc: 'Shoot from range. Cut down spearmen; ridden down by knights.', cost: { food: 30, timber: 40, gold: 25 }, time: 12, hp: 75, atk: 9, bld: 5, speed: 1.1, range: 2.4, food: 0.10, gold: 0.045, tech: 'fletching', barracks: true },
   knights: { name: 'Knights', desc: 'Fast and heavy. Scatter archers; die on spears.', cost: { food: 60, iron: 50, gold: 80 }, time: 16, hp: 170, atk: 12, bld: 9, speed: 1.8, range: 1.1, food: 0.16, gold: 0.09, tech: 'knighthood', barracks: true },
   // outlaws: never trained by anyone; they belong to no realm (owner -1) and are hostile to all
@@ -269,8 +269,9 @@ export const OUTLAW = {
   raidGrow: 480, raidMax: 4,             // one more company in each raid for every this many seconds of game time (at most raidMax)
   pillage: 28, steal: { food: 25, gold: 15 } as Cost, // seconds a raid spends at a building, and what it carries off if not driven away
   garrisonEvery: 90, respawn: 180, respawnRand: 60, // a camp replaces its guards; a destroyed camp is replaced elsewhere after 180-240 s
-  // free companies paid by a rival probe your border once the grace period is over (outlaws: no war is declared); human realm only
+  // Hired border raids. A rival pays per company when the announced band sets out.
   probeEvery: [270, 330] as const, probeFirst: 120, probeGrow: 720, probeMax: 4,
+  probeGold: 30, probeLead: 30,
   // a bounty on one bandit camp every few minutes: burn it in time for the reward
   bountyEvery: 180, bountyFor: 240, bountyGold: 60,
   sight: 3.2, leash: 5, flee: 0.35,
@@ -353,8 +354,6 @@ export const ALLY = { minLead: 0.6, gap: 600 } as const;
 // round 8: after a ruler stormed a keep it does not open another war on a rival court (nor start the late push) for this many seconds, by difficulty (Squire, Knight, King); a war already declared runs on
 // a league against a race leader forms once the leader is this share of the way to victory, by difficulty (Squire never; Knight 0.7, King 0.45: the harder court gangs up earlier)
 export const LEAGUE = { at: [1, 0.7, 0.2] } as const;
-// the share of full hit points a rival's keep has against the human, by difficulty (Squire 0.65: a first keep falls in minutes, not a quarter hour)
-export const RIVAL_KEEP = [0.4, 1.3, 1.5] as const;
 // how a court picks its private aim, by difficulty: the share of warlords that go for conquest (the rest build a cathedral), and the share of other courts that turn to conquest (Squire: fewer wars; King: peaceable courts join the war on a builder)
 export const AIM_MIX = { warlordConquest: [0.7, 0.8, 0.7], otherConquest: [0, 0, 0.15], merchantCath: [0.5, 0.55, 0.7] } as const;
 export const SNOW = { rest: [0, 1080, 0] } as const;

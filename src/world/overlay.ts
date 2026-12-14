@@ -1,3 +1,5 @@
+import { drawGenerals } from '../general-markers';
+import { shipPose } from './river-motion';
 import { riverOverlay } from './river-overlay';
 import { app } from '../app';
 import { skyAt } from '../sky';
@@ -27,6 +29,7 @@ export function overlay(ctx:DrawContext) {
   const reduced=motion?.matches, t=reduced?0:battleTime(s), clock=performance.now();
   const winter=s.time<s.kingdoms[0].famineUntil;
   atmosphere(g,skyAt(battleTime(s),s.seed,app.settings,winter),t,winter,width<480);
+  drawGenerals(s,g,visible,true);
   const compact=width<600 || unit<54;
   const {place,order,hover,lasso}=app;
   const top=app.hudTop;
@@ -39,6 +42,13 @@ export function overlay(ctx:DrawContext) {
   const onscreen=([x,y]:Point,r=unit)=>x>=-r && x<=width+r && y>=top-r && y<=height+r;
   const owner=(id:number)=>s.kingdoms[id]?.color??'#291e1b';
   const reserved:[number,number,number,number][]=[];
+  // Leave the selected hull and its flag legible even beside a ruin.
+  const hull=app.ship && s.ships?.find(v=>v.id===app.ship && v.owner===0);
+  if(hull){
+    const pose=shipPose(s,hull);
+    const [x,y]=project(pose.x,pose.y,-.067);
+    reserved.push([x,y,1.24*unit,1.24*unit]);
+  }
   g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';g.lineCap='round';
 
   function stroke(color:string,thick=1.6) {
@@ -191,7 +201,7 @@ export function overlay(ctx:DrawContext) {
     g.fillStyle=owner(0);g.fill();stroke(parchment,1);
   }
   // Keep insignia on the ground. Sparks and projectiles pass over the rings
-  // while health bars and the odds of a fight remain unobstructed above them.
+  // while company and group health bars remain unobstructed above them.
   const companies:{c:Company,x:number,y:number,sel:boolean}[]=[];
   for(const c of s.companies) {
     if(!seen(c))continue;
@@ -244,14 +254,13 @@ export function overlay(ctx:DrawContext) {
   }
   if(!place)for(const battle of currentBattles(s)){
     const participants=companies.filter(({c})=>battle.mine.includes(c) || battle.foes.includes(c));
-    if(!participants.some(({c})=>c.owner===0) || !participants.some(({c})=>c.owner!==0))continue;
-    const share=battle.share;
+    if(!participants.some(({c})=>c.owner===0) || (!battle.fortFire && !participants.some(({c})=>c.owner!==0)))continue;
+    const health=battle.health;
     const x=participants.reduce((total,u)=>total+u.x,0)/participants.length;
     const row=Math.min(...participants.map(u=>u.y))-.94*lift-37;
-    const desc=share>.62?'Winning':share>.53?'Ahead':share>=.47?'Even':share>=.38?'Behind':'Losing';
     if(row>top+21){
-      if(!compact)label(desc,[x,row-13],share<.47?'#ffc1ae':parchment,true);
-      bar(x,row,share,'#568ffd',compact?57:78,compact?5:6,'#c84135');
+      if(!compact)label(`Your HP ${health}%`,[x,row-13],health<=50?'#ffc1ae':parchment,true);
+      bar(x,row,health/100,'#568ffd',compact?57:78,compact?5:6,'#352d26');
     }
   }
 

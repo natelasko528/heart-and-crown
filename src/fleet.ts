@@ -139,7 +139,21 @@ function transportAction(s:State, v:Ship) {
       aria-describedby="transport-info" ${command === 'land' ? `aria-pressed="${aiming}"` : ''}>${label}</button>
   </div>`;
 }
+const showRoutes = new WeakSet<State>();
+export function surveyPanel(s:State,routes:boolean) {
+  if (routes) showRoutes.add(s);
+  else showRoutes.delete(s);
+}
 function scoutAction(s:State, v:Ship) {
+  // The first reward and the next outbound course are separate choices.
+  // At short phone heights share the space without forcing a claim.
+  const compact=s.surveyGrant==='ready' && innerWidth<600 && innerHeight<690;
+  if (compact && !showRoutes.has(s) && v.order.kind==='hold') {
+    return surveyGrant(s) + '<button class="grant-toggle" data-a="charts:routes">Choose later · See routes ›</button>';
+  }
+  const reward=compact
+    ? '<button class="grant-toggle" data-a="charts:reward">Choose survey reward ›</button>'
+    : surveyGrant(s);
   const sailing = v.order.survey !== undefined;
   if (sailing) {
     // Quote the original order. Current fog may have changed since departure.
@@ -148,10 +162,10 @@ function scoutAction(s:State, v:Ship) {
       ? ['East','SE','South','SW','West','NW','North','NE'][bearing] : 'Survey';
     const pay=contract && paymentText(contract);
     const risk=exposure==='Ambush risk' || exposure==='In enemy range' || exposure==='In view' ? exposure : '';
-    return `${surveyGrant(s)}<div class="scout underway voyage-ticket">
+    return `${reward}<div class="scout underway voyage-ticket">
       <img src="${img('ord_scout')}" alt="">
-      <div id="scout-info"><b>${point}${pay?' · '+pay:''} · ~${Number(survey)} new tiles</b>
-      <small>${app.speed?'Sailing to the next bend':'Tap Play to sail'}</small></div>
+      <div id="scout-info"><b>${point}${pay?' · '+pay:''}</b>
+      <small><span>~${Number(survey)} new tiles</span> · <span>${app.speed?'Sailing':'Tap Play'}</span></small></div>
       ${risk?`<span class="exposure ${risk==='In enemy range'?'danger':risk==='Ambush risk'?'caution':''}">${risk}</span>`:''}
     </div>`;
   }
@@ -177,11 +191,11 @@ function scoutAction(s:State, v:Ship) {
         data-survey="${t.ticket}" aria-describedby="scout-info">${label}
         <small>${t.steps} step${t.steps===1?'':'s'} · ~${t.tiles} new tiles</small>${warning(t)}</button>`;
     };
-    return `${surveyGrant(s)}<div class="survey-options">
+    return `${reward}<div class="survey-options">
       <span id="scout-info">${title}${mapped ? ` · +1 gold on ${LONG_RUN}+ step trades` : ''}</span>
       ${leg(trip)}${leg(alt,true)}</div>`;
   }
-  return `${surveyGrant(s)}<div class="transport scout">
+  return `${reward}<div class="transport scout">
     <img src="${img('ord_scout')}" alt="">
     <span id="scout-info"><b>${title}${trip?.pay ? ' · ' + trip.pay : ''}</b><small>${hint}</small>${trip ? warning(trip) : ''}${charter && trip ? `<small>+1 gold on ${LONG_RUN}+ step trades</small>` : ''}</span>
     <button id="ship-explore" data-a="sail:explore" data-survey="${trip?.ticket ?? ''}" aria-describedby="scout-info" ${trip?'':'disabled'}>Explore</button>
@@ -228,7 +242,7 @@ export function shipBar(s:State, v:Ship, icon:(label:string)=>string) {
   const ready = !app.speed && (v.pickup || v.landing || v.order.survey !== undefined) && !app.sail;
   const orders=planning ? '' : `<div class="order-grid">${command('move','Move','amove')}${trade?command('trade','Trade','patrol'):command('patrol','Patrol','patrol')}${command('stop','Hold','stop')}${command('home','Return','recall')}
     <button id="ship-yard" data-a="dock:${v.home}">${icon('dock')}Harbor</button></div>`;
-  return `<div class="orders fleet-orders${ready?' ready-to-sail':''}">${planning?tradeMenu(s,v):trade?transportAction(s,v):scoutAction(s,v)}<div class="order-head">
+  return `<div class="orders fleet-orders${v.order.kind==='trade'?' trading':''}${ready?' ready-to-sail':''}">${planning?tradeMenu(s,v):trade?transportAction(s,v):scoutAction(s,v)}<div class="order-head">
     <button id="ship-focus" data-a="sail:focus" title="Center on ship">
       <img src="${img(v.type)}" alt=""><span class="unit-detail"><span class="unit-title"><b>${SHIPS[v.type].name}</b><strong>${hp}%</strong></span>
       <span class="unit-health" aria-hidden="true"><i class="${hp<30?'critical':'sound'}" style="width:${hp}%"></i></span><span>${tip}</span></span>

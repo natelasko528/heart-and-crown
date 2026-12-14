@@ -1,6 +1,6 @@
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { hash, type Sky } from './sky';
-import { project, view } from './world/view';
+import { active, project, view } from './world/view';
 import { miniature } from './world/sprites';
 
 type Pen = CanvasRenderingContext2D;
@@ -43,16 +43,62 @@ function cloudTexture(variant: number) {
   a.putImageData(light, 0, 0); b.putImageData(shade, 0, 0);
   return { clouds, shadow };
 }
+// A backlit curtain below the storm clouds. Long vertical filaments break
+// up into spray close to the ground. Crossfade both ends of the texture so
+// even a wide valley can use the same small, repeating strip.
+const stripWidth = 384, stripHeight = 96;
+function rainCurtain(pen: Pen) {
+  const strip = document.createElement('canvas');
+  strip.width = stripWidth; strip.height = stripHeight;
+  const g = strip.getContext('2d')!;
+  const pixels = g.createImageData(strip.width, strip.height);
+  let seed = 6301;
+  const noise = new SimplexNoise({random: () => hash(seed++)});
+  for (let y = 0; y < strip.height; y++) for (let x = 0; x < strip.width; x++) {
+    const u = x / strip.width, v = y / strip.height;
+    const sample = (scale: number, depth: number) =>
+      (1 - u) * noise.noise(u * scale, v * depth) + u * noise.noise((u - 1) * scale, v * depth);
+    const bank = .51 + .46 * sample(4, 1.2) + .24 * sample(11, 3.1);
+    const shafts = clamp(bank + .2 * sample(46, 1.4) + .1 * sample(120, 2.8));
+    const spray = clamp(bank + .31 * sample(14, 12));
+    const opacity = .18 + (.67 * shafts + .15 * spray) * (1 - .61 * v);
+    pixels.data.set([74 + 66 * shafts, 106 + 70 * shafts, 161 + 58 * shafts, 255 * opacity], (y * strip.width + x) * 4);
+  }
+  g.putImageData(pixels, 0, 0);
+  return pen.createPattern(strip, 'repeat-x');
+}
+let curtain: CanvasPattern | null;
+function squall(g: Pen, sky: Sky, time: number, slant: number) {
+  const {width, height} = view;
+  curtain ??= rainCurtain(g);
+  if (!curtain) return;
+  const span = Math.min(1330, Math.max(650, width * .88));
+  const [x] = project(0, 0);
+  const drift = time * 86 + 39 * Math.sin(.72 * time) + x * .13;
+  const shift = span * fract(hash(sky.seed) + drift / span);
+  const tilt = Math.max(.3, slant * .8), overhang = tilt * height;
+  g.save();
+  g.globalAlpha = sky.storm * (.21 + sky.daylight * .065);
+  g.fillStyle = curtain;
+  g.transform(1, 0, tilt, 1, shift - overhang / 2, 0);
+  g.scale(span / stripWidth, height / stripHeight);
+  g.fillRect((-shift - overhang / 2) * stripWidth / span, 0, (width + overhang) * stripWidth / span, stripHeight);
+  g.restore();
+}
+
 const banks: ReturnType<typeof cloudTexture>[] = [];
 function haze(g: Pen, sky: Sky, time: number, sparse: boolean) {
   const { width, height } = view;
+  // The flat map already has cloud shadows and a cool, overcast tint.
+  // Let the storm curtain carry the colour without veiling the sprites twice.
+  const opacity = active() ? 1 : 1 - .36 * sky.storm;
   const veil = sky.mist * (.25 + .75 * sky.daylight) * (1 - .66 * sky.rain);
   if (veil > .003) {
     const distance = g.createLinearGradient(0, 0, 0, height);
     distance.addColorStop(0, '#dde6eb');
     distance.addColorStop(.7, '#b5c5d545');
     distance.addColorStop(1, '#bdd2e170');
-    g.globalAlpha = veil * .36;
+    g.globalAlpha = opacity * veil * .36;
     g.fillStyle = distance;
     g.fillRect(0, 0, width, height);
   }
@@ -64,7 +110,10 @@ function haze(g: Pen, sky: Sky, time: number, sparse: boolean) {
   // screen before giving it a new latitude, size and shape on the next pass.
   for (let i = 0; i < (sparse ? 3 : 5); i++) {
     const k = sky.seed + i * 914;
-    const phase = (time * (14 + 4.8 * i) + x * (.12 + i * .032)) / (width + 1.3 * span) + hash(k);
+    // Bounded offsets let a passing gust push cloud banks ahead without
+    // discontinuities as the automatic weather changes after a long game.
+    const surge = sky.storm * (29 + 7 * i) * Math.sin(.39 * time + i * .6);
+    const phase = (time * (14 + 4.8 * i) + surge + x * (.12 + i * .032)) / (width + 1.3 * span) + hash(k);
     const pass = Math.floor(phase), rand = hash(k + pass * 379 + 65);
     const variant = (i + pass) & 1;
     const layer = banks[variant] ??= cloudTexture(variant);
@@ -72,9 +121,9 @@ function haze(g: Pen, sky: Sky, time: number, sparse: boolean) {
     const left = fract(phase) * (width + 1.3 * span) - .65 * span - w / 2;
     const drift = Math.sin(time * .1 + i * 18.3) * height * .05;
     const top = ((i + .5) / 5 + (rand - .5) * .42) * height - h / 2 + drift + y * .006;
-    g.globalAlpha = coverage * (.11 + .21 * sky.daylight);
+    g.globalAlpha = opacity * coverage * (.11 + .21 * sky.daylight + .14 * sky.storm);
     g.drawImage(layer.shadow, left + w * .045, top + h * .26, w, h);
-    g.globalAlpha = (.122 * sky.cloud + .28 * veil + (reduced && reduced.matches ? 0 : .22 * sky.flash)) * (.44 + .56 * sky.daylight);
+    g.globalAlpha = (opacity * (.122 * sky.cloud + .28 * veil) + (reduced && reduced.matches ? 0 : .22 * sky.flash)) * (.44 + .56 * sky.daylight);
     g.drawImage(layer.clouds, left, top, w, h);
   }
 }
@@ -89,7 +138,7 @@ export function flatLighting(g: Pen, sky: Sky) {
   g.globalCompositeOperation = 'multiply';
   if (dark > .002) {
     g.globalAlpha = dark;
-    g.fillStyle = '#617fb7';
+    g.fillStyle = '#6a8dbf';
     g.fillRect(0, 0, width, height);
   }
   if (warm > .002) {
@@ -120,8 +169,8 @@ export function flatLighting(g: Pen, sky: Sky) {
   g.restore();
 }
 
-// The sprite camera is baked at an angle. Extract the small gold panes from
-// each visible facade once, so warm light follows its particular windows.
+// The sprite camera is baked at an angle. Cache its lit panes and the keep's
+// moonlit ridgeline together so the night pass still costs one blit per house.
 const windows = new Map<string, HTMLCanvasElement>();
 let readable = true;
 export function glow(g: Pen, id: string, cx: number, by: number, width: number, brightness: number) {
@@ -140,20 +189,39 @@ export function glow(g: Pen, id: string, cx: number, by: number, width: number, 
     let image: ImageData;
     try { image = p.getImageData(0, 0, n, n); }
     catch { readable = false; return; }
-    const a = image.data;
+    const a = image.data, keep = id.startsWith('keep');
+    const glow = p.createImageData(n, n);
     for (let i = 0; i < a.length; i += 4) {
       const u = (i / 4) % n, v = Math.floor(i / 4 / n);
       const pane = u > 13 && u < 65 && v > 31 && v < 62 && a[i + 3] > 180
         && a[i] > 151 && a[i + 1] > a[i] * .64 && a[i + 2] < a[i] * .54;
-      a[i + 3] = pane ? (a[i] - 140) * 3.8 : 0;
-      a[i] = 255; a[i + 1] = 163; a[i + 2] = 48;
+      if (pane) glow.data.set([255, 168, 61, (a[i] - 139) * 6], i);
     }
-    p.putImageData(image, 0, 0);
+    p.putImageData(glow, 0, 0);
     // Downsampling is a cheap one-off blur for older WebKit.
     p.drawImage(lamp, 0, 0, n, n, 0, 0, 10, 10);
     p.globalAlpha = .78;
     p.drawImage(lamp, 0, 0, 10, 10, 0, 0, n, n);
     p.clearRect(0, 0, 10, 10);
+    if (keep) {
+      // Retain the pigment of the elevated banners. The slope of the
+      // silhouette supplies a narrow silver edge along the roof and staff.
+      for (let i = a.length - 4; i >= 0; i -= 4) {
+        const v = Math.floor(i / 4 / n);
+        const rim = clamp((a[i + 3] - (a[i + 3 - 4 * n] || 0)) / 255);
+        const cloth = v < 18 && a[i + 2] > a[i] * 1.4;
+        const shine = v < 18 ? (cloth ? 1.86 : .88) : .43 * clamp((68 - v) / 32);
+        a[i] = .86 * shine * a[i] + rim * 37;
+        a[i + 1] = shine * a[i + 1] + rim * 62;
+        a[i + 2] = shine * a[i + 2] + rim * 89;
+      }
+      const outline = document.createElement('canvas');
+      outline.width = outline.height = n;
+      outline.getContext('2d')!.putImageData(image, 0, 0);
+      p.globalCompositeOperation = 'lighter';
+      p.globalAlpha = 1;
+      p.drawImage(outline, 0, 0);
+    }
     windows.set(sprite.key, lamp);
   }
   g.globalAlpha = brightness;
@@ -162,34 +230,42 @@ export function glow(g: Pen, id: string, cx: number, by: number, width: number, 
 
 // Each fall has its own seed and its own end point. Squalls travel across
 // the camera, leaving gaps and spray where individual drops meet the ground.
-function rainfall(g: Pen, sky: Sky, time: number, sparse: boolean) {
+function rainfall(g: Pen, sky: Sky, time: number, sparse: boolean, gust: number, still: boolean) {
   const { width, height } = view;
   const [x, y] = project(0, 0);
-  const area = Math.min(1.8e6, width * height), gust = sky.wind * (.34 + .49 * sky.direction);
+  const area = Math.min(1.8e6, width * height);
+  const density = sparse ? (1 + .76 * sky.storm) / 2600 : (1 + .35 * sky.storm) / 1960;
+  // On narrow 3D views keep the nearer, more legible streaks against
+  // detailed terrain. The gale already stretches and brightens the drops.
+  const foreground = sparse && !still && active() ? 1 - sky.storm : 0;
   g.strokeStyle = '#e1f1ff';
   g.lineCap = 'round';
   for (let layer = 0; layer < (sparse ? 2 : 3); layer++) {
-    const speed = 435 + layer * 198, length = 7 + layer * 6;
-    const count = Math.ceil(area / ((sparse ? 3100 : 1960) * (1 + layer * .94)));
+    // Keep the fall distance independent of the changing streak length.
+    // A late storm should never rescale hours of elapsed drop travel.
+    const speed = 435 + layer * 198, margin = 16 + layer * 12;
+    const depth = layer + foreground;
+    const length = (8 + depth * 6) * (1 + sky.storm * .42);
+    const count = Math.ceil(area * density * (still ? .86 - .21 * sky.storm : 1) / (1 + layer * .94));
     const parallax = .08 + layer * .105;
-    const alpha = (.105 + layer * .054) * (.68 + .32 * sky.daylight);
-    g.globalAlpha = alpha * (.58 + sky.rain * .72);
-    g.lineWidth = .71 + layer * .21;
+    const alpha = (.128 + depth * .054 + .064 * foreground + .038 * sky.storm) * (.86 + .14 * sky.daylight);
+    g.globalAlpha = alpha * (.58 + sky.rain * .72) * (still ? 1.46 : 1);
+    g.lineWidth = .71 + depth * .21;
     g.beginPath();
     for (let i = 0; i < count; i++) {
       const k = (i + 1700 * layer) * 11 + sky.seed;
       const rate = .75 + .61 * hash(k);
-      const fall = hash(k + 1) + (time * speed * rate + y * parallax) / (height + 2 * length);
+      const fall = hash(k + 1) + (time * speed * rate + y * parallax) / (height + 2 * margin);
       const key = k + Math.imul(Math.floor(fall), 31417);
-      const t = fract(fall), cy = t * (height + 2 * length) - length;
+      const t = fract(fall), cy = t * (height + 2 * margin) - margin;
       const slant = gust + .095 * Math.sin(time * 1.67 + cy * .005) + .09 * (hash(key + 2) - .5);
-      const cx = fract(hash(key + 3) + (x * parallax + cy * slant) / (width + 2 * length)) * (width + 2 * length) - length;
+      const cx = fract(hash(key + 3) + (x * parallax + cy * slant) / (width + 2 * margin)) * (width + 2 * margin) - margin;
       const band = .68 + .24 * Math.sin(cx * .011 - time * 2.1 + cy * .003) + .08 * Math.cos(.025 * cx + time * 1.2);
       if (hash(key + 4) > band * (sky.rain * 1.14 + .25)) continue;
       const end = .2 + hash(key + 5) * 1.41, remaining = end - t;
       if (remaining <= 0) {
-        if (!sparse && remaining > -.048 && layer < 2) {
-          const dy = remaining * (height + 2 * length), r = 1 - 60 * remaining;
+        if ((!sparse || sky.storm > .5) && remaining > -.048 && layer < 2) {
+          const dy = remaining * (height + 2 * margin), r = 1 - 60 * remaining;
           const px = cx + dy * slant, py = cy + dy;
           g.moveTo(px - r, py); g.quadraticCurveTo(px, py + r * .87, px + r, py);
         }
@@ -201,6 +277,12 @@ function rainfall(g: Pen, sky: Sky, time: number, sparse: boolean) {
     }
     g.stroke();
   }
+}
+
+function rainSlant(sky: Sky) {
+  const breeze = sky.wind * (.34 + .49 * sky.direction);
+  const gale = .42 + .44 * sky.wind + .2 * sky.direction;
+  return breeze + (gale - breeze) * sky.storm;
 }
 
 // One softly decaying stroke with fine tributaries. Keep the light local to
@@ -251,9 +333,16 @@ function lightning(g: Pen, sky: Sky) {
 }
 export function atmosphere(g: Pen, sky: Sky, t: number, snow = false, sparse = false) {
   const still = !!reduced && reduced.matches;
+  // Freeze the drops and the gusts, including their opacity. A few crisp
+  // streaks show rain even when lightning, movement and sound are all off.
+  if (still) { t = 0; sky = {...sky, rain:sky.precipitation}; }
   g.save();
-  haze(g, sky, still ? 0 : t, sparse);
-  if (!still && !snow && sky.rain > .01) rainfall(g, sky, t, sparse);
+  haze(g, sky, t, sparse);
+  if (!snow && sky.rain > .01) {
+    const slant = still ? .8 : rainSlant(sky);
+    if (sky.storm > .001) squall(g, sky, t, slant);
+    rainfall(g, sky, t, still || sparse, slant, still);
+  }
   if (!still && !snow) lightning(g, sky);
   if (!still && snow && view.world) {
     // The flat renderer has its own world-space snowfall.

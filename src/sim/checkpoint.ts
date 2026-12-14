@@ -1,65 +1,147 @@
-import { B, DT, ERA_NAMES, RES, T, TECH, U } from './data';
-import { EVENTS, step, type Company, type State } from './sim';
+import { B, DT, EDICTS, ERA_NAMES, MAP_SIZES, RES, T, TECH, U } from './data';
+import { AMB, EVENTS, step, type Company, type Kingdom, type Order, type State } from './sim';
+import type { Attack } from './battle';
 
 const known = (table: object, id: string) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(table, id);
 const terrain = new Set<number>(Object.values(T));
 const vessel = (type: string) => type === 'cutter' || type === 'barge';
+const record = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value);
+const numbers = (value: object) => record(value) && Object.values(value).every(Number.isFinite);
+const strings = (value: string[]) => Array.isArray(value) && value.every(v => typeof v === 'string');
+const optionalNumber = (n?: number) => n === undefined || Number.isFinite(n);
+const roads = ['conquest', 'cathedral', 'learning'];
+const rateKeys = [...RES, 'learning', 'loyalty', 'pop'];
+
+// These counters and rate breakdowns have been present since v1. Arithmetic
+// on missing fields can silently spread NaN even when step() never throws.
+function kingdom(k: Kingdom) {
+  const { rates: r, ai, stats } = k;
+  return typeof k.name === 'string' && typeof k.ruler === 'string' && typeof k.color === 'string'
+    && ['warlord', 'expansionist', 'merchant'].includes(k.personality)
+    && [k.human, k.alive, k.starving, k.levied, k.calWarned].every(v => typeof v === 'boolean')
+    && [k.pop, k.popAcc, k.loyalty, k.rprog, k.weariness, k.loyBuff, k.famineUntil, k.plagueUntil,
+      k.nextCalamity, k.revoltT, k.edictAt].every(Number.isFinite)
+    && [0, 1, 2].includes(k.tax) && Number.isInteger(k.era) && !!ERA_NAMES[k.era] && known(EDICTS, k.edict)
+    && Array.isArray(k.techs) && k.techs.every(id => known(TECH, id))
+    && (k.researching === null || known(TECH, k.researching))
+    && (k.rq === undefined || (Array.isArray(k.rq) && k.rq.every(id => known(TECH, id))))
+    && Array.isArray(k.training) && k.training.every(q => q && known(U, q.type) && Number.isFinite(q.t))
+    && record(ai) && [ai.next, ai.target, ai.lastPeaceAsk, ai.demand].every(Number.isFinite) && typeof ai.aim === 'string'
+    && numbers(stats) && [stats.built, stats.razed, stats.lost, stats.kills, stats.losses].every(Number.isFinite)
+    && numbers(k.warn) && [k.arms, k.civic, k.mkt].every(v => v === undefined || numbers(v))
+    && [k.lossT, k.bribes, k.works, ai.gifts, ai.waveGo?.ids].every(a => a === undefined || (Array.isArray(a) && a.every(Number.isFinite)))
+    && record(r) && [r.learning, r.popCap, r.need, r.staff, r.loyTarget, r.foodCap, r.capCompanies].every(Number.isFinite)
+    && [r.idle, r.labour, r.endow].every(optionalNumber)
+    && RES.every(key => Number.isFinite(k.res?.[key]) && Number.isFinite(r.net?.[key]))
+    && rateKeys.every(key => Array.isArray(r.parts?.[key]) && r.parts[key].every(p =>
+      Array.isArray(p) && typeof p[0] === 'string' && Number.isFinite(p[1])));
+}
+
+function order(o: Order) {
+  return o && ['hold', 'scout', 'raid', 'assault', 'recall', 'move', 'amove', 'attack', 'patrol', 'guard'].includes(o.kind)
+    && [o.tx, o.ty, o.k].every(Number.isSafeInteger)
+    && (o.kind !== 'patrol' || (Number.isSafeInteger(o.px) && Number.isSafeInteger(o.py)));
+}
+
+function attack(a?: Attack) {
+  return a === undefined || (a && a.target && [a.started, a.impact, a.ready, a.target.x, a.target.y].every(Number.isFinite)
+    && Number.isSafeInteger(a.target.id) && Number.isInteger(a.target.owner)
+    && ['company', 'building', 'camp', 'ship'].includes(a.target.kind));
+}
 
 /** Older realms may predate whole systems. If a collection is present, every
  * entry must be safe to read even before the first simulation update. */
 export function looksLikeSave(s: State): boolean {
-  if (!s || !Number.isSafeInteger(s.w) || !Number.isSafeInteger(s.h) || s.w < 1 || s.h < 1 ||
-      !Number.isFinite(s.time) || !Number.isSafeInteger(s.tick) || s.tick < 0) return false;
+  if (!s || !known(MAP_SIZES, s.size) || s.w !== MAP_SIZES[s.size].dim || s.h !== s.w ||
+      ![s.tick, s.nextId, s.rng, s.toastN, s.tut, s.ambDone].every(Number.isSafeInteger) || s.tick < 0 || s.nextId < 1 ||
+      ![s.seed, s.time, s.pace, s.limit, s.nextEventAt, s.graceUntil, s.ambAt].every(Number.isFinite) ||
+      s.time < 0 || s.pace <= 0 || s.limit <= 0 || ![0, 1, 2].includes(s.difficulty) ||
+      typeof s.tutorial !== 'boolean' || typeof s.headless !== 'boolean') return false;
   const cells = s.w * s.h;
+  const ids = new Set<number>();
+  function register(id: number) {
+    if (!Number.isSafeInteger(id) || id <= 0 || id >= s.nextId || ids.has(id)) return false;
+    ids.add(id);
+    return true;
+  }
   const onMap = (p: {x:number; y:number}) => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
     p.x >= 0 && p.x < s.w && p.y >= 0 && p.y < s.h;
-  const place = (p: {id:number; x:number; y:number}) => onMap(p) && Number.isSafeInteger(p.id) &&
-    Number.isInteger(p.x) && Number.isInteger(p.y);
+  const tile = (p: {x: number; y: number}) => onMap(p) && Number.isInteger(p.x) && Number.isInteger(p.y);
+  const place = (p: {id:number; x:number; y:number}) => tile(p) && register(p.id);
   const path = (a: number[]) => Array.isArray(a) && a.every(i => Number.isSafeInteger(i) && i >= 0 && i < cells);
   if (![s.terrain, s.bAt, s.explored].every(a => Array.isArray(a) && a.length === cells && a.every(Number.isFinite)) ||
       !s.terrain.every(t => terrain.has(t))) return false;
 
   const ks = s.kingdoms;
   const owns = (owner: number) => Number.isInteger(owner) && !!ks[owner];
-  if (!Array.isArray(ks) || !ks.length || !ks.every((k, i) => k?.id === i && typeof k.name === 'string'
-    && typeof k.ruler === 'string' && typeof k.color === 'string' && Number.isInteger(k.era) && !!ERA_NAMES[k.era]
-    && Array.isArray(k.techs) && k.techs.every(id => known(TECH, id))
-    && Array.isArray(k.training) && k.training.every(q => q && known(U, q.type) && Number.isFinite(q.t))
-    && k.rates?.parts && k.stats && k.warn && k.ai
-    && RES.every(r => Number.isFinite(k.res?.[r]) && Number.isFinite(k.rates.net?.[r])))) return false;
+  if (!Array.isArray(ks) || ks.length !== MAP_SIZES[s.size].rivals + 1 || !ks.every((k, i) =>
+    k?.id === i && kingdom(k) && tile({x:k.hx, y:k.hy}) && Number.isSafeInteger(k.keepId)
+    && (k.ruins === undefined || (Array.isArray(k.ruins) && k.ruins.every(r => tile(r) && known(B, r.type)))))) return false;
+  if (s.generals !== undefined && (!Array.isArray(s.generals) || s.generals.length !== ks.length ||
+      !s.generals.every((g, owner) => onMap(g) && g.owner === owner &&
+        s.terrain[Math.floor(g.y) * s.w + Math.floor(g.x)] !== T.WATER &&
+        [g.hp, g.maxHp, g.yaw, g.hurtAt, g.downUntil, g.rallyUntil, g.readyAt, g.strikeAt, g.repath].every(Number.isFinite) &&
+        g.maxHp > 0 && g.hp >= 0 && g.hp <= g.maxHp && (g.hp > 0 ? g.downUntil === 0 : !ks[owner].alive || g.downUntil > 0) &&
+        ['hold', 'follow', 'recall'].includes(g.order) && path(g.path) &&
+        Number.isSafeInteger(g.destination) && g.destination >= -1 && g.destination < cells &&
+        (g.guide === undefined || (Number.isSafeInteger(g.guide) && g.guide > 0 && g.guide < s.nextId)) &&
+        Array.isArray(g.guards) && g.guards.length <= 3 && new Set(g.guards).size === g.guards.length &&
+        g.guards.every(id => Number.isSafeInteger(id) && id > 0 && id < s.nextId)))) return false;
   if (![s.war, s.warSince, s.pact, s.truce, s.rel].every(a => Array.isArray(a) && a.length === ks.length &&
-    a.every(row => Array.isArray(row) && row.length === ks.length))) return false;
+    a.every(row => Array.isArray(row) && row.length === ks.length && row.every(Number.isFinite)))) return false;
+  if (s.met !== undefined && (!Array.isArray(s.met) || !s.met.every(owns))) return false;
+  if (s.relLog !== undefined && (!record(s.relLog) || !Object.values(s.relLog).every(entries =>
+    Array.isArray(entries) && entries.every(e => Array.isArray(e) && typeof e[0] === 'string' && [e[1], e[2]].every(Number.isFinite))))) return false;
+
+  if (!Array.isArray(s.buildings) || !s.buildings.every(b => place(b) && owns(b.owner) && known(B, b.type)
+    && s.bAt[b.y * s.w + b.x] === b.id && [b.hp, b.maxHp, b.prog, b.stage].every(Number.isFinite) && b.maxHp > 0
+    && [b.tier, b.up, b.upTo].every(optionalNumber) && attack(b.swing)
+    && (b.launch === undefined || (b.type === 'harbor' && b.launch && vessel(b.launch.type) && Number.isFinite(b.launch.t))))) return false;
+  if (s.bAt.filter(Boolean).length !== s.buildings.length || ks.some(k => k.alive && !s.buildings.some(b =>
+    b.id === k.keepId && b.owner === k.id && b.type === 'keep' && b.x === k.hx && b.y === k.hy))) return false;
 
   if (s.sites !== undefined && (!Array.isArray(s.sites) || !s.sites.every(v => place(v) && typeof v.name === 'string' &&
-    ['village', 'abbey', 'shrine', 'cache'].includes(v.sk)))) return false;
+    ['village', 'abbey', 'shrine', 'cache'].includes(v.sk) && (v.friend === undefined || owns(v.friend)) &&
+    (v.sk !== 'cache' || (v.res !== undefined && RES.includes(v.res) && Number.isFinite(v.amt)))))) return false;
   if (s.proj !== undefined && (!Array.isArray(s.proj) || !s.proj.every(p => place(p) && typeof p.name === 'string' &&
     ['manuscript', 'marble', 'hold'].includes(p.kind) && (p.owner === -1 || owns(p.owner))))) return false;
   if (s.camps !== undefined && (!Array.isArray(s.camps) || !s.camps.every(c => place(c) && (c.kind === 'camp' || c.kind === 'ruin')
     && [c.hp, c.maxHp, c.next, c.gar].every(Number.isFinite)))) return false;
   if (s.cev !== undefined && (!Array.isArray(s.cev) || !s.cev.every(e => e && [e.t, e.x, e.y].every(Number.isFinite)))) return false;
-  if (s.mis !== undefined && (!s.mis || !s.mis.base || !s.mis.since ||
-    ![s.mis.done, s.mis.skipped, s.mis.chDone].every(Array.isArray))) return false;
-  if (s.event && (!known(EVENTS, s.event.id) || !Number.isFinite(s.event.until))) return false;
-  if (s.ships !== undefined && (!Array.isArray(s.ships) || !s.ships.every(v => onMap(v) && Number.isSafeInteger(v.id)
+  if (s.mis !== undefined && (!s.mis || !numbers(s.mis.base) || !numbers(s.mis.since) ||
+    !Number.isSafeInteger(s.mis.ch) || s.mis.ch < 0 || (s.mis.road !== '' && !roads.includes(s.mis.road)) ||
+    (s.mis.passed !== undefined && (!Array.isArray(s.mis.passed) || !s.mis.passed.every(Number.isSafeInteger))) ||
+    !strings(s.mis.done) || !strings(s.mis.skipped) || !Array.isArray(s.mis.chDone) || !s.mis.chDone.every(Number.isSafeInteger))) return false;
+  if (s.amb && (!known(AMB, s.amb.id) || !Number.isFinite(s.amb.target) || !optionalNumber(s.amb.until))) return false;
+  if (s.event) {
+    const { id, until, data } = s.event;
+    if (!known(EVENTS, id) || !Number.isFinite(until) || !record(data)) return false;
+    if (['wedding', 'heir', 'tribute', 'lastpush', 'peace_offer', 'pact_offer'].includes(id) && !owns(data.from)) return false;
+    if (id === 'coalition' && (!Array.isArray(data.ks) || !data.ks.every(owns) ||
+      (data.pay !== undefined && (!Array.isArray(data.pay) || !data.pay.every(owns))) ||
+      (data.skip !== undefined && !strings(data.skip)))) return false;
+  }
+  if (s.riverCharts !== undefined && !path(s.riverCharts)) return false;
+  if (s.ships !== undefined && (!Array.isArray(s.ships) || !s.ships.every(v => onMap(v) && register(v.id)
     && vessel(v.type) && owns(v.owner) && Number.isSafeInteger(v.home) && [v.hp, v.maxHp, v.cargo, v.heading].every(Number.isFinite)
+    && [v.earned, v.stoneCargo, v.stoneEarned].every(optionalNumber)
+    && (v.receipt === undefined || (v.receipt && [v.receipt.time, v.receipt.stone, v.receipt.gold].every(Number.isFinite)))
     && v.maxHp > 0 && path(v.path) && v.order && Number.isInteger(v.order.tx) && Number.isInteger(v.order.ty)
     && ['move', 'patrol', 'trade', 'hold', 'return'].includes(v.order.kind)))) return false;
-  const company = (c: Company) => onMap(c) && c.order && path(c.path)
+  const company = (c: Company) => onMap(c) && register(c.id) && order(c.order) && path(c.path)
+    && [c.hp, c.maxHp, c.fight, c.repath].every(Number.isFinite) && c.maxHp > 0
+    && [c.pace, c.mor, c.cohesion].every(optionalNumber) && attack(c.swing)
+    && (c.resume === undefined || order(c.resume)) && (c.then === undefined || order(c.then))
     && (c.owner === -1 || owns(c.owner)) && known(U, c.type);
   if (!Array.isArray(s.companies) || !s.companies.every(company)) return false;
   if (s.ships?.some(v => v.passenger !== undefined || v.pickup !== undefined || v.meeting !== undefined || v.landing !== undefined)) {
-    const ids = new Set([...s.companies, ...s.ships].map(unit => unit.id)), assigned = new Set<number>();
-    if (!Array.isArray(s.buildings)) return false;
-    for (const b of s.buildings) if (b) ids.add(b.id);
-    const tile = (p: {x: number; y: number}) => onMap(p) && Number.isInteger(p.x) && Number.isInteger(p.y);
+    const assigned = new Set<number>();
     for (const v of s.ships) {
       const {passenger: c, pickup, meeting, landing} = v;
       if (c !== undefined) {
         if (!company(c) || v.type !== 'barge' || v.cargo !== 0 || c.owner !== v.owner || c.x !== v.x || c.y !== v.y ||
-            !Number.isSafeInteger(c.id) || c.id <= 0 || c.id >= s.nextId || ids.has(c.id) || U[c.type].outlaw || !(c.hp > 0 && c.maxHp > 0) ||
-            ![c.hp, c.maxHp, c.fight, c.repath].every(Number.isFinite) || c.order.kind !== 'hold' ||
+            U[c.type].outlaw || c.hp <= 0 || c.order.kind !== 'hold' ||
             c.path.length || v.order.kind === 'trade' || v.order.kind === 'patrol') return false;
-        ids.add(c.id);
       }
       const bank = (p: {x: number; y: number}) => tile(p) && v.order.kind === 'move' &&
         Math.abs(p.x - v.order.tx) + Math.abs(p.y - v.order.ty) === 1;
@@ -72,10 +154,9 @@ export function looksLikeSave(s: State): boolean {
       }
     }
   }
-  return Array.isArray(s.buildings) && s.buildings.every(b => place(b) && owns(b.owner) && known(B, b.type)
-      && (b.launch === undefined || (b.type === 'harbor' && b.launch && vessel(b.launch.type) && Number.isFinite(b.launch.t))))
-    && Array.isArray(s.log) && s.log.every(line => line && typeof line.text === 'string' && typeof line.kind === 'string' && Number.isFinite(line.t))
-    && Array.isArray(s.toasts) && s.toasts.every(t => t && typeof t.text === 'string' && typeof t.kind === 'string' && Number.isFinite(t.n))
+  return Array.isArray(s.log) && s.log.every(line => line && typeof line.text === 'string' && typeof line.kind === 'string' && Number.isFinite(line.t))
+    && Array.isArray(s.toasts) && s.toasts.every(t => t && typeof t.text === 'string' && typeof t.kind === 'string' && [t.n, t.t].every(Number.isFinite)
+      && (t.go === undefined || (t.go && typeof t.go.a === 'string' && typeof t.go.label === 'string')))
     && Array.isArray(s.rubble) && s.rubble.every(r => r && [r.x, r.y, r.t].every(Number.isFinite));
 }
 
@@ -85,6 +166,6 @@ export function canResume(s: State) {
   try {
     const probe: State = JSON.parse(JSON.stringify(s));
     for (let i = 0; i < Math.ceil(1 / DT); i++) step(probe);
-    return true;
+    return looksLikeSave(probe);
   } catch { return false; }
 }
