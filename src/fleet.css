@@ -8,12 +8,73 @@
 #sheet .fleet-row img,#cmd #ship-focus img {width:45px;height:45px;object-fit:contain}
 #sheet .fleet-row small,#sheet .vessel-card small {display:block;font-size:13px;line-height:1.18}
 #sheet .fleet-row .cost img,#sheet .vessel-card .cost img {height:18px;width:18px}
+#sheet .yard-heading {align-items:center;gap:6px}
+#sheet .yard-ship {display:none}
+@media (max-width:599px) {
+  #app #sheet .yard-heading:has(.yard-ship) {
+    display:grid;grid-template-columns:minmax(110px,2fr) 3fr;gap:3px 8px;
+    text-align:center;padding-block:0;line-height:1.04
+  }
+  #sheet .yard-ship {
+    grid-row:1/3;display:grid;align-content:center;min-height:44px;padding:2px 3px;
+    color:#fff8e7;background:#20443d;border:1px solid #98723c;border-radius:6px;
+    font:700 14px/1.1 Georgia,serif
+  }
+  #sheet .yard-ship small {font:500 12px/1.2 system-ui,sans-serif;color:#e1f0e7}
+  #sheet .yard-ship:active {background:#0d2b27}
+  #sheet .yard-ship~b>span {display:block}
+  #sheet .yard-ship~b>span span {display:none}
+  #app #sheet .yard-heading.chartered .yard-ship~b {
+    margin-right:1px;box-shadow:0 0 0 1px #154434,0 0 0 2px #b8872e
+  }
+}
+@media (max-height:660px) and (max-width:599px) {
+  #app #sheet .yard-heading:has(.yard-ship)~.shipyard .vessel-card>img {
+    grid-column:1;grid-row:1/3;width:34px
+  }
+  #app #sheet .yard-heading:has(.yard-ship)~.shipyard .vessel-card>:is(b,.cost) {
+    grid-column:2;justify-self:center
+  }
+}
+#sheet .yard-heading>b:last-child {color:#255247}
 #sheet .shipyard {display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr));margin:6px 0}
 #sheet .vessel-card {display:grid;grid-template-columns:100%;justify-items:center;align-content:start;gap:2px;text-align:center;line-height:1.15;padding:6px;width:100%;height:auto;white-space:normal}
 #sheet .vessel-card>img {width:100%;height:62px;object-fit:contain}
+#sheet .vessel-guide {display:block;color:#44341d;font:13px/1.1 Georgia,serif}
+#sheet .yard-notes {margin:6px 0;color:#42321d;font:13px/1.25 Georgia,serif}
+#sheet .yard-notes b {color:#15443a}
+#sheet .yard-notes+.row>img {width:44px;height:44px}
+#sheet .yard-notes+.row p {font-size:13px;line-height:1.15}
+#sheet .yard-notes+.row+.note {
+  margin:6px 0 0;border-left:3px solid #9e4029;padding:3px 6px;
+  background:#8d261111;color:#712b1f;opacity:1;font:13px/1.15 Georgia,serif
+}
+@media(min-width:600px) and (max-height:800px) {
+  #sheet .vessel-card>img {height:46px}
+  #sheet .yard-heading~.fleet-list .fleet-row {min-height:46px}
+  #sheet .yard-heading~.fleet-list .fleet-row img {width:36px;height:36px}
+}
 #sheet .vessel-benefit {font:600 12px/1.25 system-ui,sans-serif;color:#254956}
-#sheet .vessel-card:disabled {opacity:.75;filter:saturate(.52)}
-#sheet .vessel-card:not(:disabled) small {color:#215639;font-weight:700}
+#app #sheet .shipyard .vessel-card:enabled {border-color:#386455;cursor:pointer}
+#sheet .vessel-card .launch-action {
+  display:grid;place-items:center;width:100%;min-height:40px;padding:3px;margin-top:2px;
+  color:#fff6da;background:linear-gradient(#31594d,#183b34);border:1px solid #183b34;
+  border-radius:5px;box-shadow:inset 0 1px #fff3;font:700 15px/1.15 Georgia,serif
+}
+#sheet .vessel-card:active:not(:disabled) .launch-action {background:#102e26}
+#sheet .vessel-card:disabled {opacity:1}
+#sheet .vessel-card:disabled>img {filter:grayscale(.7);opacity:.65}
+#sheet .vessel-card:disabled .launch-action {
+  background:#68573512;color:#58442d;border:1px dashed #93774780;
+  box-shadow:none;font:600 12px/1.2 system-ui,sans-serif;text-wrap:balance
+}
+/* Quiet the initial action while keeping the red confirmation distinct. */
+#sheet .yard-heading~.row #demolish:only-child {
+  flex:none;min-height:44px;margin-left:auto;padding:6px 12px;
+  color:#812f21;background:transparent;border:1px solid #91372970;
+  box-shadow:none;font-size:14px
+}
+#sheet .yard-heading~.row #demolish:only-child:active {background:#8d26111c}
 #cmd .orders #ship-focus {display:grid;min-height:46px;grid-template-columns:auto minmax(0,1fr);gap:5px;padding:0 4px;background:transparent;border:0;box-shadow:none;text-align:left}
 #cmd .orders #ship-x {background:#0002}
 #cmd .orders #ship-x svg {color:#ffb597}
@@ -27,11 +88,18 @@
   #app #sheet .shipyard .vessel-card>img {height:50px}
 }
 @media (max-height:660px) {
+  #sheet .yard-heading {padding-block:3px}
+  #sheet .yard-heading+.bar {height:3px;margin:0}
   #app #sheet .shipyard {margin:3px 0}
-  #app #sheet .shipyard .vessel-card {gap:2px;padding:3px 4px}
-  #app #sheet .shipyard .vessel-card>img {height:34px}
+  #app #sheet .shipyard .vessel-card {grid-template-columns:auto auto;gap:2px 5px;padding:3px 4px}
+  #sheet .vessel-card :is(b,.vessel-benefit,.launch-action) {grid-column:1/-1}
+  #sheet .vessel-card>b {grid-row:1}
+  #app #sheet .shipyard .vessel-card>img {grid-row:2;justify-self:end;width:35px;height:34px}
+  #sheet .vessel-card>.cost {grid-row:2;justify-self:start}
+  #sheet .vessel-card .launch-action {min-height:44px;margin-top:0;font-size:14px}
 }
 @media (max-width:359px) {
+  #sheet .yard-heading {font-size:13px}
   #app #sheet h2:has(.fleet-open)>img {display:none}
   #app #sheet h2:has(.fleet-open) {gap:3px;font-size:17px}
   #app #sheet h2 .fleet-open+.army-info {padding-inline:4px}
@@ -47,6 +115,7 @@
 /* Leave the whole bank available for tapping, including the small strip
    along the top where the home bearing normally sits. */
 @media(max-width:599px){
+  #app #toasts .toast:not(.open):has(.tgo[data-a^="ship:"]) .tx {-webkit-line-clamp:3}
   #app:has(#ship-land[aria-pressed=true]) #keepar,
   #app:has(.fleet-orders .scout.underway) #keepar,
   #app:has(.fleet-orders):has(#toasts .toast:is(.warn,.bad,.receipt), #toasts .tgo) #keepar {visibility:hidden}
@@ -62,26 +131,99 @@
   border:1px solid #daa855;border-radius:7px;padding:3px 5px;margin-bottom:4px;
   text-align:left;font:700 14px/1.2 Georgia,serif
 }
-#app .survey-grant small {display:block;font:13px Georgia,serif}
-#app .survey-grant button {
+#app .survey-grant small, #app #cmd .survey-grant small {display:block;font:13px Georgia,serif;color:#fff0ce}
+#app .survey-grant button, #app #cmd .survey-grant button {
   display:block;font:700 14px Georgia,serif;min-height:44px;padding:4px 9px;
   border-radius:6px;background:linear-gradient(#fff2c8,#ecbe65);color:#311e0d
 }
 @media(max-width:360px){
-  #app .survey-grant button {padding-inline:5px;font-size:13px}
+  #app .survey-grant button, #app #cmd .survey-grant button {padding-inline:5px;font-size:13px}
   #app .survey-grant {font-size:13px}
 }
 
 #app #cmd .survey-options {
   display:grid;grid-template-columns:1fr 1fr;gap:4px 6px;margin:0 0 5px;
-  font:700 14px/1.1 Georgia,serif;color:#ffdf94;text-align:center
+  font:700 14px/1.1 Georgia,serif;color:#fff4dc;text-align:center
 }
 #cmd .survey-options #scout-info {grid-column:1/-1;padding:1px 0 2px}
 #app #cmd .survey-options button {
   display:flex;flex-direction:column;align-items:center;justify-content:center;
-  min-height:46px;border:1px solid #c6ad73;border-radius:7px;font:700 15px Georgia,serif;
-  background:linear-gradient(#ffdf96,#dcab5f);color:#2b190a;padding:3px
+  min-height:46px;border:1px solid #729890;border-radius:7px;font:700 15px Georgia,serif;
+  background:linear-gradient(#294f49,#153630);color:#fff9e8;padding:3px
 }
-#app #cmd .survey-options button+button {background:#22413e;color:#fff1c9}
+#app #cmd .survey-options button:active, #app #cmd .survey-grant button:active {box-shadow:inset 0 0 0 2px #fff1c9}
 #app #cmd .survey-options button small {display:block;font:500 12px system-ui,sans-serif;color:inherit}
+#app #cmd .fleet-orders .exposure {font:600 12px/1.2 system-ui,sans-serif;opacity:.9}
+#app #cmd .fleet-orders .exposure:is(.danger,.caution) {
+  display:inline-block;padding:1px 7px;border-radius:4px;opacity:1
+}
+#app #cmd .fleet-orders .exposure.danger {background:#74291e;color:#fff4de}
+#app #cmd .fleet-orders .exposure.caution {
+  background:#47291c;color:#ffc89d;box-shadow:inset 0 0 0 1px #9a603b
+}
 #app #toasts .toast.receipt {background:#163c34;color:#fff0c2;border:1px solid #dbb878;padding:8px 11px;max-width:100%}
+
+#sheet .yard-heading.chartered>b:last-child {
+  color:#ffe49b;background:#154434;box-shadow:0 0 0 3px #154434,0 0 0 4px #b8872e;
+  margin-right:4px;border-radius:3px
+}
+
+#app:has(.trade-plan) #keepar {display:none}
+#app #cmd .trade-plan {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+  color:#fff4d4;padding-top:2px;text-align:center;font:14px/1.2 Georgia,serif
+}
+#app #cmd .trade-plan>div,#app #cmd .trade-plan button:only-of-type {grid-column:1/-1}
+#app #cmd .trade-plan button {
+  display:grid;gap:2px;min-height:62px;
+  background:#1b4645;border:1px solid #a7c4b7;color:#fff8dd;
+  border-radius:7px;padding:5px 2px;text-align:center;
+  font:14px/1.17 Georgia,serif
+}
+#app #cmd .trade-plan #ship-best {background:#ffe4a5;color:#322009;border-color:#ffc15b}
+#app #cmd .trade-plan button>* {display:block;color:inherit;font:inherit;margin:0}
+#app #cmd .trade-plan button :is(b,strong) {font-weight:700;font-size:15px}
+#app #cmd .trade-plan button:active {box-shadow:inset 0 0 0 2px #e6a13a}
+
+#app #cmd .trade-plan #ship-bulk .cargo-extra {font-weight:700;color:#b2ffce}
+#app #cmd .trade-plan+.order-head {grid-template-columns:minmax(0,1fr) 62px 48px 54px}
+#app #cmd .trade-plan+.order-head #ship-trade {
+  background:#f1cf8417;border:1px solid #d9ac67;color:#ffe6ad
+}
+@media(max-width:389px) {
+  #app #cmd .trade-plan+.order-head {grid-template-columns:minmax(0,1fr) 56px 44px 48px}
+  #app #cmd .trade-plan+.order-head #ship-focus {grid-template-columns:minmax(0,1fr);font-size:12px}
+  #app #cmd .trade-plan+.order-head #ship-focus img {display:none}
+}
+@media(max-height:660px) {
+  #app #cmd .trade-plan {gap:4px;line-height:1.1}
+  #app #cmd .trade-plan button {gap:1px;line-height:1.1;padding-block:3px}
+}
+#app #cmd .voyage-ticket {
+  display:flex;align-items:center;gap:8px;min-height:56px;
+  border:1px solid #9a926b;border-radius:9px;background:#1b3937;
+  padding:5px 7px;margin-bottom:5px;font:15px/1.18 Georgia,serif;color:#ffefc4
+}
+#app #cmd .voyage-ticket img {width:36px;height:36px;object-fit:contain}
+#app #cmd .voyage-ticket #scout-info {flex:1}
+#app #cmd .voyage-ticket small {display:block;font:14px/1.25 Georgia,serif;color:#fff4de}
+#app #cmd .voyage-ticket .exposure {text-align:center;max-width:100px;font-size:13px}
+#app #sheet .fleet-row .last-cargo {
+  display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 6px;
+  color:#164032;background:#e4efd6;padding:3px 5px;border-radius:4px;margin:2px 0
+}
+#app #sheet .last-cargo b {font-size:14px}
+#app #sheet .fleet-row small,#app #sheet .vessel-guide,
+#app #sheet .yard-heading,#app #sheet .yard-ship small {font-size:14px}
+#app #cmd .survey-options button small {font-size:13px}
+@media(max-width:359px){
+  #app #cmd .voyage-ticket img {display:none}
+  #app #sheet .yard-heading.chartered:not(:has(.yard-ship)) {font-size:13px}
+  #app #sheet .vessel-card .vessel-guide {line-height:1.1}
+}
+
+@media(max-width:359px) {
+  #app #sheet .yard-heading~.fleet-list .fleet-row {padding:3px 5px;gap:5px;min-height:46px}
+  #app #sheet .yard-heading~.fleet-list .fleet-row img {width:31px;height:34px}
+  #app #sheet .yard-heading~.fleet-list .last-cargo {padding-block:1px;margin:1px 0}
+}

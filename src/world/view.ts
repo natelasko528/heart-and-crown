@@ -41,6 +41,9 @@ export function unproject(px:number,py:number):[number,number] {
   return [cx+x,cz+z];
 }
 export function pick(px:number,py:number):[number,number] {
+  const pin = app.tradePin;
+  if (pin && app.sail==='trade' && pin.ship===app.ship && Math.hypot(px-pin.x,py-pin.y)<=pin.radius)
+    return [pin.tx+.5, pin.ty+.5];
   if(active()&&!app.place&&!app.order&&!app.ship){
     const p=view.world!.pick(px,py);
     if(p)return p;
@@ -145,5 +148,5 @@ export type DrawContext = {
   ping:{x:number;y:number;until:number}|null;
   texts:{x:number;y:number;life:number;text:string;col:string}[];
   marks:{x:number;y:number;kind:string;t:number}[];
-  sites:{list:{x:number;y:number;v:number;gain?:string}[];best:number}|null;
+  sites:{list:{x:number;y:number;v:number;gain?:string;recommended?:boolean;district?:'local'|'frontier'}[];best:number}|null;
 }

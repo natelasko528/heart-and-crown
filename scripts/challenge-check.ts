@@ -1,6 +1,6 @@
 // npx tsx scripts/challenge-check.ts
 import assert from 'node:assert/strict';
-import { challengeHtml, challengeLabel, replayFor } from '../src/challenge';
+import { bestTimes, pickRace, openingAdvice, challengeHtml, challengeLabel, replayFor } from '../src/challenge';
 import type { Reign } from '../src/court';
 import { canResume } from '../src/sim/checkpoint';
 import { newGame, prestige, step, type State } from '../src/sim/sim';
@@ -11,6 +11,7 @@ const record: Reign = {
   won: true, score: 210, time: 1460, road: 'cathedral',
 };
 const s = newGame(record);
+assert.match(openingAdvice({...s,opening:'cathedral'}), /95 timber, 20 gold and 15 stone.*20 stone or 25 timber/);
 assert.equal(challengeHtml(s), '');
 assert.equal(challengeLabel(s), '');
 const loss = { ...record, won: false, time: 750 };
@@ -20,7 +21,26 @@ const { goals } = replayFor(record, [
   { ...other, seed: 123 }, { ...other, size: 'grand' }, { ...other, difficulty: 2 },
   { ...other, tutorial: true }, { ...other, pace: 'long' },
 ]);
-assert.deepEqual(goals, [{ kind: 'road', road: 'learning' }, { kind: 'time', before: 14598 }]);
+assert.deepEqual(goals, [
+  { kind: 'road', road: 'learning' }, { kind: 'time', before: 14598 },
+  { kind: 'road', road: 'conquest' },
+]);
+const conquest = { ...record, road: 'conquest' } as const;
+assert.deepEqual(replayFor(conquest, []).goals, [
+  { kind: 'road', road: 'cathedral' }, { kind: 'time', before: 14600 },
+  { kind: 'road', road: 'learning' },
+]);
+assert.deepEqual(replayFor(loss, []).goals, [
+  { kind: 'road', road: 'conquest' }, { kind: 'prestige', above: 210 },
+  { kind: 'road', road: 'cathedral' }, { kind: 'road', road: 'learning' },
+]);
+for (const source of [record, conquest, other, loss, { ...record, road: 'prestige' as const }]) {
+  const replay = replayFor(source, [record, conquest, other]);
+  const paths = replay.goals.flatMap(g => g.kind === 'road' ? [g.road] : []);
+  const expected = ['conquest', 'cathedral', 'learning'].filter(r => !source.won || r !== source.road);
+  assert.deepEqual(paths, expected);
+  assert.deepEqual(replay.goals[1], { kind: 'time', before: 120 });
+}
 assert.deepEqual(replayFor(record, []).goals[1], { kind: 'time', before: 14600 });
 assert.deepEqual(replayFor(loss, [record]).goals[1], { kind: 'time', before: 14600 });
 s.challenge = goals[0];
@@ -38,7 +58,19 @@ const finish = (winner: number, type: string, time = 1200) => {
 assert.match(finish(0, 'learning'), /Goal met/);
 assert.match(finish(1, 'learning'), /Goal missed/);
 assert.match(finish(0, 'cathedral'), /Goal missed/);
+copy.challenge = goals[2];
+assert.match(finish(0, 'conquest'), /Goal met.*Sword/);
+assert.match(finish(0, 'learning'), /Goal missed/);
 copy.challenge = goals[1];
+const timed = { ...copy, over: null, time: 1459.6 };
+assert.match(challengeLabel(timed), /0:01 left/);
+assert.match(challengeHtml(timed), /0:00.2 left/);
+for (const time of [1459.79999999999, 1461]) {
+  timed.time = time;
+  assert.equal(challengeLabel(timed),'Record missed');
+  assert.match(challengeHtml(timed),/Record missed · 24:19.8.*still win/);
+  assert.doesNotMatch(challengeHtml(timed), /Win before/);
+}
 assert.match(finish(0, 'conquest', 1459.6), /Goal met.*24:19\.8.*24:19\.6.*0:00\.2 faster/);
 assert.match(finish(0, 'conquest', 1459.79999999999), /Goal missed.*Tied your best/);
 assert.match(finish(1, 'learning', 600), /Goal missed/);
@@ -58,3 +90,28 @@ for (const challenge of [null, 5, {}, { kind: 'road', road: 'constructor' }, { k
   assert.equal(challengeLabel(bad), '');
 }
 console.log('Replay rules, save round trip, invalid targets, timing ties and goal outcomes passed.');
+
+// Personal bests survive losses and duplicates on the same setup. Bad
+// optional metadata cannot invent a road victory or replace a real time.
+const legacy = {...loss,bestTimes:{conquest:810,cathedral:1500,learning:-1}};
+assert.deepEqual(bestTimes(record,[legacy,conquest,{...other,seed:3}]),{cathedral:1460,conquest:810});
+assert.deepEqual(bestTimes(loss,[{...loss,bestTimes:{learning:Infinity,cathedral:NaN,conquest:999999}}]),{});
+assert.deepEqual(replayFor(loss,[legacy]).goals[1],{kind:'time',before:8100});
+assert.deepEqual(bestTimes(legacy,[{...other,time:40},{...other,time:39}]),{conquest:810,cathedral:1500,learning:39});
+
+const race=replayFor(conquest,[record,{...conquest,time:410}]);
+assert.equal(pickRace(race,'learning'),false);
+assert.ok(pickRace(race,'cathedral'));
+assert.deepEqual(race.picked,{kind:'time',road:'cathedral',before:14600});
+copy.challenge=race.picked;
+assert.match(finish(0,'cathedral',1459.8),/Goal met.*Spire.*faster/);
+assert.match(finish(0,'learning',1000),/Goal missed.*requires Spire/);
+assert.match(finish(0,'cathedral',1460),/Tied your best/);
+assert.match(finish(0,'cathedral',1461),/Goal missed/);
+assert.match(finish(1,'cathedral',1458),/Goal missed/);
+assert.ok(pickRace(race,'any'));
+assert.deepEqual(race.picked,{kind:'time',before:4100});
+const forged={...copy,challenge:{kind:'time',before:4100,road:'bad'}} as unknown as State;
+assert.equal(challengeLabel(forged),'');
+assert.equal(challengeHtml(forged),'');
+console.log('Personal records verified for the same rules, faster wrong paths, ties and separate timed victories.');

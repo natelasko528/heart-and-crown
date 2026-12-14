@@ -5,7 +5,7 @@ import { atmosphere } from '../atmosphere';
 import { B, CATHEDRAL_STAGES, TACT, TIERS, VOLLEY } from '../sim/data';
 import { abilityOn, battleState, hostile, onHillRanged, walled, type Company } from '../sim/sim';
 import { projLabel, ZONE } from '../sim/projects';
-import { currentBattles, TS } from '../render';
+import { currentBattles, TS, placementLabels, selectedSite } from '../render';
 import { altitude } from './ground';
 import { battleFx } from './battle-fx';
 import { battleTime } from './time';
@@ -258,43 +258,35 @@ export function overlay(ctx:DrawContext) {
   if(place && sites) {
     const goal=app.goal?.type===place.type && app.goal.within<99?app.goal:null;
     const show=!!B[place.type].out||place.type==='cottage';
+    const badge=show?placementLabels(g,place.type,sites.list,unit,unit*squash,!!goal):null;
     const rank=show&&!goal&&sites.best>0&&sites.list.some(k=>k.v<sites.best-1e-6);
     if(goal)ring(tile(...goal.near),unit*goal.within,gold,true);
     // Use the input plane, including for hill sites, to keep the yield tags
     // directly over the hit target even at the lowest camera angle.
-    const small=unit*squash<36;
-    g.font=small?'700 11px system-ui,sans-serif':'700 14px system-ui,sans-serif';
     for(const spot of sites.list){
       if(!known(spot.x,spot.y))continue;
       const pos=project(spot.x+.5,spot.y+.5),[x,y]=pos;
       if(!onscreen(pos))continue;
       const match=goal && Math.hypot(spot.x-goal.near[0],spot.y-goal.near[1])<goal.within;
-      const best=rank&&spot.v>=sites.best-1e-6;
+      const best=!goal&&(spot.district?spot.recommended:rank&&spot.v>=sites.best-1e-6);
       if(place.x===spot.x&&place.y===spot.y)continue;
-      square(pos,match?gold:best?'#cbffb7':'#ddffcbba',match?'#f4be3566':best?'#aae85b66':'#7ce89934',match||best?2:1);
-      if(!show||y<top+10)continue;
-      const value=place.type==='cottage'?(spot.v>0?'+':'')+spot.v:String(Math.round(spot.v*60))+(spot.gain?'✦':'');
-      const w=Math.min(42,g.measureText(value).width+(small?7:11)),h=small?15:21;
-      g.beginPath();
-      if(g.roundRect)g.roundRect(x-w/2,y-h/2,w,h,4);else g.rect(x-w/2,y-h/2,w,h);
-      g.fillStyle=best?'#17381a':'#19140eeb';g.fill();
-      if(best||match){
-        g.lineWidth=1;g.strokeStyle=match?gold:'#d4ffac';g.stroke();
-        if(best){
-          g.beginPath();g.moveTo(x-4,y-h/2);g.lineTo(x,y-h/2-4);g.lineTo(x+4,y-h/2);
-          g.fillStyle='#d4ffac';g.fill();
-        }
-      }
-      g.fillStyle=best?'#d4ffac':match?gold:'#fff';g.fillText(value,x,y+.5,w-3);
+      const frontier=spot.district==='frontier';
+      const edge=frontier?(best?'#ffdc8a':'#ffda8b9c'):(best?'#bbffb5':'#cff6b680');
+      square(pos,match?gold:show?edge:'#ddffcbba',match?'#f4be3566':best?'#aae85b44':show?'#7ce89919':'#7ce89934',match||best?2:1);
+      badge?.(spot,!!(best||match),x,y);
     }
-    if(place.x>=0)square(project(place.x+.5,place.y+.5),gold,'',3);
+    if(place.x>=0){
+      const pos=project(place.x+.5,place.y+.5);
+      square(pos,'#ffdb56','',3);
+      selectedSite(g,pos[0],pos[1]+unit*squash*.31);
+    }
     if(goal){
       const [x,y]=tile(...goal.near);
       label(goal.label,[x,y+unit*squash*.75],gold);
     }
   }
   riverOverlay(s,g,visible);
-  if(hover && !lasso) square(project(hover.x+.5,hover.y+.5),place?hover.ok?green:red:parchment,'',2);
+  if(hover && !lasso && (place?.x!==hover.x || place.y!==hover.y)) square(project(hover.x+.5,hover.y+.5),place?hover.ok?green:red:parchment,'',2);
   if(ping && clock<ping.until && known(ping.x,ping.y)){
     const p=tile(ping.x,ping.y),[x,y]=p,phase=t%1;
     ring(p,unit*.55,gold,false,2);
@@ -312,6 +304,7 @@ export function overlay(ctx:DrawContext) {
   for(let i=texts.length-1;i>=0;i--){
     const f=texts[i];f.life+=ctx.dt;
     if(f.life>=2.6){texts.splice(i,1);continue;}
+    if(place)continue;
     const k=f.life/2.6,[x,y]=project(f.x/TS,f.y/TS,.49);
     g.globalAlpha=Math.min(1,4*(1-k));
     label(f.text,[x,y-(reduced?16:43*k)],f.col,true);

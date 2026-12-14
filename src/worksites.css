@@ -1,0 +1,46 @@
+#app #sheet .site-choices {
+  display:flex;gap:7px;margin-top:6px
+}
+#app #sheet .site-choices button {
+  flex:1;min-width:0;min-height:58px;border:1px solid #876839;border-radius:7px;
+  background:linear-gradient(#fff9e6,#efd7a9);color:#38230c;
+  padding:5px 2px;font:16px/1.12 Georgia,serif;box-shadow:0 1px 1px #402c1370
+}
+#app #sheet .site-choices small {display:block;font-size:14px;margin-top:2px}
+#app #sheet .site-choices button[aria-pressed=true] {
+  background:linear-gradient(#285447,#103c33);color:#fff0bf;border-color:#14392e;
+  box-shadow:inset 0 0 0 2px #dbba72
+}
+#app #sheet .site-choices button[data-a="suggest:frontier"][aria-pressed=true] {
+  background:linear-gradient(#76471e,#572d11);border-color:#452206
+}
+#app #toasts #tmore {gap:4px;justify-content:center}
+#app #toasts #tmore .mw {display:inline}
+@media(max-width:600px){
+  #app #toasts #tmore {flex-direction:column;gap:0;justify-content:center;font-size:14px;line-height:1.15}
+  #app #toasts #tmore .mw {font-size:12px}
+}
+#app #sheet .site-choices b>span {
+  display:inline-grid;place-items:center;vertical-align:1px;
+  line-height:1;width:17px;height:17px;border-radius:4px;
+  font:700 12px system-ui,sans-serif;box-shadow:0 0 0 1px #fff8dba3
+}
+.zone-local {color:#e0fff2;background:#113d34}
+.zone-frontier {color:#ffe3a6;background:#572d11}
+@media(max-width:360px){
+  #app #sheet .site-choices b {font-size:15px}
+}
+#app #toasts .toast:not(.open):has(.tgo[data-a^="ship:"]) .tx {-webkit-line-clamp:4}
+#app #sheet .plot-ready {
+  width:100%;height:54px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;background:#efdfbd;border-radius:8px;border:1px dashed #a68957;
+  color:#563c20;font:16px/1.25 Georgia,serif
+}
+#app #sheet .plot-ready small {font-size:14px}
+#app #sheet .pbar #confirm {min-height:54px}
+#app #sheet .pbar #confirm small {font-size:14px;opacity:1;margin-top:1px}
+#app #sheet .seg.tax-rates button {min-width:0;padding-inline:2px}
+#app #sheet .seg.tax-rates small {
+  display:block;font:14px/1.2 Georgia,serif;margin-top:2px
+}
+@media(max-width:360px){#app #sheet .seg.tax-rates small {font-size:13px}}

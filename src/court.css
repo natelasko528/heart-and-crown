@@ -47,27 +47,60 @@
 .court .sound-row button[aria-pressed=true]::before {background:#ffda75;box-shadow:0 0 8px #ffaf38}
 #app #screen .court .links {margin-top:-8px}
 .court .row button:hover {color:#fff4ce;background:#deb26919}
-#app #screen .setup h1 {font:700 clamp(22px,4vh,34px) Cinzel,Georgia,serif;text-align:center;padding:6px}
-#screen .setup fieldset {margin:0 0 10px;padding:0;min-width:0;border:0}
-#screen .setup legend,.seedrow label {font:700 14px Georgia,serif;color:#482811;padding:0 0 4px}
-#screen .setup .seg button {border-radius:8px;position:relative;min-width:0;font-size:clamp(14px,2.4vw,17px);min-height:0;padding:7px 2px}
-#screen .setup .seg button small {font-size:clamp(12px,1.9vw,15px)}
-#screen .setup button.on {background:linear-gradient(#ffe393,#e9b953);box-shadow:inset 0 0 0 2px #965816;border-color:#965816}
-#screen .setup button.on::after {position:absolute;top:1px;right:4px;content:"✓";font:bold 14px system-ui;color:#582a0e}
-#app #screen .setup .replay-pick button.on::after {content:none}
-#app #screen .setup .replay-pick button.on small::before {content:"✓ ";font-weight:bold}
-@media(min-width:600px) and (max-height:850px){
-  #app #screen .setup:has(.replay-pick) fieldset {margin-bottom:5px}
-  #app #screen .setup:has(.replay-pick) .seg button {padding-block:4px}
+/* The replay title carries the map number, leaving the previous result and
+   the new challenge together. All settings remain reachable on the first page. */
+#app #screen .shade:has(.setup) {
+  justify-content:center; padding-block:calc(var(--sat) + 12px) calc(var(--sab) + 12px) !important;
+  background:linear-gradient(#110a0640,#110a0699 50%,#110a06db)
 }
-#screen .setup .replay-pick {border-bottom:1px solid #995c2a59;padding-bottom:7px}
-#screen .setup .replay-pick > small {display:block;margin-top:4px;color:#64401f;font:13px/1.2 Georgia,serif}
-#app #screen .replay-pick .seg button {padding-inline:13px;line-height:1.2;font-variant-numeric:tabular-nums}
+#app #screen .setup h1 {
+  font:700 clamp(22px,4vh,34px)/1.18 Cinzel,Georgia,serif;text-align:center;padding:6px;
+  background:linear-gradient(#372013ed,#1a0d08f2);color:#ffedbf;border-radius:10px;border-color:#c09456
+}
+#app #screen .rematch:has(.replay-pick:not([hidden])) h1 {background:linear-gradient(#254844f5,#102722f5)}
+#screen .rematch:has(.replay-pick[hidden]) .replay-title,
+#screen .rematch:has(.replay-pick:not([hidden])) .new-title {display:none}
+#app #screen .setup .panel {border-radius:10px;margin-top:8px;box-shadow:0 4px 18px #150d08a6}
+#screen .setup fieldset {margin:0 0 10px;padding:0;min-width:0;border:0}
+#screen .setup legend,.seedrow label {font:700 15px/1.1 Georgia,serif;color:#482811;padding:0 0 4px}
+#app #screen .setup .seg button {
+  border-radius:7px;position:relative;min-width:0;font-size:clamp(14px,2.4vw,17px);
+  min-height:46px;padding:6px 2px;line-height:1.15
+}
+#screen .setup .seg button small {font-size:clamp(12px,1.9vw,15px)}
+#screen .setup button.on {
+  background:linear-gradient(#ffe393,#e9b953);box-shadow:inset 0 0 0 2px #965816;border-color:#965816
+}
+#screen .setup button.on::after {position:absolute;top:2px;right:5px;content:"✓";font:bold 13px system-ui;color:#582a0e}
+#screen .setup .replay-pick {
+  background:linear-gradient(120deg,#254844,#112e29);color:#ffedbf;border-radius:7px;
+  border:1px solid #162e27;padding:8px;text-align:center;box-shadow:inset 0 0 0 2px #ebc58744
+}
+#screen .replay-pick legend {float:left;width:100%;text-wrap:balance;color:#ffeecc;font-size:clamp(13px,2vw,16px);padding-bottom:6px}
+#screen .replay-pick .seg {clear:both}
+#screen .setup .replay-pick > small {display:block;margin-top:5px;color:#f6e8c9;font:13px/1.2 Georgia,serif}
+#app #screen .replay-pick .seg button {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#app #screen .replay-pick .seg .record {flex-grow:1.28}
+#app #screen .replay-pick .seg .record small {font-weight:700;font-size:15px}
+#app #screen .replay-pick .seg .path img {width:27px;height:27px;object-fit:contain}
+@media(max-width:599px) {
+  #screen .replay-pick .seg {gap:4px}
+  #app #screen .replay-pick .seg .path small {display:none}
+  #app #screen .replay-pick .seg .record {flex-grow:1.45}
+}
+@media(max-height:700px) {
+  #app #screen .replay-pick .seg .path img {width:19px;height:19px}
+  #app #screen .replay-pick .seg .path small {display:none}
+}
+#screen .replay-pick button:not(.on) {color:#fffcf1;background:#18322f;border-color:#cda463}
+#screen .replay-pick button.on {color:#301800;border-color:#ffdc87;box-shadow:inset 0 0 0 1px #99561b}
+#screen .setup :is(.replay-pick .record,.choice-tut button).on::after {content:none}
+#screen .setup :is(.replay-pick .record,.choice-tut button).on small::before {content:"✓ ";font-weight:bold}
 #screen .replay-goal {border-left:4px solid #964d13;background:#bc7c2c24;color:#4b270e;padding:8px 12px;margin:0 0 12px;line-height:1.35}
 #screen .replay-goal.met {border-color:#326125;background:#40743120;color:#234a1a}
 .seedrow label {padding:0}
 .seedrow input {flex:1; min-width:0; background:#fff7e0; border:1.5px solid #a58c58; border-radius:9px; padding:0 10px;min-height:48px;font:600 17px system-ui;user-select:text;-webkit-user-select:text}
-#screen .setup .embark {position:sticky;bottom:0; padding:12px 0 calc(4px + var(--sab));background:linear-gradient(transparent,#130b06 60%)}
+#screen .setup .embark {padding:10px 0 3px}
 #screen .embark .btn:first-child {width:26%}
 #screen .record-note {background:#190e06;text-align:center;font-size:15px;padding:6px;color:#ffe2a0}
 #app #screen .pin .btn {padding:4px;font-size:15px}
@@ -79,15 +112,6 @@
   #app #screen .court .stack {width:85%}
 }
 @media(max-height:740px) {
-  #screen .setup .seg button img {width:27px;height:27px}
-  #screen .setup .seg button {padding:4px 1px}
-  #screen .setup fieldset {margin-bottom:6px}
-  #screen .setup .embark {padding-top:5px}
-  #screen .setup h1 {margin-bottom:4px}
-  #screen .setup .panel {margin-top:4px}
-  #screen .setup fieldset {margin-bottom:5px}
-  #app #screen .setup .panel {margin-bottom:6px}
-
   #app #screen .court .stack {gap:6px}
   #screen .insignia img {width:42px}
 }
@@ -115,16 +139,10 @@
   #survey {width:min(100%,72vh)}
   .destinations {max-height:45vh}
 }
-@media(max-height:639px) {
-  #app #screen .shade:has(.setup) {padding-top:calc(var(--sat) + 6px) !important;padding-bottom:calc(var(--sab) + 5px)}
-  #screen .setup h1 {margin-top:0}
-  #app #screen .setup .seg button {min-height:44px}
-}
 .atlas-tools {display:flex;align-items:center;justify-content:space-between;margin:4px 0 10px;gap:8px}
 .atlas-tools button {min-height:44px;padding:4px 10px;border:1px solid #d6a659;color:#ffdc87;background:#22170a;border-radius:6px}
 .atlas-tools button:hover {background:#563917}
 #survey {background-size:cover,256px}
-#app #screen .setup .seg button {min-height:46px}
 @media(max-width:365px) {
   #screen .setup [data-s^="size"] small {max-width:66px}
   .atlas-tools {font-size:14px}
@@ -181,10 +199,97 @@ html.wide #app.depth:not(.busy,.cardup,.hudoff) #orbit {position:absolute;top:12
   background:url('/assets/img/ui_realm.webp') center/contain no-repeat;transform:translateX(-50%);pointer-events:none
 }
 @media(max-width:365px){
-  #screen .setup .seg [data-s^="size:"] {font-size:13px;padding-inline:0}
+  #app #screen .setup .seg [data-s^="size:"] {font-size:13px;padding-inline:0}
 }
 
 #app #screen .setup h1:has(#scrollcue) {display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 14px}
 #app #screen .setup #scrollcue {height:44px;min-width:72px;color:#ffdc8e;font:700 15px Georgia,serif}
 #app #screen .setup #scrollcue.off {visibility:hidden}
 .valley-advice {color:#183a33;font:15px/1.3 Georgia,serif;padding:9px 11px;border-left:3px solid #245343;background:#c7d5a65c}
+
+@media(min-width:670px) {
+  #screen .realm-options {display:grid;grid-template-columns:1.05fr 1fr;gap:18px;align-items:end}
+  #screen .setup .realm-options fieldset {margin:0}
+  #screen .realm-options .seedrow {display:grid;gap:0 6px;grid-template-columns:1fr auto}
+  #screen .seedrow label {grid-column:1/-1;padding-bottom:4px}
+  #app #screen .setup .seedrow button {min-width:76px;min-height:48px;padding-block:4px}
+  #app #screen .setup .choice-tut button {min-height:48px}
+  #screen .seedrow input {width:100%;justify-self:stretch}
+}
+@media(max-height:740px), (min-width:600px) and (max-height:850px) {
+  #app #screen .setup .seg button {padding-block:4px}
+  #screen .setup .seg button img {width:27px;height:27px}
+  #screen .setup fieldset {margin-bottom:6px}
+  #screen .setup .embark {padding-top:7px}
+  #screen .setup legend,.seedrow label {font-size:14px}
+}
+@media(max-height:700px) {
+  #app #screen .shade:has(.setup) {padding-block:calc(var(--sat) + 6px) calc(var(--sab) + 5px)!important}
+  #app #screen .setup .panel {padding:8px;margin-top:5px}
+  #screen .rematch .choice-pace img {display:none}
+  #screen .rematch .choice-pace button.on::after {content:none}
+  #screen .rematch .choice-pace button.on small::before {content:"✓ ";font-weight:bold}
+  #screen .setup .replay-pick {padding:6px}
+}
+@media(max-height:639px) {
+  #app #screen .setup h1 {font-size:21px;padding:4px}
+  #app #screen .setup .seg button {padding-block:3px;min-height:44px}
+  #screen .setup fieldset {margin-bottom:5px}
+  #screen .setup .replay-pick {padding:5px}
+  #screen .setup .replay-pick > small {font-size:12px;margin-top:3px}
+  #screen .rematch .choice-size img,#screen .rematch .choice-size button::before {display:none}
+  #screen .rematch .choice-size button.on::after {content:none}
+  #screen .rematch .choice-size button.on small span::before {content:"✓ ";font-weight:bold}
+  #screen .setup .embark {padding-top:5px}
+  #screen .setup legend {padding-bottom:2px}
+  #screen .setup .choice-tut legend {float:left;padding:14px 8px 0 0}
+}
+
+#screen .crowns {
+  margin:0 0 12px;background:linear-gradient(135deg,#153631,#1d2a29);color:#ffefd3;
+  border:1px solid #83622b;border-radius:10px;box-shadow:inset 0 0 0 2px #fbd78633;padding:10px 12px;
+  font:15px/1.14 Georgia,serif;text-align:center
+}
+#screen .crowns.complete {background:linear-gradient(140deg,#654420,#40281a 60%,#775124)}
+#screen .crowns>div {display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap}
+#screen .crowns>div b {color:#ffdb85;font-size:17px}
+#screen .crowns ul {display:grid;grid-template-columns:repeat(3,1fr);list-style:none;padding:0;margin:8px 0}
+#screen .crowns li {display:grid;justify-items:center;align-content:center;gap:2px;margin:0;padding:0;line-height:1.1}
+#screen .crowns li+li {border-left:1px solid #eec98355}
+#screen .crowns li img {height:31px;width:36px;object-fit:contain;filter:drop-shadow(0 1px 1px #120c08)}
+#screen .crowns li.open img {filter:grayscale(.7);opacity:.8}
+#screen .crowns .won span {color:#ffdb85;font-weight:bold}
+#screen .crowns small,#screen .crowns li span {font:14px/1.15 Georgia,serif;color:#f3ebd7}
+@media(max-width:359px){
+  #screen .crowns {padding:8px}
+  #screen .crowns small,#screen .crowns li span {font-size:13px}
+}
+
+#app #screen .crowns ul {gap:5px}
+#app #screen .crowns li {border:0}
+#app #screen .crowns li.won button {
+  display:grid;align-content:center;justify-items:center;gap:2px;
+  font:15px/1.1 Georgia,serif;color:#fff2ce;border-radius:7px;border:1px solid #cdab64;
+  background:linear-gradient(145deg,#544022,#33261a);width:100%;height:100%;padding:5px 1px
+}
+#app #screen .crowns li.won button:is(:focus-visible,:hover) {background:#75552b}
+#app #screen .setup .racing button.on::after {content:none}
+#app #screen .setup .racing .seg button small {font:700 14px/1.15 Georgia,serif}
+#app #screen .setup .racing .race-title {
+  display:flex;justify-content:space-between;align-items:center;gap:4px;
+  margin-top:-4px;padding:0 6px 0 0;font-size:16px
+}
+#app #screen .setup .racing .race-back {
+  background:none;border:none;box-shadow:none;font:700 15px Georgia,serif;
+  color:#ffde98;min-height:44px;width:auto;padding:0 6px;white-space:nowrap
+}
+@media(max-width:599px){
+  #app #screen .setup .seg button small {font:13.5px/1.1 Georgia,serif;color:#442d10}
+  #app #screen .setup .seg button.on small {color:#311a08}
+  #app #screen .setup .replay-pick>small {font-size:14px;line-height:1.16}
+  #app #screen .replay-pick .seg button:not(.on) small {color:#fff3d4}
+  #app #screen .replay-pick .seg button.record small {font-size:15px;font-weight:bold}
+  #app #screen .setup .racing .seg {display:grid;grid-template-columns:repeat(auto-fit,minmax(54px,1fr))}
+  #app #screen .setup .racing .seg button {width:auto}
+  #app #screen .setup .racing .race-title {font-size:15px}
+}

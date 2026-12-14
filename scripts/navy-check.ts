@@ -123,11 +123,12 @@ function launch(s: State, dock: Building, type: ShipType) {
   assert.equal(JSON.stringify(s), JSON.stringify(copy));
   for (let i = 0; i < 80 && !v.cargo; i++) tick(s);
   assert(v.cargo > 0);
+  const second = v.cargo;
   for (let i = 0; i < 30; i++) { assert.equal(orderShip(s, v, 'trade', 13, Y), ''); tick(s); }
-  assert.equal(res.gold, gold + value);
+  assert.equal(res.gold, gold + value + second, 'Retargeting must deliver the existing load exactly once');
   assert.equal(orderShip(s, v, 'hold'), '');
   tick(s, 80);
-  assert.equal(res.gold, gold + value);
+  assert.equal(res.gold, gold + value + second);
 }
 
 // Recalling a loaded barge must deliver exactly once. Repeating the order
@@ -503,3 +504,24 @@ for (const spare of [true, false]) {
   assert.equal(s.kingdoms[1].stats.kills, 1);
 }
 console.log('Navy checks passed for queues, fog, navigation, trade, troop pickup and landing, saves, AI, dock loss, combat, truce and shore defences.');
+
+// Manual navigation is safe for freight too. A hold must not throw away
+// the load, and a return from a detour still pays exactly once.
+{
+  const s=arena(), dock=port(s), v=launch(s,dock,'barge');
+  for(let i=0;i<80 && !v.cargo;i++)tick(s);
+  const value=v.cargo, before=s.kingdoms[0].res.gold;
+  assert.ok(value>0);
+  assert.equal(orderShip(s,v,'hold'),'');
+  tick(s,20);
+  assert.equal(v.cargo,value);
+  assert.equal(orderShip(s,v,'move',10,Y),'');
+  tick(s,70);
+  assert.equal(v.cargo,value);
+  assert.equal(s.kingdoms[0].res.gold,before);
+  assert.equal(orderShip(s,v,'return'),'');
+  tick(s,80);
+  assert.equal(v.cargo,0);
+  assert.equal(v.earned,value);
+  assert.equal(s.kingdoms[0].res.gold,before+value);
+}

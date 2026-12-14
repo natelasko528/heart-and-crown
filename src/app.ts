@@ -10,7 +10,10 @@ export const app = {
   place: null as null | { type: BType; x: number; y: number },
   selB: 0, selC: 0, ship: 0, sail: '' as ''|'trade'|'patrol'|'move'|'land',
   sel: [] as number[], // companies under direct command (selC mirrors the first of them)
+  hudBottom: Infinity, // first row covered by a phone order sheet
   hudTop: 0, // css px from the top of the map that the top bars cover (floating numbers stay below it)
+  tradePin: null as null | {ship:number; x:number; y:number; radius:number; tx:number; ty:number},
+  tradePanels: [] as {left:number; right:number; top:number; bottom:number}[], // floating controls in map coordinates
   boxNext: false, // touch: the next drag on the map draws a selection box at once (the Box chip), no long press needed
   selE: 0, // a foreign company or an outlaw lair being looked at
   ask: null as null | { k: number; what: 'c' | 'b'; id: number; at: number }, // an attack that would start a war, waiting for a deliberate yes

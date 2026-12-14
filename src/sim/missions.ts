@@ -101,6 +101,18 @@ const stageObj = (id: string, n: number, why: string): ObjDef => ({ id, label: n
     if (b.prog !== -1) { const st = cathedralStatus(c.s, c.k, b); return { where: { tile: [b.x, b.y] }, hint: st.startsWith('masons short') ? `The masons are ${st.slice(7)}: they build only as fast as it arrives. ${c.k.cathShort === 'gold' ? 'Another market, selling surplus at a market, or the Exchange specialisation speeds them.' : 'Another quarry or mine, or buying it at a market, speeds them.'}` : 'The masons are at work on this stage. Guard the site: a rival who razes it sends you back to the first stone.' }; }
     const sh = shortOf(c.k, costOfB(c.s, c.k, 'cathedral')); return { where: { tile: [b.x, b.y] }, hint: sh ? `The masons await your gold. You are ${sh.text} short of the next stage. ${sh.tip}` : 'The masons await your gold: tap the cathedral, then Fund the next stage.' }; } });
 
+const findCourt: ObjDef = { id: 'scout', label: 'Find a rival court', why: 'Until you meet a rival you cannot trade, marry or bargain with them, nor see them coming. On the way your scouts find villages, ruins and caches worth the trip.', cur: x => (x.s.met ?? []).length ? 1 : 0, target: 1, blocked: x => !x.s.kingdoms.some(o => o.id !== 0 && o.alive),
+        step: x => { if (!companiesOf(x.s, 0).length) {
+          const ferry = x.s.ships?.find(v => v.owner === 0 && v.passenger);
+          if (ferry) return {where: {tile: [Math.floor(ferry.x), Math.floor(ferry.y)]}, hint: 'Your troops are aboard a barge. Tap it, choose Land and select an open shore.'};
+          const r = unitStep(x, 'militia');
+          return { where: r.where, hint: `You need a company to scout. ${r.hint}` };
+        }
+        return { where: scoutWhere(x.s), hint: `Here are your men. Tap them (or the "All in view" button at the lower left) to select them, then tap Scout in the bar that appears, or tap the fog ${rivalDir(x.s)} to send them there. Rival courts lie ${rivalDir(x.s)}.` }; } };
+
+const earlyRoad: ObjDef = { id: 'road_early', opt: true, label: 'Bonus: choose your road now', why: 'Sword, spire or book: the road\'s perk starts at once (the Sword\'s cheaper companies before you build your army), and chapter 4 lists its milestones.', cur: x => x.ms.road ? 1 : 0, target: 1, step: () => ({ where: { panel: true }, hint: 'Open your mission and choose a road: tap it twice.' }) };
+const marketRing: ObjDef = { id: 'ring', label: 'Ring a market with 3 cottages', why: 'Each cottage touching a market adds gold, and cottages beside a market are happier.', cur: c => bestMarketRing(c.s), target: 3, step: c => { const m = c.s.buildings.find(b => b.owner === 0 && b.type === 'market'); if (!m) return buildStep(c, 'market'); const r = buildStep(c, 'cottage'); return { where: r.where, hint: `Place cottages on the tiles touching your market. ${r.hint}` }; } };
+const feudal: ObjDef = age('feudal', 1, 'A new age unlocks iron and better troops. Master three studies, then Swear the Oaths.');
 const CHAPTERS: ChapterDef[] = [
   { title: 'Settle the valley', intro: 'A wooden hall and a handful of huts. Feed them, house them and set your scribes to work.', reward: { timber: 60, food: 40 }, objs: () => [
     build('farm', 'farm', 1, 'Build a farm', 'Farms feed your people: without food nobody settles.'),
@@ -114,14 +126,7 @@ const CHAPTERS: ChapterDef[] = [
       { id: 'spears', label: 'Train a company of Spearmen', why: 'Soldiers scout the fog and hold your keep. Spearmen need no barracks.', cur: x => armyRoster(x.s, 0).length + x.k.training.length, target: 1, step: x => unitStep(x, 'militia') },
       study('masonry', 'masonry', 'Masonry unlocks watchtowers and walls, and quarries cut a quarter more.'),
       build('quarry', 'quarry', 1, 'Build a quarry on a hill', 'Stone raises towers, monasteries and markets, and one day a cathedral.'),
-      { id: 'scout', label: 'Find a rival court', why: 'Until you meet a rival you cannot trade, marry or bargain with them, nor see them coming. On the way your scouts find villages, ruins and caches worth the trip.', cur: x => (x.s.met ?? []).length ? 1 : 0, target: 1, blocked: x => !x.s.kingdoms.some(o => o.id !== 0 && o.alive),
-        step: x => { if (!companiesOf(x.s, 0).length) {
-          const ferry = x.s.ships?.find(v => v.owner === 0 && v.passenger);
-          if (ferry) return {where: {tile: [Math.floor(ferry.x), Math.floor(ferry.y)]}, hint: 'Your troops are aboard a barge. Tap it, choose Land and select an open shore.'};
-          const r = unitStep(x, 'militia');
-          return { where: r.where, hint: `You need a company to scout. ${r.hint}` };
-        }
-        return { where: scoutWhere(x.s), hint: `Here are your men. Tap them (or the "All in view" button at the lower left) to select them, then tap Scout in the bar that appears, or tap the fog ${rivalDir(x.s)} to send them there. Rival courts lie ${rivalDir(x.s)}.` }; } },
+      findCourt,
     ];
     list.push({ ...build('tower', 'tower', 1, 'Build a watchtower beside your keep', 'A watchtower sees six tiles and shoots raiders within three: beside the keep it guards while your army is away.'),
       cur: x => x.s.buildings.some(b => b.owner === 0 && b.type === 'tower' && Math.hypot(b.x - x.k.hx, b.y - x.k.hy) <= TOWER_NEAR) ? 1 : 0 });
@@ -131,12 +136,12 @@ const CHAPTERS: ChapterDef[] = [
     return list; } },
   { title: 'Prosper', intro: 'A village becomes a realm when it studies, trades and outgrows its first age.', reward: { gold: 150 }, objs: () => [
     build('monastery', 'monastery', 1, 'Build a monastery', 'Monasteries speed up every study and bring the next age closer. It likes quiet woods and water.'),
-    age('feudal', 1, 'A new age unlocks iron and better troops. Master three studies, then Swear the Oaths.'),
+    feudal,
     study('guilds', 'guilds', 'Guilds make every market earn 20% more. Gold pays soldiers, universities and cathedral masons.'),
     build('market', 'market', 1, 'Build a market', 'A market earns gold from every cottage touching it.'),
-    { id: 'ring', label: 'Ring a market with 3 cottages', why: 'Each cottage touching a market adds gold, and cottages beside a market are happier.', cur: c => bestMarketRing(c.s), target: 3, step: c => { const m = c.s.buildings.find(b => b.owner === 0 && b.type === 'market'); if (!m) return buildStep(c, 'market'); const r = buildStep(c, 'cottage'); return { where: r.where, hint: `Place cottages on the tiles touching your market. ${r.hint}` }; } },
+    marketRing,
     { id: 'pop26', label: 'Grow to 26 people', why: 'More people means more workers, more taxes and a bigger army.', cur: c => c.k.pop, target: 26, step: c => c.k.pop >= c.k.rates.popCap ? buildStep(c, 'cottage') : c.k.rates.net.food < 0.05 ? buildStep(c, 'farm') : { where: { chip: 'pop' }, hint: `Settlers are arriving: ${c.k.pop} of ${c.k.rates.popCap} beds are filled.` } },
-    { id: 'road_early', opt: true, label: 'Bonus: choose your road now', why: 'Sword, spire or book: the road\'s perk starts at once (the Sword\'s cheaper companies before you build your army), and chapter 4 lists its milestones.', cur: x => x.ms.road ? 1 : 0, target: 1, step: () => ({ where: { panel: true }, hint: 'Open your mission and choose a road: tap it twice.' }) },
+    earlyRoad,
   ] },
   { title: 'Choose your road', intro: 'There are three ways to win. Pick one and commit to it: a realm that dithers is overtaken.', reward: { gold: 150 }, loy: 8, objs: c => {
     const list: ObjDef[] = [{ id: 'choose', label: 'Choose your road to victory', why: 'Sword, spire or book: each road needs different buildings and studies, and none can be finished by accident.', cur: x => x.ms.road ? 1 : 0, target: 1, step: () => ({ where: { panel: true }, hint: 'Open your mission and choose a road.' }) }];
@@ -169,7 +174,103 @@ const CHAPTERS: ChapterDef[] = [
       { id: 'r_flower', label: 'Complete The Flowering', why: 'A golden age no sword can answer: finish it and you win.', cur: x => has(x.k, 'the_flowering') ? 1 : 0, target: 1, step: x => techStep(x, 'the_flowering'), frac: x => x.k.researching === 'the_flowering' ? x.k.rprog / techCost(x.s, 'the_flowering') : 0, txt: x => x.k.researching === 'the_flowering' ? Math.floor(x.k.rprog / techCost(x.s, 'the_flowering') * 100) + '%' : '' }]; } },
 ];
 export const CHAPTER_COUNT = CHAPTERS.length;
-export const chapterInfo = (i: number) => ({ title: CHAPTERS[i].title, intro: CHAPTERS[i].intro, reward: rewardText(CHAPTERS[i]) });
+// An opening governs only the first three chapters. The road, its perks and
+// all victory checks remain separate. Old saves keep the original chapters.
+export type Opening = 'hearth' | Road;
+declare module './sim' { interface State { opening?: Opening; openingKnown?: number } }
+export const OPENINGS: Opening[] = ['hearth', ...ROAD_ORDER];
+export function openingOf(s: State): Opening {
+  return !s.tutorial && s.opening && OPENINGS.includes(s.opening) ? s.opening : 'hearth';
+}
+
+export function chooseOpening(s: State, plan: string) {
+  if (s.tick !== 0 || s.time !== 0 || s.tutorial || s.over || s.mis || !OPENINGS.includes(plan as Opening)) return false;
+  s.opening = plan as Opening;
+  s.openingKnown = s.explored.filter(Boolean).length;
+  return true;
+}
+const firstStudy = (): ObjDef => ({
+  id: 'study1', label: 'Choose a study', why: 'A finished study counts toward the next age.',
+  cur: c => c.k.researching || c.k.techs.length ? 1 : 0, target: 1,
+  step: () => ({where: {tab:'learn', sel:'#sheet .item:not([disabled])'},hint:'Open Learn and choose any available study.'}),
+});
+const studiesDone = (id: string, n: number): ObjDef => ({
+  id, label: n===1 ? 'Finish a study' : 'Master three studies', target:n,
+  why: 'A monastery helps every subject. A matching work site speeds up its own study.',
+  cur: c=>c.k.techs.filter(id=>TECH[id] && !TECH[id].advance).length,
+  step: c=>c.k.researching ? techStep(c,c.k.researching) : firstStudy().step(c),
+});
+const serving = (id:string, n:number): ObjDef => ({
+  id, label:n===1?'Train spearmen':n===2?'Field two companies':'Field three companies', target:n,
+  why:n===3?'Barracks provide space for new companies. Keep enough people at home to work the farms.':n===1?'A trained company can scout for supplies or escort your first settlers.':'Two companies can cover separate approaches or march together.',
+  cur:c=>armyRoster(c.s,0).length,
+  step:c=>c.k.training.length ? {where:{tab:'army'},hint:'Training is under way. The company counts when it musters.'} : unitStep(c,'militia'),
+});
+const frontier: ObjDef = {
+  id:'frontier', label:'Chart new ground',target:24,
+  why:'Reveal 24 new tiles. Send a company to scout or sail a cutter along the river.',
+  cur:({s})=>Math.max(0,s.explored.filter(Boolean).length-(s.openingKnown ?? 0)),
+  step:c=>companiesOf(c.s,0).length ? {where:scoutWhere(c.s), hint:'Select your company, then choose Scout or march into the fog.'} : unitStep(c,'militia'),
+};
+const mill = () => build('lumber','lumber',1,'Build a lumber camp','Timber pays for the next wave of construction.');
+const food = () => build('farm','farm',1,'Build a farm','Feed the troops and leave a surplus for new settlers.');
+const home = () => build('firstHome','cottage',1,'Build a cottage','Make room for people to work in your new buildings.');
+const PLANS: Record<Road, [ChapterDef, ChapterDef, ChapterDef]> = {
+  conquest: [
+    { title:'The vanguard', intro:'Muster spearmen, chart 24 new tiles and build a farm to supply them.',
+      reward:{food:55,timber:35}, objs:()=>[serving('vanguard',1),frontier,food()] },
+    { title:'Hold the passes', intro:'Find a rival court, expand your army and strengthen its spearmen.',
+      reward:{stone:45,gold:55}, objs:()=>[
+        firstStudy(), study('drill','militia_drill','Militia Drill strengthens your spearmen.'),
+        home(), serving('formation',2), findCourt,
+      ] },
+    { title:'Border watch', intro:'Raise a watchtower and field three companies. Study Fletching in the Feudal Age.',
+      reward:{food:70,gold:90}, objs:()=>[
+        build('wardTower','tower',1,'Raise a watchtower','Build near a pass to spot raiders while your scouts explore.'),
+        feudal,study('rangers','fletching','Fletching unlocks archers to support your spearmen.'),
+        serving('watch',3),earlyRoad,
+      ] },
+  ],
+  cathedral: [
+    { title:'The stonecutters', intro:'Open a quarry, master Masonry and establish a lumber camp.',
+      reward:{timber:55,stone:25}, objs:()=>[
+        build('quarry','quarry',1,'Open a quarry','Compare stone yield and study bonuses before you build.'),
+        study('study1','masonry','Once mastered, quarries produce 25% more stone.'),mill(),
+      ] },
+    { title:'Market square', intro:'Group two cottages around one market and feed the new district.',
+      reward:{timber:50,gold:50}, objs:()=>[
+        build('squareMarket','market',1,'Build a market','Leave space around the market for cottages and a future Cathedral.'),
+        { id:'square',label:'House the merchants',why:'Place two cottages touching the same market. Diagonals count.',
+          target:2,cur:c=>bestMarketRing(c.s),step:c=>buildStep(c,countOf(c.s,0,'market')?'cottage':'market') },
+        food(),
+      ] },
+    { title:'Guild quarter', intro:'Add a third cottage to the market, reach the Feudal Age and master Guilds.',
+      reward:{stone:65,gold:90}, objs:()=>[marketRing,feudal,
+        study('wardGuilds','guilds','Guilds increase market income by 20% to pay your masons.'),earlyRoad] },
+  ],
+  learning: [
+    { title:'The first archive', intro:'Choose a study, found a monastery and finish your first research.',
+      reward:{stone:40,timber:30}, objs:()=>[
+        firstStudy(),
+        build('firstSchool','monastery',1,'Found a monastery','A monastery uses your starting stone but speeds every study.'),
+        studiesDone('firstDiscovery',1),
+      ] },
+    { title:'A college town', intro:'Support the scribes with food and housing while you master three studies.',
+      reward:{food:35,gold:60}, objs:()=>[food(),home(),studiesDone('curriculum',3)] },
+    { title:'House of letters', intro:'Reach the Feudal Age, build a second monastery and master Scriptoria.',
+      reward:{timber:55,gold:110}, objs:()=>[feudal,
+        build('cloisters','monastery',2,'Run two monasteries','Keep the second monastery away from noisy industry.'),
+        study('copyists','scriptoria','Your monasteries will produce 30% more learning.'),earlyRoad] },
+  ],
+};
+function chapter(i:number, s?: State): ChapterDef {
+  const plan = s && openingOf(s);
+  return !plan || plan==='hearth' || i>2 ? CHAPTERS[i] : PLANS[plan][i];
+}
+export function chapterInfo(i:number,s?:State) {
+  const ch=chapter(i,s);
+  return {title:ch.title,intro:ch.intro,reward:rewardText(ch)};
+}
 function rewardText(ch: ChapterDef) { const p = RES.filter(r => ch.reward[r]).map(r => `+${ch.reward[r]} ${r}`); if (ch.loy) p.push(`+${ch.loy} loyalty for a while`); return p.join(', '); }
 /** Which way the nearest unmet rival court lies from your keep, in words ("to the north-east"). */
 function rivalDir(s: State) { const h = s.kingdoms[0]; const o = s.kingdoms.filter(k => k.alive && k.id !== 0 && !(s.met ?? []).includes(k.id)).sort((a, b) => Math.hypot(a.hx - h.hx, a.hy - h.hy) - Math.hypot(b.hx - h.hx, b.hy - h.hy))[0]; if (!o) return 'beyond the fog';
@@ -199,7 +300,7 @@ const lbl = (d: ObjDef, c: Ctx) => typeof d.label === 'function' ? d.label(c) : 
 function advance(c: Ctx, silent: boolean) {
   const { s, k, ms } = c;
   for (let guard = 0; guard < CHAPTERS.length && ms.ch < CHAPTERS.length; guard++) {
-    const ch = CHAPTERS[ms.ch]; let all = true, shown = 0;
+    const ch = chapter(ms.ch,s); let all = true, shown = 0;
     for (const d of ch.objs(c)) {
       if (ms.done.includes(d.id) || ms.skipped.includes(d.id)) continue;
       // done before blocked: burning the last bandit camp both completes "burn a camp" and leaves none to burn
@@ -209,11 +310,11 @@ function advance(c: Ctx, silent: boolean) {
     }
     // the steward is never interrupted, and the last chapter ends with the match itself
     if (!all || (s.tut >= 0 && !silent) || ms.ch === CHAPTERS.length - 1) return;
-    ms.chDone.push(ms.ch); ms.ch++; const next = CHAPTERS[ms.ch];
+    ms.chDone.push(ms.ch); ms.ch++; const next = chapter(ms.ch,s);
     if (silent) continue;
     for (const r of RES) k.res[r] += ch.reward[r] ?? 0; if (ch.loy) k.loyBuff += ch.loy;
     const rw = rewardText(ch);
-    toast(s, 0, `${ch.title} is done.${rw ? ` Your reward: ${rw}.` : ''} Next, chapter ${ms.ch + 1}: ${next.title}. ${next.intro}`, 'good', undefined, undefined, 'ev_ambition', `Chapter ${ms.ch} complete`);
+    toast(s, 0, `${ch.title} is done.${rw ? ` Your reward: ${rw}.` : ''} Next, chapter ${ms.ch + 1}: ${next.title}. ${next.intro}`, 'good', undefined, undefined, 'ev_ambition', `Chapter ${ms.ch} complete`, undefined, rw);
     chronicle(s, `You completed chapter ${ms.ch} of your reign: ${ch.title}.`, 'note');
     return; // one chapter at a time, so each is announced
   }
@@ -231,11 +332,14 @@ const HOMES_WHY = 'No one can settle while every home is full, and new buildings
 // ---------- what the HUD shows ----------
 export interface ObjView { id: string; label: string; why: string; cur: number; target: number; frac: number; txt: string; done: boolean; skipped: boolean; urgent?: boolean; opt?: boolean; canSkip: boolean; go?: string; }
 function view(d: ObjDef, c: Ctx): ObjView {
-  const done = c.ms.done.includes(d.id), skipped = c.ms.skipped.includes(d.id), t = tgt(d, c), cur = done ? t : Math.max(0, Math.min(t, d.cur(c)));
+  const recorded = c.ms.done.includes(d.id), skipped = c.ms.skipped.includes(d.id), t = tgt(d, c), cur = recorded ? t : Math.max(0, Math.min(t, d.cur(c)));
+  // A paused player can issue orders without advancing the simulation. Show
+  // progress immediately. Only the mission tick commits chapter payments.
+  const done = recorded || (!skipped && t>0 && cur>=t && c.ms.ch<3 && openingOf(c.s)!=='hearth');
   const frac = done ? 1 : Math.max(0, Math.min(1, d.frac ? d.frac(c) : t ? cur / t : 0)); const since = c.ms.since[d.id];
   return { id: d.id, label: lbl(d, c), why: d.why, cur, target: t, frac, txt: done ? '' : (d.txt?.(c) || (t > 1 ? `${cur}/${t}` : '')), done, skipped, opt: d.opt, canSkip: !done && !skipped && d.id !== 'choose' && since !== undefined && c.s.time - since > SKIP_AFTER };
 }
-export function chapterObjectives(s: State, ch?: number): ObjView[] { const ms = ensure(s), c = { s, k: s.kingdoms[0], ms }; const i = ch ?? ms.ch; return i < CHAPTERS.length ? CHAPTERS[i].objs(c).map(d => view(d, c)) : []; }
+export function chapterObjectives(s: State, ch?: number): ObjView[] { const ms = ensure(s), c = { s, k: s.kingdoms[0], ms }; const i = ch ?? ms.ch; return i < CHAPTERS.length ? chapter(i,s).objs(c).map(d => view(d, c)) : []; }
 /** The objectives to show right now: an urgent one from the race first, then the first unfinished ones of the chapter. */
 /** noRace: leave the race, danger and league rows out (a short screen shows them in the tracker's header instead, so its one row keeps the road's next step). */
 export function activeObjectives(s: State, max: number, noRace = false): ObjView[] {
@@ -254,8 +358,14 @@ export function activeObjectives(s: State, max: number, noRace = false): ObjView
   // round 7: the road's project is a bonus, never ahead of the chapter's own next objective unless it is contested or lost
   let projRow: ObjView | null = null; { const pv = noRace ? null : projectView(s); if (pv && !s.over) projRow = { id: 'proj', label: pv.urgent ? pv.label : `Bonus: ${pv.label[0].toLowerCase()}${pv.label.slice(1)}`, why: pv.why, cur: 0, target: 1, frac: pv.frac, txt: pv.txt, done: false, skipped: false, urgent: pv.urgent, opt: !pv.urgent, canSkip: false }; }
   if (projRow && projRow.urgent) { out.push(projRow); projRow = null; }
-  // idle scholars are the one thing a chapter cannot see: remind before anything else
-  if (!k.researching && ms.done.includes('study1') && availableTechs(k).length && !s.over) out.push({ id: 'idle', label: 'Choose a new study: your scholars are idle', why: IDLE_WHY, cur: 0, target: 1, frac: 0, txt: '', done: false, skipped: false, canSkip: false });
+  // During specialist openings, let Next lead with the highlighted chapter
+  // step. Keep the research reminder immediately behind it.
+  let idle: ObjView | undefined;
+  if (!k.researching && ms.done.includes('study1') && availableTechs(k).length && !s.over) idle = { id: 'idle', label: 'Choose a new study: your scholars are idle', why: IDLE_WHY, cur: 0, target: 1, frac: 0, txt: '', done: false, skipped: false, canSkip: false };
+  if (idle && (ms.ch>=3 || openingOf(s)==='hearth')) {
+    out.push(idle);
+    idle=undefined;
+  }
   // full homes stall everything (no settlers, unstaffed jobs): say so before the chapter goes on
   // only when more homes would help: few idle hands, food rising, no enemy near the keep (a besieged or starving realm has other work)
   // round 7: a cathedral stage waiting on a city task, then the steward (full homes, or stores that fill and nothing to use them)
@@ -263,9 +373,11 @@ export function activeObjectives(s: State, max: number, noRace = false): ObjView
   let stew: ObjView | null = null; { const rp = roadPin(s); if (rp) out.push(pinView(rp)); const gp = gatePin(s); if (gp) out.push(pinView(gp)); if (bn && !out.some(x => x.id === 'short')) out.push(pinView(bn)); const sp = stewardPin(s); if (sp) { ms.since['~steward'] ??= s.time; stew = pinView(sp); if (s.time - ms.since['~steward'] > STEWARD_AFTER) { out.push(stew); stew = null; } } else delete ms.since['~steward']; }
   /* a short screen (noRace): the chapter or road objective leads; the race, a calamity and the project ride in the header (headerNote) */
   if (noRace && !out.some(x => x.urgent)) { const qp = questPin(s); if (qp && qp.where.act === 'quest') out.unshift(pinView(qp)); } /* round 13: a harvest fair that one tap can answer leads even on a one-row screen */
-  if (noRace) { const first = chapterObjectives(s).find(o => !o.done && !o.skipped && !o.opt) ?? chapterObjectives(s).find(o => !o.done && !o.skipped); if (first && !out.some(x => x.id === 'quest' || x.id === 'road' || x.id === 'gate' || x.id === 'steward' || x.id === 'homes' || x.id === 'idle' || x.id === 'short')) out.unshift(first); else if (stew && !out.length) out.push(stew); if (projRow && out.length < 2) out.push(projRow); return out.slice(0, Math.max(max, 1)); }
+  if (noRace) { const first = chapterObjectives(s).find(o => !o.done && !o.skipped && !o.opt) ?? chapterObjectives(s).find(o => !o.done && !o.skipped); if (first && !out.some(x => x.id === 'quest' || x.id === 'road' || x.id === 'gate' || x.id === 'steward' || x.id === 'homes' || x.id === 'idle' || x.id === 'short')) out.unshift(first); else if (stew && !out.length) out.push(stew); if (idle) out.push(idle); if (projRow && out.length < 2) out.push(projRow); return out.slice(0, Math.max(max, 1)); }
   { const cap = Math.max(max, r.alert || r.danger ? 2 : 1), pend = chapterObjectives(s).filter(o => !o.done && !o.skipped), first = pend.filter(o => !o.opt).slice(0, 1);
-    for (const o of first) if (out.length < cap) out.push(o); { const qp = questPin(s); if (qp && out.length < cap) out.push(pinView(qp)); const cp = charterPin(s); if (cp && out.length < cap) out.push(pinView(cp)); } if (stew && out.length < cap) out.push(stew); if (projRow && out.length < cap) out.push(projRow); for (const o of pend) { if (out.length >= cap) break; if (!out.includes(o)) out.push(o); } }
+    for (const o of first) if (out.length < cap) out.push(o);
+    if (idle && out.length < cap) out.push(idle);
+    { const qp = questPin(s); if (qp && out.length < cap) out.push(pinView(qp)); const cp = charterPin(s); if (cp && out.length < cap) out.push(pinView(cp)); } if (stew && out.length < cap) out.push(stew); if (projRow && out.length < cap) out.push(projRow); for (const o of pend) { if (out.length >= cap) break; if (!out.includes(o)) out.push(o); } }
   return out.slice(0, Math.max(max, r.alert || r.danger ? 2 : 1));
 }
 /** The one line the short tracker's header carries instead of the headline: the race alert or danger, a league on the march,
@@ -355,7 +467,7 @@ function roadPin(s: State): Pin | null {
   const k = s.kingdoms[0], r = k.rates, ms = ensure(s); if (!r || s.over || ms.road || ms.ch === 3 || s.time < ROAD_NUDGE.at || !roadOpen(s) || s.tut >= 0) return null;
   if (s.companies.some(c => c.owner !== 0 && (c.owner < 0 || s.war[0][c.owner]) && Math.hypot(c.x - k.hx, c.y - k.hy) < 10)) return null;
   const yard = storeCap(s, k), st = k.res.stone / yard, ir = k.res.iron / yard, gd = k.res.gold;
-  const [road, label]: [Road | '', string] = st >= ROAD_NUDGE.share && st >= ir ? ['cathedral', 'You have the stone to begin the cathedral: choose the Road of the Spire'] : gd >= ROAD_NUDGE.gold ? ['learning', `${Math.floor(gd)} gold lies idle: choose the Road of the Book and put it to work`] : ir >= ROAD_NUDGE.share ? ['conquest', 'Iron is piling up: choose the Road of the Sword'] : ['', 'Choose your road to victory: spire, book or sword'];
+  const [road, label]: [Road | '', string] = st >= ROAD_NUDGE.share && st >= ir ? ['cathedral', 'You have the stone to begin the cathedral: choose the Road of the Spire'] : gd >= ROAD_NUDGE.gold ? ['learning', `${Math.floor(gd)} gold lies idle: choose the Road of the Book and put it to work`] : ir >= ROAD_NUDGE.share ? ['conquest', 'Iron is piling up: choose the Road of the Sword'] : ['', 'Choose a path'];
   const why = 'Three roads lead to victory and a realm that dithers is overtaken. A road gives a perk at once, a project on the map and a goal for every store that fills.';
   if (!road) return { id: 'road', label, why, txt: '', frac: 0, hint: 'Open your mission and choose a road.', where: { panel: true } };
   return { id: 'road', label, why, txt: '', frac: 0, hint: `Tap this row to take it. ${ROADS[road].win} Perk: ${ROAD_PERK_TEXT[road]}`, where: { act: 'road:' + road }, go: 'Take it ›' };
@@ -435,7 +547,7 @@ function stepQuests(s: State, k: Kingdom) {
 const pinView = (p: Pin): ObjView => ({ go: p.go, id: p.id, label: p.label, why: p.why, cur: 0, target: 1, frac: p.frac, txt: p.txt, done: false, skipped: false, urgent: p.urgent, canSkip: false });
 export function objectiveStep(s: State, id: string): { label: string; why: string; hint: string; where: Where } | null {
   const ms = ensure(s), c = { s, k: s.kingdoms[0], ms };
-  if (id === 'idle') { const next = chapterObjectives(s).find(o => !o.done && !o.skipped); const want = next ? CHAPTERS[ms.ch].objs(c).find(d => d.id === next.id) : undefined; const st = want ? want.step(c) : null; const useful = st && st.where.tab === 'learn' && st.where.sel ? st : null;
+  if (id === 'idle') { const next = chapterObjectives(s).find(o => !o.done && !o.skipped); const want = next ? chapter(ms.ch,s).objs(c).find(d => d.id === next.id) : undefined; const st = want ? want.step(c) : null; const useful = st && st.where.tab === 'learn' && st.where.sel ? st : null;
     return { label: 'Choose a new study', why: IDLE_WHY, hint: useful ? useful.hint : 'Open Learn and choose a study.', where: useful ? useful.where : { tab: 'learn', sel: '#sheet .item:not([disabled])' } }; }
   if (id === 'proj') { const pv = projectView(s); if (!pv) return null; const mine = s.companies.some(c => c.owner === 0); return { label: pv.label, why: pv.why, hint: mine ? `Here it is. Select companies (Army, then Select all companies), close the sheet and tap ${pv.road === 'learning' ? 'the brigands, then the manuscript itself' : 'inside the ring: the stronger side standing in it for 15 seconds takes it. Set them to Defend (the stance button) so they do not chase foes out of it'}.` : 'You need companies: raise some in Army first.', where: pv.tile ? { tile: pv.tile, sel: '#selall' } : { tab: 'army' } }; }
   if (id === 'prep') { const k = s.kingdoms[0], c = { s, k, ms }; const cov = infirmaryCover(s);
@@ -446,10 +558,10 @@ export function objectiveStep(s: State, id: string): { label: string; why: strin
   if (id === 'homes') return { label: 'Build cottages', why: HOMES_WHY, hint: 'Open Build, choose Cottage, and place it beside a market or monastery if you can.', where: { tab: 'build', sel: '#card-cottage' } };
   if (id === 'alert' || id === 'danger') { const a = id === 'alert' ? race(s).alert : race(s).danger; return a ? { label: a.goal, why: a.why, hint: a.hint, where: a.where } : null; }
   if (id === 'league') { const r = leagueRow(s); return r ? { label: r.label, why: LEAGUE_WHY, hint: `${r.why} Realm shows each court's mood and what holds it back.`, where: { tab: 'realm' } } : null; }
-  for (const ch of CHAPTERS) { const d = ch.objs(c).find(x => x.id === id); if (d) { const st = d.step(c); return { label: lbl(d, c), why: d.why, hint: st.hint, where: st.where }; } }
+  for (let i=0; i<CHAPTERS.length; i++) { const d = chapter(i,s).objs(c).find(x => x.id === id); if (d) { const st = d.step(c); return { label: lbl(d, c), why: d.why, hint: st.hint, where: st.where }; } }
   return null;
 }
-export function chapterProgress(s: State) { const ms = ensure(s); const o = chapterObjectives(s); return { ch: ms.ch, title: ms.ch < CHAPTERS.length ? CHAPTERS[ms.ch].title : 'Every chapter complete', done: o.filter(x => (x.done || x.skipped) && !x.opt).length, total: o.filter(x => !x.opt).length }; }
+export function chapterProgress(s: State) { const ms = ensure(s); const o = chapterObjectives(s); return { ch: ms.ch, title: ms.ch < CHAPTERS.length ? chapter(ms.ch,s).title : 'Every chapter complete', done: o.filter(x => (x.done || x.skipped) && !x.opt).length, total: o.filter(x => !x.opt).length }; }
 
 // ---------- the race: who is winning, and what to do about it ----------
 export interface RoadRace { road: Road; me: number; meTxt: string; rival: number; rivalTxt: string; rivalId: number; }
@@ -609,8 +721,8 @@ export function endReport(s: State) {
   const ms = ensure(s), o = s.over!, me = s.kingdoms[0], won = o.winner === 0, w = s.kingdoms[o.winner];
   const road: Road | 'prestige' = o.type === 'conquest' || o.type === 'cathedral' || o.type === 'learning' ? o.type : 'prestige';
   const rows = s.kingdoms.map(k => ({ name: k.human ? 'You' : k.name, alive: k.alive, winner: k.id === o.winner, v: bestInfo(s, k), txt: ROAD_ORDER.map(r => bestText(s, k, r)), prestige: prestige(s, k) }));
-  const chapters = CHAPTERS.map((ch, i) => { const objs = chapterObjectives(s, i); return { title: ch.title, done: ms.chDone.includes(i), current: i === ms.ch && !ms.chDone.includes(i), n: objs.filter(x => x.done && !x.opt).length, total: objs.filter(x => !x.opt).length }; });
-  const cur = ms.ch < CHAPTERS.length ? CHAPTERS[ms.ch] : null; const next = chapterObjectives(s).find(x => !x.done && !x.skipped);
+  const chapters = CHAPTERS.map((_, i) => { const objs = chapterObjectives(s, i); return { title: chapter(i,s).title, done: ms.chDone.includes(i), current: i === ms.ch && !ms.chDone.includes(i), n: objs.filter(x => x.done && !x.opt).length, total: objs.filter(x => !x.opt).length }; });
+  const cur = ms.ch < CHAPTERS.length ? chapter(ms.ch,s) : null; const next = chapterObjectives(s).find(x => !x.done && !x.skipped);
   const mins = Math.round(o.time / 60); let tip: string;
   if (won) tip = road === 'prestige' ? `You won on prestige without finishing a road. Next time commit to one road by minute 15 and follow its chapter to the end${ms.road ? '' : ': you never chose one'}.` : `Next time try ${ROAD_ORDER.filter(r => r !== road).map(r => 'the ' + ROADS[r].name).join(' or ')}, or raise the rivals to ${s.difficulty >= 2 ? 'a larger map' : s.difficulty === 1 ? 'King' : 'Knight'}.`;
   else if (road === 'conquest' && !me.alive) {

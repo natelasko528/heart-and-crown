@@ -1,4 +1,5 @@
 import { previewStudy, type StudyPreview } from './sim/studies';
+import { marketNeighbors } from './sim/district';
 import { view, active, unproject, anchor, centre, fail3D, updateCamera } from './world/view';
 import { miniature } from './world/sprites';
 import { battleTime } from './world/time';
@@ -11,7 +12,7 @@ import { riverOverlay } from './world/river-overlay';
 import type { Ship } from './sim/navy';
 import { battleFx } from './world/battle-fx';
 import { cloudBanks, coverOpacity, firelight, hoist, porter, shadow, wake, wind } from './world/flat-motion';
-import { State, Building, Company, Camp, Site, reveal, getB, canPlace, yieldAt, unlockedB, hostile, canUpgradeNow, upgradeInfo } from './sim/sim';
+import { State, Building, Company, Camp, Site, foundingSite, reveal, getB, canPlace, yieldAt, unlockedB, hostile, canUpgradeNow, upgradeInfo } from './sim/sim';
 import { battleState, companiesOf, weigh, fortFire } from './sim/sim'; // battles: who is fighting where, and who is winning
 import { rangeOf, terrainOf, walled, abilityOn, onHillRanged } from './sim/sim'; // tactics on the map
 import { VOLLEY, TACT } from './sim/data';
@@ -200,7 +201,7 @@ const cvis = new Map<number, CompanyPose>();
 const bvis = new Map<number, { done: boolean; progress: number; hp: number; hit: number }>();
 let previousTime = -1;
 let vis = new Uint8Array(0), terr = new Int8Array(0), visT = -1, lastN = -1;
-type PlaceTile = { x: number; y: number; v: number; ok: boolean } & StudyPreview;
+type PlaceTile = { x: number; y: number; v: number; ok: boolean; recommended?: boolean; district?: 'local'|'frontier'; market?: ReturnType<typeof marketNeighbors> } & StudyPreview;
 let placeCache: { key: string; list: PlaceTile[]; best: number } = { key: '', list: [], best: 0 };
 export let shake = 0; export const addShake = (v: number) => { if (app.settings.shake !== false) shake = Math.max(shake, v); }; // off in Settings (reduced motion)
 
@@ -213,8 +214,8 @@ function sprImg(id: string, f: number[], w: number, source:HTMLImageElement): HT
   if (!c) { if (sprBytes > 24 * 1048576) { sprC.clear(); sprBytes = 0; } c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d')!; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(source, f[0], f[1], f[2], f[3], 0, 0, px, px); sprC.set(key, c); sprBytes += px * px * 4; }
   return c;
 }
-function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number } = {}) {
-  const art=miniature(id,cx,by,o.unit);
+function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number; icon?:boolean } = {}) {
+  const art=o.icon ? undefined : miniature(id,cx,by,o.unit);
   const source=art?.img??atlas, f=art?.rect??frames[id]; if (!f || !source) { ctx.fillStyle = '#8a6a3c'; ctx.fillRect(cx - w / 3, by - w * 0.6, w / 1.5, w * 0.6); return; }
   const h = w; ctx.save(); ctx.translate(cx, by); if (o.alpha !== undefined) ctx.globalAlpha *= o.alpha;
   if (o.rot) ctx.rotate(o.rot); if (o.skew) ctx.transform(1, 0, o.skew, 1, 0, 0); if (o.sx || o.sy) ctx.scale(o.sx ?? 1, o.sy ?? 1);
@@ -512,6 +513,14 @@ function recomputeVis(s: State) {
 }
 export const isVisible = (s: State, x: number, y: number) => vis[y * s.w + x] === 1;
 
+// Keep the HUD suggestions and the highlighted map markers on the same
+// plots. Break production ties with research bonuses, then proximity to home.
+export function bestSite(s: State, sites: PlaceTile[]) {
+  const k = s.kingdoms[0];
+  const distance = (t: PlaceTile) => Math.hypot(t.x - k.hx, t.y - k.hy);
+  return sites.length ? sites.reduce((a, b) => b.v > a.v || (b.v === a.v && (b.gain && !a.gain || b.gain === a.gain && distance(b) < distance(a))) ? b : a) : undefined;
+}
+
 export function placeTiles(s: State, type: BType) {
   const k = s.kingdoms[0];
   const key = [type, s.buildings.length, k.techs.length, Math.floor(s.time / 2)].join(':');
@@ -520,9 +529,18 @@ export function placeTiles(s: State, type: BType) {
   let best = 0;
   if (unlockedB(k, type)) for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
     if (canPlace(s, k, type, x, y)) continue;
-    const v = yieldAt(s, 0, type, x, y).v;
+    const market = type==='market' ? marketNeighbors(s,k,x,y) : undefined;
+    // Market tags rank nearby homes and usable plots. The actual current
+    // income stays visible on the confirmation before a site is paid for.
+    const v = market ? market.homes + market.plots : yieldAt(s, 0, type, x, y).v;
     best = Math.max(best, v);
-    list.push({ x, y, v, ok: true, ...study(x, y) });
+    list.push({ x, y, v, ok: true, market, district: foundingSite(s,type,x,y), ...study(x, y) });
+  }
+  if (list[0]?.district) {
+    for (const district of ['local', 'frontier']) {
+      const pick = bestSite(s, list.filter(tile => tile.district === district));
+      if (pick) pick.recommended = true;
+    }
   }
   placeCache = { key, list, best }; return placeCache;
 }
@@ -696,7 +714,9 @@ export function draw(dt: number, now: number) {
     const k=s.kingdoms[b.owner];
     if (!k) continue;
     ctx.globalAlpha=coverOpacity(actors,b.x,b.y,SIZE.keep??1.3);
-    keepShield((b.x+.14)*TS,(b.y+.86)*TS,k.color);
+    // At small scales the name plate is almost a full tile wide. Leave a
+    // gap above it for the crest, including on a rival's keep.
+    keepShield((b.x+.14)*TS,(b.y+(nameKeep(k.human) ? .42 : .86))*TS,k.color);
     ctx.globalAlpha=1;
   }
   if (!app.place) {
@@ -882,8 +902,9 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
     ctx.fillStyle = '#f3c95a'; ctx.strokeStyle = '#5b3d12'; ctx.lineWidth = 2 * z; ctx.beginPath(); ctx.arc(ux, uy, 9 * z, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#3b2708'; ctx.beginPath(); ctx.moveTo(ux, uy - 6 * z); ctx.lineTo(ux + 5 * z, uy); ctx.lineTo(ux + 2 * z, uy); ctx.lineTo(ux + 2 * z, uy + 5 * z); ctx.lineTo(ux - 2 * z, uy + 5 * z); ctx.lineTo(ux - 2 * z, uy); ctx.lineTo(ux - 5 * z, uy); ctx.closePath(); ctx.fill(); }
   if (b.type !== 'keep' && (!k.human || app.cam.z < .9 || app.selB === b.id)) { ctx.fillStyle = k.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx - TS * 0.36, by - TS * 0.12, 4.5, 0, 7); ctx.fill(); ctx.stroke(); }
-  if (b.type === 'keep' && (!k.human || app.cam.z < 0.6)) label(k.human ? 'Your keep' : k.name, cx, by + 14, k.color);
+  if (b.type === 'keep' && nameKeep(k.human)) label(k.human ? 'Your keep' : k.name, cx, by + 14, k.color);
 }
+function nameKeep(human: boolean) { return !human || (!app.place && app.cam.z < .6); }
 function keepShield(x: number, y: number, color: string) {
   const scale = Math.min(1.6, Math.max(0.85, 1.15 / app.cam.z));
   ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
@@ -1200,73 +1221,170 @@ function drawCamp(s: State, cp: Camp, now: number, dt: number, detail: boolean) 
   const px = cx - TS * 0.42, py = by - TS * 0.95, fl = Math.sin(now * 5 + cp.id) * 3; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px, by - 6); ctx.lineTo(px, py); ctx.stroke();
   ctx.fillStyle = '#141010'; ctx.strokeStyle = '#e8e0d0'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 26, py + 9 + fl); ctx.lineTo(px, py + 20); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.arc(px + 9, py + 10 + fl * 0.3, 3, 0, 7); ctx.fill();
   if (cp.kind === 'camp' && cp.hp < cp.maxHp - 0.5) bar(cx, by - TS * 1.12, TS * 0.8, cp.hp / cp.maxHp, cp.hp / cp.maxHp > 0.5 ? '#4f9b46' : '#c8362f');
-  if (app.cam.z < 0.75 || eyed) label(cp.kind === 'camp' ? 'Bandit camp' : 'Ruins', cx, by + 14, '#000');
+  if (app.cam.z < 0.75 || eyed) {
+    const ship = app.ship && s.ships?.find(v=>v.id===app.ship);
+    const atBank = ship && Math.abs(ship.x*TS-cx)<TS*1.6 && Math.abs(ship.y*TS-by-14)<TS*.9;
+    label(cp.kind === 'camp' ? 'Bandit camp' : 'Ruins', cx, atBank ? by-TS*1.15 : by+14, '#000');
+  }
   // a price on its head: a gold badge over the camp while the bounty runs
   if (s.bounty && s.bounty.camp === cp.id) { const bx = cx + TS * 0.32, byy = by - TS * 1.3 - Math.abs(Math.sin(now * 2.5)) * 4; ctx.fillStyle = '#f3c95a'; ctx.strokeStyle = '#5b3d12'; ctx.lineWidth = 2.5 * pz; ctx.beginPath(); ctx.arc(bx, byy, 13 * pz, 0, 7); ctx.fill(); ctx.stroke();
     ctx.font = `800 ${Math.round(11 * pz)}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#3b2708'; ctx.fillText(String(s.bounty.gold), bx, byy + 4 * pz); label('Bounty', bx, byy - 17 * pz, '#000'); }
 }
 
-// Reuse identical tile values. Stroked text over hundreds of placements is
-// costly, especially when zoomed out on a high-DPI phone.
+type PlacementSite = Pick<PlaceTile, 'x' | 'y' | 'v' | 'gain' | 'district' | 'recommended'>;
 const yieldBadges = new Map<string, HTMLCanvasElement>();
-function yieldBadge(text: string, best: boolean, x: number, y: number) {
-  const key = (best ? '*' : '') + text;
-  let c = yieldBadges.get(key);
-  if (!c) {
-    if (yieldBadges.size >= 128) yieldBadges.clear();
-    c = document.createElement('canvas'); c.width = 112; c.height = 80;
-    const g = c.getContext('2d')!; g.scale(2, 2);
-    g.font = '700 17px system-ui,sans-serif'; g.textAlign = 'center';
-    const w = Math.min(50, g.measureText(text).width + 12);
-    g.beginPath(); roundRect(g, 28 - w / 2, 8, w, 24, 7);
-    g.fillStyle = best ? '#11370e' : '#1a120bdd'; g.fill();
-    if (best) {
-      g.lineWidth = 1.5; g.strokeStyle = '#d4ffac'; g.stroke();
-      // A chevron makes the best sites stand out without relying on colour.
-      g.beginPath(); g.moveTo(22, 8); g.lineTo(28, 2); g.lineTo(34, 8);
-      g.strokeStyle = '#11370e'; g.lineWidth = 3; g.lineJoin = 'round'; g.stroke();
-      g.fillStyle = '#d4ffac'; g.fill();
+
+// Both maps pass projected tile centres in CSS pixels. Rasterize once per
+// backing resolution and blit at an integer pixel, even during a pinch.
+export function placementLabels(g: CanvasRenderingContext2D, type: BType, sites: PlacementSite[], unit: number, stride: number, goal: boolean) {
+  const markers = type === 'farm' && !goal && sites.length > 8 && stride < 82 ? farmMarkers(sites) : null;
+  const width = Math.max(30, Math.min(58, Math.floor(Math.min(unit, stride * 1.25)) - 4));
+  const compact = width < 48;
+  return (tile: PlacementSite, featured: boolean, x: number, y: number) => {
+    if (x < width / 2 || x > W - width / 2 || y < app.hudTop + 16 || y > Math.min(H,app.hudBottom) - 12) return;
+    if (markers?.(g, tile, x, y)) return;
+    const frontier = tile.district === 'frontier';
+    const prefix = frontier ? 'F ' : tile.district ? 'L ' : '';
+    const rate = type === 'market' ? tile.v : type === 'cottage' ? (tile.v > 0 ? '+' : '') + tile.v : Math.round(tile.v * 60);
+    const star = !!(tile.gain && compact && prefix);
+    const text = prefix + rate + (tile.gain && !star ? '✦' : '');
+    const key = [dpr, width, featured, text, star].join('/');
+    let c = yieldBadges.get(key);
+    if (!c) {
+      if (yieldBadges.size >= 128) yieldBadges.clear();
+      c = document.createElement('canvas');
+      c.width = Math.round(width * dpr); c.height = Math.round(34 * dpr);
+      const ink = frontier ? '#ffe4a8' : tile.district ? '#e0fff2' : '#fff7d7';
+      const b = c.getContext('2d')!, cx = width / 2;
+      b.scale(dpr, dpr);
+      b.font = 'bold ' + (compact ? 15 : 16) + 'px Arial,sans-serif';
+      b.textAlign = 'center'; b.textBaseline = 'alphabetic'; b.lineJoin = 'round';
+      if (featured) {
+        const w = Math.min(width - 1, Math.ceil(b.measureText(text).width) + (compact ? 6 : 9));
+        b.beginPath(); roundRect(b, cx - w / 2, 9.5, w, 20, 5);
+        b.fillStyle = frontier ? '#572d11' : tile.district ? '#113d34' : '#1e3715'; b.fill();
+        b.strokeStyle = ink; b.lineWidth = 1; b.stroke();
+        if (!star) {
+          b.beginPath(); b.moveTo(cx-5, 9); b.lineTo(cx, 4); b.lineTo(cx+5, 9);
+          b.strokeStyle = '#241b0f'; b.lineWidth = 2; b.stroke();
+          b.fillStyle = ink; b.fill();
+        }
+      } else {
+        b.lineWidth = 3.5; b.strokeStyle = '#130f09f5';
+        b.strokeText(text, cx, 25, width - 6);
+      }
+      b.fillStyle = ink; b.fillText(text, cx, 25, width - 6);
+      if (star) {
+        b.strokeStyle = '#241b0f'; b.lineWidth = 2; b.strokeText('✦', cx, 13);
+        b.fillStyle = '#ffe06c'; b.fillText('✦', cx, 13);
+      }
+      yieldBadges.set(key, c);
     }
-    g.fillStyle = best ? '#d4ffac' : '#fff'; g.fillText(text, 28, 26, 42);
-    yieldBadges.set(key, c);
-  }
-  const scale = Math.max(0.7, Math.min(1.18, 1.1 / app.cam.z));
-  ctx.drawImage(c, x - 28 * scale, y - 20 * scale, 56 * scale, 40 * scale);
+    const left = Math.round(x * dpr - c.width / 2);
+    const top = Math.round((y - 20) * dpr);
+    g.drawImage(c, left / dpr, top / dpr, c.width / dpr, c.height / dpr);
+  };
 }
+
+export function selectedSite(g: CanvasRenderingContext2D, x: number, y: number) {
+  g.save();
+  g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2);
+  g.fillStyle = '#ffdb56'; g.fill(); g.strokeStyle = '#29190c'; g.lineWidth = 1.5; g.stroke();
+  g.beginPath(); g.moveTo(x - 3.5, y); g.lineTo(x - 1, y + 2.5); g.lineTo(x + 3.5, y - 2.5);
+  g.lineWidth = 2; g.lineCap = g.lineJoin = 'round'; g.stroke();
+  g.restore();
+}
+
+// In a dense field, show each district/rate once, anchored to the first
+// visible plot. Other plots keep the same marker, with sprouts for higher
+// yields and a gold research star. Hovering or selecting reveals the amount.
+function farmMarkers(sites: PlacementSite[]) {
+  const rate = (tile: PlacementSite) => Math.round(tile.v * 60);
+  const group = (tile: PlacementSite) => (tile.district ?? '') + rate(tile) + (tile.gain ?? '');
+  const shown = new Set<string>();
+  let base = Infinity;
+  for (const tile of sites) {
+    base = Math.min(base, rate(tile));
+    if (tile.recommended) shown.add(group(tile));
+  }
+  return (g: CanvasRenderingContext2D, tile: PlacementSite, x: number, y: number) => {
+    if (tile.recommended || (app.hover?.x === tile.x && app.hover.y === tile.y)) return false;
+    const key = group(tile), repeated = shown.has(key);
+    shown.add(key);
+    if (!repeated) return false;
+    const frontier = tile.district === 'frontier';
+    g.save(); g.translate(x, y);
+    g.lineWidth = 1.5; g.lineJoin = 'round'; g.strokeStyle = '#141108ec';
+    g.fillStyle = frontier ? '#ffcf72' : '#c9f7bd';
+    g.beginPath();
+    if (tile.gain) {
+      g.fillStyle = '#ffe06c';
+      g.moveTo(0,-7); g.lineTo(2,-2); g.lineTo(7,0); g.lineTo(2,2);
+      g.lineTo(0,7); g.lineTo(-2,2); g.lineTo(-7,0); g.lineTo(-2,-2); g.closePath();
+    } else if (rate(tile) > base) {
+      g.moveTo(0,4); g.quadraticCurveTo(-6,3,-6,-3); g.quadraticCurveTo(-2,-3,0,0);
+      g.quadraticCurveTo(1,-5,6,-5); g.quadraticCurveTo(6,2,1,4); g.closePath();
+    } else if (frontier) {
+      g.moveTo(0,-4); g.lineTo(4,0); g.lineTo(0,4); g.lineTo(-4,0); g.closePath();
+    } else g.arc(0,0,2.5,0,Math.PI*2);
+    g.stroke(); g.fill(); g.restore();
+    return true;
+  };
+}
+
 function drawPlacement(s: State, now: number, labels = false) {
   const p = app.place!; const pc = placeTiles(s, p.type); const z = app.cam.z; const pulse = 0.3 + Math.sin(now * 4) * 0.08;
   const showV = !!B[p.type].out || p.type === 'cottage'; const g = app.goal?.type === p.type && app.goal.within < 99 ? app.goal : null;
   if (g && !labels) { ctx.save(); ctx.setLineDash([10, 8]); ctx.lineWidth = 3; ctx.strokeStyle = '#ffe28a'; ctx.beginPath(); ctx.arc((g.near[0] + 0.5) * TS, (g.near[1] + 0.5) * TS, g.within * TS, 0, 7); ctx.stroke(); ctx.restore(); }
   if (g && labels) label(g.label, (g.near[0] + 0.5) * TS, (g.near[1] + 1.75) * TS, '#000');
   // Only rank unequal yields. Keep a quest's gold target unambiguous.
+  // A selected quarry must sit above the hill sprite, below nearby yield labels.
+  if (labels && p.x >= 0) {
+    const cx = (p.x + 0.5) * TS, by = (p.y + 0.98) * TS;
+    ctx.beginPath();
+    roundRect(ctx, p.x * TS + 2, p.y * TS + 2, TS - 4, TS - 4, 9);
+    ctx.fillStyle = p.type === 'quarry' ? '#102c30' : '#12252bd6'; ctx.fill();
+    ctx.strokeStyle = '#29190c'; ctx.lineWidth = 5 / z; ctx.stroke();
+    ctx.strokeStyle = '#ffdb56'; ctx.lineWidth = 2.6 / z; ctx.stroke();
+    if (p.type === 'harbor') drawHarbor(ctx, s, { x: p.x, y: p.y, owner: 0, prog: 1, id: 0 }, true);
+    // The irregular stone miniature blends into an undeveloped hill.
+    // Use the same bright quarry icon as the selection card on a solid plinth.
+    else if (p.type === 'quarry') spr('quarry',cx,by-TS*.10,TS*.86,{icon:true});
+    else spr(buildingSprite(s, { type: p.type, owner: 0, stage: 1 }), cx, by - Math.abs(Math.sin(now * 3)) * 4, TS * (SIZE[p.type] ?? 1.12), { alpha: 1 });
+  }
+  const unit = TS * z;
+  const badge = labels && showV ? placementLabels(ctx, p.type, pc.list, unit, unit, !!g) : null;
+  if (labels) {
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
   const rank = showV && !g && pc.best > 0 && pc.list.some(t => t.v < pc.best - 1e-6);
   const x0 = app.cam.x, y0 = app.cam.y, x1 = x0 + W / z, y1 = y0 + H / z;
   for (const t of pc.list) {
     const x = t.x * TS, y = t.y * TS;
     if (x + TS < x0 || y + TS < y0 || x > x1 || y > y1) continue;
-    const best = rank && t.v >= pc.best - 1e-6;
+    const best = !g && (t.district ? t.recommended : rank && t.v >= pc.best - 1e-6);
     const chosen = t.x === p.x && t.y === p.y;
     if (labels) {
-      if (!showV || z <= 0.48 || chosen) continue;
-      const txt = p.type === 'cottage' ? (t.v > 0 ? '+' + t.v : t.v < 0 ? '' + t.v : '·') : Math.round(t.v * 60).toString();
-      yieldBadge(t.gain ? txt + '✦' : txt, best, x + TS / 2, y + TS / 2);
+      if (!badge || z <= .48 || chosen) continue;
+      badge(t, !!best, (x + TS / 2 - x0) * z, (y + TS / 2 - y0) * z);
       continue;
     }
     const q = showV && pc.best > 0 ? Math.max(0, t.v) / pc.best : 1;
     const gl = g && Math.hypot(t.x - g.near[0], t.y - g.near[1]) < g.within;
-    ctx.fillStyle = gl ? `rgba(255,205,60,${pulse + 0.14})` : showV ? `rgba(${Math.round(210 - 170 * q)},${Math.round(120 + 110 * q)},60,${pulse + 0.12})` : `rgba(70,220,90,${g ? pulse * 0.45 : pulse})`;
+    ctx.fillStyle = gl ? `rgba(255,205,60,${pulse + 0.14})` : showV ? `rgba(${Math.round(210 - 170 * q)},${Math.round(120 + 110 * q)},60,${best ? pulse * .85 : pulse * .38})` : `rgba(70,220,90,${g ? pulse * 0.45 : pulse})`;
     ctx.beginPath(); roundRect(ctx, x + 3, y + 3, TS - 6, TS - 6, 9); ctx.fill();
     if (gl || (best && !chosen)) {
       ctx.strokeStyle = gl ? '#7a4a00' : '#123514'; ctx.lineWidth = 4; ctx.stroke();
-      ctx.strokeStyle = gl ? '#fff3b0' : '#bbff96'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = gl ? '#fff3b0' : t.district === 'frontier' ? '#ffdc8a' : '#bbffb5'; ctx.lineWidth = 2; ctx.stroke();
+    } else if (showV && !chosen) {
+      ctx.strokeStyle = t.district === 'frontier' ? '#ffda8b9c' : '#cff6b680';
+      ctx.lineWidth = 1 / z; ctx.stroke();
     }
   }
-  if (p.x >= 0 && !labels) {
-    const cx = (p.x + 0.5) * TS, by = (p.y + 0.98) * TS;
-    ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 4; ctx.beginPath();
-    roundRect(ctx, p.x * TS + 2, p.y * TS + 2, TS - 4, TS - 4, 9); ctx.stroke();
-    if (p.type === 'harbor') drawHarbor(ctx, s, { x: p.x, y: p.y, owner: 0, prog: 1, id: 0 }, true);
-    else spr(buildingSprite(s, { type: p.type, owner: 0, stage: 1 }), cx, by - Math.abs(Math.sin(now * 3)) * 4, TS * (SIZE[p.type] ?? 1.3), { alpha: 0.82 });
+  if (labels) {
+    if (p.x >= 0) selectedSite(ctx, ((p.x + .5) * TS - x0) * z, ((p.y + .81) * TS - y0) * z);
+    ctx.restore();
   }
 }
 // a short ring where an order was just given: green = march, red = attack, blue = guard / return
@@ -1304,7 +1422,7 @@ function drawOverlays(s: State, now: number) {
     if (w < 8 && h < 8) { ctx.beginPath(); ctx.arc(x, y, 26 * pz, 0, 7); ctx.stroke(); } }
   const b = app.selB ? getB(s, app.selB) : undefined;
   if (b) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 3.5; ctx.setLineDash([10, 6]); ctx.lineDashOffset = now * 20; ctx.beginPath(); roundRect(ctx, b.x * TS + 1, b.y * TS + 1, TS - 2, TS - 2, 10); ctx.stroke(); ctx.setLineDash([]); }
-  if (app.hover && !app.lasso) { const h = app.hover; ctx.strokeStyle = app.place ? (h.ok ? '#8dff7a' : '#ff6a5a') : '#fff'; ctx.globalAlpha = app.place ? 0.9 : 0.75; ctx.lineWidth = 3; ctx.beginPath(); roundRect(ctx, h.x * TS + 2, h.y * TS + 2, TS - 4, TS - 4, 9); ctx.stroke(); ctx.globalAlpha = 1; } // mouse hover: the tile under the pointer
+  if (app.hover && !app.lasso && (app.place?.x !== app.hover.x || app.place.y !== app.hover.y)) { const h = app.hover; ctx.strokeStyle = app.place ? (h.ok ? '#8dff7a' : '#ff6a5a') : '#fff'; ctx.globalAlpha = app.place ? 0.9 : 0.75; ctx.lineWidth = 3; ctx.beginPath(); roundRect(ctx, h.x * TS + 2, h.y * TS + 2, TS - 4, TS - 4, 9); ctx.stroke(); ctx.globalAlpha = 1; } // mouse hover: the tile under the pointer
   if (app.order && app.order.kind === 'amove') { ctx.fillStyle = `rgba(255,82,64,${0.05 + Math.sin(now * 4) * 0.02})`; ctx.fillRect(app.cam.x, app.cam.y, W / app.cam.z, H / app.cam.z); }
   void U;
 }
@@ -1323,6 +1441,7 @@ function drawMissionFx(dt: number, now: number) {
     const f = floats[i];
     f.life += dt;
     if (f.life > 2.6) { floats.splice(i, 1); continue; }
+    if (app.place) continue; // keep live yields clear of income notices
     if (shown >= (W < 600 ? 2 : 4)) continue;
     const k = f.life / 2.6, y = f.y - (reduced ? 16 : 46 * (1 - (1 - k) ** 2));
     if (y < top) continue;

@@ -1,4 +1,5 @@
-import { challengeHtml, challengeLabel, openingAdvice } from './challenge';
+import './opening.css';
+import { challengeHtml, challengeLabel, goalTitle, openingAdvice } from './challenge';
 import { replaceContents, pressed } from './focus';
 // Missions on screen: the objective tracker under the top bar, the mission page, the briefing, "show me where",
 // and the cause-and-effect feedback when a building starts doing something. State logic is in sim/missions.ts.
@@ -26,7 +27,7 @@ let guide: { sels: string[]; nav: string; until: number; scrolled: boolean } | n
 // preview a site. There is no automatic purchase or forced road selection.
 function firstMove(s: State): { label: string; where: M.Where; hint: string } | undefined {
   const goal = s.challenge, k=s.kingdoms[0];
-  if (app.place || s.tutorial || goal?.kind !== 'road' || s.time > 180 || s.over) return;
+  if (s.opening || app.place || s.tutorial || goal?.kind !== 'road' || s.time > 180 || s.over) return;
   if (goal.road === 'cathedral' && !s.buildings.some(b=>!b.owner && b.type==='quarry')) {
     if (placeTiles(s, 'quarry').list.length) return {label:'Spire · Quarry', where:{tab:'build',sel:'#card-quarry'},hint:'Stone funds each stage of your Cathedral.'};
     if (!s.companies.some(c=>!c.owner)) return {label:'Spire · Scout', where:{tab:'army',sel:'#train-militia'},hint:'Scout for hills and stone caches.'};
@@ -45,20 +46,21 @@ export function missionGo(s: State, id: string) {
   }
   const st = M.objectiveStep(s, id);
   if (!st) { say('That objective has changed. Check the mission banner for the next step.'); return; }
-  if (id === 'ring' && st.where.sel === '#card-cottage') {
-    // A cottage beside any market earns a bonus, but the objective needs three at the same market.
+  if ((id === 'ring' || id === 'square') && st.where.sel === '#card-cottage') {
+    const required = id === 'square' ? 2 : 3;
+    // A cottage beside any market earns a bonus, but the objective counts homes around one market.
     const sites = placeTiles(s, 'cottage').list;
     const rings = s.buildings.filter(b => b.owner === 0 && b.type === 'market').map(market => {
       const touches = (b: { x: number; y: number }) => Math.max(Math.abs(b.x - market.x), Math.abs(b.y - market.y)) === 1;
       const homes = s.buildings.filter(b => b.owner === 0 && b.type === 'cottage' && touches(b)).length;
       return { market, homes, room: sites.filter(touches).length };
     });
-    const target = rings.filter(r => r.room && r.homes + r.room >= 3).sort((a, b) => b.homes - a.homes)[0];
+    const target = rings.filter(r => r.room && r.homes + r.room >= required).sort((a, b) => b.homes - a.homes)[0];
     if (target) {
       const near: [number, number] = [target.market.x, target.market.y];
       st.where.place = { type: 'cottage', near, within: 1.5, label: 'Cottage beside this market' };
     } else if (rings.length) {
-      goWhere({ tab: 'build', sel: '#card-market' }, 'Your markets have no room for a full ring. Build a market with space for three cottages beside it.');
+      goWhere({ tab: 'build', sel: '#card-market' }, 'Your markets have no room for a full ring. Build a market with room for cottages beside it.');
       return;
     }
   }
@@ -121,20 +123,61 @@ function objRow(o: M.ObjView, first: boolean, now: number) {
   return `<button class="mobj${o.urgent ? ' urgent' : ''}${now - (tickAt[key] ?? -9999) < 1600 ? ' tick' : ''}" data-a="mgo:${o.id}" id="mo-${o.id}"><span class="mk">${o.urgent ? '!' : first ? '➤' : '○'}</span><span class="l">${esc(o.label)}</span>${o.txt ? `<b>${esc(o.txt)}</b>` : ''}<i>${o.go ? esc(o.go) : 'Show me ›'}</i><u style="width:${pct(o.frac)}%"></u></button>`;
 }
 function race3(r: M.Race) { return `<span class="race3" aria-hidden="true">${r.roads.map(x => `<span><img src="${img(M.ROADS[x.road].icon)}" alt=""><u><u class="me" style="width:${pct(x.me)}%"></u><u class="rv" style="width:${pct(x.rival)}%"></u></u></span>`).join('')}</span>`; }
+// The phone shortcut and mission header must suggest the same action. Keep
+// commands that spend resources or choose a road in their explicit controls.
+function nextObjective(s: State, candidates: M.ObjView[]) {
+  return candidates.find(o => {
+    const step = M.objectiveStep(s, o.id);
+    return step && !step.where.act;
+  });
+}
 /** mode: full = header and objectives; mini = one tappable row; line = one line of text that takes no touches (placing, orders, open sheets). */
 export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
   const p = M.chapterProgress(s), r = M.race(s), now = performance.now(); const rows = innerHeight >= 780 ? 2 : 1;
   // a short screen has one row: it keeps the road's next step, and the most pressing alert rides in the header in red
-  const short = mode === 'full' && rows === 1, note = short ? M.headerNote(s) : null;
-  const objs = M.activeObjectives(s, mode === 'full' ? rows : 1, short); const o = objs[0];
+  const phone = innerWidth < 600;
+  // During the guided tutorial the whole banner must still open the mission.
+  const quick = phone && mode !== 'line' && s.tut < 0;
+  const short = !phone && mode === 'full' && rows === 1, note = short ? M.headerNote(s) : null;
+  const objs = M.activeObjectives(s, quick ? rows + 1 : mode === 'full' ? rows : 1, short).map(item=>{
+    if(item.id!=='prep')return item;
+    // Put the deadline and target before any explanation. The mission page
+    // can show the alternative of building a granary as well.
+    const k=s.kingdoms[0], left=fmtTime(Math.max(0,k.nextCalamity-s.time));
+    const label=k.calamity==='plague' ? 'Plague '+left+' · Infirmary' : 'Winter '+left+' · '+item.target+' food';
+    return {...item,label,txt:''};
+  });
+  const o = objs[0];
   const placing = app.place && !o?.urgent && !app.goal && s.tut < 0 ? B[app.place.type].name + ' site' : '';
   const move = o?.urgent || note?.urgent || r.verdict === 'danger' ? undefined : firstMove(s);
   const chap = p.ch < M.CHAPTER_COUNT ? `${p.ch + 1} · ${esc(p.title)}` : esc(p.title);
   // round 14: the folded rows can be peeked in every mode (the ▾ is always there), also under a battle chip, a notice or while commanding
-  const phone = innerWidth < 600, peekRows = mode === 'full' || !phone ? '' : M.activeObjectives(s, rows, false).map((x, i) => objRow(x, i === 0, now)).join(''), pk = !phone ? '' : `<span class="pk" data-a="mispeek" id="mis-peek" role="button" tabindex="0" aria-label="Show or hide the objectives">▾</span>`;
-  if (mode === 'line') return `<div class="mline v-${r.verdict}" data-a="mis" id="mis-line" role="button" tabindex="0"><img src="${img('ui_goal')}" alt=""><span>${placing || (move ? move.label : o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap)}</span>${(() => { const u = o && o.urgent ? o : M.activeObjectives(s, 4, false).find(x => x.urgent); return u ? `<button class="mshow" data-a="mgo:${u.id}" id="mline-go">Show ›</button>` : `<i>${VERDICT[r.verdict]}</i>`; })()}${pk}</div>${peekRows}`; /* in a war the line keeps a Show › for the defence (the most pressing objective) */
-  if (mode === 'mini') return `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${move ? move.label : chap} <em>${p.done}/${p.total}</em></b><span class="rc">${o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${race3(r)}${pk}<span class="chev">☰</span></button>${peekRows}`;
-  return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${note ? (note.urgent ? `<b class="ralert">! ${esc(note.text)}</b>` : `<b class="rnote">${esc(note.text)}</b>`) : `<u class="dot"></u>${esc(challengeLabel(s) || r.headline)}`}</span></span>${race3(r)}<span class="pk" data-a="mispeek" id="mis-peek" role="button" tabindex="0" aria-label="Show or hide the objectives">▾</span><span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
+  const challenge = challengeLabel(s);
+  const shortGoal = challenge.replace(/^Goal · /, '');
+  const record = s.challenge?.kind === 'time' && shortGoal;
+  if (quick) {
+    const next = nextObjective(s, objs.slice(0,2));
+    const target = move ? 'personal' : next?.id;
+    const label = move?.label ?? next?.label ?? o?.label ?? p.title;
+    // Reveal the remaining tasks. Repeating the same button in the first
+    // expanded row would leave no room to see a second task on small phones.
+    const more = objs.filter(o => o.id !== target);
+    const action = target ? shortGoal && (innerWidth < 365 || shortGoal.length > 11) ? 'Go' : 'Show me' : 'Your mission';
+    const progress = p.total ? `${p.done}/${p.total}` : '✓';
+    return `<div class="mission-mini${next?.urgent || r.verdict === 'danger' ? ' urgent' : ''}">
+      <button id="mis-head" data-a="mis" aria-label="Your mission, ${chap}, ${progress}" title="${chap}">
+        <img src="${img('ui_goal')}" alt=""><b>${progress}</b>
+      </button>
+      <button id="mis-next" data-a="${target ? 'mgo:' + target : 'mis'}">
+        <b>${esc(label)}</b><span>${shortGoal ? esc(shortGoal) + ' · ' : ''}${action} ›</span>
+      </button>
+      <button id="mis-peek" class="pk" data-a="mispeek" aria-label="Show or hide the objectives">▾</button>
+    </div>${(more.length ? more : objs).slice(0, rows).map((x, i) => objRow(x, i === 0, now)).join('')}`;
+  }
+  const peekRows = mode === 'full' || !phone ? '' : M.activeObjectives(s, rows, false).map((x, i) => objRow(x, i === 0, now)).join(''), pk = !phone ? '' : `<span class="pk" data-a="mispeek" id="mis-peek" role="button" tabindex="0" aria-label="Show or hide the objectives">▾</span>`;
+  if (mode === 'line') return `<div class="mline v-${r.verdict}" data-a="mis" id="mis-line" role="button" tabindex="0"><img src="${img('ui_goal')}" alt=""><span>${placing || (move ? move.label : o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap)}</span>${(() => { const u = o && o.urgent ? o : M.activeObjectives(s, 4, false).find(x => x.urgent); return u ? `<button class="mshow" data-a="mgo:${u.id}" id="mline-go">Show ›</button>` : record ? `<i class="record">${esc(record)}</i>` : `<i>${VERDICT[r.verdict]}</i>`; })()}${pk}</div>${peekRows}`; /* in a war the line keeps a Show › for the defence (the most pressing objective) */
+  if (mode === 'mini') return `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${move ? move.label : chap} <em>${p.done}/${p.total}</em></b><span class="rc">${record ? esc(record) : o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${race3(r)}${pk}<span class="chev">☰</span></button>${peekRows}`;
+  return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${note && (!record || note.urgent) ? (note.urgent ? `<b class="ralert">! ${esc(note.text)}</b>` : `<b class="rnote">${esc(note.text)}</b>`) : `<u class="dot"></u>${esc(challenge || r.headline)}`}</span></span>${race3(r)}<span class="pk" data-a="mispeek" id="mis-peek" role="button" tabindex="0" aria-label="Show or hide the objectives">▾</span><span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
 }
 
 // ---------- cause and effect ----------
@@ -205,20 +248,48 @@ const RIVAL_PLAN: Record<Personality, string> = {
 /** A road is chosen with two taps (the first arms it), so a stray tap on the mission page never commits the realm. */
 export const roadAsk = { r: '', at: 0 };
 function roadsHtml() { return M.ROAD_ORDER.map(r => `<div class="item"><img class="ic" src="${img(M.ROADS[r].icon)}" alt=""><span class="t"><b>${M.ROADS[r].name}</b>${M.ROADS[r].win}</span></div>`).join(''); }
+const openingNames: Record<M.Opening,string> = {
+  hearth:'Hearth', conquest:'Sword', cathedral:'Spire', learning:'Book',
+};
+function openingPicker(s:State, advice:string) {
+  const active=M.openingOf(s);
+  const buttons = M.OPENINGS.map(plan=>{
+    const icon = plan==='hearth' ? 'ui_build' : M.ROADS[plan].icon;
+    return `<button data-s="opening:${plan}" aria-pressed="${plan===active}" aria-controls="opening-steps">
+      <img src="${img(icon)}" alt="">${openingNames[plan]}</button>`;
+  }).join('');
+  const plan = [0,1,2].map(i=>{
+    const ch=M.chapterInfo(i,s);
+    return `<div class="opening-step"><span aria-hidden="true">${['I','II','III'][i]}</span>
+      <div><b>${esc(ch.title)}</b><p>${esc(ch.intro)}</p><strong>${esc(ch.reward)}</strong></div></div>`;
+  }).join('');
+  return `<section class="parch opening-panel" aria-labelledby="opening-title">
+    <h1 id="opening-title">Choose an opening</h1>
+    <div class="opening-options" role="group" aria-label="Opening plans">${buttons}</div>
+    ${s.challenge ? `<div class="opening-summary" aria-live="polite">
+      <div><small>First 3 chapters</small><b>${openingNames[active]} opening</b></div>
+      <div><small>Replay goal</small><b>${esc(goalTitle(s.challenge))}</b></div>
+    </div>` : '<p class="opening-freedom">Your first three chapters change. Every victory stays open.</p>'}
+    <div id="opening-steps" aria-live="polite">${plan}
+      ${advice ? `<div class="opening-advice"><b>Map #${s.seed} · ${openingNames[active]}</b><p>${esc(advice)}</p></div>` : ''}
+    </div>
+  </section>`;
+}
 export function briefingHtml(s: State, fresh: boolean): string {
   const rivals = s.kingdoms.filter(o => o.id !== 0);
   const advice = openingAdvice(s);
+  const picker = fresh && !s.tutorial;
   return `<div class="mbar briefing-actions">
       ${fresh ? '<button class="btn sm skipb" data-s="brief-back">‹ Back to setup</button>' : ''}
       <button class="btn sm skipb${fresh ? ' go' : ''}" data-s="brief-go">${fresh ? 'Start reign' : 'Close'} ›</button>
-    </div><h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley before a rival does.</small></h1>
+    </div>${picker ? openingPicker(s,advice) : '<h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley before a rival does.</small></h1>'}
     <div class="panel parch"><div class="row" style="align-items:flex-start"><img class="portrait" src="${img('advisor')}" alt=""><p style="margin:0;font-size:14px;line-height:1.35">My lord, this wooden hall and six souls are yours. ${rivals.length === 2 ? 'Two' : 'Three'} rival courts share the valley, and each means to rule it. <b>Win before they do.</b> I will tell you what to do next at every step.</p></div>
-    ${challengeHtml(s)}
-    ${advice ? `<p class="valley-advice"><b>Map #${s.seed} · Opening move</b><br>${esc(advice)}</p>` : ''}
+    ${picker ? '' : challengeHtml(s)}
+    ${!picker && advice ? `<p class="valley-advice"><b>Map #${s.seed} · Opening move</b><br>${esc(advice)}</p>` : ''}
     <label class="f">Three ways to win</label><div class="list">${roadsHtml()}</div><p class="note" style="margin:6px 0 0">If nobody has won when the ${paceName(s.limit)} reign's limit of ${Math.round(s.limit / 60)} minutes runs out (most end sooner), the chroniclers crown the realm with the most prestige.</p>
     <label class="f">Your rivals <span class="note">· meet them and Realm shows their real aim</span></label><div class="list">${rivals.map(o => `<div class="item${o.alive ? '' : ' done'}"><img class="portrait" src="${img('ruler_' + rulerIdx(o))}" alt=""><span class="t"><b>${esc(o.ruler)} of ${esc(o.name)}</b>${o.alive ? RIVAL_PLAN[o.personality] ?? '' : 'Their keep has fallen.'}</span></div>`).join('')}</div>
     <label class="f">How you will be guided</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t">The <b style="display:inline">mission banner</b> shows your chapter, objectives and the leader. Tap an objective to see where to act. On phones, the steward and unit orders temporarily take its place.</span></div></div>
-    <div class="stack"><button class="btn go" data-s="brief-go">${fresh ? 'Begin chapter 1: Settle the valley' : 'Back to the realm'}</button></div>`;
+    <div class="stack"><button class="btn go" data-s="brief-go">${fresh ? 'Begin · ' + esc(M.chapterInfo(0,s).title) : 'Back to the realm'}</button></div>`;
 }
 function raceHtml(s: State, r: M.Race) {
   const row = (x: M.RoadRace) => `<div class="rrow"><img src="${img(M.ROADS[x.road].icon)}" alt=""><div class="grow"><div class="rl"><span>You</span><b>${esc(x.meTxt)}</b></div><div class="bar"><u style="width:${pct(x.me)}%"></u></div>${x.rivalId >= 0 ? `<div class="rl"><span>${esc(s.kingdoms[x.rivalId].name)}</span><b>${esc(x.rivalTxt)}</b></div><div class="bar r"><u style="width:${pct(x.rival)}%"></u></div>` : ''}</div></div>`;
@@ -238,26 +309,23 @@ export function missionPageHtml(s: State): string {
   mflags.opened = true; const ms = M.missionState(s), r = M.race(s), k = s.kingdoms[0];
   const objHtml = (o: M.ObjView, first: boolean) => o.done || o.skipped ? `<div class="item done"><span class="mk">${o.done ? '✓' : '–'}</span><span class="t"><b>${esc(o.label)}</b>${o.skipped ? 'Set aside.' : ''}</span></div>`
     : `<div class="orow"><button class="item${first ? ' sel' : ''}" data-s="mgo:${o.id}" id="mp-${o.id}"><span class="mk">${first ? '➤' : '○'}</span><span class="t"><b>${esc(o.label)}${o.txt ? ` <em>${esc(o.txt)}</em>` : ''}</b>${esc(o.why)}<div class="bar y"><u style="width:${pct(o.frac)}%"></u></div><i class="go">Show me where ›</i></span></button>${o.canSkip ? `<button class="btn sm" data-s="mskip:${o.id}">Set aside</button>` : ''}</div>`;
-  const chapters = Array.from({ length: M.CHAPTER_COUNT }, (_, i) => { const c = M.chapterInfo(i); const done = ms.chDone.includes(i), cur = i === ms.ch; const tag = done ? '<span class="pill pact">DONE</span>' : cur ? '<span class="pill war">NOW</span>' : '<span class="pill peace">LATER</span>';
+  const progress = M.chapterProgress(s);
+  const chapters = Array.from({ length: M.CHAPTER_COUNT }, (_, i) => { const c = M.chapterInfo(i,s); const done = ms.chDone.includes(i), cur = i === ms.ch; const tag = done ? '<span class="pill pact">DONE</span>' : cur ? `<span class="pill war">NOW</span>${progress.total ? `<span class="chapter-count">${progress.done}/${progress.total}</span>` : ''}` : '<span class="pill peace">LATER</span>';
     let body = '';
-    if (cur) { const objs = M.chapterObjectives(s, i); let first = true; body = `<p class="note" style="margin:2px 0 6px">${esc(c.intro)}</p><div class="list">${objs.map(o => { const h = objHtml(o, first && !o.done && !o.skipped); if (!o.done && !o.skipped) first = false; return h; }).join('')}</div>${i >= 3 && !ms.road ? '<p class="note" style="margin:6px 0 0">The milestones of your road appear here once you have chosen it.</p>' : ''}`; }
+    if (cur) { const objs = M.chapterObjectives(s, i); let first = true; body = `<p class="note chapter-intro" style="margin:2px 0 6px">${esc(c.intro)}</p><div class="list">${objs.map(o => { const h = objHtml(o, first && !o.done && !o.skipped); if (!o.done && !o.skipped) first = false; return h; }).join('')}</div>${i >= 3 && !ms.road ? '<p class="note" style="margin:6px 0 0">The milestones of your road appear here once you have chosen it.</p>' : ''}`; }
     else if (!done) body = `<p class="note" style="margin:2px 0 0">${esc(c.intro)}</p>`;
-    return `<div class="chap${cur ? ' cur' : ''}"><label class="f">Chapter ${i + 1} · ${esc(c.title)} ${tag}</label>${body}${c.reward ? `<p class="note" style="margin:4px 0 0">${done ? 'Reward received' : 'Reward'}: ${c.reward}.</p>` : i === M.CHAPTER_COUNT - 1 ? '<p class="note" style="margin:4px 0 0">Reward: the crown.</p>' : ''}</div>`; }).join('');
+    return `<div class="chap${cur ? ' cur' : ''}"><label class="f">Chapter ${i + 1} · ${esc(c.title)} ${tag}</label>${body}${c.reward ? `<p class="note chapter-pay" style="margin:4px 0 0">${done ? 'Reward received' : 'Reward'}: ${c.reward}.</p>` : i === M.CHAPTER_COUNT - 1 ? '<p class="note chapter-pay" style="margin:4px 0 0">Reward: the crown.</p>' : ''}</div>`; }).join('');
   const canChoose = M.roadOpen(s);
-  const next = M.activeObjectives(s, 2).find(o => {
-    const st = M.objectiveStep(s, o.id);
-    // A jump to the next step never spends resources or chooses a road.
-    return !!st && !st.where.act;
-  });
+  const next = nextObjective(s, M.activeObjectives(s, 2));
   const opening = next?.urgent || r.verdict === 'danger' ? undefined : firstMove(s);
   const jump = opening ? `<button class="btn sm go" data-s="mgo:personal" id="mission-next" style="flex:1;margin-right:8px">Show · ${opening.label} ›</button>` : next ? `<button class="btn sm go" data-s="mgo:${next.id}" id="mission-next" style="flex:1;min-width:0;margin-right:8px">
     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${next.urgent ? '⚠' : 'Next ·'} ${esc(next.label)}</span> ›</button>` : '';
-  const roads = `<label class="f">Your road to victory${ms.road ? '' : canChoose ? ' <span class="pill war">CHOOSE ONE</span>' : ''}</label><div class="list">${M.ROAD_ORDER.map(rd => { const R = M.ROADS[rd], on = ms.road === rd;
-    return `<button class="item${on ? ' sel' : ''}" data-s="road:${rd}" id="road-${rd}" ${canChoose && !on ? '' : 'disabled'}><img class="ic" src="${img(R.icon)}" alt=""><span class="t"><b>${R.name}${on ? ' <span class="pill pact">YOUR ROAD</span>' : ''}</b>${R.win} ${R.needs}${canChoose && !on ? (roadAsk.r === rd && performance.now() - roadAsk.at < 6000 ? `<i class="go" style="color:#b3312a">${ms.road ? `Tap again to switch. Loyalty −${ROAD_PERK.switchLoy} for a while.` : 'Tap again to choose this road.'} ›</i>` : `<i class="go">${ms.road ? `Switch road · −${ROAD_PERK.switchLoy} loyalty ›` : 'Choose this road ›'}</i>`) : ''}</span></button>`; }).join('')}</div>${canChoose ? (ms.road ? '<p class="note" style="margin:6px 0 0">Switching replaces your current perk and temporarily lowers loyalty.</p>' : '') : '<p class="note" style="margin:6px 0 0">You can choose from chapter 3 (Prosper) or after four minutes. Until then every road starts the same way.</p>'}`;
+  const roads = `<section class="mission-roads"><label class="f">Your road to victory${ms.road ? '' : canChoose ? ' <span class="pill war">CHOOSE ONE</span>' : ''}</label><div class="list">${M.ROAD_ORDER.map(rd => { const R = M.ROADS[rd], on = ms.road === rd;
+    return `<button class="item${on ? ' sel' : ''}" data-s="road:${rd}" id="road-${rd}" ${canChoose && !on ? '' : 'disabled'}><img class="ic" src="${img(R.icon)}" alt=""><span class="t"><b>${R.name}${on ? ' <span class="pill pact">YOUR ROAD</span>' : ''}</b>${R.win} ${R.needs}${canChoose && !on ? (roadAsk.r === rd && performance.now() - roadAsk.at < 6000 ? `<i class="go" style="color:#b3312a">${ms.road ? `Tap again to switch. Loyalty −${ROAD_PERK.switchLoy} for a while.` : 'Tap again to choose this road.'} ›</i>` : `<i class="go">${ms.road ? `Switch road · −${ROAD_PERK.switchLoy} loyalty ›` : 'Choose this road ›'}</i>`) : ''}</span></button>`; }).join('')}</div>${canChoose ? (ms.road ? '<p class="note" style="margin:6px 0 0">Switching replaces your current perk and temporarily lowers loyalty.</p>' : '') : '<p class="note" style="margin:6px 0 0">Choose a road in chapter 3 or after four minutes, whichever comes first. Your opening leaves all three roads open.</p>'}<p class="mission-tie note">If time runs out, prestige decides.</p></section>`;
   const am = s.amb ? AMB[s.amb.id] : null;
   const side = am ? `<label class="f">Side goal from your court</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>${esc(am.label(s.amb!.target))} <em>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</em></b>Optional. Reward: ${ambReward(am) || 'prestige'}. It lapses in ${fmtTime(Math.max(0, (s.amb!.until ?? s.time) - s.time))}.</span></div>` : '';
-  return `<div class="mbar">${jump}<button class="btn sm skipb" data-s="mis-close">Close ›</button></div><h1 style="font-size:30px">Your mission<small>${ERA_NAMES[k.era]} · ${fmtTime(s.time)} of ${fmtTime(s.limit)}. Win by sword, spire or book. If time runs out, prestige decides.</small></h1>
-    <div class="mcols"><div class="panel parch">${challengeHtml(s)}<label class="f" style="margin-top:0">Who is winning</label>${raceHtml(s, r)}</div>
+  return `<div class="mbar">${jump}<button class="btn sm skipb" data-s="mis-close">Close ›</button></div><h1 class="mission-title" style="font-size:30px">Your mission<small>${ERA_NAMES[k.era]} · ${fmtTime(s.time)} of ${fmtTime(s.limit)}<span>. Win by sword, spire or book. If time runs out, prestige decides.</span></small></h1>
+    <div class="mcols"><div class="panel parch">${challengeHtml(s)}<section class="standings"><label class="f" style="margin-top:0">Who is winning</label>${raceHtml(s, r)}</section></div>
     <div class="panel parch">${canChoose ? roads : ''}${chapters}${canChoose ? '' : roads}${side}</div></div>
     <div class="stack"><button class="btn go" data-s="mis-close">Back to the realm</button><button class="btn" data-s="brief">Read the briefing again</button></div>`;
 }

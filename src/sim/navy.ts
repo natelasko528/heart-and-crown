@@ -30,11 +30,14 @@ export interface Launch { type: ShipType; t: number }
 export interface Ship {
   id: number; owner: number; type: ShipType; x: number; y: number; hp: number; maxHp: number;
   home: number; heading: number; path: number[];
-  order: { kind: ShipOrder; tx: number; ty: number; from?: number; inbound?: boolean; survey?: number; chartedAtStart?: number };
+  order: { kind: ShipOrder; tx: number; ty: number; from?: number; inbound?: boolean; survey?: number;
+    contract?: SurveyWork; chartedAtStart?: number; bearing?: number; exposure?: string };
   passenger?: Company; landing?: {x: number; y: number};
   pickup?: number; meeting?: {x: number; y: number; until: number};
   cargo: number; target?: number; shot?: number; shotX?: number; shotY?: number;
   hurtAt?: number; aimAt?: number; earned?: number;
+  stoneCargo?: number; stoneEarned?: number;
+  receipt?: { gold: number; stone: number; time: number };
 }
 
 interface ShipDef { name: string; desc: string; cost: Cost; time: number; hp: number; speed: number; range: number }
@@ -44,17 +47,12 @@ export const SHIPS: Record<ShipType, ShipDef> = {
   barge: { name: 'Trade barge', desc: 'Trades automatically for gold. Load a nearby company to ferry it to another shore.',
     cost: {timber: 35, gold: 10}, time: 10, hp: 80, speed: 1.08, range: 0 },
 };
-const TRADE_MIN = 3;
+export const TRADE_MIN = 3;
 export const CHART_TARGET = 3;
 export const LONG_RUN = TRADE_MIN * 2;
+const STONE_LOT = 4;
 export function chartCount(s: State) {
   return Array.isArray(s.riverCharts) ? Math.min(s.riverCharts.length,CHART_TARGET) : 0;
-}
-// Only long voyages earn the premium. Credit the same amount at pickup
-// that the harbor quotes, even if the player changes orders on the way back.
-function tradeValue(s: State, owner: number, steps: number) {
-  const bonus = owner === 0 && steps >= LONG_RUN && chartCount(s) >= CHART_TARGET;
-  return Math.min(6, Math.floor(steps / TRADE_MIN)) + (bonus ? 1 : 0);
 }
 const EPS = 1e-6;
 const index = (s: State, point: {x: number; y: number}) => Math.floor(point.y) * s.w + Math.floor(point.x);
@@ -86,13 +84,41 @@ function unseen(s: State, cell: number) {
   return count;
 }
 
+type RouteOption = { x: number; y: number; steps: number; tiles: number };
+
+// The opening three commissions pay full rates. Traders buy smaller maps
+// and driftwood from newly surveyed bends for the rest of the match.
+// Crews can sell salvaged timber at the dock if their stores fill mid-voyage.
+const surveyPay = {
+  map: {resource:'gold', amount:5},
+  salvage: {resource:'timber', amount:12},
+  sale: {resource:'gold', amount:4},
+  sketch: {resource:'gold', amount:3},
+  driftwood: {resource:'timber', amount:7},
+  resale: {resource:'gold', amount:2},
+} as const;
+type SurveyWork = keyof typeof surveyPay;
+function settlement(s:State, work:SurveyWork): SurveyWork {
+  const k = s.kingdoms[0];
+  if (surveyPay[work].resource !== 'timber' || k.res.timber + surveyPay[work].amount <= storeCap(s,k)) return work;
+  return work === 'driftwood' ? 'resale' : 'sale';
+}
+function isSurveyWork(work: unknown): work is SurveyWork {
+  return typeof work === 'string' && Object.prototype.hasOwnProperty.call(surveyPay, work);
+}
+export function paymentText(work: unknown) {
+  if (!isSurveyWork(work)) return '';
+  const pay = surveyPay[work];
+  return `+${pay.amount} ${pay.resource}`;
+}
+
 // The first tile is the point of departure. Only include subsequent waypoints.
 // With no chosen destination, find a patrol/trade run of up to seven steps.
-type RouteOption = { x: number; y: number; steps: number; tiles: number };
-function chart(s: State, start: Position, goal?: number | 'explore', options?: RouteOption[]): number[] | null {
+function chart(s: State, start: Position, goal?: number | 'explore', options?: RouteOption[], prev = new Map<number,number>()): number[] | null {
   const origin = index(s, start);
   if (!known(s, start.owner, origin) || !isWater(s, start.x, start.y)) return null;
-  const prev = new Map([[origin, origin]]), queue = [origin];
+  prev.set(origin, origin);
+  const queue = [origin];
   let last = origin, depth = 0, frontier = 1, best = origin, score = 0;
   for (let head = 0; head < queue.length; head++) {
     if (head === frontier) { depth++; frontier = queue.length; }
@@ -128,22 +154,38 @@ export function waterRoute(s: State, start: Position, tx: number, ty: number): n
   return known(s, start.owner, end) && isWater(s, tx, ty) ? chart(s, start, end) : null;
 }
 
+// Each leg finishes on a simulation tick. Round only after timing both legs.
+export function tradeFigures(s: State, owner: number, steps: number) {
+  const ticks = 2 * Math.ceil(steps / (SHIPS.barge.speed * DT));
+  const seconds = Math.round(ticks * DT * 10) / 10;
+  const bonus = owner === 0 && steps >= LONG_RUN && chartCount(s) >= CHART_TARGET ? 1 : 0;
+  const gold = Math.min(6, Math.floor(steps / TRADE_MIN)) + bonus;
+  const stone = bonus * STONE_LOT * (steps >= 18 ? 2 : steps >= 12 ? 1 : 0);
+  const perMinute = seconds ? Math.round(60 * gold / seconds) : 0;
+  return {steps, gold, stone, seconds, perMinute, bonus};
+}
+
 /** Forecast the same automatic run that a new barge receives at launch. */
 export function tradeRoute(s: State, dock: Position) {
-  const steps = chart(s, dock)?.length ?? 0;
-  // Both legs stop at the next fixed tick. Figures are in game time.
-  const seconds = 2 * DT * Math.ceil(steps / (SHIPS.barge.speed * DT));
-  return { steps, gold: tradeValue(s, dock.owner, steps), seconds: Math.round(seconds * 10) / 10 };
+  return tradeFigures(s, dock.owner, chart(s, dock)?.length ?? 0);
+}
+
+/** Estimate the repeating run independently of any cargo already aboard. */
+export function tradeRun(s: State, v: Ship) {
+  if (v.order.kind !== 'trade') return;
+  const home = getB(s, v.home);
+  if (!home || home.owner !== v.owner) return;
+  return tradeFigures(s, v.owner, waterRoute(s, home, v.order.tx, v.order.ty)?.length ?? 0);
 }
 
 export function openingTrade(s: State, dock: Building) {
   return tradeRoute(s, dock).gold;
 }
 
-export function surveyOptions(s: State, v: Ship): RouteOption[] {
+export function surveyOptions(s: State, v: Ship, prev?: Map<number,number>): RouteOption[] {
   if (v.type !== 'cutter' || v.owner !== 0 || !s.kingdoms[0].human || v.order.survey !== undefined) return [];
   const options: RouteOption[] = [];
-  const path = chart(s, v, 'explore', options);
+  const path = chart(s, v, 'explore', options, prev);
   if (!path?.length) return [];
   const cell = path[path.length - 1];
   const primary = options.find(t=>index(s,t)===cell)!;
@@ -162,21 +204,77 @@ export function surveyOptions(s: State, v: Ship): RouteOption[] {
   const alt = other ?? near;
   return alt ? [primary,alt] : [primary];
 }
+
+function shoreRange(s:State, source:Company|Building) {
+  return 'order' in source ? rangeOf(s,source) : source.type === 'keep' ? 3.3 : 3.6;
+}
+
+// Follow the same channel as the pathfinder. Historical exploration alone
+// never reveals whether a hostile unit still occupies a distant stretch.
+function surveyLookout(s: State, prev: Map<number,number>) {
+  const visible = new Uint8Array(s.explored.length);
+  reveal(s,visible);
+  const threats: {x:number; y:number; range:number}[] = [];
+  for (const t of [...s.buildings,...s.companies,...(s.ships ?? [])]) {
+    const i = index(s,t);
+    if (!s.explored[i] || !visible[i] || !hostile(s,0,t.owner) || t.hp <= 0) continue;
+    if (t.type === 'cutter') threats.push({x:t.x,y:t.y,range:SHIPS.cutter.range});
+    else if ((t.type === 'archers' || t.type === 'brigands') && !t.tut ||
+             (t.type === 'keep' || t.type === 'tower') && isDone(t)) {
+      threats.push({x:t.x+offset(t), y:t.y+offset(t), range:shoreRange(s,t)});
+    }
+  }
+  return (end: RouteOption) => {
+    let fog=false, distant=false;
+    for (let i=index(s,end); i!==prev.get(i); i=prev.get(i)!) {
+      const x=i%s.w, y=Math.floor(i/s.w);
+      if (threats.some(t=>Math.hypot(x+.5-t.x,y+.5-t.y)<=t.range+EPS)) return 'In enemy range';
+      if (!visible[i]) distant=true;
+      if (!fog) fog=banks.some(([dx,dy])=>x+dx>=0 && x+dx<s.w && y+dy>=0 && y+dy<s.h && !s.explored[i+dy*s.w+dx]);
+    }
+    return fog || distant ? 'Ambush risk' : 'In view';
+  };
+}
+
+// Use the same forecast at the helm and when committing. The short route
+// brings materials for building, the wider survey sells a map for gold.
+export function surveyOffers(s:State, v:Ship) {
+  const prev=new Map<number,number>();
+  const routes = surveyOptions(s,v,prev);
+  if (!routes.length) return [];
+  const lookout = surveyLookout(s,prev);
+  return routes.map((t,i) => {
+    const other = routes[1-i];
+    const near = other && (t.steps < other.steps || (t.steps === other.steps && i === 1));
+    const surveyed = Array.isArray(s.riverCharts) && s.riverCharts.includes(index(s,t));
+    const contract = chartCount(s) < CHART_TARGET
+      ? (near ? 'salvage' : 'map') : (near ? 'driftwood' : 'sketch');
+    const work = surveyed ? undefined : settlement(s,contract);
+    return {...t, exposure:lookout(t), work, pay:work ? paymentText(work) : '', ticket:`${t.x},${t.y},${work ?? ''}`};
+  });
+}
+
 export function scoutPreview(s: State, v: Ship) {
   return surveyOptions(s,v)[0] ?? null;
 }
 
 /** A scouting trip is a normal one-way move. Replacing that order also
  * cancels its arrival report, including after a save and reload. */
-export function exploreRiver(s: State, v: Ship, alternate = false) {
+export function exploreRiver(s: State, v: Ship, alternate = false, ticket?: string) {
   if (s.over || !s.ships?.includes(v) || v.hp <= 0 || !s.kingdoms[v.owner]?.alive) return 'Ship unavailable';
   if (v.type !== 'cutter' || v.owner !== 0 || !s.kingdoms[0].human) return 'Choose one of your cutters';
   if (v.order.survey !== undefined) return 'Already exploring';
-  const trip = surveyOptions(s,v)[alternate ? 1 : 0];
+  const offers = surveyOffers(s,v);
+  const trip = ticket ? offers.find(t=>t.ticket===ticket) : offers[alternate ? 1 : 0];
+  if (!trip && ticket) return 'The route changed. Choose a new survey.';
   if (!trip) return 'No new ground in sight along this channel';
   const why = orderShip(s, v, 'move', trip.x, trip.y);
   if (!why) {
     v.order.survey = trip.tiles;
+    v.order.contract = trip.work;
+    const angle = Math.atan2(trip.y - Math.floor(v.y), trip.x - Math.floor(v.x));
+    v.order.bearing = (Math.round(angle * 4 / Math.PI) + 8) % 8;
+    v.order.exposure = trip.exposure;
     v.order.chartedAtStart = s.explored.filter(Boolean).length;
   }
   return why;
@@ -187,10 +285,7 @@ export function exploreRiver(s: State, v: Ship, alternate = false) {
 export function tradeForecast(s: State, v: Ship) {
   if (v.order.kind !== 'trade') return 0;
   if (v.cargo) return v.cargo;
-  const home = getB(s, v.home);
-  if (!home || home.owner !== v.owner) return 0;
-  const route = waterRoute(s, home, v.order.tx, v.order.ty);
-  return tradeValue(s, v.owner, route?.length ?? 0);
+  return tradeRun(s,v)?.gold ?? 0;
 }
 
 export function launchWhy(s: State, dock: Building, type: ShipType): string {
@@ -365,7 +460,8 @@ function stop(s: State, v: Ship) {
   v.landing = undefined;
   v.order = {kind: 'hold', tx: Math.floor(v.x), ty: Math.floor(v.y)};
   v.path = [];
-  v.cargo = 0;
+  // Holding position, moving and changing orders do not unload the hull.
+  // The hold is cleared only when the cargo is actually delivered.
 }
 
 // Validating a new destination never changes an existing order or its cargo.
@@ -395,6 +491,12 @@ export function orderShip(s: State, v: Ship, kind: ShipOrder, tx?: number, ty?: 
   if (kind === 'trade') {
     if (v.type !== 'barge') return 'Only barges carry trade goods';
     if (route.length < TRADE_MIN) return 'Trade at least 3 river steps from home';
+    // A loaded trade or recall is already heading home. Change only the
+    // next departure, keeping the original path and payment until docking.
+    if (v.cargo > 0 && v.order.inbound && v.order.from === from) {
+      v.order = {...v.order, kind, tx, ty};
+      return '';
+    }
   }
   const inbound = kind === 'trade' && (v.x !== home.x + .5 || v.y !== home.y + .5);
   const path = inbound ? waterRoute(s, v, home.x, home.y) : route;
@@ -514,23 +616,44 @@ function arrive(s: State, v: Ship, dock: Building) {
     if (!Array.isArray(s.riverCharts)) s.riverCharts = [];
     const key = o.ty * s.w + o.tx;
     const prior = chartCount(s);
-    if (prior < CHART_TARGET && !s.riverCharts.includes(key)) s.riverCharts.push(key);
+    let payment = '';
+    if (!s.riverCharts.includes(key)) {
+      s.riverCharts.push(key);
+      if (isSurveyWork(o.contract)) {
+        const work = settlement(s,o.contract), pay = surveyPay[work];
+        s.kingdoms[0].res[pay.resource] += pay.amount;
+        payment = paymentText(work) + (work === 'sale' || work === 'resale' ? ' (timber sold). ' : '. ');
+      }
+    }
     const unlocked = prior < CHART_TARGET && chartCount(s) === CHART_TARGET;
     const total = s.explored.filter(Boolean).length;
     const delta = o.chartedAtStart === undefined ? 0 : Math.max(0, total - o.chartedAtStart);
     const charted = delta ? `Map +${delta} tiles.` : 'Bend charted.';
     const nearby = s.sites?.find(p => s.explored[p.y*s.w+p.x] && Math.hypot(p.x-o.tx,p.y-o.ty) <= CUTTER_SIGHT);
-    const next = unlocked ? `Charter earned! +1 gold on ${LONG_RUN}+ step trades.` : scoutPreview(s, v) ? 'Explore again or Return.' : 'Channel charted. Return to port.';
-    toast(s, 0, `${charted} ${nearby ? nearby.name + ' nearby. ' : ''}${next}`, 'good',
+    const next = scoutPreview(s, v) ? 'Explore again or Return.' : 'Channel charted. Return to port.';
+    const message = unlocked ? `${payment}Charter · +1 gold on ${LONG_RUN}+ step trades.`
+      : `${payment}${charted} ${nearby ? nearby.name + ' nearby. ' : ''}${next}`;
+    toast(s, 0, message, 'good',
       o.tx, o.ty, undefined, undefined, {a: `ship:${v.id}`, label: 'Cutter'});
     return;
   }
-  if (v.cargo > 0 && o.inbound && o.from === index(s, dock) && v.x === dock.x + .5 && v.y === dock.y + .5) {
-    s.kingdoms[v.owner].res.gold += v.cargo;
+  if (v.type === 'barge' && v.cargo > 0 && v.x === dock.x + .5 && v.y === dock.y + .5) {
+    const k = s.kingdoms[v.owner];
+    // Stone travels in indivisible lots. Store only whole lots that fit at
+    // delivery, selling each remaining lot for one gold without wasting any.
+    const lots = v.stoneCargo === 2 * STONE_LOT ? 2 : v.stoneCargo === STONE_LOT ? 1 : 0;
+    const room = lots ? Math.max(0, storeCap(s,k) - k.res.stone) : 0;
+    const stored = Math.min(lots, Math.floor(room / STONE_LOT));
+    const stone = stored * STONE_LOT, gold = v.cargo + (lots - stored);
+    k.res.gold += gold;
+    k.res.stone += stone;
+    v.receipt = {gold, stone, time: s.time};
     const next = o.kind === 'trade' ? 'The route will repeat.' : 'Moored at home.';
-    if (!v.earned) toast(s, v.owner, `Trade barge delivered ${v.cargo} gold. ${next}`, 'good', dock.x, dock.y);
-    v.earned = (v.earned ?? 0) + v.cargo;
+    if (!v.earned) toast(s, v.owner, `Trade barge delivered ${gold} gold${stone ? ' and ' + stone + ' stone' : ''}. ${next}`, 'good', dock.x, dock.y);
+    v.earned = (v.earned ?? 0) + gold;
+    v.stoneEarned = (v.stoneEarned ?? 0) + stone;
     v.cargo = 0;
+    v.stoneCargo = 0;
   }
   if (o.kind !== 'trade' && o.kind !== 'patrol') { stop(s, v); return; }
 
@@ -539,10 +662,12 @@ function arrive(s: State, v: Ship, dock: Building) {
   const path = waterRoute(s, v, dest % s.w, Math.floor(dest / s.w));
   if (!path?.length) { stop(s, v); return; }
   if (o.kind === 'trade' && o.inbound) {
-    // Only completing the outward voyage creates a cargo. A homeward
-    // recall preserves it, changing the route or losing the harbor does not.
+    // Only completing the outward voyage creates cargo. Its value stays
+    // fixed through recalls and trade destination changes on the way home.
     if (path.length < TRADE_MIN) { stop(s, v); return; }
-    v.cargo = tradeValue(s, v.owner, path.length);
+    const load = tradeFigures(s, v.owner, path.length);
+    v.cargo = load.gold;
+    v.stoneCargo = load.stone;
   }
   v.path = path;
 }
@@ -653,7 +778,7 @@ function shoreFire(s: State, source: Company | Building, fleet: Ship[]) {
     cancelWindup(source);
     return;
   }
-  const range = troop ? rangeOf(s, source) : source.type === 'keep' ? 3.3 : 3.6;
+  const range = shoreRange(s,source);
   if (!a) {
     let target: Ship | undefined, limit = range + EPS;
     for (const v of fleet) {

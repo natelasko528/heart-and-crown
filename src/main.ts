@@ -7,8 +7,8 @@ import './court.css';
 import './mobile.css';
 import './command.css';
 import './panels.css';
-import { archiveHtml, recent, resultFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
-import { challengeHtml, recordTime, replayFor, sameSetup, type Replay } from './challenge';
+import { archiveHtml, crownsHtml, recent, resultFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
+import { challengeHtml, recordTime, replayFor, pickRace, sameSetup, type Replay } from './challenge';
 import { replaceContents, coverHud } from './focus';
 import { app, img, inputHtml } from './app';
 import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf } from './sim/sim';
@@ -22,7 +22,7 @@ import { centreTile, followCutter, initUI, resumeSpeed, refresh, resetUI, closeS
 import { sfx, music, audioAway } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
-import { chooseRoad, skipObjective, Road } from './sim/missions';
+import { chooseOpening, chooseRoad, skipObjective, Road } from './sim/missions';
 import { registerServiceWorker, initLifecycle, haptic } from './platform';
 import { loadSettings, saveSettings, changeSky, deleteAllData, settingsHtml, aboutHtml, privacyHtml, KEYS } from './settings';
 
@@ -215,14 +215,18 @@ function scrollCue() {
   if (!sh || sh.querySelector('#scrollcue') || !screen.classList.contains('on') || screen.scrollHeight <= screen.clientHeight + 6) return;
   const setup = sh.querySelector('.setup h1');
   const settings = sh.querySelector('.prefs-head');
-  if (setup || settings) {
+  const mission = sh.querySelector('.briefing-actions,.mbar:has([data-s="mis-close"])');
+  if (setup || settings || mission) {
     const more = document.createElement('button');
     more.id = 'scrollcue';
     more.textContent = 'More ↓';
     more.addEventListener('click', () => {
-      screen.scrollBy({top: Math.max(90, screen.clientHeight - (settings?.clientHeight ?? 50) - 50)});
+      screen.scrollBy({top: Math.max(90, screen.clientHeight - (settings?.clientHeight ?? mission?.clientHeight ?? 50) - 50)});
     });
-    if (setup) setup.append(more);
+    if (mission) {
+      more.setAttribute('aria-label','Scroll down for more');
+      mission.insertBefore(more,mission.lastElementChild);
+    } else if (setup) setup.append(more);
     else settings!.querySelector('h1')!.after(more);
   } else {
     sh.insertAdjacentHTML('beforeend', '<div class="scrollcue" id="scrollcue" aria-hidden="true"><span>▾ More below</span></div>');
@@ -297,6 +301,7 @@ function frameRealm(s:State,snapshot?:Save['resume']) {
 function prepareRealm() {
   pending = newGame({ pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial });
   if (replay?.picked && sameSetup(opts, replay.source)) pending.challenge = replay.picked;
+  chooseOpening(pending, pending.challenge?.kind === 'road' || pending.challenge?.kind === 'time' ? pending.challenge.road ?? 'hearth' : 'hearth');
   briefing(pending, true);
 }
 function confirmNewRealm() {
@@ -354,7 +359,7 @@ function endScreen(s: State) {
   const recorded = remember(s);
   const line = (e: { t: number; text: string; kind: string }) => `<div class="${e.kind.replace(/[^a-z-]/gi, '')}"><b>${fmtTime(e.t)}</b><span>${e.text.replace(/</g, '&lt;')}</span></div>`;
   show(`<h1>${won ? 'Victory' : 'Defeat'}<small>${escapeText(o.why)}</small></h1>
-    <div class="panel parch">${challengeHtml(s)}${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${recordTime(o.time)} played · ${ERA_NAMES[k.era]} · ${Math.round(s.explored.filter(Boolean).length * 100 / (s.w * s.h))}% explored</p>
+    <div class="panel parch">${challengeHtml(s)}${crownsHtml(resultFor(s),recent())}${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${recordTime(o.time)} played · ${ERA_NAMES[k.era]} · ${Math.round(s.explored.filter(Boolean).length * 100 / (s.w * s.h))}% explored</p>
     <div class="kv"><span>People</span><b>${k.pop}</b></div><div class="kv"><span>Buildings raised / lost</span><b>${k.stats.built} / ${k.stats.lost}</b></div><div class="kv"><span>Upgrades completed</span><b>${k.stats.ups ?? 0}</b></div><div class="kv"><span>Studies mastered</span><b>${k.techs.length}</b></div><div class="kv"><span>Enemy buildings razed</span><b>${k.stats.razed}</b></div><div class="kv"><span>Companies slain / lost</span><b>${k.stats.kills} / ${k.stats.losses}</b></div><div class="kv tot"><span>Prestige</span><b>${prestige(s, k)}</b></div>
     <label class="f">The chronicle of your reign</label><div class="timeline">${s.log.map(line).join('')}</div></div>
     <div class="stack pin">
@@ -377,17 +382,21 @@ screen.addEventListener('click', async ev => {
   if (a === 'continue') { const sv = loadSave(); if (sv) whenReady(() => continueSave(sv)); else title(); }
   else if (a === 'new' || a === 'again') { replay = undefined; opts.seed = Math.floor(Math.random() * 99999) + 1; app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
   else if (a === 'history') { historyList = recent(); show(archiveHtml(historyList), 'screen_chronicle'); }
-  else if (a === 'rematch' || a === 'replay') {
-    const r = a === 'rematch' && app.s?.over ? resultFor(app.s) : historyList[+arg];
+  else if (a === 'rematch' || a === 'replay' || a === 'crown') {
+    const r = a!=='replay' && app.s?.over ? resultFor(app.s) : historyList[a==='crown'?0:+arg];
     if (!r) return;
     replay = replayFor(r, recent());
+    if(a==='crown'&&!pickRace(replay,arg))return;
     opts.seed = r.seed; opts.size = r.size; opts.difficulty = r.difficulty;
     opts.pace = r.pace; opts.tutorial = r.tutorial;
     app.s = null; newScreen();
   }
+  else if(a==='race' && replay) {
+    if(pickRace(replay,arg))newScreen();
+  }
   else if (a === 'goal' && replay && replay.goals[+arg]) {
     const goal = replay.goals[+arg];
-    replay.picked = replay.picked === goal ? undefined : goal;
+    replay.picked = replay.picked === goal || goal.kind==='time' && replay.picked?.kind==='time' ? undefined : goal;
     newScreen();
   }
   else if (a === 'title' || a === 'history-close') title();
@@ -456,6 +465,10 @@ screen.addEventListener('click', async ev => {
       return;
     }
     title();
+  }
+  else if (a === 'opening' && pending && chooseOpening(pending, arg)) {
+    briefing(pending, true);
+    screen.querySelector<HTMLButtonElement>(`[data-s="opening:${arg}"]`)?.focus({preventScroll:true});
   }
   else if (a === 'brief-back' && pending) { pending = null; newScreen(); }
   else if (a === 'brief-go') {

@@ -1,0 +1,166 @@
+#app #screen .shade:has(.opening-panel) {
+  padding:var(--sat) clamp(12px,3vw,32px) calc(16px + var(--sab))!important;
+  background:linear-gradient(135deg,#15100c70,#101d19bb);justify-content:flex-start
+}
+#screen .shade:has(.opening-panel)>* {width:100%;max-width:780px;align-self:center}
+#app #screen .shade:has(.opening-panel) .briefing-actions {
+  align-items:center;background:#102321fb;top:0;padding-inline:8px;
+  box-shadow:0 0 0 100vmax #102321fb;border-bottom:1px solid #bd9452
+}
+#screen .opening-panel {color:#342412;border:2px solid #a07a39;border-radius:12px;padding:16px 20px;box-shadow:0 7px 19px #120d0780}
+#app #screen .opening-panel h1 {
+  background:transparent;box-shadow:none;text-shadow:none;letter-spacing:.3px;
+  padding:0 0 13px;border:0;font:700 clamp(21px,4vw,29px)/1.15 Georgia,serif;text-align:center;color:#37200f
+}
+.opening-options {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#app #screen .opening-options button {
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  min-height:60px;border-radius:7px;border:1px solid #9e8049;
+  color:#382514;background:#fff6dcb3;font:700 17px/1.1 Georgia,serif
+}
+#app #screen .opening-options button[aria-pressed=true] {
+  background:linear-gradient(#244a40,#112f2a);color:#ffde92;
+  box-shadow:0 2px 5px #1e150950,inset 0 0 0 2px #ebc876;border-color:#3b2917
+}
+.opening-options img {width:38px;height:38px;object-fit:contain}
+.opening-freedom {text-align:center;font:italic 16px/1.25 Georgia,serif;color:#634324;margin:12px 0}
+#opening-steps {border-top:1px solid #a7834c73;padding-top:2px}
+.opening-step {display:flex;align-items:flex-start;gap:12px;padding:11px 0}
+.opening-step+ .opening-step {border-top:1px solid #a7834c73}
+.opening-step>span {flex:none;display:grid;place-items:center;width:30px;height:30px;
+  border-radius:50%;background:#412a19;color:#ffdf96;font:700 15px Georgia,serif;border:1px solid #c39549}
+.opening-step b,.opening-advice b {font:700 19px/1.1 Georgia,serif}
+.opening-step p,.opening-advice p {font:16px/1.35 Georgia,serif;margin:4px 0}
+.opening-step strong {color:#20513e;font:700 14px/1.3 system-ui,sans-serif}
+.opening-advice {background:#15413411;border-left:3px solid #1b5144;color:#14372e;padding:10px 12px;margin-top:5px}
+.opening-advice b {font-size:16px}
+.opening-advice p {margin-bottom:0}
+@media(max-width:560px){
+  #app #screen .opening-panel {padding:12px 10px}
+  #app #screen .opening-options button {flex-direction:column;gap:2px;font-size:15px;padding:5px 0}
+  .opening-options {gap:4px}
+  .opening-options img {width:31px;height:31px}
+  .opening-step {padding:9px 0;gap:8px}
+  .opening-step>span {width:24px;height:24px;font-size:14px}
+  .opening-step b {font-size:17px}
+  .opening-step p,.opening-advice p,.opening-freedom {font-size:15px;line-height:1.22}
+  .opening-freedom {margin:9px 0}
+  .opening-step strong {font-size:13px}
+  .opening-advice {padding:7px 9px}
+}
+.opening-freedom strong {font-style:normal;color:#24483c}
+#app #toasts #evpill.receipt {font-size:14px;line-height:1.2;padding:6px 10px}
+
+/* Keep the next page control in the persistent action bar. Reserve its slot
+   at the end of the scroll so neither adjacent action moves under a finger. */
+#screen .mbar #scrollcue {
+  flex:none;align-self:center;min-height:44px;min-width:78px;padding:0 10px;
+  border:1px solid #d4b37380;border-radius:9px;
+  background:#e2be720c;color:#ffdf98;font:700 16px/1.15 Georgia,serif;white-space:nowrap
+}
+#screen .mbar #scrollcue.off {visibility:hidden}
+#screen .mbar #scrollcue:active {background:#e2be7230}
+#screen .briefing-actions:has(#scrollcue) [data-s=brief-back] {margin-right:0}
+#screen .briefing-actions #scrollcue {margin-inline:auto}
+#screen .mbar:not(.briefing-actions) #scrollcue {margin-right:8px}
+@media(max-width:380px) {
+  #screen .briefing-actions {gap:5px}
+  #screen .mbar:has(#scrollcue) .btn {padding-inline:8px}
+  #screen .mbar #scrollcue {min-width:58px;padding-inline:4px;font-size:14px}
+  #screen .mbar #mission-next {min-width:0}
+}
+
+/* A single tracker row keeps the map clear. Give the mission, immediate
+   action and unfold control independent touch targets and focus stops. */
+.mcols .chapter-count,.mcols .mission-tie {display:none}
+@media(max-width:599px) {
+  #app #top #mis:has(.mission-mini) {width:100%;max-width:min(350px,calc(100% - var(--side) - 3px))}
+  #top #mis .mission-mini {
+    display:grid;grid-template-columns:44px minmax(0,1fr) 44px;height:44px;
+    color:var(--ivory);background:linear-gradient(#254740f7,#10251ff7);
+    border-radius:12px;box-shadow:inset 0 0 0 1px #c39d61ba,0 2px 5px #130c0866
+  }
+  #top #mis .mission-mini.urgent {background:linear-gradient(#793627,#481710)}
+  #top #mis .mission-mini button {
+    height:44px;min-width:0;display:flex;align-items:center;justify-content:center;
+    flex-direction:column;padding:0;gap:1px;border-radius:10px;color:inherit
+  }
+  #top #mis .mission-mini button:active {background:#ffe2a728}
+  #top #mis .mission-mini #mis-head {font:600 12px/1 system-ui;color:var(--accent)}
+  #top #mis .mission-mini img {width:21px;height:21px;object-fit:contain}
+  #top #mis .mission-mini #mis-next {
+    border-inline:1px solid #e8be7044;border-radius:0;background:#f3dd9612;
+    font:700 clamp(14px,3.9vw,16px)/1.12 Georgia,serif
+  }
+  #top #mis #mis-next b {max-width:100%;padding-inline:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #top #mis #mis-next span {font:600 12px/1.12 system-ui;color:var(--accent)}
+  #top #mis .mission-mini #mis-peek {color:var(--accent);font-size:17px}
+
+  /* One set of chapter controls for every screen. On phones put the
+     current chapter before the standings, even after the first chapter. */
+  #app #screen .shade:has(.mission-title) {
+    padding:0 10px calc(14px + var(--sab))!important;background:#100d08a8
+  }
+  #app #screen .shade:has(.mission-title) .mbar {
+    background:#102622;box-shadow:0 0 0 100vmax #102622;border-color:#ba924f
+  }
+  #app #screen .mission-title {
+    background:#102622f7;color:#ffedbc;font:700 20px/1.15 Georgia,serif!important;
+    border-radius:9px;padding:8px 10px;display:flex;justify-content:space-between;
+    align-items:center;letter-spacing:0;gap:10px
+  }
+  #app #screen .mission-title small {margin:0;font:14px/1.2 Georgia,serif;text-align:right}
+  #app #screen .mission-title small span {display:none}
+  #app #screen .mcols {
+    display:flex;flex-direction:column;gap:10px;margin-top:6px;padding:9px;
+    background:#f1e2bd url('/assets/img/ui_parchment.webp') center/256px;
+    color:#372110;border:1px solid #b2894c;border-radius:10px
+  }
+  #app #screen .mcols>.panel {display:contents}
+  #app #screen .mcols .replay-goal {order:-4;margin:0;line-height:1.2;font-size:14px;padding:5px 8px}
+  #app #screen .mcols .chap.cur {
+    order:-3;margin:0;display:flex;flex-direction:column;gap:5px;
+    background:none;border:0;padding:0
+  }
+  #app #screen .mcols .chap.cur label {display:flex;align-items:center;gap:6px;font:700 17px/1.16 Georgia,serif;margin:0}
+  #app #screen .mcols .chap.cur :is(.pill,.chapter-intro) {display:none}
+  #app #screen .mcols .chapter-count {
+    display:inline-block;flex:none;margin-left:auto;border-radius:16px;padding:3px 9px;
+    font:700 13px/1.2 system-ui;color:#ffedb5;background:#24483c
+  }
+  #app #screen .mcols .chap.cur .chapter-pay {margin:0!important;color:#1d503e;font:700 14px/1.2 Georgia,serif}
+  #app #screen .mcols .chap.cur .list {order:1;gap:5px}
+  #app #screen .mcols .chap.cur .item {padding:7px;gap:6px;border-radius:8px}
+  #app #screen .mcols .chap.cur .item.sel {background:#fff8df;box-shadow:inset 3px 0 #96601e;border-color:#96601e}
+  #app #screen .mcols .chap.cur .item .mk {width:15px;font-size:14px}
+  #app #screen .mcols .chap.cur .item .t {font:14px/1.18 Georgia,serif}
+  #app #screen .mcols .chap.cur .item .t b {font-size:16px}
+  #app #screen .mcols .chap.cur .item.done {order:2;color:#215039;background:#d6e3c380}
+  #app #screen .mcols .chap.cur .item.done b {font-size:14px}
+  #app #screen .mcols .chap.cur .go {color:#135147}
+  #app #screen .mcols .standings {order:-2}
+  #app #screen .mcols .mission-roads {order:-1}
+  #app #screen .mcols .mission-tie {display:block}
+}
+
+/* Give the closing tutorial prompt its own space below the scrollable
+   mission page, including when the player folds and unfolds the steward. */
+#app:has(#tut.on.over) #screen.on {
+  bottom:calc(var(--sab) + var(--tutH,120px) + 12px);
+  box-shadow:0 0 0 60vh #102622;
+  scroll-padding-bottom:10px
+}
+#app #tut.on.over {margin-bottom:0}
+#app #top #mis .mline>i.record {display:inline-block;flex:none;white-space:nowrap}
+#app #top #mis #mis-next span {max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:365px) {
+  #app #top #mis .mline:has(.record)>img {display:none}
+  #app #top #mis #mis-next span {font-size:11.5px}
+}
+
+.opening-summary {display:grid;grid-template-columns:1fr 1.15fr;gap:6px;margin:10px 0;text-align:center}
+.opening-summary div {display:grid;align-content:center;gap:3px;color:#163f31}
+.opening-summary div+div {border-left:1px solid #73532477;color:#602e1a}
+.opening-summary small {font:600 12px/1.15 system-ui,sans-serif}
+.opening-summary b {font:700 16px/1.18 Georgia,serif}
+@media(max-width:365px) {.opening-summary b {font-size:14.5px}}

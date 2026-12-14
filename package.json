@@ -25,8 +25,8 @@
     "test:transport": "node scripts/qa.mjs scripts/transport-e2e.mjs",
     "test:first-tap": "node scripts/qa.mjs scripts/first-tap.mjs",
     "test:audio": "node scripts/qa.mjs scripts/weather-audio.mjs && node scripts/qa.mjs scripts/music-check.mjs",
-    "test:strategy": "tsx scripts/study-sites-check.ts && tsx scripts/voyage-check.ts && tsx scripts/challenge-check.ts && tsx scripts/discovery-check.ts",
-    "test:strategy-ui": "node scripts/qa.mjs scripts/strategy-e2e.mjs"
+    "test:strategy": "tsx scripts/study-sites-check.ts && tsx scripts/voyage-check.ts && tsx scripts/challenge-check.ts && tsx scripts/discovery-check.ts && tsx scripts/openings-check.ts && tsx scripts/founding-check.ts",
+    "test:strategy-ui": "node scripts/qa.mjs scripts/strategy-e2e.mjs && node scripts/qa.mjs scripts/town-e2e.mjs && node scripts/qa.mjs scripts/record-e2e.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.1",

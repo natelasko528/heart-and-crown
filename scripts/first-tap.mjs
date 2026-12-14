@@ -75,6 +75,18 @@ export default async function({page,evalJs,wait,VW,VH,drag}){
   };
   console.log('First press',VW,VH);
   try{
+    if(VW<600){
+      await press('#speed .on');
+      await wait(3850);
+      assert.equal(await read(()=>document.querySelector('#speed').classList.contains('open')),true);
+      await press('[data-a="speed:3"]','touch',true);
+      assert.equal(await read(()=>__hc.app.speed),3);
+      await press('#speed .on');
+      await press('[data-a="speed:1"]');
+      assert.equal(await read(()=>__hc.app.speed),1);
+      assert.equal(await read(()=>document.querySelector('#speed').classList.contains('open')),false);
+      console.log('Phone speed selection remains open, then takes one tap.');
+    }
     await press('#chip-food','touch',true);
     assert.equal(await read(()=>__hc.app.breakdown),'food');
     await press('#chip-food','touch',true);
@@ -89,6 +101,11 @@ export default async function({page,evalJs,wait,VW,VH,drag}){
     await press('#tech-forestry','pen',true);
     assert.equal(await read(()=>__hc.app.s.kingdoms[0].researching),'forestry','study lost during pen press');
     await tab('realm');
+    const quotes=await read(()=>Array.from(document.querySelectorAll('.tax-rates button'),e=>e.innerText));
+    assert.equal(quotes.length,3);
+    const rates=quotes.map(q=>Number(q.match(/([0-9.]+) gold\/min/)?.[1]));
+    assert.ok(rates[0]>0 && rates[0]<rates[1] && rates[1]<rates[2]);
+    console.log('Tax forecasts, gold/min',rates);
     await press('[data-a="tax:0"]','mouse',true);
     assert.equal(await read(()=>__hc.app.s.kingdoms[0].tax),0,'tax change lost during mouse press');
     await press('[data-a="tax:1"]','pen',true);
