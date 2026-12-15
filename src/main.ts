@@ -580,7 +580,7 @@ function cameraControl(action:string) {
 }
 function tap(px: number, py: number, add = false) {
   const s = app.s!;
-  if(!add&&s.tut<0&&!app.place&&!app.order&&!app.ship&&!app.sel.length&&!app.boxNext&&!app.ask&&hitGeneral(s,px,py)){
+  if(!add&&s.tut<0&&!app.place&&!app.order&&!app.ship&&!app.boxNext&&!app.ask&&hitGeneral(s,px,py)){
     sfx.tap();commandGeneral(s);return;
   }
   const [fx, fy] = pick(px, py); const tx = Math.floor(fx), ty = Math.floor(fy); if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return; sfx.tap();

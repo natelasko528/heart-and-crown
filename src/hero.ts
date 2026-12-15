@@ -9,6 +9,7 @@ import './hero.css';
 
 let current:State|null=null;
 let loading=false;
+let pressedInside=false;
 let resume=0;
 let savedCamera={...app.cam};
 let drag=-1, stick=-1, prevX=0, prevY=0, strafe=0, forward=0;
@@ -59,6 +60,7 @@ export function openGeneral(s:State) {
   app.speed=0;
   app.ui++;
   council(s);
+  pressedInside=false;
   layer.showModal();
 }
 
@@ -236,6 +238,11 @@ export function updateHero(s:State|null,dt:number,covered:boolean) {
 layer.addEventListener('cancel',e=>{e.preventDefault();leaveGeneral()});
 layer.addEventListener('click',e=>{
   e.stopPropagation();
+  // A touch released on the map opens this dialog. Its synthetic click can
+  // land on a brand new button underneath the finger. Require a fresh press
+  // for pointer clicks, while still accepting keyboard and assistive clicks.
+  if(e.detail && !pressedInside){e.preventDefault();return}
+  pressedInside=false;
   const target=e.target as HTMLElement;
   if(target===layer&&!pov.realm){leaveGeneral();return}
   const button=target.closest<HTMLButtonElement>('button[data-hero]');
@@ -255,6 +262,7 @@ function moveStick(x:number,y:number){
   el('thumb').style.transform=`translate(${strafe*r}px,${-forward*r}px)`;
 }
 layer.addEventListener('pointerdown',e=>{
+  pressedInside=true;
   if(!pov.realm||!app.speed||e.button!==0)return;
   const target=e.target as HTMLElement;
   if(target.closest('#hero-stick')&&stick<0){

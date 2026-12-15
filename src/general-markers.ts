@@ -71,19 +71,27 @@ function anchor(p:Pose,depth:boolean,unit:number){
   const ground=depth?y:y+.15*unit,size=Math.max(26,unit*.76);
   const scale=Math.max(.68,Math.min(1.04,unit/110));
   const lift=depth?unit*(.56*Math.cos(view.pitch)+.085*Math.sin(view.pitch)):size*.9;
-  return {x,ground,size,scale,badgeY:ground-lift-13*scale};
+  const radius=Math.max(8,unit*(depth?.216:.324));
+  const squash=depth?Math.sin(view.pitch):.46;
+  const named=!app.place && unit>=(depth?145:102) && view.width>=500;
+  return {x,ground,size,scale,badgeY:ground-lift-13*scale,radius,squash,named};
 }
 
-/** The crown and its two wings are the only part that takes a map tap. */
+/** Use the same interpolated position and screen geometry as the artwork.
+ * The name and helmet can project onto a different tile from the feet. */
 export function hitGeneral(s:State,px:number,py:number):boolean{
   const h=generals(s)[0];
   if(!h||!s.kingdoms[0]?.alive||h.hp<=0||h.downUntil>s.time)return false;
   const pose=poses.get(h);
   if(!pose)return false;
-  const {x,badgeY,scale}=anchor(pose,active(),density());
-  const dx=Math.abs(px-x),dy=py-badgeY;
-  return Math.hypot(dx,dy)<=Math.max(10,12*scale) ||
-    (dx<=19*scale && dy>=-7*scale && dy<=4*scale);
+  const {x,ground,badgeY,radius,squash,named}=anchor(pose,active(),density());
+  const dx=Math.abs(px-x);
+  // Leave enough room for a finger on the crown and on the raised nameplate.
+  if(dx<=22 && Math.abs(py-badgeY)<=22)return true;
+  if(named && dx<=46 && py>=badgeY-34 && py<=badgeY)return true;
+  // Include the shoulders and shield, then follow the footprint of the ring.
+  if(py>=badgeY && py<=ground && dx<=Math.max(18,radius*.84))return true;
+  return Math.hypot(dx/(radius+5),(py-ground)/(radius*squash+5))<=1;
 }
 
 const ink='#241b19', gilt='#f3c15c', light='#fff0b3';
@@ -156,16 +164,15 @@ function insignia(g:Pen,colour:string,scale:number){
 }
 
 export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwner=-1){
-  const unit=density(),squash=depth?Math.sin(view.pitch):.46;
+  const unit=density();
   const leaders=generals(s);
   for(let owner=0;owner<leaders.length;owner++){
     if(owner===povOwner)continue;
     const h=leaders[owner],p=generalPose(s,h,owner,visible,depth);
     if(!p)continue;
-    const {x,ground,size,scale:badge,badgeY}=anchor(p,depth,unit);
+    const {x,ground,size,scale:badge,badgeY,radius:r,squash,named}=anchor(p,depth,unit);
     if(x<-unit-48||x>view.width+unit+48||ground<-unit||ground>view.height+unit+48)continue;
     const k=s.kingdoms[owner],rally=h.rallyUntil>s.time;
-    const r=Math.max(8,unit*(depth?.216:.324));
     g.save();g.translate(x,ground);
     g.lineJoin='round';g.lineCap='round';g.setLineDash([]);
     g.beginPath();
@@ -182,7 +189,6 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
       miniature(g,p,k.color,owner===0?'royal':k.personality);g.restore();
     }
     g.translate(0,badgeY-ground);
-    const named=!app.place && unit>=(depth?145:102) && view.width>=500;
     if(named){
       g.font='600 12px system-ui,sans-serif';
       g.textAlign='center';g.textBaseline='middle';
