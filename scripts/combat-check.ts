@@ -421,14 +421,15 @@ for (const dir of [-1, 1]) for (const variant of ['front', 'side', 'flanked', 'f
     assert.equal(battleState(s, attacker).target?.id, bow.id, 'the attack resumes when the line moves');
   }
 }
-{
+for (const kind of ['move','amove','patrol','guard','hold'] as const) {
   const s = arena(), line = company(s, 1, 'militia', 14);
   line.stance = 1;
   tick(s, Math.round(FORMATION.brace / DT));
   const horse = company(s, 0, 'knights', 12);
-  orderCompany(s, horse, {kind: 'move', tx: 17, ty: 14, k: -1});
+  horse.stance = 2;
+  orderGroup(s, [horse], kind, 17, 14, kind === 'patrol' ? {px:10,py:14} : {});
   tick(s, 12);
-  assert(horse.x < line.x && horse.x > 12.5 && horse.tgt === undefined, 'a ground order cannot bypass the line');
+  assert(horse.x < line.x && horse.x > 12.5 && horse.tgt === undefined, kind + ' on Hold fire cannot bypass the line');
   orderCompany(s, horse, {kind: 'move', tx: 9, ty: 14, k: -1});
   tick(s, 15);
   assert(Math.abs(horse.x - 9.5) <= .3, 'a line must not obstruct disengagement');

@@ -218,3 +218,14 @@ for (const plan of ['learning','cathedral'] as const) {
   assert.equal(s.mis!.ch,0);
   console.log(plan,upcoming.label,upcoming.hint);
 }
+
+// Even an overflowing quarry must not replace the chosen opening's advice.
+for (const plan of ROAD_ORDER) {
+  const s=newGame(opts);
+  assert(chooseOpening(s,plan));
+  s.time=440;
+  s.kingdoms[0].res.stone=800;
+  const row=activeObjectives(s,12).find(o=>o.id==='road');
+  assert(row);
+  assert.equal(objectiveStep(s,row.id)?.where.act,'road:'+plan);
+}

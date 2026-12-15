@@ -80,4 +80,19 @@ export default async function direct({page,tapSel,tapXY,evalJs,shot,ff,viewMode,
   }
   await tap('#field-close');
   assert.equal(await evalJs(()=>!!document.querySelector('#field-focus')),false);
+  // Leave and reopen the actual saved game, including the previous
+  // officer's custom name. The same appointment must not charge twice.
+  if (await evalJs(()=>__hc.app.speed)) await tap('#clock');
+  const officer=()=>evalJs(()=>__hc.app.s.generals[0].officer);
+  const appointment=await officer(), paid=await status();
+  assert.equal(appointment.aliases.rowan,'Helena Thorn');
+  await tap('#nav-menu');
+  await tap('[data-a="quit"]');
+  await page.waitForSelector('[data-s="continue"]',{visible:true,timeout:45000});
+  await page.reload({waitUntil:'load',timeout:90000});
+  await tap('[data-s="continue"]');
+  await page.waitForFunction(()=>window.__hc?.app.s && !window.__hc.view.pending && document.querySelector('#clock'),{timeout:60000});
+  assert.deepEqual(await officer(),appointment);
+  assert.deepEqual(await status(),paid);
+  console.log('PASS save, reload and Continue retain names, term, gold, HP, position, orders and Rally cooldown');
 }

@@ -5,7 +5,7 @@ import { fieldLabel, issueFieldOrder, type FieldOrder } from './sim/general-orde
 import { officerBonus } from './sim/officers';
 import { view as fieldView } from './world/view';
 import { tradeChoices } from './trade';
-import { foundingBenefit, foundingSite, siteWorkers, foundingLabel, taxTerms } from './sim/sim';
+import { trainingSeconds, foundingBenefit, foundingSite, siteWorkers, foundingLabel, taxTerms } from './sim/sim';
 import './worksites.css';
 import { practicalStudy, PRACTICE_BONUS } from './sim/studies';
 import { surveyPanel, measureTradePanels, clearShip, selectedShip, shipAt, fleetSheet, harborPanel, shipBar, vesselRow } from './fleet';
@@ -1917,7 +1917,7 @@ function armySheet(s: State, k: Kingdom): string {
   const train = UNIT_ORDER.map(t => { const d = U[t], un = unlockedU(k, t), c = costOfU(k, t); const needB = d.barracks && countOf(s, 0, 'barracks', true) === 0; const lock = !un || needB;
     return `<button class="card${lock ? ' lock' : ''}${!lock && !canAfford(k, c) ? ' poor' : ''}" data-a="train:${t}" id="train-${t}" ${lock ? 'aria-disabled="true"' : ''}><img class="sp" src="${img(t)}" alt=""><b>${d.name}</b>${lock ? (un ? '<small>Needs a barracks</small>' : `<small>Needs ${TECH[d.tech!].name}</small>`) : costHtml(k, c)}</button>`; }).join('');
   const why = paths.length ? `<div class="unitwhy" id="unitwhy">${paths.map(({ t, w }) => `<button class="uw" id="why-${t}" data-a="unitgo:${t}"><span>${esc(w.text)}</span><b id="go-${t}">${w.btn} ›</b></button>`).join('')}</div>` : '';
-  const q = k.training.length ? `<p class="note">Training ${U[k.training[0].type].name}: ${Math.ceil(k.training[0].t)}s${k.training.length > 1 ? ` (+${k.training.length - 1} waiting)` : ''}</p>` : '';
+  const q = k.training.length ? `<p class="note">Training ${U[k.training[0].type].name}: ${+trainingSeconds(k).toFixed(1)}s${k.training.length > 1 ? ` (+${k.training.length - 1} waiting)` : ''}</p>` : '';
   const sts = ['', ' · defensive', ' · holding fire'];
   const rows = mine.map(c => `<button class="item${app.sel.includes(c.id) ? ' sel' : ''}" data-a="selc:${c.id}" id="co-${c.id}"><img class="ic" src="${img(c.type)}" alt=""><span class="t"><b>${U[c.type].name}</b>${ORDER_NOW[c.order.kind] ?? ''}${sts[c.stance ?? 0]}${s.time - c.fight < 2 ? ' · <b style="display:inline;color:#b3312a">fighting</b>' : ''}<div class="bar ${c.hp / c.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${c.hp / c.maxHp * 100}%"></u></div></span></button>`).join('');
   const aboard = (s.ships??[]).filter(v=>!v.owner&&v.passenger).map(vesselRow).join('');
@@ -2090,7 +2090,7 @@ const STEPS: Step[] = [
       return orderPanel === 'more' ? ['Tap <b>Scout</b> to explore the fog.', '#cmd-scout'] : ['Well struck. Tap <b>More</b> for stances and scouting.', '#cmd-more'];
     }, done: s => companiesOf(s, 0).some(c => c.order.kind === 'scout') },
   { text: () => app.sel.length && !app.tab ? ['Tap <b>Deselect</b> to return to your mission.', '#cmd-x'] : app.tab || app.selB || app.breakdown || app.place || app.order ? ['Good. Now close this panel with the <b>×</b>.', '#sheet h2 .x'] : ['Tap the <b>mission banner</b> above to see your objectives and rivals.', '#mis-head'], done: () => mflags.opened },
-  { text: 'Tap an <b>objective</b> to find it. Tap the <b>winged crown</b> to lead your general. Nearby troops gain a bonus.', glow: '#speed', mood: 'advisor_happy' },
+  { text: 'Choose an <b>objective</b> here. Back on the map, tap the <b>winged crown</b> to lead your general and inspire nearby troops.', glow: '#speed', mood: 'advisor_happy' },
 ];
 let glowing: Element[] = [];
 let tutSeen = -2, tutFold = false, tutGlow = ''; let selKey = ''; let tutB = false, tutFocus = -1; // the tutorial's bandit scout has been placed; the camera has been brought to the troops

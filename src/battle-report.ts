@@ -84,16 +84,18 @@ export function reportFights(s: State, battles: Battle[]) {
     s.fights = [];
   }
   const fights = s.fights;
+  function open(p:Point, seen:number):Fight {
+    const f:Fight = { x:p.x, y:p.y, mine:[], foes:[], lost:0, defeated:0, seen, fortFire:false };
+    fights.push(f);
+    return f;
+  }
   const active = new Map<Fight, Battle[]>();
   for (const b of battles) {
     // A chase can cross two local banners. Preserve one history until
     // the last participant disengages, even as the banners split apart.
     const shared = fights.filter(f => b.mine.some(c => f.mine.includes(c.id)) || b.foes.some(c => f.foes.includes(c.id)));
     let m = shared.shift() ?? nearest(fights.filter(f => !active.has(f)), b, 4.5);
-    if (!m) {
-      m = { x: b.x, y: b.y, mine: [], foes: [], lost: 0, defeated: 0, seen: s.time, fortFire: false };
-      fights.push(m);
-    }
+    if (!m) m = open(b,s.time);
     const banners = active.get(m) ?? [];
     for (const other of shared) {
       for(const id of other.mine)include(m.mine, id);
@@ -125,9 +127,15 @@ export function reportFights(s: State, battles: Battle[]) {
   for (const e of s.cev ?? []) {
     if (e.k !== 'kill' || e.id === undefined || (e.o !== 0 && e.by !== 0) || e.counted) continue;
     e.counted = true;
-    const id = e.id;
-    const m = fights.find(f => f.mine.includes(id) || f.foes.includes(id)) ?? nearest(fights, e, 6);
+    const id = e.id, source = e.source;
+    let m = fights.find(f => f.mine.includes(id) || f.foes.includes(id));
+    // A first volley can destroy the only enemy before a banner can form.
+    // Use the actual attacker. A distant battery may be outside the banner.
+    if (!m && source !== undefined) m = fights.find(f => f.mine.includes(source) || f.foes.includes(source));
+    m ??= nearest(fights, e, 6);
+    if (!m && source !== undefined && e.o >= 0 && (e.by ?? -1) >= 0) m = open(e,e.t);
     if (!m) continue;
+    if (source !== undefined) include(e.by===0 ? m.mine : m.foes,source);
     if (e.o === 0) { include(m.mine, id); m.lost++; }
     else { include(m.foes, id); m.defeated++; }
     m.seen = Math.max(m.seen, e.t);

@@ -50,18 +50,32 @@ export function checkpointLock(key: string) {
         if (session === observed) observed = undefined;
         throw new Error('Could not read the save revision');
       }
-      return transaction(key, 'readwrite', (value, gate) => {
-        if (session !== observed || known.value !== value) throw new CheckpointChanged();
-        const before = localStorage.getItem(key);
-        const result = apply();
-        const after = localStorage.getItem(key);
-        if (after !== before) {
-          if (after === null) gate.delete(key);
-          else gate.put(value + 1, key);
-          known.value = after === null ? 0 : value + 1;
-        }
+      // IndexedDB can abort after put() returns. The slot and our in-memory
+      // revision must still describe the same committed save on a retry.
+      let change: {before:string|null; after:string|null; revision:number} | undefined;
+      try {
+        const result = await transaction(key, 'readwrite', (value, gate) => {
+          if (session !== observed || known.value !== value) throw new CheckpointChanged();
+          const before = localStorage.getItem(key);
+          const result = apply();
+          const after = localStorage.getItem(key);
+          if (after !== before) {
+            change = {before, after, revision:after === null ? 0 : value + 1};
+            if (after === null) gate.delete(key);
+            else gate.put(change.revision, key);
+          }
+          return result;
+        });
+        if (change) known.value = change.revision;
         return result;
-      });
+      } catch (error) {
+        // A different writer's checkpoint must never be rolled back.
+        if (change && localStorage.getItem(key) === change.after) {
+          if (change.before === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, change.before);
+        }
+        throw error;
+      }
     };
     return navigator.locks ? navigator.locks.request(key, commit) : commit();
   }

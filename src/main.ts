@@ -75,6 +75,7 @@ async function recoverExit() {
   try {
     const keys = Object.keys(localStorage).filter(k => k.startsWith(EXIT_PREFIX));
     if (!keys.length) return;
+    const consumed = new Map<string, string>();
     await withSaveLock(() => {
       for (const key of keys) {
         const pending = localStorage.getItem(key);
@@ -99,9 +100,10 @@ async function recoverExit() {
         } catch (e) {
           if (!(e instanceof SyntaxError || e instanceof TypeError)) throw e;
         }
-        localStorage.removeItem(key);
+        consumed.set(key, pending);
       }
     });
+    for (const [key, value] of consumed) if (localStorage.getItem(key) === value) localStorage.removeItem(key);
   } catch { saveNote = 'Could not recover your last session. Check device storage and reload to try again.'; }
 }
 async function save(exiting = false, departure?: symbol) {
@@ -119,7 +121,7 @@ async function save(exiting = false, departure?: symbol) {
         pendingExit = staged = payload;
       } catch { /* A normal update may still fit when no room remains for a second copy. */ }
     }
-    return await withSaveLock(() => {
+    const saved = await withSaveLock(() => {
       // The lock callback is synchronous. Free the temporary copy now so it
       // cannot take up the space needed to grow an existing save.
       clearExit(staged);
@@ -130,14 +132,17 @@ async function save(exiting = false, departure?: symbol) {
       if (current !== checkpoint && !(staged && current === next)) return failure(CONFLICT);
       if (next === null) localStorage.removeItem(SAVE);
       else localStorage.setItem(SAVE, next);
+      return true;
+    });
+    if (saved) {
       checkpoint = next;
       if (next) {
         try { localStorage.setItem(SPEED, String(app.speed || resumeSpeed())); } catch { /* legacy setting */ }
       }
       if (saveError && next) say('Realm saved.', 'good');
       saveError = '';
-      return true;
-    });
+    }
+    return saved;
   } catch (e) { return failure(e instanceof CheckpointChanged ? CONFLICT : UNAVAILABLE); }
   finally {
     // The journal is only for callbacks that never ran. Once a live tab knows
@@ -186,6 +191,9 @@ function setAside(raw: string) {
     if (backup === null) localStorage.setItem(KEYS.unreadable, raw);
     if (localStorage.getItem(KEYS.unreadable) !== raw || localStorage.getItem(SAVE) !== raw) return;
     localStorage.removeItem(SAVE);
+    return true;
+  }).then(moved => {
+    if (!moved || checkpoint !== raw) return;
     checkpoint = null;
     const note = document.querySelector('#save-note p');
     if (note) note.textContent = SAVE_GONE + ' A recovery copy was set aside.';
@@ -462,9 +470,9 @@ screen.addEventListener('click', async ev => {
       if (!screen.contains(el)) return 'cancelled';
       if (localStorage.getItem(SAVE) !== expected) return 'changed';
       if (!deleteAllData()) return 'failed';
-      app.s = null; pending = null; checkpoint = null; opts.tutorial = true;
       return 'deleted';
     }).catch(e => e instanceof CheckpointChanged ? 'changed' : 'failed');
+    if (result === 'deleted') { app.s = null; pending = null; checkpoint = null; opts.tutorial = true; }
     if (!screen.contains(el)) return;
     delAsk = 0;
     if (result !== 'deleted') {

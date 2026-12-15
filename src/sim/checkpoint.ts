@@ -116,7 +116,8 @@ export function looksLikeSave(s: State): boolean {
       [f.mine,f.foes].every(ids => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id > 0 && id < s.nextId)) &&
       Number.isSafeInteger(f.lost) && f.lost >= 0 && f.lost <= f.mine.length &&
       Number.isSafeInteger(f.defeated) && f.defeated >= 0 && f.defeated <= f.foes.length))) return false;
-  if (s.cev !== undefined && (!Array.isArray(s.cev) || !s.cev.every(e => e && [e.t, e.x, e.y].every(Number.isFinite)))) return false;
+  if (s.cev !== undefined && (!Array.isArray(s.cev) || !s.cev.every(e => e && [e.t, e.x, e.y].every(Number.isFinite) &&
+      (e.source === undefined || (Number.isSafeInteger(e.source) && e.source > 0 && e.source < s.nextId))))) return false;
   if (s.mis !== undefined && (!s.mis || !numbers(s.mis.base) || !numbers(s.mis.since) ||
     !Number.isSafeInteger(s.mis.ch) || s.mis.ch < 0 || (s.mis.road !== '' && !roads.includes(s.mis.road)) ||
     (s.mis.passed !== undefined && (!Array.isArray(s.mis.passed) || !s.mis.passed.every(Number.isSafeInteger))) ||

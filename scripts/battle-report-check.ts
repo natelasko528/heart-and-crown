@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { fieldBattles, reportFights } from '../src/battle-report';
 import { U, type UType } from '../src/sim/data';
-import { declareWar, hurtCompany, newGame, type Company, type State } from '../src/sim/sim';
+import { step, useAbility, declareWar, hurtCompany, newGame, type Company, type State } from '../src/sim/sim';
 
 function encounter() {
   const s = newGame({ seed: 36614, size: 'small', difficulty: 2, tutorial: false });
@@ -178,4 +178,20 @@ console.log('Battle reports passed for sparse updates, simultaneous fights, retr
   hurtCompany(s,s.companies.find(c=>c.id===second.id)!,500,1);
   refresh(s);
   assert.equal(s.toasts.filter(t => t.text.startsWith('Defeat. You lost 2 companies.')).length,1);
+}
+
+// The first impact can resolve an entire encounter between map redraws.
+{
+  const s = encounter();
+  for (const k of s.kingdoms) k.ai.next = 1e6;
+  const enemy = company(s,1,15);
+  const archers = Array.from({length:5},()=>company(s,0,12,'archers'));
+  for (const [i,a] of archers.entries()) {
+    a.y=12+i;
+    a.stance=2;
+    assert.equal(useAbility(s,a,enemy.x,enemy.y),'');
+  }
+  for (let i=0;i<60;i++) { step(s); refresh(s); }
+  assert.equal(s.kingdoms[0].stats.kills,1);
+  assert.equal(s.toasts.filter(t=>t.text==='Victory. You lost 0 companies. They lost 1.').length,1);
 }

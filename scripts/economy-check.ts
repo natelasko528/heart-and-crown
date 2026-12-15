@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { foodReserve, EVENTS, cottageLoyDelta, demolish, computeRates, newGame, step, canPlace, placeBuilding, setResearch, startUpgrade, upgradeInfo, upgradeEffect, trade, tradeQuote, costOfB, ruinsInfo, rebuildRuins, trainCompany, makePeace, stageBill, stageSecs, fundCathedral } from '../src/sim/sim';
+import { trainingSeconds, foodReserve, EVENTS, cottageLoyDelta, demolish, computeRates, newGame, step, canPlace, placeBuilding, setResearch, startUpgrade, upgradeInfo, upgradeEffect, trade, tradeQuote, costOfB, ruinsInfo, rebuildRuins, trainCompany, makePeace, stageBill, stageSecs, fundCathedral } from '../src/sim/sim';
 import { objectiveStep, chooseOpening, chooseRoad, roadWait, builtText, buildingNow, baseOutput, baseYield } from '../src/sim/missions';
 import { EDICTS, TIERS, DT } from '../src/sim/data';
 import '../src/sim/ai';
@@ -372,3 +372,35 @@ for (const [edict,type,x,y] of [['works','quarry',6,7],['harvest','farm',3,6],['
   assert(builtText(s,k,b).text.includes(label),label);
 }
 console.log('Standing food sales and active edicts match the ledger.');
+
+// Paid sites finish in order. The fourth market previews its lower rate
+// even when the first three are still going up.
+{
+  const s=newGame(opts),k=s.kingdoms[0];
+  assert(chooseOpening(s,'hearth'));
+  Object.assign(k.res,{timber:600,stone:500});
+  let quote=0;
+  const markets=[[4,5],[5,6],[4,6],[5,4]].map(([x,y])=>{
+    quote=baseOutput(s,k,{x,y,type:'market',owner:0});
+    const b=placeBuilding(s,k,'market',x,y);
+    assert(b);
+    return b;
+  });
+  assert(quote>0);
+  assert.equal(baseOutput(s,k,markets[3]),quote);
+  for(let n=0;n<400 && markets[3].prog<1;n++) step(s);
+  assert.equal(markets[3].prog,1);
+  assert.equal(baseOutput(s,k,markets[3]),quote);
+}
+for(const edict of ['none','war']) {
+  const s=newGame(opts),k=s.kingdoms[0];
+  k.edict=edict;
+  assert.equal(trainCompany(s,k,'militia'),'');
+  const expected=edict==='war'?7.2:10;
+  for(let n=0;n<expected/DT;n++) {
+    assert(Math.abs(trainingSeconds(k)-(expected-n*DT))<1e-6);
+    step(s);
+  }
+  assert.equal(k.training.length,0);
+  assert.equal(trainingSeconds(k),0);
+}

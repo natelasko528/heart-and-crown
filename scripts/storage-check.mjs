@@ -181,6 +181,42 @@ try {
   await title();
   console.log('PASS  Replace confirmation, cancellation, offline new game, failed save and retry');
 
+  // A revision request can succeed synchronously and still roll back when
+  // its transaction aborts. Retry and discard must agree on the last save.
+  for (const retry of [false,true]) {
+    await action('continue');
+    await map();
+    await tap('#nav-menu');
+    await visible('[data-a="quit"]');
+    const {before,tick}=await run(async()=>{
+      await navigator.locks.request('hc_save_v1',()=>{});
+      const {app,step}=window.__hc;
+      app.speed=0;
+      for(let i=0;i<11;i++) step(app.s);
+      const put=IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put=function(...args) {
+        const request=put.apply(this,args);
+        if (this.name==='gate' && args[1]==='hc_save_v1') {
+          IDBObjectStore.prototype.put=put;
+          this.transaction.abort();
+        }
+        return request;
+      };
+      const before=localStorage.hc_save_v1;
+      document.querySelector('[data-a="quit"]').click();
+      return {before,tick:app.s.tick};
+    });
+    await visible('[data-s="save-retry"]');
+    assert.equal(await run(()=>localStorage.hc_save_v1),before);
+    await action(retry?'save-retry':'save-discard');
+    await title();
+    await page.reload();
+    await title();
+    if (retry) assert.equal((await snapshot()).tick,tick);
+    else assert.equal(await run(()=>localStorage.hc_save_v1),before);
+  }
+  console.log('PASS  Aborted revision preserves the prior checkpoint, discard and retry');
+
   const retained = await run(() => localStorage.hc_save_v1);
   await action('continue');
   await map();

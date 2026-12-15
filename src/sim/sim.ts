@@ -19,7 +19,7 @@ export interface Building { launch?: Launch; id: number; type: BType; owner: num
 // (tt 'c') or outlaw lair (tt 'camp'), by id. patrol: walk between (tx,ty) and (px,py). guard: stand by a friendly building (id).
 export interface Order { kind: 'hold' | 'scout' | 'raid' | 'assault' | 'recall' | 'move' | 'amove' | 'attack' | 'patrol' | 'guard'; tx: number; ty: number; k: number; id?: number; tt?: 'c' | 'camp'; px?: number; py?: number; leg?: number; regroupUntil?: number; }
 // Outlaw lairs: bandit camps send raids at every realm; ruins hold loot guarded by brigands. They belong to no realm (owner -1).
-export interface CombatEvent { id?: number; by?: number; t: number; k: 'flank' | 'route' | 'rally' | 'wall' | 'volley' | 'charge' | 'pots' | 'kill' | 'shock'; o: number; ty: UType; x: number; y: number }
+export interface CombatEvent { id?: number; by?: number; source?: number; t: number; k: 'flank' | 'route' | 'rally' | 'wall' | 'volley' | 'charge' | 'pots' | 'kill' | 'shock'; o: number; ty: UType; x: number; y: number }
 export interface Camp { id: number; kind: 'camp' | 'ruin'; x: number; y: number; hp: number; maxHp: number; next: number; gar: number; dmgBy?: Record<number, number>; }
 export interface Company { id: number; owner: number; type: UType; x: number; y: number; hp: number; maxHp: number; order: Order; path: number[]; repath: number; fight: number;
   swing?: Attack; cohesion?: number; supported?: boolean; braceAt?: number;
@@ -809,7 +809,7 @@ export function hireSellswords(s: State, k: Kingdom): string { const why = sword
 export const ROAD_PERK_TEXT: Record<string, string> = { learning: 'Universities cost a quarter less; all learning +10%.', cathedral: 'Cathedral stages cost 15% less; Cathedral Architecture is studied 40% faster.', conquest: 'Companies cost 15% less; each of your first two barracks fields 3 companies instead of 2.' };
 export function setRoad(s: State, k: Kingdom, road: string) {
   if (k.road === road) return; const was = k.road; k.road = road;
-  if (was) { k.unrest = (k.unrest ?? 0) + ROAD_PERK.switchLoy; toast(s, k.id, `The court grumbles at the change of road: −${ROAD_PERK.switchLoy} loyalty, recovering 3 per minute. The old road’s perk is gone.`, 'warn'); }
+  if (was) { k.unrest = (k.unrest ?? 0) + ROAD_PERK.switchLoy; toast(s, k.id, `Switching roads lowered the loyalty target by ${ROAD_PERK.switchLoy}. It recovers 3 points per minute. The new perk replaces the old one.`, 'warn'); }
   k.rates = computeRates(s, k);
 }
 
@@ -1090,7 +1090,10 @@ function econ(s: State, k: Kingdom) {
   // calamities, announced well ahead with something to do about them (the mission tracker shows it as an objective)
   if (!k.calWarned && s.time > k.nextCalamity - (econCfg.legacy ? 25 : CALAMITY.warn)) {
     k.calWarned = true; k.calamity = k.era >= 1 && rnd(s) < 0.5 ? 'plague' : 'famine'; k.calFood = CALAMITY.winter.readyFood;
-    toast(s, k.id, k.calamity === 'plague' ? `Plague warning. Build an infirmary near your cottages.` : `Winter warning. Store ${k.calFood} food or build a granary.`, 'warn');
+    if (k.calamity === 'plague') toast(s, k.id, 'Plague warning. Build an infirmary near your cottages.', 'warn');
+    else if (countOf(s,k.id,'granary',true)) toast(s,k.id,'Winter is coming. Your granary is ready.','info');
+    else if (k.res.food >= k.calFood) toast(s,k.id,`Winter is coming. Keep ${k.calFood} food in reserve.`,'info');
+    else toast(s,k.id,`Winter warning. Store ${k.calFood} food or build a granary.`,'warn');
   }
   if (s.time > k.nextCalamity) {
     if (econCfg.legacy) { if (k.calamity === 'plague') k.plagueUntil = s.time + (countOf(s, k.id, 'infirmary', true) ? 15 : 32); else k.famineUntil = s.time + 40; }
@@ -1102,7 +1105,7 @@ function econ(s: State, k: Kingdom) {
   }
   if ((!k.human || s.headless) && (s.tick + k.id * 7) % 25 === 0) aiEconomy(s, k); // rivals feast, trade, upgrade and choose works by the same rules
   // training
-  if (k.training.length) { const q = k.training[0]; q.t -= DT * (k.edict === 'war' ? 1.4 : 1); if (q.t <= 0) { k.training.shift(); spawnCompany(s, k, q.type); } }
+  if (k.training.length) { const q = k.training[0]; q.t -= trainingStep(k); if (q.t <= 1e-8) { k.training.shift(); spawnCompany(s, k, q.type); } }
 }
 
 export function availableTechs(k: Kingdom): string[] {
@@ -1153,6 +1156,11 @@ function studyQueue(s: State, k: Kingdom) {
 }
 
 // ---------- armies ----------
+const trainingStep = (k: Kingdom) => DT * (k.edict === 'war' ? 1.4 : 1);
+export function trainingSeconds(k: Kingdom) {
+  const remaining = k.training[0]?.t ?? 0;
+  return Math.max(0, Math.ceil((remaining - 1e-8) / trainingStep(k))) * DT;
+}
 export function trainCompany(s: State, k: Kingdom, type: UType): string {
   if (!unlockedU(k, type)) return 'Not yet discovered';
   if (U[type].barracks && countOf(s, k.id, 'barracks', true) === 0) return 'Needs a barracks';
@@ -1331,7 +1339,7 @@ export function hurtCompany(s: State, c: Company, dmg: number, by: number, src?:
   loseNerve(s, c, loss * TACT.morLoss * pressure * (flanked ? TACT.flankMor : 1) * (src ? 1 : 0.4));
   if (src) { c.hitBy = src.id; c.hitAt = s.time; if (k) k.alarm = { x: c.x, y: c.y, t: s.time }; } // a company under attack calls its neighbours
   if (c.hp <= 0) { const i = s.companies.indexOf(c); if (i >= 0) s.companies.splice(i, 1);
-    cev(s, 'kill', c, by);
+    cev(s, 'kill', c, by, src?.id);
     if (!k) {
       if (by === 0) toast(s, 0, `Your men cut down the ${U[c.type].name.toLowerCase()}.`, 'good', Math.floor(c.x), Math.floor(c.y));
       if (i >= 0) finishOutlawRaid(s, c.order);
@@ -1360,12 +1368,15 @@ function hurtCamp(s: State, cp: Camp, dmg: number, by: number) {
   toast(s, by, `The bandit camp burns. ${(share.get(by) ?? 1) > 0.99 ? `Their hoard is yours: ${lootText(OUTLAW.campLoot)}` : `Your share of the hoard: ${Math.round((share.get(by) ?? 1) * 100)}%`}.`, 'good', cp.x, cp.y); if (by !== 0 && s.explored[cp.y * s.w + cp.x]) toast(s, 0, `${k.name} burned out a bandit camp.`, 'info', cp.x, cp.y);
 }
 const lootText = (c: Cost) => RES.filter(r => c[r]).map(r => `+${c[r]} ${r}`).join(', ');
+function gateReady(s: State, b: Building) {
+  const repaired = b.hp >= b.maxHp && s.time - (b.hurtAt ?? 0) >= GATE.secs;
+  return b.hp >= b.maxHp * 0.99 && (b.gateAt === undefined || repaired);
+}
 export function hurtBuilding(s: State, b: Building, dmg: number, by: number) {
   if (b.hp >= b.maxHp - 0.5) b.dmgBy = undefined; addDmg(b, by, dmg); // shares count from the moment it was last whole
   // Repeated light blows must not restart the gate timer or flood the news.
   if (b.type === 'keep' && by >= 0 && (s.kingdoms[b.owner].human || s.gateAll)) {
-    const repaired = b.hp >= b.maxHp && s.time - (b.hurtAt ?? 0) >= GATE.secs;
-    if (b.hp >= b.maxHp * 0.99 && (b.gateAt === undefined || repaired)) {
+    if (gateReady(s,b)) {
       b.gateAt = s.time;
       if (s.kingdoms[b.owner].human) toast(s, b.owner, `The gate of your keep is under the ram. It will hold about ${GATE.secs} seconds. Call your companies home.`, 'bad', b.x, b.y);
     }
@@ -1418,7 +1429,9 @@ function eliminate(s: State, k: Kingdom, by: Kingdom, share?: Map<number, number
 }
 function moveToward(s: State, c: Company, tx: number, ty: number, cap = 99) {
   // A ground order can disengage or skirt a line, but cannot pass through it.
-  if (c.order.kind === 'move' && c.route === undefined && screeningLine(s, c, tx, ty)) return;
+  const ground = c.order.kind === 'move' || c.order.kind === 'amove' || c.order.kind === 'patrol' ||
+    c.order.kind === 'guard' || c.order.kind === 'hold';
+  if (ground && c.route === undefined && screeningLine(s, c, tx, ty)) return;
   const cx = Math.floor(c.x), cy = Math.floor(c.y), gx = Math.floor(tx), gy = Math.floor(ty);
   const budget = Math.min(U[c.type].speed, cap) * DT * (c.route !== undefined ? TACT.routeSpeed : 1) *
     (c.type === 'knights' && abilityOn(s, c) ? CHARGE.speed : 1);
@@ -1538,7 +1551,7 @@ export const abilityOn = (s: State, c: Company) => c.abOn !== undefined && s.tim
 export const walled = (s: State, c: Company) => c.type === 'militia' && abilityOn(s, c);
 /** Posted archers and spearmen in Defensive stance engage within reach and stay on their tile. */
 export const standsGround = (c: Company) => posted(c) || U[c.type].range > 1.5 && c.type !== 'siege' && c.stance === 1 && (c.order.kind === 'hold' || c.order.kind === 'guard');
-function cev(s: State, k: CombatEvent['k'], c: Company, by?: number) { if (s.headless) return; const l = s.cev ??= []; l.push({ id: c.id, by, t: s.time, k, o: c.owner, ty: c.type, x: c.x, y: c.y }); if (l.length > 80) l.splice(0, l.length - 80); }
+function cev(s: State, k: CombatEvent['k'], c: Company, by?: number, source?: number) { if (s.headless) return; const l = s.cev ??= []; l.push({ id: c.id, by, source, t: s.time, k, o: c.owner, ty: c.type, x: c.x, y: c.y }); if (l.length > 80) l.splice(0, l.length - 80); }
 /** Struck from behind while it fights someone else, or from two sides at once. */
 function isFlanked(s: State, c: Company, src: Company) {
   const a = Math.atan2(src.y - c.y, src.x - c.x);
@@ -2546,7 +2559,7 @@ function warnApproach(s:State) {
   const troops=s.companies.filter(c=>{
     if (c.owner<=0 || !s.war[0][c.owner] || c.route!==undefined || c.hp<=0) return false;
     const o=c.order;
-    if (o.kind==='amove') return s.kingdoms[c.owner].ai.muster?.k===0 &&
+    if (o.kind==='amove') return (o.k===0 || (o.k===-1 && s.kingdoms[c.owner].ai.muster?.k===0)) &&
       Math.hypot(o.tx-home.hx,o.ty-home.hy)<distance(c);
     return o.k===0 && (o.kind==='assault'||o.kind==='raid'||o.kind==='attack');
   }).sort((a,b)=>distance(a)-distance(b));
@@ -2558,8 +2571,15 @@ function warnApproach(s:State) {
     const count=(engines.length ? engines : host).filter(c=>c.owner===closest.owner).length;
     const name=s.kingdoms[closest.owner].name;
     const what=engines.length ? count+' trebuchet'+(count===1?'':'s') : count+' companies';
-    const message=name+' is attacking with '+what+'. The nearest is '+Math.ceil(distance(closest))+' tiles from your keep. '+
-      (engines.length ? 'The gate holds for '+GATE.secs+' seconds once the blows fall. Bring your companies home.' : 'Call your companies home.');
+    const keep=getB(s,home.keepId);
+    let gate='';
+    if (engines.length && keep) {
+      const left=keep.gateAt===undefined ? 0 : Math.ceil(keep.gateAt+GATE.secs-s.time);
+      gate=gateReady(s,keep) ? 'Your gate reduces damage for '+GATE.secs+'s after the first hit. '
+        : left>0 ? 'Gate protection has '+left+'s left. ' : 'Your gate is exposed. ';
+    }
+    const message=name+' is attacking with '+what+'. The nearest is '+Math.ceil(distance(closest))+
+      ' tiles from your keep. '+gate+'Call your companies home.';
     toast(s,0,message,'bad',Math.floor(closest.x),Math.floor(closest.y));
     home.warn.sighted=s.time;
   } else if (distance(troops[0])<10 && throttled(s,home,'sighted',90)) {

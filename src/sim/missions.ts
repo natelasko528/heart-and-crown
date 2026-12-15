@@ -571,7 +571,10 @@ function roadPin(s: State): Pin | null {
   const k = s.kingdoms[0], r = k.rates, ms = ensure(s); if (!r || s.over || ms.road || ms.ch === 3 || s.time < ROAD_NUDGE.at || !roadOpen(s) || s.tut >= 0) return null;
   if (s.companies.some(c => c.owner !== 0 && (c.owner < 0 || s.war[0][c.owner]) && Math.hypot(c.x - k.hx, c.y - k.hy) < 10)) return null;
   const yard = storeCap(s, k), st = k.res.stone / yard, ir = k.res.iron / yard, gd = k.res.gold;
-  const [road, label]: [Road | '', string] = st >= ROAD_NUDGE.share && st >= ir ? ['cathedral', 'You have the stone to begin the cathedral: choose the Road of the Spire'] : gd >= ROAD_NUDGE.gold ? ['learning', `${Math.floor(gd)} gold lies idle: choose the Road of the Book and put it to work`] : ir >= ROAD_NUDGE.share ? ['conquest', 'Iron is piling up: choose the Road of the Sword'] : ['', 'Choose a path'];
+  const opening = openingOf(s);
+  const [road, label]: [Road | '', string] = opening !== 'hearth'
+    ? [opening, 'Continue your opening on the ' + ROADS[opening].name]
+    : st >= ROAD_NUDGE.share && st >= ir ? ['cathedral', 'Save your stone for the Road of the Spire'] : gd >= ROAD_NUDGE.gold ? ['learning', `${Math.floor(gd)} gold lies idle: choose the Road of the Book and put it to work`] : ir >= ROAD_NUDGE.share ? ['conquest', 'Iron is piling up: choose the Road of the Sword'] : ['', 'Choose a path'];
   const why = 'Three roads lead to victory and a realm that dithers is overtaken. A road gives a perk at once, a project on the map and a goal for every store that fills.';
   if (!road) return { id: 'road', label, why, txt: '', frac: 0, hint: 'Open your mission and choose a road.', where: { panel: true } };
   return { id: 'road', label, why, txt: '', frac: 0, hint: `Tap this row to take it. ${ROADS[road].win} Perk: ${ROAD_PERK_TEXT[road]}`, where: { act: 'road:' + road }, go: 'Take it ›' };
@@ -825,10 +828,14 @@ export function baseYield(s: State, k: Kingdom, b: WorkSite) {
   if (!B[b.type].out) return y;
   let mul = outputMultiplier(s, k, b.type) * tierMul(b);
   if (b.type === 'market') {
+    // A new market will finish after the older sites already paid for.
+    // A working market only competes with those producing right now.
+    const placed = bAtXY(s,b.x,b.y);
+    const working = placed?.type === 'market' && isDone(placed);
     let older = 0;
     for (const m of s.buildings) {
       if (m.x === b.x && m.y === b.y) break;
-      if (m.owner === b.owner && m.type === 'market' && isDone(m)) older++;
+      if (m.owner === b.owner && m.type === 'market' && (!working || isDone(m))) older++;
     }
     if (older >= 3) mul *= 0.5;
   }
@@ -918,7 +925,7 @@ export function endReport(s: State) {
   }
   else if (ms.ch <= 2 && cur) {
     const goal = next?.id === 'homes'
-      ? `${next.cur ? 'Build a second cottage' : 'Build two cottages'} early to make room for settlers. You finished with ${next.cur} of ${next.target}.`
+      ? `${next.cur ? 'Build a second cottage' : 'Build two cottages'} early to make room for settlers. Only ${next.cur} of ${next.target} still stood at the end.`
       : `After ${mins} minutes you were in chapter ${ms.ch + 1}.${next ? ' Next goal · ' + next.label + '.' : ''}`;
     tip = goal + (ms.road ? ' Follow your mission banner to finish the chapter.' : ' Follow your mission banner and choose a road by minute 15.');
   }

@@ -644,3 +644,21 @@ console.log('Rival sight, counters, paid truces, hired raids, siege spending, ma
   for(let n=0;n<5;n++) step(s);
   assert(s.toasts.some(t=>/3 trebuchets.*nearest is 8 tiles/.test(t.text)),JSON.stringify(s.toasts));
 }
+
+// A direct advance towards our keep has a target even before the army
+// musters. Gate protection may be new, running or already exhausted.
+for (const age of [undefined, 10, 62]) {
+  const {s,h,a}=arena();
+  const dir=h.hx<s.w/2?1:-1;
+  const keep=getB(s,h.keepId)!;
+  if (age!==undefined) {
+    keep.gateAt=s.time-age;
+    keep.hp=171;
+    keep.hurtAt=s.time;
+  }
+  const unit=company(s,a,'siege',h.hx+14*dir,h.hy);
+  orderCompany(s,unit,{kind:'amove',tx:h.hx,ty:h.hy,k:h.id});
+  for(let n=0;n<5;n++) step(s);
+  const warning=s.toasts.find(t=>t.text.includes('1 trebuchet'))?.text ?? '';
+  assert.match(warning,age===undefined ? /30s after/ : age===10 ? /protection has (19|20)s left/ : /gate is exposed/);
+}
