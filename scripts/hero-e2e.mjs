@@ -64,17 +64,22 @@ export default async function hero({page, tapSel, ff, state, shot, evalJs, drag,
   assert.ok((await get()).ready>before.time+40);
   await shot('rally');
   await tap('[data-hero="strike"]');
-  // An adjacent keep overhangs the building tile. Walk towards it
-  // from the south and check that the camera is clear of the wall.
+  // Start west of the keep and cross its entire footprint on live input.
   if(wall!==false){
-    await page.keyboard.down('w');
-    await frame();
-    await ff(1);
-    await page.keyboard.up('w');
+    const touch=process.env.INPUT!=='mouse';
+    if(touch){
+      const [x,y]=await page.$eval('#hero-stick',el=>{
+        const r=el.getBoundingClientRect();return [r.x+r.width*.5,r.y+r.height*.16];
+      });
+      await page.touchscreen.touchStart(x,y);
+    }else await page.keyboard.down('w');
+    await page.waitForFunction(x=>__hc.app.s.generals[0].x>x+1.05,{timeout:25000},wall);
+    if(touch)await page.touchscreen.touchEnd();
+    else await page.keyboard.up('w');
     await frame();
     const h=await get();
     console.log('Head-on position',h,wall);
-    assert.ok(h.x<=wall-.28 && h.x>wall-.4,'Keep eaves need room');
+    assert.ok(h.x>wall+1 && Math.abs(h.y-(Math.floor(start.y)+.3))<.05,'cross the keep without bouncing or teleporting');
     await shot('wall');
     await page.keyboard.press('Escape');
     return;

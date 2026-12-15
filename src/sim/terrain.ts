@@ -31,7 +31,7 @@ export function canStep(s: State, x: number, y: number, nx: number, ny: number) 
 
 /** Spend a tick's flat-ground distance on a segment to the same or a neighbouring tile.
  * Split at both grid crossings so a fast charge cannot skip a strip of difficult ground. */
-export function advanceLand(s: State, c: Company, tx: number, ty: number, budget: number) {
+export function advanceLand(s: State, c: { x: number; y: number; type?: UType }, tx: number, ty: number, budget: number) {
   const dx = tx - c.x, dy = ty - c.y, length = Math.hypot(dx, dy);
   if (!length || budget <= 0) return;
   let x = Math.floor(c.x), y = Math.floor(c.y);
@@ -41,7 +41,7 @@ export function advanceLand(s: State, c: Company, tx: number, ty: number, budget
   let crossY = uy === 0 ? Infinity : ((uy > 0 ? y + 1 : y) - c.y) / uy;
   let travelled = 0;
   for (;;) {
-    const speed = terrainSpeed(c.type, s.terrain[y * s.w + x]);
+    const speed = terrainSpeed(c.type ?? 'militia', s.terrain[y * s.w + x]);
     const next = Math.min(length, crossX, crossY);
     if (!speed || travelled + budget * speed < next) {
       travelled += budget * speed;

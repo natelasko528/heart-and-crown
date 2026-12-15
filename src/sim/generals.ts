@@ -1,8 +1,8 @@
 // A general belongs to a kingdom, independently of its muster roll.
 import { COMBAT, DT, T, TACT, U } from './data';
-import { armsMail, canReach, fireMul, formationSlots, hostile, hurtCompany, isDone, orderCompany, rangeOf,
+import { armsMail, canReach, getB, fireMul, formationSlots, hostile, hurtCompany, isDone, orderCompany, rangeOf,
   toast, walled, type Company, type Kingdom, type State } from './sim';
-import { canStep, landPath, terrainSpeed, walkable } from './terrain';
+import { advanceLand, canStep, landPath, walkable } from './terrain';
 
 export const GENERAL = {
   speed: 1.8, sight: 4, recovery: 24,
@@ -195,35 +195,26 @@ export function strikeGeneral(s: State, owner: number): string {
   return '';
 }
 
-// A steering step is small enough to slide along a wall or a riverbank.
-// Forest tiles remain passable at their edges around the central trees.
+// Buildings are part of a town's streets. Use the same land and corner
+// rules as companies. A foreign wall still has to be breached first.
+function blocked(s: State, owner: number, id: number) {
+  const b = id ? getB(s, id) : undefined;
+  return b?.type === 'wall' && b.owner !== owner;
+}
 function passable(s: State, g: General, x: number, y: number) {
-  const sx = Math.floor(g.x), sy = Math.floor(g.y);
-  const tx = Math.floor(x), ty = Math.floor(y), i = ty * s.w + tx;
-  if (!canStep(s, sx, sy, tx, ty) || s.bAt[i]) return false;
-  if (sx !== tx && sy !== ty && s.bAt[sy * s.w + tx] && s.bAt[ty * s.w + sx]) return false;
-  // The palisade and eaves project beyond the centre of a building
-  // tile. Leave shoulder room, sliding along its wall on diagonal input.
-  for(let by=Math.max(0,ty-1);by<=Math.min(s.h-1,ty+1);by++){
-    for(let bx=Math.max(0,tx-1);bx<=Math.min(s.w-1,tx+1);bx++){
-      if(!s.bAt[by*s.w+bx])continue;
-      const gap=Math.max(Math.abs(x-bx-.5),Math.abs(y-by-.5));
-      if(gap<.79 && gap<Math.max(Math.abs(g.x-bx-.5),Math.abs(g.y-by-.5)))return false;
-    }
-  }
-  if (s.terrain[i] !== T.FOREST) return true;
-  const r = Math.hypot(x - tx - .5, y - ty - .5);
-  return r >= .29 || r > Math.hypot(g.x - tx - .5, g.y - ty - .5);
+  const tx = Math.floor(x), ty = Math.floor(y);
+  return canStep(s, Math.floor(g.x), Math.floor(g.y), tx, ty) &&
+    !blocked(s, g.owner, s.bAt[ty * s.w + tx]);
 }
 function steer(s: State, g: General, c: Control) {
   if (!c.dx && !c.dy) return;
   const steps = Math.ceil(DT * GENERAL.speed / .08);
+  const stride = DT * GENERAL.speed / steps;
   for (let i = 0; i < steps; i++) {
-    const step = DT * GENERAL.speed / steps * terrainSpeed('militia', s.terrain[tile(s, g)]);
-    const x = g.x + step * c.dx, y = g.y + step * c.dy;
-    if (passable(s, g, x, y)) { g.x = x; g.y = y; }
-    else if (x !== g.x && passable(s, g, x, g.y)) g.x = x;
-    else if (y !== g.y && passable(s, g, g.x, y)) g.y = y;
+    const x = g.x + stride * c.dx, y = g.y + stride * c.dy;
+    if (passable(s, g, x, y)) advanceLand(s, g, x, y, Math.hypot(c.dx,c.dy)*stride);
+    else if (x !== g.x && passable(s, g, x, g.y)) advanceLand(s, g, x, g.y, Math.abs(c.dx)*stride);
+    else if (y !== g.y && passable(s, g, g.x, y)) advanceLand(s, g, g.x, y, Math.abs(c.dy)*stride);
     else break;
   }
 }
@@ -269,34 +260,16 @@ function march(s: State, g: General, target: Point) {
   const x = Math.floor(g.x), y = Math.floor(g.y), dest = ty * s.w + tx;
   const next = g.path[0];
   if (dest !== g.destination || s.time >= g.repath ||
-      (next !== undefined && (s.bAt[next] || !canStep(s, x, y, next % s.w, Math.floor(next / s.w))))) {
-    // Stop beside the company. As with a harbor approach, it may occupy
-    // a tile a general cannot enter, such as the site of a building.
-    g.path = landPath(s, x, y, tx, ty, 'militia', true, () => Infinity);
-    // A fully built town may have no open tile beside the keep. Find
-    // the approach with the fewest obstructions, stopping outside it.
-    if (!g.path.length && (Math.abs(tx - x) > 1 || Math.abs(ty - y) > 1)) {
-      const approach = landPath(s, x, y, tx, ty, 'militia', true, () => 4 * s.w * s.h);
-      const stop = approach.findIndex(i => s.bAt[i]);
-      if (stop > 0) g.path = approach.slice(0, stop);
-    }
+      (next !== undefined && (blocked(s, g.owner, s.bAt[next]) || !canStep(s, x, y, next % s.w, Math.floor(next / s.w))))) {
+    g.path = landPath(s, x, y, tx, ty, 'militia', true, id => blocked(s,g.owner,id) ? Infinity : 0);
     g.destination = dest;
     g.repath = s.time + 2;
   }
   const i = g.path[0];
   if (i === undefined) return false;
-  const nx = i % s.w, ny = Math.floor(i / s.w);
-  // A turn from the edge of a tile can clip a building on the inside
-  // corner of a diagonal. Line up with the diagonal before taking it.
-  const corner = nx !== x && ny !== y && (s.bAt[y * s.w + nx] || s.bAt[ny * s.w + x]);
-  const align = corner && Math.abs((g.x - x - .5) * (nx - x) - (g.y - y - .5) * (ny - y)) > EPS;
-  const dx = (align ? x : nx) + .5 - g.x, dy = (align ? y : ny) + .5 - g.y;
-  const d = Math.hypot(dx, dy);
-  if (d > EPS) {
-    const step = Math.min(1, DT * GENERAL.speed * terrainSpeed('militia', s.terrain[tile(s, g)]) / d);
-    g.yaw = Math.atan2(dx, -dy);
-    g.x += dx * step; g.y += dy * step;
-  }
+  const px = i % s.w + .5, py = Math.floor(i / s.w) + .5;
+  g.yaw = Math.atan2(px-g.x, g.y-py);
+  advanceLand(s, g, px, py, DT * GENERAL.speed);
   if (tile(s, g) === i) g.path.shift();
   return true;
 }
@@ -371,8 +344,8 @@ export function tickGenerals(s: State) {
       g.downUntil = 0;
       toast(s, g.owner, `${generalName(s, g.owner)} has recovered at the keep.`, 'good', k.hx, k.hy);
     }
-    // Give way when a new worksite is started on the general's tile.
-    if (s.bAt[tile(s, g)] || !walkable(s, g.x, g.y)) {
+    // Only recover invalid ground. A building underfoot must never teleport a leader.
+    if (!walkable(s, g.x, g.y)) {
       const x = Math.floor(g.x), y = Math.floor(g.y);
       const sites = formationSlots(s, x, y, 12, true);
       const spot = sites.find(([a, b]) => canStep(s, x, y, a, b)) ??

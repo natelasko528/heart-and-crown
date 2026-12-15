@@ -260,6 +260,13 @@ export class World {
         const scaleY=part.size*part.stretch,base=part.y+min.y*scaleY,height=(max.y-min.y)*scaleY;
         const radius=part.size*Math.max(max.x,-min.x,max.z,-min.z);
         part.alpha=this.coverOpacity(part.x,part.z,base,radius,height);
+        // A keep spans many individual meshes. Fade the whole site as the
+        // player walks through, including eaves above the camera's centre.
+        if(this.inField && hit){
+          const eye=this.eyes!.camera.position;
+          const gap=Math.max(Math.abs(eye.x-hit[0]),Math.abs(eye.z-hit[1]));
+          part.alpha=Math.min(part.alpha,.045+.955*THREE.MathUtils.smoothstep(gap,.56,.88));
+        }
         if(part.alpha<1&&key==='bridge')part.baseAlpha=this.sight.opacity(part.x,part.z,base,radius,height,true);
       }
       if(/^(fir|oak)[0-9]/.test(key))this.trees.push(part);
@@ -560,7 +567,7 @@ export class World {
       const gap=Math.hypot(x-eye.x,z-eye.z);
       // Retain the silhouette of individual trunks when stepping behind
       // their branches. Surface opacity recovers gradually with distance.
-      const edge=Math.min(.46,radius*.85);
+      const edge=Math.min(.66,radius*1.04);
       return .1+.9*THREE.MathUtils.smoothstep(gap,edge,edge+.15);
     }
     return this.sight.opacity(x,z,baseY,radius,modelHeight);

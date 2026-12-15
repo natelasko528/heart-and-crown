@@ -86,14 +86,48 @@ for (const size of ['small', 'medium', 'large', 'grand'] as const) {
   tick(s);
   close(g.x, 13.5 + GENERAL.speed * DT * TACT.fordSlow);
   tick(s, 15);
-  assert(g.x <= 14.71 && g.x > 14, 'stop before the cottage eaves');
+  assert(g.x > 16, 'cross the ford and cottage without stopping');
   s.terrain[14 * s.w + 13] = T.FOREST;
   setGeneralControl(s, 0, {dx: -1, dy: 0, yaw: -Math.PI / 2});
-  tick(s, 15);
-  assert(g.x > 13.7 && g.x < 14, 'stop before the central trees');
+  tick(s, 31);
+  assert(g.x < 13, 'walk back through the forest centre');
   setGeneralControl(s, 0, {dx: 0, dy: 1, yaw: Math.PI});
   tick(s, 10);
   assert(g.y > 15);
+}
+
+// Escape a built-up spawn in every direction. Entering, stopping, leaving
+// direct control and saving inside a building must not displace the general.
+for (const dx of [-1,0,1]) for (const dy of [-1,0,1]) {
+  if(!dx && !dy)continue;
+  const {s,k,g}=field();
+  for(let x=12;x<=14;x++)for(let y=13;y<=15;y++)
+    placeBuilding(s,k,x===13?'wall':'cottage',x,y,true);
+  setGeneralControl(s,0,{dx,dy,yaw:0});
+  tick(s,3);
+  const at=[g.x,g.y];
+  assert(s.bAt[Math.floor(g.y)*s.w+Math.floor(g.x)]);
+  setGeneralControl(s,0,null);
+  tick(s,2);
+  assert.deepEqual([g.x,g.y],at);
+  assert(looksLikeSave(copy(s)));
+  setGeneralControl(s,0,{dx,dy,yaw:0});
+  tick(s,6);
+  close(Math.hypot(g.x-13.5,g.y-14.5),9*DT*GENERAL.speed);
+}
+for(const [terrain,ratio] of [[T.GRASS,1],[T.FERTILE,1],[T.FOREST,TACT.forestSlow],[T.HILL,TACT.hillSlow],[T.FORD,TACT.fordSlow]]){
+  const {s,g}=field();
+  s.terrain.fill(terrain);
+  setGeneralControl(s,0,{dx:1,dy:0,yaw:0});
+  tick(s,10);
+  close(g.x,13.5+GENERAL.speed*10*DT*ratio);
+}
+{
+  const {s,g}=field();
+  placeBuilding(s,s.kingdoms[1],'wall',14,14,true);
+  setGeneralControl(s,0,{dx:1,dy:0,yaw:0});
+  tick(s,10);
+  assert(g.x<14 && g.x>13.85,'foreign walls must be breached');
 }
 
 // A rival's live sight does not reveal terrain for the player.
@@ -243,10 +277,10 @@ for (const size of ['small', 'medium', 'large', 'grand'] as const) {
     const {x, y} = g;
     tick(s);
     assert(Math.hypot(g.x - x, g.y - y) <= GENERAL.speed * DT + 1e-6);
-    assert(!s.bAt[Math.floor(g.y) * s.w + Math.floor(g.x)]);
+    assert.notEqual(terrainOf(s,g), T.WATER);
   }
   assert.equal(g.order, 'hold');
-  assert(Math.hypot(g.x - k.hx - .5, g.y - k.hy - .5) < 3.6);
+  assert(Math.hypot(g.x - k.hx - .5, g.y - k.hy - .5) < 2.2);
 }
 
 // A rival advances with its column, rallies a shaken company and joins combat.
