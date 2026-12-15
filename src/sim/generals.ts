@@ -1,4 +1,5 @@
 // A general belongs to a kingdom, independently of its muster roll.
+import { duel, endDuel, expireThreats, incoming, type Contact, type ThreatCheckpoint } from './duel';
 import { tickFieldOrder, type FieldOrder } from './general-orders';
 import { officerBonus, type OfficerState } from './officers';
 import { COMBAT, DT, T, TACT, U } from './data';
@@ -13,6 +14,8 @@ export const GENERAL = {
 } as const;
 export interface General {
   field?: FieldOrder;
+  shieldReady?: number;
+  incoming?: ThreatCheckpoint;
   officer?: OfficerState;
   owner: number; x: number; y: number; yaw: number;
   hp: number; maxHp: number; downUntil: number; hurtAt: number;
@@ -74,6 +77,7 @@ export function setGeneralControl(s: State, owner: number, input: Control | null
   if (!g) return;
   if (!input || unavailable(s, owner)) {
     if (controls.delete(g)) {
+      if (duel(s)?.hero===g) endDuel(s);
       setOrder(g, 'hold');
       releaseGuard(s, g);
     }
@@ -160,6 +164,7 @@ function wound(s: State, g: General, damage: number) {
   g.hurtAt = s.time;
   if (g.hp > 0) return;
   controls.delete(g);
+  if (incoming(s)?.hero===g) endDuel(s);
   releaseGuard(s, g);
   setOrder(g, 'hold');
   g.rallyUntil = 0;
@@ -169,20 +174,34 @@ function wound(s: State, g: General, damage: number) {
   Object.assign(g, gate(s, k));
 }
 
+// Both movement and close combat need an open corner. A target standing
+// on a wall is still reachable and receives the usual wall protection.
+function openSegment(s:State,owner:number,x:number,y:number,a:number,b:number){
+  return canStep(s,x,y,a,b) && (x===a || y===b ||
+    !blocked(s,owner,s.bAt[y*s.w+a]) || !blocked(s,owner,s.bAt[b*s.w+x]));
+}
 type Foe = General | Company;
 export function inReach(s: State, g: General, foe: Foe) {
-  return foe.hp > 0 && hostile(s, g.owner, foe.owner) && distance(g, foe) <= GENERAL.strikeRange &&
-    canStep(s, Math.floor(g.x), Math.floor(g.y), Math.floor(foe.x), Math.floor(foe.y));
+  if(foe.hp<=0 || !hostile(s,g.owner,foe.owner) || distance(g,foe)>GENERAL.strikeRange)return false;
+  const x=Math.floor(g.x),y=Math.floor(g.y),a=Math.floor(foe.x),b=Math.floor(foe.y);
+  if(Math.abs(x-a)<=1&&Math.abs(y-b)<=1)return openSegment(s,g.owner,x,y,a,b);
+  // Opposite edges of a single intervening cell can still be within
+  // reach. Check each half for impassable ground along the segment.
+  const m=Math.floor((g.x+foe.x)/2),n=Math.floor((g.y+foe.y)/2);
+  return !blocked(s,g.owner,s.bAt[n*s.w+m]) && openSegment(s,g.owner,x,y,m,n) && openSegment(s,g.owner,m,n,a,b);
 }
-export function strike(s: State, g: General, foe: Foe) {
+export function strike(s: State, g: General, foe: Foe, power=1) {
   g.strikeAt = s.time + GENERAL.strikeCooldown;
   if ('downUntil' in foe) {
-    wound(s, foe, GENERAL.strikeDamage * 1.5);
+    const d=duel(s), damage=GENERAL.strikeDamage*1.5*power;
+    const taken=d?.hero===foe?d.receive(s.time,g,damage):damage;
+    if(taken>0)wound(s,foe,taken);
     return;
   }
   const k = s.kingdoms[foe.owner];
-  const damage = GENERAL.strikeDamage * armsMail(k ?? null) * (walled(s, foe) ? TACT.wallTaken : 1);
+  const damage = GENERAL.strikeDamage * power * armsMail(k ?? null) * (walled(s, foe) ? TACT.wallTaken : 1);
   hurtCompany(s, foe, damage, g.owner);
+  foe.hitAt=s.time;
   if (k) k.alarm = { x: g.x, y: g.y, t: s.time };
 }
 
@@ -198,6 +217,17 @@ export function strikeTarget(s: State, g: General): Foe | undefined {
     if (score < best) { best = score; target = foe; }
   }
   return target;
+}
+
+/** The player can commit to a swing, but may only connect in the same
+ * forward arc shown by the reticle. Resolve exactly once per stroke. */
+export function directContact(s:State,g:General,power:number):Contact|undefined {
+  if (!isGeneralControlled(g) || unavailable(s,g.owner)) return;
+  const foe=strikeTarget(s,g);
+  if(!foe)return;
+  const {x,y,hp}=foe,blocked= !('downUntil' in foe) && walled(s,foe);
+  strike(s,g,foe,power);
+  return {x,y,company:'id' in foe?foe.id:undefined,damage:hp-Math.max(0,foe.hp),blocked,down:foe.hp<=0};
 }
 
 /** Empty swings cost nothing, and peace is never broken by a swing. */
@@ -220,8 +250,8 @@ export function blocked(s: State, owner: number, id: number) {
 }
 function passable(s: State, g: General, x: number, y: number) {
   const tx = Math.floor(x), ty = Math.floor(y);
-  return canStep(s, Math.floor(g.x), Math.floor(g.y), tx, ty) &&
-    !blocked(s, g.owner, s.bAt[ty * s.w + tx]);
+  const ox=Math.floor(g.x),oy=Math.floor(g.y);
+  return openSegment(s,g.owner,ox,oy,tx,ty) && !blocked(s,g.owner,s.bAt[ty*s.w+tx]);
 }
 function steer(s: State, g: General, c: Control) {
   if (!c.dx && !c.dy) return;
@@ -312,6 +342,12 @@ function lead(s: State, g: General, k: Kingdom) {
   if (ai && g.readyAt <= s.time && s.companies.some(c => c.owner === g.owner && distance(g, c) <= GENERAL.rallyRadius &&
       ((c.mor ?? 100) < 77 || (c.cohesion ?? 100) < 68))) rallyGeneral(s, k.id);
 
+  const d=incoming(s);
+  if(d && d.hero!==g && (d.active || d.rivals.has(g)) && inReach(s,g,d.hero)){
+    g.yaw=Math.atan2(d.hero.x-g.x,g.y-d.hero.y);
+    if(d.challenge(s.time,g))strike(s,g,d.hero);
+    return;
+  }
   if (g.strikeAt > s.time + EPS) return;
   // Leaders on their own defend themselves in a duel. Company support
   // requires a field order, so a general left home won't farm raiders.
@@ -328,6 +364,7 @@ function lead(s: State, g: General, k: Kingdom) {
 // losing a scheduled hit or being lured away from its orders.
 function pressure(s: State, g: General) {
   let damage = 0;
+  const session=incoming(s), threats=session?.hero===g?session:undefined;
   const cover = s.terrain[tile(s, g)] === T.FOREST;
   for (const c of s.companies) {
     if (!hostile(s, g.owner, c.owner) || c.route !== undefined || c.hp <= 0 ||
@@ -335,15 +372,18 @@ function pressure(s: State, g: General) {
     if (Math.abs(c.x - g.x) > 6 || Math.abs(c.y - g.y) > 6) continue;
     const ranged = U[c.type].range > 1.5;
     if (ranged ? distance(g, c) > rangeOf(s, c) : !inReach(s, g, c)) continue;
-    damage += (c.tut ? 2 : U[c.type].atk) * COMBAT.dmg * (cover && ranged ? TACT.forestCover : 1);
+    const dps=(c.tut ? 2 : U[c.type].atk) * COMBAT.dmg * (cover && ranged ? TACT.forestCover : 1);
+    damage += threats ? threats.approach(s.time,c,dps) : dps*DT;
   }
   for (const b of s.buildings) {
     if ((b.type !== 'tower' && b.type !== 'keep') || !hostile(s, g.owner, b.owner) || !isDone(b)) continue;
     const keep = b.type === 'keep';
-    if (Math.hypot(b.x + .5 - g.x, b.y + .5 - g.y) <= (keep ? 3.3 : 3.6))
-      damage += (keep ? 6 : 4) * fireMul(s.kingdoms[b.owner]);
+    if (Math.hypot(b.x + .5 - g.x, b.y + .5 - g.y) <= (keep ? 3.3 : 3.6)) {
+      const amount=(keep ? 6 : 4) * fireMul(s.kingdoms[b.owner]) * DT;
+      damage += threats?.active?.receive(s.time,{x:b.x+.5,y:b.y+.5},amount,true) ?? amount;
+    }
   }
-  if (damage > 0) wound(s, g, damage * DT);
+  if (damage > 0) wound(s, g, damage);
   else if (g.hp < g.maxHp && s.time - g.hurtAt > 5) {
     const safe = distance(g, home(s.kingdoms[g.owner])) < 3.2;
     g.hp = Math.min(g.maxHp, g.hp + (safe ? 5 : .5) * DT);
@@ -379,4 +419,6 @@ export function tickGenerals(s: State) {
     if (g.rallyUntil > s.time + EPS) inspire(s, g, 2 * DT, 1.5 * DT);
     pressure(s, g);
   }
+  // Rival generals may act after the player's turn in this tick.
+  expireThreats(s);
 }

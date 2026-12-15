@@ -1,14 +1,18 @@
+import { buttonLabel, getConfig, suspendPad, type PadFrame } from './pad-state';
 import { app } from './app';
+import { haptic } from './platform';
+import { beginDuel, duel, shield } from './sim/duel';
 import { sfx } from './audio';
 import { pov, generalMap } from './hero-view';
 import { showRoster } from './officer-ui';
 import { officerBonus } from './sim/officers';
 import { fieldLabel } from './sim/general-orders';
-import { GENERAL, inspiredBy, callGuard, commandOrder, generalName, generals, rallyGeneral, setGeneralControl, strikeGeneral, strikeTarget } from './sim/generals';
+import { GENERAL, inspiredBy, callGuard, commandOrder, generalName, generals, rallyGeneral, setGeneralControl, directContact, strikeTarget } from './sim/generals';
 import { toast, hostile, reveal, type State } from './sim/sim';
 import { battleTime } from './world/time';
 import { prepare3D, view } from './world/view';
 import './hero.css';
+import './field.css';
 
 let current:State|null=null;
 let loading=false;
@@ -18,6 +22,10 @@ let savedCamera={...app.cam};
 let drag=-1, stick=-1, prevX=0, prevY=0, strafe=0, forward=0;
 const held=new Set<string>();
 let hintUntil=0;
+let strikeFinger=-1,dragLength=0,parryHeard=-100;
+let hurtHeard=-100;
+let padX=0,padY=0,padStrike=false,padLabels='';
+let padDown=false;
 
 const root=()=>document.getElementById('app')!;
 const layer=document.createElement('dialog');
@@ -42,7 +50,7 @@ function council(s:State) {
   const name=generalName(s,0).replace(/&/g,'&amp;').replace(/</g,'&lt;');
   const command=(id:keyof typeof status,name:string)=>`<button data-hero="${id}" aria-pressed="${h.order===id}">${name}</button>`;
   layer.innerHTML=`<section id="hero-card">
-    <header><img src="/marshal.png" alt=""><div><small>GENERAL OF THE REALM</small><h2>${name}</h2>
+    <header><i class="hero-medal" data-portrait="${h.officer?.id??'rowan'}" aria-hidden="true"></i><div><small>GENERAL OF THE REALM</small><h2>${name}</h2>
     <span>${down?'Recovering at the keep':h.field?fieldLabel(h):status[h.order]}</span></div>
     <button data-hero="map" aria-label="Close">×</button></header>
     <article>
@@ -82,23 +90,35 @@ function start(s:State) {
   pov.session++;
   pov.yaw=h.yaw;
   pov.pitch=-.075;
-  pov.signal=pov.swing=-1000;
+  pov.signal=-1000;
+  hurtHeard=h.hurtAt;
+  parryHeard=-100;
+  beginDuel(s,h);
+  padX=padY=0;padStrike=padDown=false;padLabels='';
+  suspendPad();
   root().classList.add('hero-active');
   layer.classList.add('field');
   layer.innerHTML=`<div id="hero-look" aria-label="Drag to look around"></div>
     <header id="hero-head">
-      <div class="hero-life"><strong></strong> <span id="hero-health"></span><div class="hero-bar"><i id="hero-fill"></i></div></div>
+      <div class="hero-life">
+        <i class="hero-medal" aria-hidden="true" data-portrait="${h.officer?.id??'rowan'}"></i>
+        <div class="hero-plate"><strong></strong><span id="hero-health"></span>
+          <div class="hero-bar"><i id="hero-fill"></i></div>
+        </div>
+      </div>
       <div class="hero-home" title="Direction and distance to your keep"><span id="hero-arrow">➤</span><span id="hero-distance"></span></div>
-      <button data-hero="pause" id="hero-pause" aria-label="Pause"></button><button data-hero="map" id="hero-map">Map ${key('Esc')}</button>
+      <button data-hero="pause" id="hero-pause" aria-label="Pause"></button><button data-hero="map" id="hero-map" aria-label="Return to map"><i class="hero-medal"></i><span>Map</span> ${key('Esc')}</button>
     </header>
     <button id="hero-decision" data-hero="map" hidden>Decision waiting · Map</button>
     <div id="hero-hint" role="status"></div><i id="hero-aim"></i>
+    <div id="hero-impact" aria-live="polite"></div>
     <div id="hero-stick" aria-label="Movement stick"><i id="hero-thumb"></i></div>
     <div id="hero-foot">${key('WASD')} Move　${key('↔ ↕')} Look　${key('P')} Pause</div>
     <div id="hero-tools">
-      <button data-hero="guard">${key('G')}<span id="hero-guard"></span></button>
-      <button data-hero="rally">${key('R')}<span id="hero-rally"></span></button>
-      <button data-hero="strike">${key('Space')}<span id="hero-strike"></span></button>
+      <button data-hero="guard"><i class="hero-medal"></i>${key('G')}<span id="hero-guard"></span></button>
+      <button data-hero="rally"><i class="hero-medal"></i>${key('R')}<span id="hero-rally"></span></button>
+      <button data-hero="shield" title="Raise shield · Time the block for a counter"><i class="hero-medal"></i>${key('F')}<span id="hero-shield">Shield</span></button>
+      <button data-hero="strike"><i class="hero-medal"></i>${key('Space')}<span id="hero-strike"></span></button>
     </div>`;
   app.speed=1;
   app.ui++;
@@ -106,21 +126,28 @@ function start(s:State) {
   readout(s);
   measureHeading();
   layer.querySelector('.hero-life strong')!.textContent=generalName(s,0);
-  hint(coarse()?'Left stick to move · Drag to look':'WASD to move · Drag to look',4300);
+  hint(coarse()?'Drag to look · Hold Strike to chain hits':'Drag to look · Hold Space to chain · F to block',4300);
 }
 
 function measureHeading(){
-  if(pov.realm)pov.headingY=Math.max(view.height<440?75:88,el('head').getBoundingClientRect().bottom+20);
+  if(!pov.realm)return;
+  const end=layer.querySelector('.hero-life')!.getBoundingClientRect();
+  const clearance=Math.min(view.width*.5-end.right,el('pause').getBoundingClientRect().left-view.width*.5);
+  pov.headingY=clearance>132?Math.round(end.top+end.height*.46):Math.round(end.bottom+25);
 }
 addEventListener('resize',()=>{if(pov.realm)requestAnimationFrame(measureHeading)});
 
 export function clearHeroInput(){
-  drag=stick=-1;
+  drag=stick=strikeFinger=-1;
   forward=strafe=0;
   held.clear();
+  padX=padY=0;padStrike=false;
+  suspendPad();
   pov.walking=false;
   if(pov.realm){
     el('thumb').style.transform='';
+    const d=duel(pov.realm);
+    if(d)d.queued=false;
     setGeneralControl(pov.realm,0,{dx:0,dy:0,yaw:pov.yaw});
   }
 }
@@ -129,6 +156,7 @@ export function leaveGeneral(){
   const s=current,field=pov.realm===s;
   const paused=field&&!app.speed;
   if(field){
+    padDown=false;
     setGeneralControl(s,0,null);
     if(generalMap.realm===s)generalMap.focus=true;
   }
@@ -136,7 +164,7 @@ export function leaveGeneral(){
   current=null;
   clearHeroInput();
   layer.close();
-  layer.classList.remove('field');
+  layer.classList.remove('field','using-pad');
   root().classList.remove('hero-active');
   if(view.field){
     view.field=false;
@@ -190,10 +218,13 @@ function action(id:string){
     }
   }else if(field&&id==='strike'){
     drive(s,0);
-    why=strikeGeneral(s,0);
-    if(!why || why==='Face a nearby enemy')pov.swing=battleTime(s);
-    if(why==='Face a nearby enemy')why=strikeHint(s);
-    if(!why){sfx.clash();hint('Hit',600)}
+    swing(s);
+  }else if(field&&id==='shield'){
+    const d=duel(s);
+    if(d?.raise(battleTime(s))){
+      sfx.heroDefend(false);
+      hint('Shield up · Face the attack',750);
+    }
   }else if(field&&id==='guard'){
     why=callGuard(s,0);
     if(!why)hint(h.guards.length?`${h.guards.length} in your escort · Following you`:'Escort dismissed · Holding position');
@@ -207,6 +238,44 @@ function action(id:string){
   if(why){hint(why);sfx.deny()}
   if(field)readout(s);
   app.ui++;
+}
+
+function swing(s:State){
+  const d=duel(s);
+  if(d?.start(battleTime(s))){
+    sfx.heroAttack(d.index);
+    hint('');
+  }
+}
+// Resolve after the simulation has advanced and before drawing that exact
+// frame. Do not trade a late frame for a second hit or a second sound.
+export function heroFrame(s:State){
+  const d=duel(s);
+  if(!d || s!==pov.realm || s.over)return;
+  const now=battleTime(s),g=d.hero;
+  if(g.hp<=0)return;
+  if(app.speed){
+    if(g.hurtAt>hurtHeard){
+      hurtHeard=g.hurtAt;
+      if(g.hurtAt!==d.defended)sfx.heroHurt();
+    }
+    if(d.defended>parryHeard){
+      parryHeard=d.defended;
+      if(d.perfect){sfx.heroDefend(true);hint('Timed block · Counter now',1000);haptic(14)}
+      else sfx.heroContact(0,true);
+    }
+    const contact=d.resolve(now,power=>directContact(s,g,power));
+    if(contact){
+      if(d.hit){
+        sfx.heroContact(d.index,d.hit.blocked);
+        haptic(d.index===2?18:9);
+        const label=d.hit.down?'Defeated':d.hit.blocked?'Guarded':d.counter?'Counter':d.index===2?'Finisher':'Hit';
+        text('impact',label+'  −'+Number(d.hit.damage.toFixed(1)));
+      }else if(!padStrike && strikeFinger<0 && !held.has(' ')) hint(strikeHint(s),1200);
+    }
+    if(!contact&&!d.attacking(now)&&(d.queued||strikeFinger>=0||padStrike||held.has(' ')))swing(s);
+  }
+  readout(s);
 }
 
 function strikeHint(s:State) {
@@ -230,11 +299,56 @@ function look(dx:number,dy:number){
   pov.yaw=(pov.yaw+dx)%(2*Math.PI);
   pov.pitch=Math.max(-1.11,Math.min(.95,pov.pitch-dy));
 }
+// Pad movement has its own axes so disconnection cannot release an
+// unrelated touchscreen gesture or keyboard command.
+export function heroPad(pad:PadFrame|null,dt:number){
+  const s=pov.realm;
+  if(!s)return;
+  padX=padY=0;padStrike=false;
+  const options=getConfig(),bindings=options.bindings.field;
+  const keys=pad?pad.style+':'+pov.session:'';
+  if(keys!==padLabels){
+    padLabels=keys;
+    layer.classList.toggle('using-pad',!!pad);
+    for(const [action,original] of Object.entries({strike:'Space',shield:'F',rally:'R',escort:'G',map:'Esc'})){
+      const id=action==='escort'?'guard':action;
+      const key=layer.querySelector('[data-hero="'+id+'"] kbd');
+      if(key)key.textContent=pad?buttonLabel(bindings[action],pad.style):original;
+    }
+    if(pad){
+      const button=(id:string)=>buttonLabel(bindings[id],pad.style);
+      hint(button('strike')+' Strike · '+button('shield')+' Shield · '+button('pause')+' Pause',3900);
+    }
+  }
+  if(!pad){
+    if(padDown){
+      const fight=duel(s);
+      if(fight)fight.queued=false;
+    }
+    padDown=false;
+    return;
+  }
+  padDown=true;
+  const pressed=(name:string)=>pad.pressed.has(bindings[name]);
+  if(pressed('map')||pressed('back')){leaveGeneral();return}
+  if(pressed('pause')){action('pause');return}
+  if(!app.speed)return;
+  const [x,y,turn,pitch]=pad.axes;
+  padX=x;padY=y;
+  const speed=options.sensitivity*Math.min(.09,dt);
+  const curve=(value:number)=>value*(.43+.57*Math.abs(value));
+  if(turn||pitch)look(curve(turn)*speed*2.86,curve(pitch)*speed*(options.invertY?-2:2));
+  if(pressed('escort'))action('guard');
+  if(pressed('rally'))action('rally');
+  if(pressed('shield'))action('shield');
+  padStrike=pad.down.has(bindings.strike);
+  if(pressed('strike'))action('strike');
+}
 function drive(s:State,dt:number){
   const down=(id:string)=>Number(held.has(id));
   const input=!!app.speed;
   if(input)look((down('arrowright')-down('arrowleft'))*dt*2.1,(down('arrowdown')-down('arrowup'))*dt*1.6);
-  const x=input?strafe+down('d')-down('a'):0, f=input?forward+down('w')-down('s'):0;
+  const x=input?strafe+padX+down('d')-down('a'):0, f=input?forward-padY+down('w')-down('s'):0;
   const c=Math.cos(pov.yaw),t=Math.sin(pov.yaw);
   pov.walking=Math.hypot(x,f)>.01;
   setGeneralControl(s,0,{dx:x*c+f*t,dy:x*t-f*c,yaw:pov.yaw});
@@ -251,12 +365,37 @@ function readout(s:State){
   if(el('pause').getAttribute('aria-label')!==label)el('pause').setAttribute('aria-label',label);
   text('guard',h.guards.length?`Release ${h.guards.length}`:'Escort');
   text('rally',buff?`Rallied ${buff}s`:cool?`Rally ${cool}s`:'Rally');
-  const recovering=h.strikeAt>s.time+.0000001;
+  const d=duel(s),now=battleTime(s);
+  if(!d)return;
+  const recovering=d.attacking(now);
   const ready=!!app.speed&&!recovering&&!!strikeTarget(s,h);
-  text('strike',recovering?'Recover':ready?'Strike now':'Strike');
+  const landed=!!d.hit && now-d.contact<.42;
+  const raise=d.shielded(now),cd=Math.max(0,(h.shieldReady??0)-now);
+  const timing=!!app.speed&&d.danger(now);
+  const blockNow=timing&&!cd&&!raise;
+  const follow=!!d.hit&&now-d.contact<1.55&&d.index<2;
+  text('strike',recovering ? d.queued?'Queued':d.index===2?'Finish':'Strike' :
+      blockNow?'Strike':d.counterUntil>now?'Counter':ready?(follow?(d.index===1?'Finish':'Follow up'):'Strike now'):'Strike');
+  text('shield',raise?'Raised':cd>0?'Shield '+Math.ceil(cd):timing?'Block now':'Shield');
   el('aim').classList.toggle('ready',ready);
-  el('strike').parentElement!.classList.toggle('ready',ready);
-  el('rally').parentElement!.classList.toggle('charged',!!buff);
+  el('aim').classList.toggle('landed',landed&&now-d.contact<.18);
+  el('impact').hidden=!landed;
+  const meter=(id:string,part:number)=>{
+    const btn=el(id).parentElement!;
+    btn.style.setProperty('--charge',(Math.min(1,Math.max(0,part))*100).toFixed(1)+'%');
+    return btn;
+  };
+  for(const button of layer.querySelectorAll<HTMLButtonElement>('#hero-tools button'))button.disabled=!app.speed;
+  const hit=meter('strike',recovering?1-(d.ready-now)/d.stroke.duration:1);
+  hit.classList.toggle('ready',ready&&!blockNow);
+  hit.classList.toggle('cool',recovering);
+  const guard=meter('shield',1-cd/shield.recovery);
+  guard.classList.toggle('charged',raise);
+  guard.classList.toggle('prompt',blockNow);
+  guard.classList.toggle('cool',cd>0);
+  const horn=meter('rally',1-(h.readyAt-s.time)/GENERAL.rallyCooldown);
+  horn.classList.toggle('charged',!!buff);
+  horn.classList.toggle('cool',!!cool&&!buff);
   el('guard').parentElement!.classList.toggle('charged',!!h.guards.length);
   el('decision').hidden=!s.event;
   if(performance.now()>hintUntil)text('hint',app.speed?'':'Paused');
@@ -275,7 +414,6 @@ export function updateHero(s:State|null,dt:number,covered:boolean) {
       return false;
     }
     drive(s,dt);
-    readout(s);
   }
   return true;
 }
@@ -293,8 +431,13 @@ layer.addEventListener('click',e=>{
   const button=target.closest<HTMLButtonElement>('button[data-hero]');
   if(!button||button.disabled)return;
   if(e.detail)button.blur();
+  const id=button.dataset.hero!;
+  if(pov.realm&&(id==='strike'||id==='shield')){
+    if(!e.detail)action(id); // keyboard or assistive activation
+    return;
+  }
   sfx.tap();
-  action(button.dataset.hero!);
+  action(id);
 });
 function moveStick(x:number,y:number){
   const box=el('stick').getBoundingClientRect();
@@ -308,12 +451,27 @@ function moveStick(x:number,y:number){
 }
 layer.addEventListener('pointerdown',e=>{
   pressedInside=true;
-  if(!pov.realm||!app.speed||e.button!==0)return;
+  if(!pov.realm)return;
   const target=e.target as HTMLElement;
+  const button=target.closest<HTMLElement>('button[data-hero]')?.dataset.hero;
+  if(e.button===2&&target===el('look')){e.preventDefault();action('shield');return}
+  if(e.button!==0)return;
+  if(button==='strike'||button==='shield'){
+    e.preventDefault();
+    if(button==='strike'&&app.speed){
+      if(strikeFinger>=0)return;
+      strikeFinger=e.pointerId;
+      layer.setPointerCapture(e.pointerId);
+    }
+    action(button);
+    return;
+  }
+  if(!app.speed)return;
   if(target.closest('#hero-stick')&&stick<0){
     stick=e.pointerId;
     moveStick(e.clientX,e.clientY);
   }else if(target===el('look')&&drag<0){
+    dragLength=0;
     drag=e.pointerId;prevX=e.clientX;prevY=e.clientY;
   }else return;
   e.preventDefault();
@@ -323,13 +481,18 @@ layer.addEventListener('pointermove',e=>{
   if(e.pointerId===stick)moveStick(e.clientX,e.clientY);
   else if(e.pointerId===drag){
     const k=3.55/Math.max(360,Math.min(1000,view.width));
+    dragLength+=Math.hypot(e.clientX-prevX,e.clientY-prevY);
     look((e.clientX-prevX)*k,(e.clientY-prevY)*k);
     prevX=e.clientX;prevY=e.clientY;
   }
 });
 for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)layer.addEventListener(type,e=>{
   if(e.pointerId===stick){stick=-1;strafe=forward=0;el('thumb').style.transform=''}
-  if(e.pointerId===drag)drag=-1;
+  if(e.pointerId===drag){
+    drag=-1;
+    if(type==='pointerup'&&dragLength<7&&app.speed)action('strike');
+  }
+  if(e.pointerId===strikeFinger)strikeFinger=-1;
 });
 addEventListener('keydown',e=>{
   if(!current)return;
@@ -339,10 +502,17 @@ addEventListener('keydown',e=>{
   if(code==='escape'){e.preventDefault();if(!e.repeat)leaveGeneral();return}
   if(!pov.realm)return;
   if(code===' ' && (e.target as HTMLElement)?.closest?.('button'))return;
-  const id:Record<string,string>={' ':'strike',g:'guard',r:'rally',p:'pause',j:'map'};
-  if(code in id){e.preventDefault();if(!e.repeat)action(id[code]);return}
+  const id:Record<string,string>={' ':'strike',g:'guard',r:'rally',p:'pause',j:'map',f:'shield'};
+  if(code in id){
+    e.preventDefault();
+    if(!e.repeat){
+      if(code===' '&&app.speed)held.add(code);
+      action(id[code]);
+    }
+    return;
+  }
   if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(code)){
-    e.preventDefault();if(app.speed)held.add(code);
+    e.preventDefault();if(!e.repeat&&app.speed)held.add(code);
   }
 },true);
 addEventListener('keyup',e=>held.delete(e.key.toLowerCase()));

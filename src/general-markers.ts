@@ -1,9 +1,11 @@
-import { app } from './app';
-import { DT, type Personality } from './sim/data';
+import { duel } from './sim/duel';
+import { app, assetUrl } from './app';
+import { DT } from './sim/data';
 import { generalMap } from './hero-view';
 import { officerBonus } from './sim/officers';
 import { generals, generalName, inspiredBy, GENERAL } from './sim/generals';
 import type { State } from './sim/sim';
+import { uniforms, runCycle, runningHip, marshalAction, marshalCell, marshalCrop, marshalLeft, plantedLeg, type Livery } from './world/marshal-motion';
 import { shadow } from './world/flat-motion';
 import { battleTime } from './world/time';
 import { active, density, project, view } from './world/view';
@@ -15,18 +17,12 @@ const reduced = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-
 const tau = Math.PI*2;
 const clamp = (v:number) => Math.min(1,Math.max(0,v));
 
-// Armour and painted miniatures share the same heraldry. Each path gives
-// the raised gold ribs, measured from the centre of the shield.
-export const devices:Record<Personality|'royal', number[][]> = {
-  royal:[[0,-46,0,34],[-37,-5,37,-5],[-18,-23,18,13],[-18,13,18,-23]],
-  warlord:[[-35,-37,-27,6,0,31,27,6,35,-37,14,-15,-14,-15,-35,-37],[-28,-6,0,13,28,-6],[0,13,0,27]],
-  expansionist:[[-19,-43,-12,-7,0,6,12,-7,19,-43],[-36,-30,-29,-6,-13,-1],[36,-30,29,-6,13,-1],[0,6,0,32],[-18,8,0,18,18,8]],
-  merchant:[[0,-45,30,-6,0,31,-30,-6,0,-45],[-40,-6,40,-6],[0,-45,0,31]],
-};
-
 type Pose = {
   x:number;y:number;height:number;yaw:number;fromX:number;fromY:number;toX:number;toY:number;
-  tick:number;time:number;phase:number;stride:number;speed:number;strike:number;flinch:number;
+  tick:number;time:number;phase:number;stride:number;speed:number;
+  style:Livery; hit:number; reaction:number; ready:number; signal:number;
+  action:ReturnType<typeof marshalAction>;
+  walk:number; hip:number; stance:number; step:number; breath:number; gust:number;
 };
 const poses = new WeakMap<General,Pose>();
 
@@ -38,15 +34,17 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
     poses.delete(h);
     return;
   }
-  const now=battleTime(s);
+  const now=battleTime(s), still=!!reduced?.matches;
+  const style=owner===0?h.officer?.id??'rowan':s.kingdoms[owner].personality;
   let p=poses.get(h);
   if(!p){
     p={x:h.x,y:h.y,height:0,yaw:h.yaw,fromX:h.x,fromY:h.y,toX:h.x,toY:h.y,
-      tick:s.time,time:now,phase:0,stride:0,speed:0,strike:0,flinch:0};
+      tick:s.time,time:now,phase:0,stride:0,speed:0,style,hit:-1,reaction:h.hurtAt,ready:0,signal:-1,
+      walk:0,hip:206,stance:0,step:0,breath:0,gust:0,action:marshalAction(style,-1,-1,-1,0)};
     poses.set(h,p);
   }
   if(projectOnly) return p;
-  const snap=reduced?.matches || s.time-p.tick>DT+.001 || s.time<p.tick ||
+  const snap=still || s.time-p.tick>DT+.001 || s.time<p.tick ||
     (p.tick===s.time && (p.toX!==h.x || p.toY!==h.y)) ||
     Math.hypot(p.toX-h.x,p.toY-h.y)>.8;
   if(p.tick!==s.time || snap){
@@ -57,14 +55,33 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
   const x=p.fromX+dx*f,y=p.fromY+dy*f, turn=h.yaw-p.yaw;
   const gain=snap?1:1-Math.exp(-18*Math.max(0,now-p.time));
   p.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*gain;
-  p.speed+=(clamp(Math.hypot(dx,dy)/.18)-p.speed)*gain;
-  if(!snap)p.stride=(p.stride+tau*Math.hypot(x-p.x,y-p.y)/.59)%tau;
-  p.phase=reduced?.matches?0:now+owner*1.37;
-  p.x=x;p.y=y;p.time=now;
-  const hit=now+GENERAL.strikeCooldown-h.strikeAt;
-  p.strike=reduced?.matches?0:clamp(hit/.08)*clamp((.37-hit)/.29);
-  const age=now-h.hurtAt;
-  p.flinch=reduced?.matches?0:clamp(age/.055)*clamp((.24-age)/.185);
+  p.speed+=((still?0:clamp(Math.hypot(dx,dy)/(.91*DT*GENERAL.speed)))-p.speed)*gain;
+  // Shorter steps on rough terrain must move the ankle back by the
+  // same distance as the advancing body, even below full speed.
+  if(!snap)p.stride=(p.stride+tau*Math.hypot(x-p.x,y-p.y)/(runCycle*Math.max(.25,p.speed)))%tau;
+  p.phase=still?0:now+owner*1.37;
+  p.x=x;p.y=y;p.time=now;p.style=style;
+  // Pressure is applied every simulation tick. Coalesce it into a guarded
+  // recoil instead of restarting a full-body flinch five times a second.
+  if(h.hurtAt-p.reaction>.56||h.hurtAt<p.reaction)p.reaction=h.hurtAt;
+  const age=h.strikeAt>0?now+GENERAL.strikeCooldown-h.strikeAt:-1;
+  p.hit=still?-1:age;
+  const contact=h.field?.kind==='attack' && !!h.field.target &&
+    Math.hypot(h.field.x+.5-x,h.field.y+.5-y)<2;
+  p.ready+=((contact?1:0)-p.ready)*gain;
+  p.signal=still||!h.rallyUntil?-1:now+GENERAL.rallyDuration-h.rallyUntil;
+  const next=clamp(1-(h.strikeAt-now)/.34);
+  p.action=marshalAction(style,age,now-p.reaction,p.signal,p.ready,still);
+  if(!still && age>.65)p.action.windup=p.ready*next;
+  const incoming=duel(s)?.warning(h,now)??-1;
+  if(!still&&incoming>=0)p.action.windup=Math.sin(incoming*2.24);
+  const {strike,windup,follow,flinch,raise}=p.action;
+  p.walk=p.speed*(1-.74*strike);
+  p.step=Math.sin(p.stride)*p.walk;
+  p.breath=still?0:Math.sin(p.phase*2.45);
+  p.gust=still?0:.64*Math.sin(p.phase*4.1)+.36*Math.sin(p.phase*6.2+.4);
+  p.stance=(1-p.walk)*(6+29*strike+14*follow+10*windup);
+  p.hip=runningHip(p.stride,p.walk,p.stance)-12*flinch-10*windup-10*strike+raise+p.breath;
   return p;
 }
 
@@ -102,48 +119,123 @@ function path(g:Pen,points:number[]){
   for(let i=2;i<points.length;i+=2)g.lineTo(points[i],points[i+1]);
 }
 
-function miniature(g:Pen,p:Pose,colour:string,device:keyof typeof devices){
+// Match the three-dimensional pose on Canvas-only devices. Keep just one
+// strip per visible kingdom, dropping the old appointment when command changes.
+const strips=new Map<number,{style:Livery; image:HTMLImageElement;used:number;retry:number}>();
+let purge=0;
+function expireOfficers(){
+  const cutoff=Date.now()-30000;
+  for(const [id,strip] of strips)if(strip.used<cutoff)strips.delete(id);
+  purge=strips.size?window.setTimeout(expireOfficers,15000):0;
+}
+function officerImage(owner:number,p:Pose){
+  let strip=strips.get(owner);
+  const now=Date.now();
+  if(!strip||strip.style!==p.style||(strip.image.complete&&!strip.image.naturalWidth&&now>=strip.retry)){
+    const image=new Image();
+    image.decoding='async';
+    image.src=assetUrl('miniatures/marshal-'+p.style+'.webp');
+    strips.set(owner,strip={style:p.style,image,used:now,retry:now+15000});
+    if(!purge)purge=window.setTimeout(expireOfficers,15000);
+  }
+  strip.used=now;
+  return strip.image.complete && strip.image.naturalWidth?strip.image:undefined;
+}
+function drawOfficer(g:Pen,p:Pose,colour:string,owner:number){
+  const strip=officerImage(owner,p);
+  // A complete vector pose remains selectable even during a slow load.
+  if(!strip){miniature(g,p,colour);return}
+  const i=marshalCell(p);
+  const {span,top,columns}=marshalCrop;
+  const size=strip.naturalWidth/columns,scale=144/span;
+  shadow(g,0,0,72,20,.87);
+  g.save();
+  if(Math.sin(p.yaw)<0)g.scale(-1,1);
+  if(i<16){
+    const {flinch,guard,raise,windup}=p.action;
+    g.rotate(-.065*flinch-.02*guard+.045*raise-.09*windup);
+  }
+  g.imageSmoothingEnabled=true;
+  g.drawImage(strip,(i%columns)*size,Math.floor(i/columns)*size,size,size,marshalLeft(i)*scale,-top*scale,144,144);
+  g.restore();
+}
+
+function miniature(g:Pen,p:Pose,colour:string){
   const side=Math.sin(p.yaw)<0?-1:1;
-  const stride=Math.sin(p.stride)*p.speed, wind=3*Math.sin(4*p.phase)+6*p.speed;
+  const {step,walk,action,breath,gust,stance,hip}=p;
+  const {windup,strike,follow,flinch,raise,guard,returnArm}=action;
+  const {trim,feathers,cut,emblem}=uniforms[p.style];
+  const wind=4*gust+8*walk, shift=(207-hip)*.17;
+  const thrust=12*strike+4*follow-4*windup-5*flinch;
   shadow(g,3,1,92,27,.85);
   g.save();
   g.scale(side,1);
-  g.translate(0,-Math.abs(stride)*3);
-  const fill=(paint:string|CanvasGradient,outline:string,points:number[],w=1.7)=>{
+  const fill=(paint:string|CanvasGradient,outline:string,points:number[],w=1.05)=>{
     path(g,points);g.closePath();g.fillStyle=paint;g.fill();
     g.strokeStyle=outline;g.lineWidth=w;g.stroke();
   };
   const steel=g.createLinearGradient(-9,0,9,0);
   steel.addColorStop(0,'#3b4455');steel.addColorStop(.29,'#90a0ad');
   steel.addColorStop(.66,'#f4f2d9');steel.addColorStop(1,'#647481');
-  // Mantle, shadowed folds and border.
-  const tail=-36-wind;
-  fill(colour,ink,[-11,-58,-18,-49,tail,-11,-19,-6,6,-12,7,-54]);
-  fill('#10183088',gilt,[-15,-43,tail+2,-12,-18,-8,-1,-12,-1,-15,-19,-11,tail+7,-14],1);
+  const silk=g.createLinearGradient(-34,0,6,0);
+  silk.addColorStop(0,'#0f1728');silk.addColorStop(.52,colour);silk.addColorStop(1,'#0d1424');
+  // Keep the mantle rooted at the shoulder, never the moving feet.
+  const tail=-33-wind-3*follow, edge=-9-4*walk+shift;
+  fill(silk,ink,[-11+thrust,-58+shift,-20,-47+shift,tail,edge,-18,edge+3,6,edge-2,7,-54+shift]);
+  fill(trim,gilt,[-16,-45+shift,tail+2,edge,-18,edge+2,-1,edge-1,-2,edge-4,-19,edge-2,tail+7,edge-3],1);
   for(const k of [1,-1]){
-    const x=7*k+10*stride*k;
-    fill('#543524',ink,[5*k-5,-29,5*k+5,-29,x+4,-6,x+10,-3,x+10,0,x-5,0]);
-    fill('#8293a0',ink,[x-5,-20,x+4,-20,x+3,-8,x-4,-7]);
+    const foot=plantedLeg(k,p.stride,walk,hip,stance);
+    const x=6*k-foot.z*.13, y=-8*foot.lift;
+    const knee=5*k+14*Math.sin(foot.thigh)+2;
+    const bend=-17+shift*.55+y*.55;
+    fill('#543524',ink,[5*k-5,-31+shift,5*k+5,-31+shift,knee+4,bend,
+      x+4,y-6,x+10,y-3,x+10,y,x-5,y,knee-5,bend]);
+    fill(k===1?'#526170':'#9baebb',ink,[knee-5,bend-2,knee+4,bend-3,x+3,y-8,x-4,y-7]);
+    fill('#b9c5ce',ink,[knee-5,bend-1,knee-2,bend-5,knee+4,bend-5,knee+6,bend,knee-1,bend+2],1);
   }
-  g.rotate(.09*p.strike-.12*p.flinch);
+  g.translate(0,-34+shift);
+  g.rotate(.12*walk+.029*step+.37*strike+.16*follow-.16*windup-.21*flinch);
+  g.translate(0,34);
   fill(colour,ink,[-17,-23,-10,-46,13,-46,17,-23,0,-18]);
+  fill(trim,gilt,[-7,-34,4,-34,7,-25,0,-20,-7,-23],1);
   fill(steel,ink,[-15,-56,-8,-60,13,-58,15,-51,10,-36,-10,-36]);
   fill(gilt,ink,[-13,-37,13,-37,12,-33,-13,-33]);
-  // Gilded standard and forked silk.
-  const top=28+wind*.36;
-  fill('#b67c36',ink,[21,-5,top-1,-89,top+1,-89,24,-5],1.3);
-  fill(colour,gilt,[top,-85,top+22+wind,-82,top+14+wind,-75,top+21+wind,-68,top-1,-70],1.4);
-  fill(light,ink,[top-3,-87,top,-94,top+3,-87,top,-84],1);
-  fill('#69727b',ink,[11,-55,17,-54,20,-44,25,-46,26,-39,16,-37,10,-44]);
+  // One elbow bends as the hand raises the standard, then opens on contact.
+  const handX=22+thrust-3*step, handY=-42-13*raise-3*windup+2*follow+breath;
+  const elbow=14-3*step+6*strike;
+  fill('#6b7886',ink,[10,-55,17,-53,elbow+4,-45-6*raise,handX+2,handY-4,
+    handX+4,handY+4,elbow-2,-35-6*raise,8,-44]);
+  g.save();
+  g.translate(handX,handY);
+  g.rotate(.078+.04*gust+.14*step-.51*windup+.52*strike+.36*follow-.12*returnArm-.21*walk);
+  fill('#88532b',ink,[-1,34,-1,-46,1,-46,2,34],1.2);
+  const end=24+wind*.63, lift=gust*2.1+walk*2;
+  fill(colour,gilt,[0,-43,11,-42+lift,end,-41-lift,end-cut*.16,-34,end,-27-lift,10,-28+lift,0,-29],1.35);
+  fill(trim,gilt,[0,-36,11,-35+lift,end-cut*.16,-34,end,-27-lift,10,-28+lift,0,-29],1);
+  fill(light,ink,[-3,-45,0,-52,3,-45,0,-42],1);
+  fill(steel,ink,[-5,-3,0,-5,5,-3,5,3,-4,4],1);
+  g.restore();
+  g.save();
+  g.translate(0,-58);
+  g.rotate(-.16*strike-.13*follow+.09*flinch+.027*breath);
+  g.translate(0,58);
   fill(steel,ink,[-10,-62,-10,-73,-6,-79,3,-80,10,-75,13,-64,4,-55,-5,-57]);
   fill(ink,ink,[-6,-70,11,-70,13,-67,-5,-66],.7);
   fill(gilt,ink,[-10,-74,10,-74,10,-71,-10,-71],.9);
-  fill(colour,ink,[0,-80,-6,-87,-17,-88,-26,-83,-28,-74,-21,-79,-10,-81,-4,-78],1.5);
+  for(let i=feathers-1;i>=0;i--){
+    const d=3*i, x=-25+gust*2-4*walk, y=-80+d+step*2+3*flinch;
+    fill(i===1?gilt:trim,ink,[0,-80,-6,-87+d,-17,-88+d,x,-1+y,x-3,6+y,x+4,1+y,-10,-81+d,-4,-78],1.25);
+  }
+  if(p.style==='hugh')fill(steel,ink,[-10,-76,-8,-82,0,-84,6,-80,-1,-78],1);
+  g.restore();
   fill(steel,ink,[-18,-50,-15,-58,-8,-59,-2,-55,-2,-49]);
-  fill(colour,gilt,[-30,-49,-15,-53,-1,-49,-2,-33,-12,-19,-24,-26,-29,-38],2.5);
-  g.translate(-15,-35);g.scale(.265,.265);g.lineWidth=8;
+  g.translate(5*step+6*guard+9*windup-8*follow,-7*guard-5*windup+3*strike);
+  g.rotate(-.14*guard+.12*follow);
+  fill(trim,gilt,[-30,-49,-15,-53,-1,-49,-2,-33,-12,-19,-24,-26,-29,-38],2.5);
+  fill('#1324454f',ink,[-15,-51,-15,-22,-24,-27,-29,-39,-29,-48],.6);
+  g.translate(-15,-35);g.scale(.265,.265);g.lineWidth=7;
   g.strokeStyle=light;
-  for(const rib of devices[device]){path(g,rib);g.stroke()}
+  for(const rib of emblem){path(g,rib);g.stroke()}
   g.restore();
 }
 
@@ -219,13 +311,22 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
     g.lineWidth=3.3;g.strokeStyle='#241611bb';g.stroke();
     g.lineWidth=selected?3:1.65;g.strokeStyle=selected?'#9cffe4':rally?light:gilt;g.stroke();
     if(rally){
+      // In the opening second, show exactly how far this command reaches.
+      if(owner===0 && p.signal>0 && p.signal<1.3){
+        const t=p.signal/1.3;
+        const limit=unit*GENERAL.rallyRadius;
+        const reach=r+(limit-r)*Math.sin(t*Math.PI*.5);
+        g.save();g.globalAlpha=.68*Math.sin(t*Math.PI);
+        g.beginPath();g.ellipse(0,depth?0:-.15*unit,reach,reach*(depth?squash:1),0,0,tau);
+        g.strokeStyle=light;g.lineWidth=2;g.stroke();g.restore();
+      }
       const wave=r+4+(reduced?.matches?0:4*(1+Math.sin(p.phase*5)));
       g.beginPath();g.ellipse(0,0,wave,wave*squash,0,depth?-.32:0,depth?Math.PI+.32:tau);
       g.lineWidth=2;g.strokeStyle='#fff4acba';g.stroke();
     }
     if(!depth){
       g.save();g.scale(size*.01,size*.01);
-      miniature(g,p,k.color,owner===0?'royal':k.personality);g.restore();
+      drawOfficer(g,p,k.color,owner);g.restore();
     }
     g.translate(0,badgeY-ground);
     if(named){

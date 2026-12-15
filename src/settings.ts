@@ -1,5 +1,6 @@
 // Settings, the About page and "delete all save data". Player data lives in localStorage under hc_*
 // keys on this device (see public/privacy.html); nothing is sent anywhere.
+import { clearPadConfig } from './pad-state';
 import { view } from './world/view';
 import { app } from './app';
 import { offlineStatus } from './platform';
@@ -64,6 +65,7 @@ export function saveSettings() { try { localStorage.setItem(KEYS.settings, JSON.
 export function deleteAllData() {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('hc_')) localStorage.removeItem(k); } catch { return false; }
   const st = app.settings as typeof app.settings & { musicWas?: number }; delete st.musicWas; Object.assign(st, DEFAULTS());
+  clearPadConfig();
   return true;
 }
 
@@ -98,6 +100,7 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
       <div class="sky-pickers">${skyPicker('light')}${skyPicker('weather')}</div>
       <section>
         <h2>View &amp; controls</h2>
+        <button class="pref-toggle" data-s="controller" id="set-controller"><span><b>Controller</b>Connect, remap buttons and adjust sticks.</span><span aria-hidden="true">›</span></button>
         ${view.failed ? '<p>3D could not start on this device. Playing in 2D.</p>' : toggle('three', '3D valley', 'Rotate with the camera controls or Q and E. Switch off for 2D.', st.three)}
         ${toggle('shake', 'Screen shake', 'Shake the view when your keep takes a hit.', st.shake !== false)}
         ${hasVib ? toggle('haptics', 'Vibration', 'Feel a pulse when selecting troops or giving orders.', st.haptics !== false) : ''}

@@ -1,0 +1,144 @@
+#screen #set-controller>:last-child{
+  margin-left:auto;display:grid;place-items:center;min-width:39px;height:32px;
+  border:1px solid #8468348a;border-radius:7px;background:#fff9e3a6;color:#193f38;font-size:24px
+}
+#pad-settings{
+  --field:#193932;
+  --rule:#84653156;
+  --paper:#fbf0d4;
+  --shine:#ffd987;
+  --gap:clamp(12px,3vw,23px);
+  --top:max(8px,var(--sat,0px));--bottom:max(8px,var(--sab,0px));
+  inset:var(--top) max(8px,env(safe-area-inset-right)) var(--bottom) max(8px,env(safe-area-inset-left));
+  width:min(684px,calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  height:min(760px,calc(100% - var(--top) - var(--bottom) - 4px));
+  max-height:none;max-width:none;margin:auto;padding:0;overflow:hidden;
+  color:#362717;background:var(--field);box-shadow:0 15px 70px #000a;
+  border:1px solid #bc9959;border-radius:15px;font:16px/1.35 Georgia,serif;
+  touch-action:pan-y;overscroll-behavior:none
+}
+#pad-settings::backdrop{background:#091211bd}
+#pad-settings :is(header,footer,.pad-summary,.pad-commands,.pad-axes,.pad-tabs){display:grid;align-items:center}
+#pad-settings :is(button,select,input[type=range]){min-height:44px;touch-action:manipulation}
+#pad-settings :is(button,select,input){cursor:pointer;color:inherit;font:700 16px/1.2 Georgia,serif}
+#pad-settings :is(button,select){border:1px solid var(--rule);border-radius:7px;padding:7px 12px}
+#pad-settings select{background:#fff9e8;width:100%;min-width:0;padding-inline:7px}
+#pad-settings h2,#pad-settings h3,#pad-settings p{margin:0}
+#pad-settings h3{color:var(--field);font-size:20px;margin:8px 0}
+#pad-settings p{margin:10px 0;line-height:1.4;color:#594128}
+#pad-settings :is(input[type=range],input[type=checkbox]){accent-color:#1f5d51;cursor:pointer;margin:0}
+#pad-settings :focus-visible,#pad-settings.using-pad :focus{
+  outline:3px solid #145c83;outline-offset:-3px;box-shadow:0 0 0 2px #fffae2
+}
+#pad-panel{
+  height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;
+  background:radial-gradient(ellipse at top,var(--paper) 10%,#f2e2bc 82%,#ead8ac);
+}
+#pad-settings header{
+  grid-template-columns:1fr auto;gap:9px;color:#fffae9;padding:13px var(--gap);
+  background:radial-gradient(ellipse at top left,#294a3f,var(--field) 56%,#10201f)
+}
+#pad-settings h2{font:700 clamp(21px,4vw,26px)/1.22 Cinzel,Georgia,serif;letter-spacing:.02em}
+#pad-connected{font:500 13px/1.35 system-ui,sans-serif;color:#f3d7a1;margin-top:3px}
+#pad-connected.ready{color:#bcf1d0}
+#pad-connected.ready::before{
+  content:'';display:inline-block;vertical-align:2px;width:7px;height:7px;border-radius:50%;
+  margin-right:6px;box-shadow:0 0 7px #6df1945c;background:#8ed9ae
+}
+#pad-settings #pad-close,#pad-settings #pad-confirm-reset{
+  background:linear-gradient(#ffe4a3,#e2b35f);color:#302312;border-color:#eebe66
+}
+#pad-settings .pad-tabs{grid-template-columns:1fr 1.5fr 1fr 1.05fr;padding:0 8px;background:#10251f;border-bottom:1px solid #bc9959}
+#pad-settings .pad-tabs button{padding:6px 2px;border:0;color:#f5e8c9;border-radius:0}
+#pad-settings .pad-tabs button[aria-pressed=true]{box-shadow:inset 0 -3px var(--shine);color:var(--shine);background:#ffe3970d}
+#pad-settings.using-pad .pad-tabs :focus,#pad-settings .pad-tabs :focus-visible{outline-color:#ffdc85}
+#pad-body{padding:12px var(--gap);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;scroll-padding-block:4px}
+#pad-settings .pad-summary,#pad-settings .pad-monitors{
+  grid-template-columns:1fr 1fr;text-align:center;color:#21463b;font-weight:700;
+  border-bottom:1px solid var(--rule);padding-bottom:12px
+}
+#pad-settings .pad-summary b{
+  display:block;color:#6a5233;font:700 12px/1.5 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.08em
+}
+#pad-settings .pad-summary span+span{border-left:1px solid var(--rule)}
+#pad-settings .pad-commands,#pad-settings .pad-axes{grid-template-columns:1fr 1fr;gap:6px 10px}
+#pad-settings .pad-command{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  background:#fffdf280;color:#302513;padding:6px 8px 6px 11px;text-align:left
+}
+#pad-settings kbd{
+  min-width:32px;padding:6px 9px;white-space:nowrap;text-align:center;
+  background:linear-gradient(#31584b,#183730);color:#fff1c5;
+  font:700 14px/1.16 system-ui,sans-serif;border-radius:6px;box-shadow:inset 0 0 0 1px #11241e,0 1px 1px #352b14a1
+}
+#pad-settings kbd.unavailable{background:#883c26}
+#pad-settings kbd.unavailable::before{content:'! '}
+#pad-settings #pad-warning{color:#833320;font-weight:700}
+#pad-settings footer{
+  background:#f6e7c3;border-top:1px solid var(--rule);box-shadow:0 -1px 7px #6a532812;
+  grid-template-columns:1fr auto;gap:8px;padding:10px var(--gap);
+}
+#pad-settings footer label,#pad-settings .pad-check{display:flex;align-items:center;gap:8px;font-weight:700}
+#pad-settings footer select{max-width:175px;flex:1}
+#pad-settings #pad-reset{color:#294b42;background:#fff8}
+#pad-note{grid-column:1/-1;text-align:center;font:500 13px/1.35 system-ui,sans-serif;color:#4c3a24}
+#pad-settings #pad-prompt:not([hidden]){
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;
+  position:absolute;inset:0;z-index:1;background:#0c1915bf;overflow:auto;overscroll-behavior:contain;
+  padding:20px var(--gap);align-content:safe center;touch-action:pan-y
+}
+#pad-settings #pad-prompt>div{
+  display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:10px;
+  width:min(100%,395px);padding:17px;background:var(--paper);border:1px solid #b38c43;
+  border-radius:12px;box-shadow:0 10px 34px #090e0b8c
+}
+#pad-settings #pad-prompt :is(h3,p){margin:0;width:100%;text-align:center}
+#pad-settings #pad-cancel{background:var(--field);color:#fff8dd}
+#pad-settings .pad-range{display:grid;grid-template-columns:1fr auto;align-items:center;font-weight:700;margin-top:11px}
+#pad-settings .pad-range input{grid-column:1/-1;width:100%;touch-action:none}
+#pad-settings output{font:700 15px system-ui,sans-serif;color:#214a40;font-variant-numeric:tabular-nums}
+#pad-settings .pad-range+p{margin:0 0 4px}
+#pad-settings .pad-check{min-height:48px;margin-bottom:15px;cursor:pointer;border-bottom:1px solid var(--rule)}
+#pad-settings .pad-check input{width:23px;height:23px}
+#pad-settings .pad-axes label{display:grid;gap:4px;font-weight:700}
+#pad-settings .pad-monitors{display:grid}
+#pad-settings .pad-monitors span{display:grid;justify-items:center;gap:6px}
+#pad-settings .pad-monitors i{
+  display:grid;place-items:center;width:66px;height:66px;border-radius:50%;border:2px solid #d7b572;
+  background:linear-gradient(transparent 49%,#ffefc952 50%,transparent 51%),
+    linear-gradient(90deg,transparent 49%,#ffefc952 50%,transparent 51%),#1e3e36;
+  box-shadow:inset 0 3px 7px #0a180fd1
+}
+#pad-settings .pad-monitors b{width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 40% 27%,#ffe7b0,#c89b46)}
+#pad-settings dl{display:grid;grid-template-columns:auto 1fr;gap:10px;margin:12px 0;padding:12px 0;border-block:1px solid var(--rule)}
+#pad-settings dt{font-weight:700;color:var(--field)}
+#pad-settings dd{margin:0}
+#pad-signal{font:600 14px/1.4 system-ui,sans-serif;text-align:center;background:#fff9e6a6;border-radius:8px;padding:10px;margin:8px 0}
+@media(hover:hover){
+  #pad-settings button.pad-command:hover,#screen #set-controller:hover{background-color:#fffaf0}
+  #pad-settings .pad-tabs button:hover{color:var(--shine);background-color:#ffe6ae1f}
+}
+@media(max-width:560px){
+  #pad-settings{font-size:15px}
+  #pad-settings .pad-commands{grid-template-columns:1fr}
+  #pad-settings .pad-tabs button,#pad-settings footer button{font-size:14px}
+  #pad-settings footer{gap:6px}
+  #pad-settings #pad-reset{padding-inline:6px}
+  #pad-settings footer label{font-size:14px;line-height:1.04}
+  #pad-settings footer select{min-width:95px}
+  #pad-settings #pad-note{font-size:12px}
+}
+@media(max-width:380px){
+  #pad-settings footer label{display:grid;gap:3px}
+  #pad-settings footer{align-items:end;grid-template-columns:1fr 1fr}
+  #pad-settings footer select{max-width:none}
+  #pad-settings .pad-tabs{padding:0 3px}
+  #pad-settings .pad-tabs button{font-size:13px}
+}
+@media(max-height:490px){
+  #pad-settings header,#pad-settings footer{padding-block:5px}
+  #pad-settings h2{font-size:19px}
+  #pad-settings #pad-note{font-size:12px}
+  #pad-settings .pad-tabs button{min-height:40px}
+  #pad-settings #pad-connected{margin-top:0;font-size:12px}
+}

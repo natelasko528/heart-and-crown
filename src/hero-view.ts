@@ -5,7 +5,7 @@ import type { State } from './sim/sim';
 export const pov = {
   realm: null as State | null,
   pitch: 0, yaw: 0, headingY: 88,
-  swing: -1000, signal: -1000,
+  signal: -1000,
   walking: false, session: 0,
 };
 export function firstPerson(s:State) { return pov.realm === s; }

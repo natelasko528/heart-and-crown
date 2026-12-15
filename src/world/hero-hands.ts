@@ -1,19 +1,23 @@
+import { duel } from '../sim/duel';
+import { uniforms, type Livery } from './marshal-motion';
+import { gesture } from './hero-motion';
 import * as T from 'three';
 import type { State } from '../sim/sim';
 import { pov } from '../hero-view';
 import { battleTime } from './time';
-import { finishes } from './generals-art';
 
 type Point = [number,number,number];
 type Band = [number,number,number];
-const leather=0x512c1c, seam=0x251819, wood=0x854927, bronze=0x8b4f1c, gold=0xe5a738, gilt=0xffdf89;
-const iron=0x34404e, plate=0x8397aa, silver=0xcad6d9, blue=0x28457a, enamel=0x417ddd;
-const wool=0x224076, fold=0x151d2b;
+const leather=0x51301f, seam=0x251819, wood=0x854927, bronze=0x674026, gold=0xb7894e, gilt=0xe8c988;
+const iron=0x34404e, plate=0x71808a, silver=0xc0c7ca;
+const wool=0x2a3c50, fold=0x151d2b;
 const turn=Math.PI*2;
 
 // A single vertex-coloured mesh per moving part. Profiles give distance along the axis,
 // radius and colour, so each rolled edge gets its own bevel and highlights.
-function metalwork(){
+function metalwork(id:Livery='rowan'){
+  const color=new T.Color(uniforms[id].trim).lerp(new T.Color(0x30221c),.23);
+  const blue=color.getHex(),enamel=color.multiplyScalar(1.47).getHex();
   const points:number[]=[], colors:number[]=[], faces:number[]=[], polish:number[]=[];
   const paint=new T.Color();
   function vertex([x,y,z]:Point,c:number){
@@ -23,7 +27,7 @@ function metalwork(){
     colors.push(paint.r,paint.g,paint.b);
     return points.push(x,y,z)/3-1;
   }
-  function mould(a:Point,along:Point,bands:Band[],n=12){
+  function mould(a:Point,along:Point,bands:Band[],n=16){
     const axis=new T.Vector3(...along).normalize();
     const v=axis.clone().cross(new T.Vector3(Math.abs(axis.x)<.9?1:0,0,Math.abs(axis.x)<.9?0:1)).normalize();
     const u=v.clone().cross(axis);
@@ -41,12 +45,12 @@ function metalwork(){
       if(i>0&&j!==0)faces.push(start,start+j,start+i,last,last+i,last+j);
     }
   }
-  function rod(a:Point,b:Point,r:number,c:number,end=r,n=7){
+  function rod(a:Point,b:Point,r:number,c:number,end=r,n=9){
     const x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2];
     mould(a,[x,y,z],[[0,r,c],[Math.hypot(x,y,z),end,c]],n);
   }
   function stud(x:number,y:number,z:number,r:number,c=gold){
-    mould([x,y,z],[0,0,1],[[-r*.4,r,c],[r*.3,r,c],[r*.78,r*.56,c]],7);
+    mould([x,y,z],[0,0,1],[[-r*.4,r,bronze],[r*.18,r,c],[r*.67,r*.76,c],[r*.84,r*.28,c]],10);
   }
   function finish(){
     const g=new T.BufferGeometry();
@@ -57,12 +61,12 @@ function metalwork(){
     g.computeVertexNormals();
     return g;
   }
-  return {mould,rod,stud,finish};
+  return {mould,rod,stud,finish,blue,enamel};
 }
 
-function commandStaff(){
-  const {mould,rod,stud,finish}=metalwork();
-  // Leather binding, etched blue barrel and a pierced crown of gold leaves.
+function commandStaff(id:Livery='rowan'){
+  const {mould,rod,stud,finish,blue,enamel}=metalwork(id);
+  // Leather binding, fluted barrel and a pierced crown of gold leaves.
   mould([0,0,0],[0,1,0],[
     [-96,13,bronze],[-86,23,gold],[-80,23,gilt],[-74,17,bronze],
     [-72,15,seam],[56,16,wood],[58,19,bronze],[61,22,gilt],[66,22,gold],[68,17,bronze],
@@ -70,7 +74,18 @@ function commandStaff(){
     [307,16,bronze],[314,16,gold],[318,24,gilt],[323,25,gold],[328,26,bronze],
     [331,26,blue],[352,27,enamel],[354,30,bronze],[359,31,gold],[362,29,gilt],[365,23,bronze],
     [371,18,blue],[391,14,enamel],[401,5,gilt],
-  ],16);
+  ],32);
+  // Beaded collars and dark fluting between the crown leaves.
+  for(const [y,r] of [[-84,24],[63,23],[301,20],[317,25],[331,27],[355,32],[363,29]]){
+    mould([0,y,0],[0,1,0],[[-1.5,r-1,bronze],[0,r,gilt],[1.5,r-1,gold]],24);
+  }
+  for(let i=0;i<8;i++){
+    const a=turn*(i+.5)/8;
+    const x=Math.cos(a),z=Math.sin(a);
+    rod([x*23,364,z*23],[x*14,387,z*14],4,bronze,2);
+    rod([x*23,325,z*23],[x*28,339,z*28],2,gilt,1);
+    rod([x*28,339,z*28],[x*28,355,z*28],1,gold,2);
+  }
   for(const y of [82,94,280,292]){
     mould([0,y,0],[0,1,0],[[-3,14,bronze],[-2,16,gold],[1,16,gilt],[3,14,bronze]]);
   }
@@ -78,8 +93,10 @@ function commandStaff(){
     const a=turn*i/8,x=Math.cos(a),z=Math.sin(a);
     const at=(r:number,y:number):Point=>[x*r,y,z*r];
     rod(at(14,98),at(13,279),1.3,gold,1,5);
-    rod(at(26,359),at(31,383),4.5,bronze,8);
-    rod(at(31,383),at(26,398),8,gilt,1.3);
+    rod(at(26,359),at(35,382),4.5,bronze,9);
+    rod(at(29,362),at(40,382),1.5,gilt,3);
+    rod(at(40,382),at(33,393),3,gold,1);
+    rod(at(35,382),at(27,402),9,gold,1.6);
     stud(...at(27,342),4.5);
   }
   for(const y of [119,188,257]){
@@ -91,7 +108,7 @@ function commandStaff(){
   }
   // The curled fingertips disappear into the grip. A thumb plate crosses
   // their inner joints and brass pins catch light on the knuckles.
-  mould([18,-47,0],[0,1,0],[[0,22,seam],[19,30,leather],[78,29,leather],[94,24,seam]],10);
+  mould([18,-47,0],[0,1,0],[[0,22,seam],[19,30,leather],[78,29,leather],[94,24,seam]],16);
   for(let i=0;i<4;i++){
     const y=34-22*i, x=i===3?-20:-25, z=i===3?13:16;
     rod([x,y,-9],[x,y,z],10,seam,10);
@@ -101,15 +118,18 @@ function commandStaff(){
       const base=a===x?z:20;
       mould([a,y,base],[1,0,a===x?.22:-.1],[
         [0,r-2,iron],[2,r,plate],[b-a-4,r+1,plate],[b-a-2,r+1,silver],[b-a,r-2,iron],
-      ],8);
+      ],12);
+      if(a===-5)rod([1,y-5,base+8],[13,y-5,base+8],1.15,iron,1.15,6);
       if(a===20)stud(a+9,y,base+10,2.7);
     }
   }
   mould([43,-10,37],[-1,.8,.09],[
     [0,14,seam],[7,17,leather],[18,15,iron],[21,16,plate],[35,14,silver],
     [36,13,iron],[40,13,plate],[55,12,plate],[61,9,silver],[64,4,iron],
-  ],9);
+  ],16);
   stud(26,4,53,3);
+  // The leather heel of the glove fills the joint at full extension.
+  mould([25,-5,10],[.15,-.1,1],[[0,32,seam],[15,35,leather],[29,31,leather],[38,25,seam]],16);
   return finish();
 }
 
@@ -124,7 +144,18 @@ function vambrace(){
     [243,61,seam],[262,72,wool],[268,72,wool],[275,62,fold],[294,74,wool],
     [316,78,wool],[324,68,fold],[329,70,wool],[346,76,fold],[365,81,wool],
     [394,82,wool],[406,73,fold],[420,77,wool],[445,80,fold],[900,85,wool],
-  ],14);
+  ],32);
+  for(const [z,r] of [[70,44],[215,61],[230,63]]){
+    mould([0,0,0],arm,[[z-3,r-2,iron],[z-2,r,gold],[z,r+1,gilt],[z+1,r,gold],[z+3,r-2,iron]],32);
+  }
+  for(let i=0;i<16;i++){
+    const a=i*turn/16,x=Math.cos(a),y=Math.sin(a);
+    const v=(z:number,r:number,side:number):Point=>[x*r-y*side,y*r+x*side,z];
+    rod(v(176,57,0),v(198,59,7),1.1,iron);
+    rod(v(198,59,7),v(214,60,0),1,gold);
+    rod(v(176,57,0),v(198,59,-7),1,gold);
+    rod(v(198,59,-7),v(214,60,0),1.1,iron);
+  }
   for(let i=0;i<3;i++){
     const y=22+13*i;
     mould([0,0,0],arm,[[y,35+i,iron],[y+8,37+i,plate],[y+11,38+i,silver],[y+13,38+i,iron]]);
@@ -138,31 +169,102 @@ function vambrace(){
   return finish();
 }
 
-function shield(){
-  const {mould,rod,stud,finish}=metalwork();
-  // The raised border, pins and eight-point star echo the royal heater.
+function shield(id:Livery='rowan'){
+  const {mould,rod,stud,finish,blue,enamel}=metalwork(id);
+  // A domed face with a rolled edge and the officer’s raised device.
   mould([0,0,0],[0,0,1],[
-    [-20,166,leather],[-8,170,bronze],[2,170,gold],[7,167,gilt],[9,162,bronze],
-    [11,153,gold],[13,150,gilt],[13,147,bronze],[10,145,blue],[15,132,enamel],
-    [16,130,gold],[16,127,bronze],[16,126,blue],[27,36,blue],[28,30,bronze],[33,25,gold],
-  ],32);
+    [-20,163,leather],[-14,169,seam],[-8,171,iron],[2,171,plate],[7,168,silver],[8,166,iron],
+    [9,165,bronze],[12,164,gold],[12,161,gilt],[10,159,bronze],[9,156,leather],
+    [11,146,seam],[11,143,iron],[14,142,plate],[14,137,silver],[15,135,iron],
+    [15,132,bronze],[18,131,gold],[18,129,gilt],[15,127,bronze],[14,126,seam],
+    [17,119,blue],[21,105,enamel],[27,69,blue],[30,40,blue],[31,9,blue],
+  ],72);
   for(let i=0;i<32;i++){
     const a=i*turn/32,x=Math.cos(a),y=Math.sin(a);
-    stud(157*x,157*y,11,4,gilt);
-    if(i%4===0){
-      const reach=i%8===0?114:78;
-      rod([x*18,y*18,32],[x*reach,y*reach,24],14,gilt,1.5);
+    const v=(r:number,z:number,lateral:number):Point=>[x*r-y*lateral,y*r+x*lateral,z];
+    const major=i%4===0;
+    if(major){
+      mould(v(152,10,0),[0,0,1],[[0,11,iron],[2,12,plate],[4,10,iron],[5,7,bronze]],14);
+      rod(v(138,15,0),v(108,25,0),6,bronze,1);
+      rod(v(138,19,0),v(108,25,0),2.7,gilt,.6);
+    }
+    stud(...v(152,major?14:10,0),major?7:4,major?gold:plate);
+    rod(v(149,12,10),v(155,12,14),.99,gold,.93,6);
+  }
+  for(const path of uniforms[id].emblem){
+    // Elevation changes with the dome. Short segments keep the crest
+    // seated on the surface even along its longest curves.
+    const at=(i:number):Point=>[path[i]*2.14,-path[i+1]*2.14-8,0];
+    const raised=(x:number,y:number,extra:number):Point=>[x,y,32-.00103*(x*x+y*y)+extra];
+    for(let i=2;i<path.length;i+=2){
+      const [x,y]=at(i-2),[u,v]=at(i);
+      const n=Math.ceil(Math.hypot(x-u,y-v)/45);
+      const p=(k:number,h:number)=>raised(x+(u-x)*k/n,y+(v-y)*k/n,h);
+      for(let k=0;k<n;k++){
+        rod(p(k,0),p(k+1,0),8,bronze);
+        rod(p(k,4),p(k+1,4),5.4,gold);
+        rod(p(k,8),p(k+1,8),1.7,gilt);
+      }
+      stud(...p(0,4),5.8,gold);
+      if(i===path.length-2)stud(...p(n,4),5.8,gold);
     }
   }
-  stud(0,0,35,21);
-  stud(0,0,46,12,enamel);
   return finish();
 }
 
+// Woven backing, tarnish and fine scored lines in the moving mesh's
+// own coordinates. One small repeating surface for all three objects.
+function brushedSurface(){
+  const size=256, pixels=new Uint8Array(size*size*4);
+  let seed=19;
+  const noise=()=>((seed=Math.imul(1664525,seed)+1013904223|0)>>>0)/4294967296;
+  for(let y=0;y<size;y++){
+    const nap=noise();
+    for(let x=0;x<size;x++){
+      const i=4*(y*size+x),fleck=noise();
+      pixels[i]=135+nap*42+fleck*68;
+      pixels[i+1]=110+fleck*85+Math.sin(x*turn/4)*Math.sin(y*turn/4)*45;
+      pixels[i+2]=55+noise()*198;
+      pixels[i+3]=255;
+    }
+  }
+  for(let n=0;n<300;n++){
+    const u=noise()*size,v=noise()*size,a=noise()*Math.PI;
+    const len=2+noise()**4*58;
+    for(let j=0;j<len;j++){
+      const i=4*(((v+Math.sin(a)*j&255)*size)+(u+Math.cos(a)*j&255));
+      pixels[i]=n%3?61:252;
+      pixels[i+2]=n%3?12:255;
+    }
+  }
+  const surface=new T.DataTexture(pixels,size,size);
+  surface.wrapS=surface.wrapT=T.RepeatWrapping;
+  surface.minFilter=T.LinearMipmapLinearFilter;surface.magFilter=T.LinearFilter;
+  surface.generateMipmaps=surface.needsUpdate=true;
+  return surface;
+}
+
+const surfaceShader=`
+  uniform sampler2D handSurface;
+  varying vec4 finish;
+  vec3 patina(){
+    vec3 axis=abs(cross(dFdx(finish.xyz),dFdy(finish.xyz)));
+    vec2 uv=axis.y>max(axis.x,axis.z)?finish.xz:(axis.z>axis.x?finish.xy:finish.zy);
+    vec3 scratch=texture2D(handSurface,uv/232.).rgb;
+    vec3 relief=texture2D(handSurface,(uv+vec2(28.,-42.))/1180.).rgb;
+    float cloth=.41+.89*scratch.g;
+    float steel=.18+.98*scratch.r;
+    float burnish=.63+.61*relief.b;
+    float albedo=mix(cloth,steel,finish.w)*burnish;
+    return vec3(albedo,albedo*(.95+.08*relief.r),albedo*(.91+.16*relief.b));
+  }`;
+
 const smooth=(t:number)=>T.MathUtils.smoothstep(t,0,1);
 export class HeroHands {
-  private finish=finishes();
-  private material=this.finish.material;
+  private tile=brushedSurface();
+  private material=new T.MeshPhongMaterial({
+    vertexColors:true,specular:0xb0a492,shininess:34,
+  });
   private right=new T.Mesh(commandStaff(),this.material);
   private arm=new T.Mesh(vambrace(),this.material);
   private anchor=new T.Vector3();
@@ -170,6 +272,11 @@ export class HeroHands {
   private left=new T.Mesh(shield(),this.material);
   private time=-1;
   private stride=0;
+  private yaw=0;
+  private lag=0;
+  private id:Livery='rowan';
+  private up=new T.Vector3(0,1,0);
+  private contact=new T.Quaternion();
   private gait=0;
   private session=-1;
   private brightness={value:1};
@@ -180,33 +287,41 @@ export class HeroHands {
     this.material.side=T.FrontSide;
     this.material.fog=false;
     this.material.transparent=!software;
-    const brush=this.material.onBeforeCompile.bind(this.material);
-    this.material.onBeforeCompile=(shader,renderer)=>{
+    this.material.customProgramCacheKey=()=>software?'hands-cpu':'hands-gpu';
+    this.material.onBeforeCompile=shader=>{
+      shader.uniforms.handSurface={value:this.tile};
       if(software){
         // Software WebGL spends most of its time shading the overlapping
         // bevels. Light them once per vertex, still using the actual pose.
         shader.uniforms.day=this.brightness;
         shader.vertexShader=`
           uniform float day;
+          varying vec4 finish;
           varying vec3 tint;
           attribute float polish;
           void main(){
+            finish=vec4(position,polish);
             vec3 n=normalize(normalMatrix*normal);
             float key=max(0.,dot(n,normalize(vec3(-.65,.92,.6))));
             float glint=pow(max(0.,dot(n,normalize(vec3(-.44,.62,1.)))),19.);
-            tint=day*((.49+.25*n.y+key*.79)*color.rgb+vec3(glint*polish*.77));
+            vec3 sky=mix(vec3(.06,.038,.028),vec3(.22,.29,.39),smoothstep(.14,.52,n.y));
+            vec3 fill=sky*pow(1.-abs(n.z),1.5)*polish;
+            tint=day*((.30+.18*n.y+key*.97)*color.rgb+fill+vec3(glint*polish*.73));
             gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
             gl_Position.z = .025*gl_Position.z-.975*gl_Position.w;
           }`;
-        shader.fragmentShader=`varying vec3 tint;
+        shader.fragmentShader=surfaceShader+`varying vec3 tint;
           void main(){
-            gl_FragColor=vec4(tint,1.);
+            gl_FragColor=vec4(tint*patina(),1.);
             #include <colorspace_fragment>
           }`;
         return;
       }
-      brush(shader,renderer);
-      shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',
+      shader.fragmentShader=surfaceShader+"\n"+shader.fragmentShader.replace('#include <specularmap_fragment>',
+        '#include <specularmap_fragment>\n vec3 wear=patina();diffuseColor.rgb*=wear;specularStrength*=finish.w*wear.r;');
+      shader.vertexShader='attribute float polish;varying vec4 finish;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>','#include <begin_vertex>\n finish=vec4(position,polish);'
+      ).replace('#include <project_vertex>',
         '#include <project_vertex>\n gl_Position.z = .025 * gl_Position.z - .975 * gl_Position.w;');
     };
     camera.layers.enable(1);
@@ -216,38 +331,69 @@ export class HeroHands {
       camera.add(mesh);
     }
   }
-  update(s:State,still:boolean,daylight=1){
+  update(s:State,still:boolean,daylight:number,travelled:number,goalX=0,goalY=0){
     this.brightness.value=.49+.51*daylight;
     const now=battleTime(s);
     const dt=this.session===pov.session?Math.max(0,Math.min(.1,now-this.time)):0;
-    if(this.session!==pov.session||still)this.stride=this.gait=0;
+    const d=duel(s), id=d?.hero.officer?.id??'rowan';
+    if(id!==this.id){
+      this.id=id;
+      this.right.geometry.dispose();this.left.geometry.dispose();
+      this.right.geometry=commandStaff(id);this.left.geometry=shield(id);
+    }
+    const weight=uniforms[id].weight;
+    if(this.session!==pov.session||still){
+      this.yaw=pov.yaw;
+      this.stride=this.gait=this.lag=0;
+    }
     this.session=pov.session;
     this.time=now;
-    this.gait+=((pov.walking&&!still?1:0)-this.gait)*(1-Math.exp(-14*dt));
-    this.stride+=dt*this.gait*10;
-    const swing=now-pov.swing,signal=now-pov.signal;
-    const strike=still?0:smooth(swing/.16)*smooth((.51-swing)/.35);
-    const raise=still?0:smooth(signal/.24)*smooth((1.12-signal)/.56);
+    if(dt>0&&!still){
+      const turn=pov.yaw-this.yaw;
+      this.lag=T.MathUtils.clamp(this.lag*Math.exp(-12*dt)+Math.sin(turn)*.22,-.078,.078);
+      this.yaw=pov.yaw;
+      this.gait+=(Math.min(1,travelled/dt)-this.gait)*(1-Math.exp(-12*dt));
+      if(travelled<1)this.stride+=travelled*Math.PI/.48;
+    }
+    const action=gesture(d,now,still);
+    const {u,v,reach,pitch,roll,twist,aim,kick,guard,rebound}=action;
+    const signal=now-pov.signal;
+    const raise=still||d?.attacking(now)?0:smooth(signal/.24)*smooth((1.12-signal)/.56);
     const step=Math.sin(this.stride)*this.gait,bob=Math.cos(this.stride*2)*this.gait;
     const breath=still?0:Math.sin(now*2.22);
-    const aspect=this.camera.aspect, depth=.19;
+    const aspect=this.camera.aspect,depth=.19;
     const h=depth*Math.tan(this.camera.fov*Math.PI/360),w=h*aspect;
-    const unit=.00205*Math.min(h,w*1.26);
-    this.right.scale.setScalar(unit);
-    this.left.scale.setScalar(unit);
-    this.right.position.set(w*(.60+.022*step-.27*strike-.08*raise),
-      h*(-.63+.014*breath+.021*bob+.09*strike+.36*raise),-depth-.063*strike);
-    this.right.rotation.set(-.26+.023*step-.89*strike+.15*raise,.17+.018*step,
-      -.095+.025*step+.545*strike+.155*raise);
-    // Rotate the forearm about the wrist independently of the staff. Its
-    // other end stays on the shoulder side of the frame during a swing.
+    const unit=.00264*Math.min(h,w*1.72);
+    this.right.scale.setScalar(unit*1.10);
+    const narrow=smooth((1.18-aspect)/.72);
+    this.left.scale.setScalar(unit*(1.04-.28*narrow));
+    const free=1-aim,settle=(1-weight)*.34;
+    this.right.position.set(w*reach*(u*.84+goalX*aim*.84+free*(.031*step-this.lag-.13*raise+.09*guard)),
+      h*reach*(v+goalY*aim*.84+free*(.085+.017*breath+.035*bob+.47*raise-.074*guard+settle)),
+      -depth*reach+.014*kick);
+    this.right.rotation.set(pitch+.039*step+.23*raise,twist+this.lag*2,
+      roll+.054*step+.33*raise+settle*3,'ZXY');
+    // Intersect the viewing ray with the reach of the model at contact.
+    if(aim>0){
+      const grip=this.right.position;
+      this.anchor.set(w*goalX,h*goalY,-depth).normalize();
+      const near=this.anchor.dot(grip);
+      const out=Math.sqrt(Math.max(.00001,(unit*428)**2+near*near-grip.lengthSq()));
+      this.anchor.multiplyScalar(near+out).sub(grip).normalize();
+      this.contact.setFromUnitVectors(this.up,this.anchor);
+      this.right.quaternion.slerp(this.contact,aim);
+    }
+    // The wrist follows the grip. The near end of the sleeve always
+    // comes from below the right shoulder, including on the return.
     this.arm.position.set(24,-4,18).multiplyScalar(unit)
       .applyQuaternion(this.right.quaternion).add(this.right.position);
-    this.anchor.set(w*(1.27-.27*strike),-h*(1.46+.3*strike),-.04).sub(this.arm.position).normalize();
+    this.anchor.set(w*(1.05+.32*u),-h*(1.4+.35*aim),-.045).sub(this.arm.position).normalize();
     this.arm.quaternion.setFromUnitVectors(this.axis,this.anchor);
     this.arm.scale.setScalar(unit);
-    this.left.position.set(w*(-.91-.022*step+.05*strike),h*(-.95-.02*bob+.009*breath+.13*strike),-depth);
-    this.left.rotation.set(-.15,.47+.045*step,.26);
+    this.left.position.set(w*(-.77-.031*step-this.lag*.8+(.245-.075*narrow)*guard-(.07+.26*narrow)*aim+.025*raise),
+      h*(-.79-.038*bob+.013*breath+.51*guard-(.09+.18*narrow)*aim+.145*raise-.10*rebound),
+      -depth+.022*guard+.044*rebound);
+    this.left.rotation.set(-.24+.31*guard+.54*rebound,.7+.048*step-.29*guard,.23-.32*guard-.21*rebound);
   }
   dispose(){
     this.camera.remove(this.arm,this.right,this.left);
@@ -255,7 +401,7 @@ export class HeroHands {
     this.arm.geometry.dispose();
     this.right.geometry.dispose();
     this.left.geometry.dispose();
-    this.finish.tile.dispose();
+    this.tile.dispose();
     this.material.dispose();
   }
 }

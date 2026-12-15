@@ -1,0 +1,231 @@
+/* Story entry points share one thumbnail. Reserve its size through image load
+   so the chapter and setup controls below it never move during a tap. */
+#app .saga-invite {
+  display:flex;align-items:center;gap:12px;text-align:left;width:100%;grid-column:1/-1;
+  min-height:62px;margin:7px auto 10px;padding:5px 12px 5px 5px;border:1px solid #b69659;
+  border-radius:9px;box-shadow:inset 0 0 0 3px #121c19,inset 0 0 0 4px #cea76045;
+  background:linear-gradient(108deg,#3b3b2b,#1c3b34 42%,#0f211f 85%);color:#ffedc8;
+}
+#app .saga-invite img {flex:none;width:92px;height:52px;border-radius:5px;object-fit:cover}
+#app .saga-invite span {flex:1;display:grid;gap:3px;min-width:0}
+#app .saga-invite b {font:700 18px/1.2 Georgia,serif}
+#app .saga-invite small {font:14px/1.3 Georgia,serif;color:#d3e2d4}
+#app .saga-invite strong {color:#f6cd80;font:700 15px/1.2 Georgia,serif;white-space:nowrap}
+#app #menu-saga {margin:0}
+#app #menu-saga img {width:62px}
+#app #menu-saga b {font-size:16px}
+#app #menu-saga small {font-size:13px}
+#app .saga-track {display:flex}
+#app .saga-track .mhead {flex:1;min-width:0}
+#app .saga-track .race3 {width:43px}
+#app #top #mis #saga-pin {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;width:54px;min-width:44px;min-height:44px;border-left:1px solid #c4a66d77;
+  background:linear-gradient(#36504688,#223c3699);color:#ffe1a0;border-radius:0 9px 0 0;
+}
+#app #top #saga-pin b {font:700 12px/1.1 Georgia,serif}
+#app #top #saga-pin img {width:22px;height:22px;object-fit:contain}
+#app #top #mis #saga-pin.lit {background:linear-gradient(#ffe4a7,#d1a04d);color:#281f10}
+#app #top #mis .mission-mini:has(#saga-pin) {grid-template-columns:44px minmax(0,1fr) 44px 44px}
+#app #top #mis .mission-mini #saga-pin {width:44px;border-radius:0}
+#app #top #mis .mission-mini:has(#saga-pin) #mis-next span {
+  max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+}
+#app #top #mis .mission-mini:has(#saga-pin) #mis-next em {display:none}
+
+/* A single vertical scroller serves the entire folio. The reader keeps the
+   same map exit, page tabs and scroll gestures even on a 320px phone. */
+#app #screen .shade:has(.saga-book) {
+  padding:0 max(10px,2vw) calc(20px + var(--sab))!important;justify-content:flex-start;
+  background:radial-gradient(ellipse at 45% 32%,#070f0c82,#07110fed 85%),linear-gradient(#120d0d72,#0b1310a8);
+}
+#app #screen .shade>.saga-book {
+  --leaf:#fff2d3;--gilt-letter:#f0c987;--metal:#c6a36575;--paper:#dfdccc;
+  width:100%;max-width:1080px;margin-inline:auto;align-self:center;
+  color:var(--leaf);font:17px/1.45 Georgia,'Times New Roman',serif;
+  overflow-wrap:anywhere;
+}
+#app #screen .saga-book button {
+  min-width:44px;min-height:44px;scroll-margin-block:calc(var(--sat) + 68px) 38px;
+}
+#app #screen .saga-bar {
+  position:sticky;z-index:3;top:0;display:flex;align-items:center;gap:8px;
+  padding:calc(8px + var(--sat)) 0 8px;background:linear-gradient(#182e2b,#0f211f);
+  border-bottom:1px solid #ac8b53;box-shadow:0 0 0 100vmax #112421;clip-path:inset(0 -100vmax);
+  margin-bottom:clamp(10px,3.3vh,36px);
+}
+#app #screen .saga-bar .saga-name {
+  color:#f0d095;font:small-caps 700 23px/1.1 Georgia,serif;letter-spacing:1px;margin-right:auto;
+}
+#app #screen .saga-bar button {
+  padding:0 15px;border-radius:6px;font:700 16px/1 Georgia,serif;
+  border:1px solid transparent;color:#d4d5bf;
+}
+#app #screen .saga-bar [aria-current] {background:#e2bc7617;color:var(--gilt-letter);border-color:var(--metal)}
+#app #screen .saga-bar .saga-close {
+  border-color:#efc679;box-shadow:inset 0 0 0 2px #542f0a48;color:#251c0b;
+  background:linear-gradient(#ffdfa2,#daaf65);margin-left:10px;
+}
+#app #screen .saga-spread {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);position:relative;
+  border-radius:12px;background:#122621;overflow:hidden;
+  border:1px solid #cba765;outline:1px solid #f2d9a633;outline-offset:3px;
+  box-shadow:0 14px 48px #030807bc;
+}
+#app #screen .saga-spread h1,
+#app #screen .saga-spread h2,
+#app #screen .saga-spread p {
+  background:none;border:none;padding:0;margin:0;box-shadow:none;text-shadow:none;
+  height:auto;color:inherit;display:block;font:inherit;line-height:inherit;
+}
+#app #screen .saga-reading {
+  background:radial-gradient(ellipse at top right,#324f40,#122820 75%);
+  border-right:1px solid var(--metal);
+}
+#app #screen .saga-view {
+  position:relative;isolation:isolate;display:flex;align-items:end;
+  min-height:clamp(202px,33vh,330px);padding:22px 24px 14px;
+}
+#app #screen .saga-view img,#app #screen .saga-view::after {
+  position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover;object-position:50% 40%;
+}
+#app #screen .saga-view::after {content:'';z-index:-1;background:linear-gradient(0deg,#132821 1%,#0a1d19de 13%,#0008 31%,transparent 58%)}
+#app #screen .saga-view header {text-shadow:0 2px 5px #020905}
+#app #screen .saga-spread h1 {
+  color:#fff1ce;letter-spacing:.2px;font:700 clamp(27px,3.1vw,38px)/1.08 Georgia,serif;
+  margin-top:7px;text-wrap:balance;
+}
+#app #screen .saga-spread h2 {font:700 20px/1.23 Georgia,serif;color:#ffebc2}
+#app #screen .saga-spread .saga-overline {
+  display:flex;align-items:center;gap:10px;color:var(--gilt-letter);
+  font:700 12px/1.35 system-ui,sans-serif;letter-spacing:.15em;text-transform:uppercase;
+}
+#app #screen .saga-spread .saga-overline::after {
+  content:'';height:1px;background:linear-gradient(90deg,#d8b467b3,transparent);
+  width:60px;flex:1 0 24px;max-width:105px;
+}
+#app #screen .saga-prose {padding:6px 24px 23px;background:linear-gradient(#132821,transparent)}
+#app #screen .saga-prose h2 {color:#efcf96;font:italic 700 18px/1.25 Georgia,serif;margin-bottom:6px}
+#app #screen .saga-prose p {line-height:1.5;color:var(--leaf)}
+#app #screen .saga-prose p+p {margin-top:.6em}
+#app #screen .saga-decisions,#app #screen .saga-page {
+  background:linear-gradient(150deg,#292f29,#161e1b 62%,#101a19);padding:23px;
+}
+#app #screen .saga-decisions {display:flex;flex-direction:column;gap:13px}
+#app #screen .saga-spread .saga-note {color:var(--paper);font-size:16px}
+#app #screen .saga-choices {display:grid;gap:10px}
+#app #screen .saga-choice {
+  position:relative;display:grid;gap:4px;text-align:left;padding:14px 31px 14px 16px;
+  background:linear-gradient(117deg,#24463c,#192d2a);border:1px solid var(--metal);
+  border-radius:8px;box-shadow:inset 0 0 0 2px #0a141153,inset 0 0 0 3px #dbbe7f18,0 3px 8px #05080740;
+}
+#app #screen .saga-choice:not(:disabled)::after {
+  content:'';position:absolute;right:14px;top:calc(50% - 5px);width:8px;height:8px;
+  border:solid var(--gilt-letter);border-width:2px 2px 0 0;transform:rotate(45deg);
+}
+#app #screen .saga-choice b {font:700 19px/1.22 Georgia,serif;color:#ffebc1}
+#app #screen .saga-choice span {color:#ebe8d9;font-size:16px;line-height:1.32}
+#app #screen .saga-choice small,#app #screen .saga-pay small {font:600 13px/1.35 system-ui,sans-serif;color:#efcd91}
+#app #screen .saga-choice:disabled {opacity:1;border-color:#c4bda14f;background:#232523}
+#app #screen .saga-choice:disabled b {color:#d8d5c8}
+#app #screen .saga-choice .saga-disabled {color:#ffaf90}
+#app #screen .saga-mode,#app #screen .saga-bond {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  color:var(--paper);font:15px/1.25 Georgia,serif;border-top:1px solid var(--metal);margin-top:auto;
+}
+#app #screen .saga-prose .saga-mode {margin-top:20px}
+#app #screen .saga-mode button,#app #screen .saga-bond span {color:var(--gilt-letter);font-weight:700}
+#app #screen .saga-bond {position:relative;margin:6px 8px 0;padding-inline:8px;border:none;width:calc(100% - 16px)}
+#app #screen .saga-jump {
+  color:#ffdf9c;font:700 16px/1.2 Georgia,serif;
+  border:1px solid var(--metal);border-radius:7px;align-self:start;padding:7px 10px;
+  background:linear-gradient(#ceac6125,#dab46712);
+}
+#app #screen .saga-task {background:#0002;border-block:1px solid var(--metal);padding:12px 0}
+#app #screen .saga-tasktitle,#app #screen .saga-pay {display:flex;align-items:center;gap:8px;justify-content:space-between}
+#app #screen .saga-tasktitle strong {font:700 14px/1.2 system-ui,sans-serif;color:var(--gilt-letter)}
+#app #screen .saga-task.complete strong {color:#a9e6bb}
+#app #screen .saga-task h2 {margin-top:6px;font-size:18px}
+#app #screen .saga-progress {margin:9px 0;height:6px;border:1px solid #e0be8144;border-radius:3px;overflow:hidden;background:#060c0a}
+#app #screen .saga-progress i {display:block;height:100%;background:linear-gradient(90deg,#67b297,#b2e6bf)}
+#app #screen .saga-task p {font-size:15px;line-height:1.35;color:var(--paper)}
+#app #screen .saga-pay {margin-top:6px;flex-wrap:wrap}
+#app #screen .saga-page {grid-column:1/-1}
+#app #screen .saga-entries {list-style:none;padding:0;margin:16px 0}
+#app #screen .saga-entries li {display:grid;grid-template-columns:96px 1fr auto;align-items:start;gap:14px;padding:14px 0;border-top:1px solid var(--metal)}
+#app #screen .saga-entries img {width:100%;height:68px;border-radius:5px;object-fit:cover;border:1px solid var(--metal)}
+#app #screen .saga-entries span {font:600 13px/1.3 system-ui,sans-serif;color:#f2d599;text-align:right;margin-top:3px}
+#app #screen .saga-entries p {font-size:16px;color:var(--paper);margin-top:4px}
+#app #screen .saga-courts {margin:0}
+#app #screen .saga-courts li {grid-template-columns:54px 1fr minmax(48px,78px);align-items:center;gap:9px}
+#app #screen .saga-courts img {height:60px}
+#app #screen .saga-courts h2 {font-size:18px}
+#app #screen .saga-error {padding:8px 12px;background:#582b22;border:1px solid #ce7b62;margin-bottom:12px;border-radius:7px}
+.saga-result {display:flex;align-items:start;gap:10px;margin:13px 0;padding:10px;border-block:1px solid #926c40}
+.saga-result img {width:25%;aspect-ratio:4/3;object-fit:cover;border-radius:5px}
+.saga-result b,.saga-result small {display:block}
+.saga-result p {margin:6px 0}
+@media(hover:hover){
+  #app #screen .saga-book button:enabled:hover,#app .saga-invite:hover {filter:brightness(1.2);border-color:#e4c078}
+}
+@media(max-width:749px){
+  #app #screen .saga-name {display:none}
+  #app #screen .saga-bar {gap:3px;margin-bottom:9px}
+  #app #screen .saga-bar button {font-size:15px;padding:0 9px}
+  #app #screen .saga-bar .saga-close {margin-left:auto}
+  #app #screen .saga-spread {grid-template-columns:minmax(0,1fr)}
+  #app #screen .saga-reading {border:0;border-bottom:1px solid var(--metal)}
+  #app #screen .saga-view {padding:20px 16px 12px;min-height:clamp(146px,44vw,248px)}
+  #app #screen .saga-prose {padding:4px 16px 16px}
+  #app #screen .saga-prose p {font-size:16px;line-height:1.37}
+  #app #screen .saga-decisions,#app #screen .saga-page {padding:14px;gap:10px}
+  #app #screen .saga-choice {padding:11px 26px 11px 13px}
+  #app #screen .saga-choice b {font-size:17px}
+  #app #screen .saga-choice span {font-size:15px}
+  #app #screen .saga-entries:not(.saga-courts) li {grid-template-columns:1fr auto;gap:10px}
+  #app #screen .saga-entries:not(.saga-courts) img {display:none}
+  #app #screen .saga-courts p {font-size:15px}
+  #app .saga-invite {padding:5px;gap:8px;margin:6px auto}
+  #app .saga-invite img {width:64px;height:52px}
+  #app .saga-invite b {font-size:16px}
+  #app .saga-invite small {font-size:13px}
+  #app .saga-invite strong {font-size:14px;padding-right:4px}
+}
+@media(max-width:374px) {
+  #app #screen .saga-bar button {font-size:14px;padding:0 7px}
+  #app .saga-invite img,#app #menu-saga img {width:43px}
+}
+
+#app #screen .saga-choice:has(img) {
+  grid-template-columns:56px minmax(0,1fr);align-items:center;column-gap:12px;padding-left:10px;
+}
+#app #screen .saga-choice img {
+  width:56px;height:66px;grid-row:1/4;object-fit:cover;border:1px solid var(--metal);
+  border-radius:4px;box-shadow:0 1px 6px #0009;
+}
+#app #screen .saga-prose .saga-recap {
+  padding:0 0 13px;border-bottom:1px solid var(--metal);margin-bottom:12px;
+  color:#e9d2a2;font:italic 16px/1.42 Georgia,serif;
+}
+#app #screen .saga-steps {
+  display:flex;gap:12px;padding-inline:5px;margin-right:auto;
+}
+#app #screen .saga-steps i {
+  width:8px;height:8px;transform:rotate(45deg);border:1px solid var(--metal);background:#0f1818;
+}
+#app #screen .saga-steps .now {border-color:#ffe1a5;box-shadow:0 0 6px #f7d172}
+#app #screen .saga-steps .done {background:#efc679}
+#app #screen .saga-book button:focus-visible {outline:2px solid #ffe8aa;outline-offset:1px}
+@media(max-width:870px) {
+  #app #screen .saga-steps {display:none}
+}
+@media(min-width:750px) {
+  #app #screen .saga-book {display:flex;flex-direction:column;min-height:calc(100vh - 20px - var(--sab))}
+  #app #screen .saga-spread {margin-top:auto;flex:none}
+  #app #screen .saga-spread:last-child,#app #screen .saga-bond {margin-bottom:auto}
+  #app #screen .saga-bar {flex:none}
+  #app #screen .saga-choices:has([data-id=claim]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #app #screen .saga-choices:has([data-id=claim]) button:nth-child(3) {grid-column:1/-1}
+  #app #screen .saga-choices:has([data-id=claim]) b {font-size:17px}
+  #app #screen .saga-choices:has([data-id=claim]) span {font-size:14px}
+}

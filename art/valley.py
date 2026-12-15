@@ -539,18 +539,6 @@ for side in (-1,1):
     beam(wood,(-.225,side*.209,.04),(.225,side*.209,.425),.039)
     beam(wood,(side*.225,.209,.328),(side*.225,-.209,.328),.043)
 save('frame')
-for animal in ('deer','hare'):
-    c=oak if animal=='deer' else 'b7a189'
-    for x in [-.071,.071]:
-        for y in [-.099,.099]:
-            cyl(bark,x,y,-.009,.022,.126,5)
-    blob(c,0,0,.145,.119,.181,.116)
-    h=.27 if animal=='deer' else .181
-    beam(c,(0,-.097,.132),(0,-.17,h),.115)
-    blob(c,0,-.167,h,.079,.086,.081,6)
-    for k in (-1,1):
-        beam(c,(.028*k,-.16,h+.047),(.094*k,-.154,h+(.162 if animal=='hare' else .084)),.044)
-    save(animal)
 # Elliptic cross sections keep the joints rounded at closer camera settings.
 def oval(c,x,y,z,rx,ry,rz,steps=9):
     rings=[]
@@ -562,108 +550,155 @@ def oval(c,x,y,z,rx,ry,rz,steps=9):
         for i in range(steps):
             face(c,[a[i-1],a[i],b[i],b[i-1]],rng(.91,1.03))
     face(c,rings[-1])
-# A swimming duck. The hull of the chest sinks just below the waterline.
-oval(cream,0,.016,.071,.112,.184,.087,12)
-beam(cream,(0,-.089,.111),(0,-.151,.204),.105,n=6)
-oval(cream,0,-.157,.212,.069,.075,.066,10)
+# Rounded backs, shoulders and rumps. Each station is a distance from the
+# shoulder, the spine height, half-width and half-depth. Head, ear and tail
+# pieces stay clear of the hoof joints used by the animated renderer.
+def hide_sections(typ,sections,sides=14):
+    col={'sheep':'e2d5b9','cow':'955439','hare':'92735b','deer':'a15e37','duck':'a79479'}[typ]
+    rings=[]
+    for j,(y,h,w,d) in enumerate(sections):
+        ring=[]
+        for i in range(sides):
+            a=i*2*pi/sides
+            fluff=1+.055*cos(i*2.1+j*3.7) if typ=='sheep' else 1
+            ring.append((w*cos(a)*fluff,y,h+d*sin(a)*fluff))
+        rings.append(ring)
+    face(col,rings[0]);face(col,rings[-1][::-1])
+    for j,(a,b) in enumerate(zip(rings,rings[1:])):
+        for i in range(sides):
+            angle=2*pi*(i+.5)/sides
+            u=sin(angle)
+            side=cos(angle)
+            tone=col
+            if typ=='cow' and ((j==3 and u<.83) or (j==4 and u<.48+side*.46) or (j==6 and u>.29)):tone='e6d8bd'
+            if typ=='duck':tone='77442f' if j<2 else '6b655a' if j>4 else 'a99e88'
+            if u<-.68:tone='c8b18e' if typ!='cow' else 'c4aa84'
+            if typ=='sheep':tone='eadfca' if u>-.36 else 'bca583'
+            k=(i+1)%sides
+            face(tone,[a[i],b[i],b[k],a[k]],.98+.07*u+.036*sin(i+j*3))
+
+def taper(c,a,b,w,d=None,n=7,end=.91):
+    # A rounded start and a tapered end for limbs, ears and feathers.
+    A,B=Vector(a),Vector(b);axis=(B-A).normalized()
+    i=axis.cross(Vector((0,0,1) if abs(axis.z)<.96 else (0,1,0))).normalized()
+    j=axis.cross(i);d=d or w
+    rings=[]
+    for p,r in [(A-axis*w*.13,.66),(A.lerp(B,.24),1.05),(A.lerp(B,.8),.68*end+.32),(B,end*.78)]:
+        rings.append([tuple(p+(i*w*cos(2*pi*m/n)+j*d*sin(2*pi*m/n))*r*.5) for m in range(n)])
+    face(c,rings[0][::-1],.79)
+    for u,v in zip(rings,rings[1:]):
+        for m in range(n):face(c,[u[m-1],u[m],v[m],v[m-1]])
+    face(c,rings[-1])
+
+def muzzle_eye(s,x,y,z,r):
+    taper('3a271f',(s*x,y,z),(s*(x+r*.6),y,z),r*2.5,n=9)
+    taper('100f10',(s*(x+r*.57),y,z),(s*(x+r*.9),y,z),r*1.88,n=9)
+    taper('e7ded0',(s*(x+r*.87),y-.24*r,z+.3*r),(s*(x+r),y-.24*r,z+.3*r),r*.55,n=5)
+
+def hoofed(typ):
+    deer=typ=='deer';sheep=typ=='sheep'
+    hide='a05b34' if deer else '685346' if sheep else '965033'
+    if deer:
+        stations=[(-.139,.213,.027,.04),(-.103,.214,.051,.066),(-.065,.21,.056,.068),(.018,.218,.053,.058),(.082,.22,.055,.051),(.133,.218,.061,.069),(.169,.213,.044,.05),(.182,.218,.019,.023)]
+    else:
+        fat=.011 if sheep else 0
+        stations=[(-.155,.222,.037,.062),(-.111,.218,.073,.086),(-.083,.213,.084+fat,.092),(-.039,.211,.089+fat,.091),(.024,.21,.094+fat,.093),(.081,.213,.088+fat,.092),(.122,.212,.083+fat,.088),(.165,.219,.078,.086),(.199,.226,.048,.053),(.211,.228,.015,.024)]
+    hide_sections(typ,stations,16)
+    for s in (-1,1):
+        for j in (-1,1):
+            # Raised hocks sit behind the rear knee. The cloven toe stays flat.
+            x=s*(.036 if deer else .052)
+            y=-.089 if j<0 else .122
+            w=.022 if deer else .038
+            knee=(x,y+(.036 if j>0 else -.004),.108)
+            ankle=(x,y+.013+s*.009,.028)
+            taper(hide,(x,y,.193),knee,w*1.54,n=9,end=.59)
+            taper('78533b' if deer else '684536',knee,ankle,w*.72,n=7,end=.83)
+            oval(hide,*knee,w*.52,w*.61,w*.56,5)
+            taper('38261f',ankle,(x,ankle[1]-.012,.008),w*.96,n=7)
+            for half in (-1,1):
+                taper('322622',(x+w*.19*half,ankle[1],.008),(x+w*.24*half,ankle[1]-.018,.007),w*.51,.014,n=6,end=.79)
+    if sheep:
+        for i in range(19):
+            # Soft locks break the rim of the fleece.
+            theta=2.39996*i
+            y=(i/19-.5)*.286+.017
+            oval('ecdfc8',.067*cos(theta),y,.225+.062*sin(theta),.036,.061,.039,6)
+    h=.322 if deer else .254
+    warm='774630' if deer else '5d463a'
+    taper(hide,(0,-.095,.206),(0,-.187,h-.005),.104 if deer else .128,n=12,end=.7)
+    oval(hide,0,-.197,h,.041 if deer else .049,.058,.051,13)
+    length=.259 if sheep else .276
+    taper('a46339' if deer else warm,(0,-.209,h),(0,-length,h-.043),.066 if deer else .075,.082,n=12,end=.68)
+    oval('d4bf9e' if deer else '765341',0,-length+.011,h-.053,.028,.035,.018,9)
+    oval('3a2b26' if deer else '79564c',0,-length-.013,h-.04,.022 if deer or sheep else .035,.018,.016,10)
+    for s in (-1,1):
+        muzzle_eye(s,.032 if deer else .039,-.224,h+.009,.006)
+        taper('271d19',(.011*s,-length-.023,h-.037),(.0135*s,-length-.028,h-.037),.007,n=6)
+        ear=(.086*s,-.168,h+(.067 if deer else .033))
+        taper(hide,(s*.026,-.195,h+.024),ear,.026,.04,n=8,end=.24)
+        taper('cba58c',(.037*s,-.195,h+.032),(.074*s,-.182,ear[2]-.009),.015,n=6,end=.23)
+        if deer:
+            stem=[(.021*s,-.194,.364),(.037*s,-.171,.407),(.069*s,-.132,.438),(.09*s,-.129,.465)]
+            for i,(a,b) in enumerate(zip(stem,stem[1:])):
+                taper('a28b68',a,b,.014-.003*i,n=6,end=.76)
+            taper('c4ab84',stem[1],(.043*s,-.209,.441),.009,n=6,end=.18)
+            taper('ceba99',stem[2],(.064*s,-.158,.469),.008,n=5,end=.18)
+        elif not sheep:
+            taper('d9c39a',(.022*s,-.192,.284),(.078*s,-.181,.312),.027,n=8,end=.51)
+            taper('ebd7ac',(.075*s,-.181,.308),(.092*s,-.199,.341),.014,n=7,end=.18)
+        else:
+            oval('d8c9ab',s*.023,-.191,h+.04,.031,.043,.021,7)
+    if deer:
+        taper('e8d2a8',(0,.153,.241),(0,.206,.234),.035,n=7)
+        taper('d5bd99',(0,-.149,.204),(0,-.201,.282),.024,n=7)
+    elif sheep:
+        oval('d9c8b0',0,.194,.228,.021,.031,.047,6)
+    else:
+        taper('64432d',(0,.182,.264),(0,.222,.116),.018,n=7)
+        taper('38281c',(0,.219,.137),(0,.237,.065),.026,n=7)
+
+hoofed('deer');save('deer')
+hide_sections('hare',[(-.105,.115,.023,.039),(-.073,.107,.039,.057),(-.016,.112,.048,.064),(.063,.114,.063,.079),(.105,.105,.056,.062),(.128,.111,.021,.037)])
+oval('ae8968',0,-.14,.155,.041,.046,.043)
+oval('d0bda2',0,-.169,.139,.025,.031,.022,7)
+taper('4b3329',(0,-.194,.141),(0,-.201,.144),.012,n=6)
+oval('e9ded0',0,.128,.121,.023,.029,.024,7)
 for s in (-1,1):
-    beam(black,(s*.052,-.191,.225),(s*.065,-.191,.225),.022,n=10)
-    wing=[(.068,-.089,.082),(.073,-.014,.131),(.039,.208,.126),(.051,.123,.061),(.089,.004,.044)]
-    if s>0:wing.reverse()
-    prism('e9dcc1',[(s*x,y,z) for x,y,z in wing],[(s*(x+.024),y,z+.004) for x,y,z in wing])
-bill=[(-.032,-.211),(-.037,-.271),(0,-.294),(.037,-.271),(.032,-.211)]
-prism('e58b2f',[(x,y,.182) for x,y in bill],[(x,y,.201) for x,y in bill])
-tail=[(-.061,.138),(.061,.138),(.036,.242),(-.036,.242)]
-prism(cream,[(x,y,.074+(y-.138)*.45) for x,y in tail],[(x,y,.118+(y-.138)*.31) for x,y in tail])
+    muzzle_eye(s,.035,-.154,.166,.0058)
+    oval('88654a',s*.041,.079,.081,.024,.054,.059,7)
+    oval('a98867',s*.042,.045,.019,.016,.062,.019,7)
+    taper('977254',(s*.026,-.072,.1),(s*.024,-.095,.012),.024,n=7,end=.84)
+    taper('b39170',(s*.024,-.095,.012),(s*.024,-.129,.008),.021,.014,n=6)
+    taper('87715a',(s*.014,-.145,.179),(s*.048,-.125,.294),.031,.036,n=9,end=.54)
+    taper('b89081',(s*.021,-.155,.204),(s*.044,-.14,.274),.019,.015,n=7,end=.52)
+    taper('36271d',(s*.046,-.122,.282),(s*.051,-.118,.306),.020,n=6,end=.18)
+save('hare')
+
+# A mallard sits low in the water. Layer the folded flight feathers over
+# the flank, keeping the blue speculum and narrow white edging distinct.
+hide_sections('duck',[(-.16,.079,.049,.042),(-.118,.074,.085,.079),(-.052,.072,.102,.091),(.022,.069,.108,.094),(.105,.081,.091,.071),(.159,.091,.069,.053),(.206,.104,.044,.031),(.239,.117,.018,.009)])
+taper('47372c',(0,-.085,.095),(0,-.133,.154),.117,n=11,end=.95)
+taper('e5e2cc',(0,-.131,.149),(0,-.137,.163),.102,n=11)
+taper('20433b',(0,-.135,.155),(0,-.161,.204),.1,n=12)
+oval('20483e',0,-.158,.216,.064,.073,.064,14)
+for s in (-1,1):
+    muzzle_eye(s,.052,-.191,.227,.005)
+    for i,tone in enumerate(['6a6558','e2dcd1','293a62','2e4679','e6e1d5','8d806a','978c78']):
+        taper(tone,(s*(.092-i*.004),-.051+i*.005,.068+i*.011),(s*.036,.139+i*.006,.083+i*.006),.037,.035,n=7,end=.36)
+bill=[(-.029,-.211),(-.038,-.271),(0,-.294),(.038,-.271),(.029,-.211)]
+prism('d6a741',[(x,y,.184) for x,y in bill],[(x,y,.219+(y+.211)*.32) for x,y in bill])
+taper('322720',(0,-.286,.196),(0,-.296,.194),.015,n=6)
 save('duck')
 for i in range(4):
     blob([wine,wood,straw,red][i],(i-1.5)*.046,.03,.086,.055,.044,.124,5)
 save('firepit')
 # Distinct unit silhouettes. A separate standard can wear each house's colours.
-def beast(typ):
-    horse=typ=='horse'
-    hide={'horse':'8e4930','cow':'9b5735','sheep':'e9dcc0'}[typ]
-    for s in (-1,1):
-        for j in (-1,1):
-            y=j*.135
-            knee=(s*.052,y+.012,.117)
-            toe=(s*.058,y+.031*s*j,.015)
-            beam(hide,(s*.049,y,.223),knee,.045,n=7)
-            beam(bark,knee,toe,.026,n=6)
-            oval(dark,*toe,.021,.028,.018,6)
-            oval(hide,s*.044,y,.19,.039,.054,.072)
-    oval(hide,0,0,.215,.086,.206,.085,11)
-    height=.376 if horse else .239
-    beam(hide,(0,-.12,.23),(0,-.205,height),.118,n=9)
-    oval(hide,0,-.202,height,.049,.056,.067)
-    beam(hide if horse else bark,(0,-.216,height+.01),(0,-.29,height-.064),.074,n=8)
-    oval('51342e',0,-.29,height-.064,.038,.039,.034)
-    for s in (-1,1):
-        beam(hide,(s*.023,-.205,height+.046),(s*(.033 if horse else .095),-.191,height+(.096 if horse else .033)),.023,n=5)
-        oval(black,.039*s,-.244,height+.008,.008,.008,.008,6)
-        beam(bark,(.044*s,-.197,height+.044),(.033*s,-.282,height-.047),.01)
-        if horse:
-            beam(black,(.014*s,-.09,.287),(.011*s,-.162,.426),.042,n=7)
-            beam(bark,(.036*s,-.28,height-.044),(.071*s,-.049,.357),.008)
-            oval(wine,.084*s,.021,.215,.01,.087,.08)
-            beam(gold,(.092*s,-.042,.165),(.092*s,.093,.165),.012)
-            beam(gold,(.093*s,.03,.176),(.093*s,.03,.227),.014)
-        if typ=='cow':oval('e2d0b4',.061*s,.074,.224,.031,.053,.061)
-    beam(bark,(0,.172,.258),(0,.236,.102),.042,n=7)
-    if horse:beam(black,(0,.231,.142),(0,.281,.063),.053,n=7)
-beast('sheep');save('sheep')
-beast('cow');save('cow')
-for typ in ('militia','archers','knights'):
-    knight=typ=='knights';rider=.112 if knight else 0
-    if knight:beast('horse')
-    mail='54606a';cloth='264572' if typ!='archers' else '3f5544'
-    for k in (-1,1):
-        hip=(k*.022,0,.201+rider)
-        knee=(k*(.094 if knight else .029),-.056 if knight else -.019,.126+rider)
-        boot=(k*(.106 if knight else .036),k*.027-.007,.024+rider)
-        beam(mail,hip,knee,.044,n=7)
-        beam(bark,knee,boot,.034,n=8)
-        oval(iron,*knee,.024,.023,.023)
-        oval(bark,boot[0],boot[1]-.016,boot[2],.021,.041,.022)
-        shoulder=(k*.048,0,.292+rider)
-        elbow=(k*.066,-.006,.242+rider)
-        hand=(k*.067,-.065,.236+rider)
-        beam(mail,shoulder,elbow,.037,n=7)
-        beam(iron,elbow,hand,.032,n=7)
-        oval(iron,*shoulder,.026,.033,.027)
-        oval(bark,*hand,.021,.017,.019)
-    cyl(cloth,0,0,.14+rider,.066,.071,10,.69)
-    cyl(bark,0,0,.209+rider,.051,.017,10)
-    box(gold,0,-.051,.209+rider,.021,.006,.014)
-    cyl(cloth,0,0,.223+rider,.043,.073,10,1.32)
-    cyl(mail,0,0,.297+rider,.054,.041,10,.56)
-    oval('ac7555',0,-.018,.347+rider,.037,.035,.049)
-    oval(bark,0,-.042,.321+rider,.028,.011,.016)
-    hood=iron if typ!='archers' else cloth
-    oval(hood,0,0,.378+rider,.045,.044,.043,12)
-    cyl(hood,0,0,.359+rider,.056,.018,10,.76)
-    box(black,0,-.05,.349+rider,.046,.008,.011)
-    box(iron,0,-.056,.341+rider,.007,.009,.031)
-    if typ=='archers':
-        for sign in (-1,1):beam(oak,(.067,-.057,.228+sign*.147),(.067,-.103,.228),.009)
-    else:
-        beam('c98d32',(-.068,-.067,rider+.206),(-.068,-.099,rider+.206),.151,n=12)
-        beam(cloth,(-.068,-.098,rider+.206),(-.068,-.106,rider+.206),.131,n=12)
-        box(gold,-.068,-.109,rider+.206,.012,.006,.092)
-        box(gold,-.068,-.109,rider+.22,.071,.006,.013)
-        cyl(wood,.067,-.066,rider+.037,.008,.46,6)
-        cyl(iron,.067,-.066,rider+.497,.019,.084,6,.035)
-        if knight:
-            oval(wine,0,.045,.425+rider,.026,.069,.022)
-            oval(red,0,.093,.394+rider,.017,.031,.051)
-    save(typ)
-box(wood,0,0,.095,.361,.57,.126)
-for s in (-1,1):
-    for y in (-.19,.19):beam(bark,(s*.167,y,.115),(s*.223,y,.115),.25,n=10)
-    for k in (-1,1):beam(oak,(s*.131,k*.214,.223),(s*.131,.052,.395),.063)
-beam(wood,(0,-.149,.259),(0,.273,.6),.075)
-box(rock,0,.273,.557,.132,.129,.13)
-save('siege')
+hoofed('sheep');save('sheep')
+hoofed('cow');save('cow')
+sys.path.insert(0,str(root/'art'))
+from companies import build
+build(mat,prefabs)
 for i in range(5):
     z=.033*i
     box(oak if i%2 else wood,0,0,z,.444+i*.066,.19+.026*i,.045,cap=1.087)

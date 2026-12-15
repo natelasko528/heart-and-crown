@@ -21,14 +21,15 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <h1>Privacy policy</h1>
 <p class="muted">Hearth &amp; Crown · effective 13 December 2026</p>
 
-<p><b>In short:</b> Hearth &amp; Crown collects no personal data. There is no account, no advertising, no analytics and no tracking, and the game sends nothing about you or your play to anyone. Your game is saved only on your own device.</p>
+<p><b>In short:</b> Hearth &amp; Crown collects no personal data. There is no account, no advertising, no analytics and no tracking, and the game sends no gameplay reports to us. Your game is saved only on your own device.</p>
 
 <h2>What the game stores, and where</h2>
-<p>The game keeps a few small items in your device's local storage for this app (in a browser: the site's local storage). They never leave your device:</p>
+<p>The game keeps a few small items in your device's local storage for this app (in a browser: the site's local storage). The save files stay on that device.</p>
 <ul>
-  <li><code>hc_save_v1</code>: the realm you are playing (map, buildings, armies, resources, the game clock, speed, pause state and map view), so you can continue later. It is deleted when the reign ends.</li>
+  <li><code>hc_save_v1</code>: the realm you are playing (map, buildings, armies, resources, the game clock, speed, pause state, map view, story progress and any active Council invitation), so you can continue later. It is deleted when the reign ends.</li>
   <li><code>hc_reigns_v1</code> holds results and map settings from your last 12 finished games for the Hall of Reigns.</li>
   <li><code>hc_settings</code>: your settings (sound on or off, music and effects volume, vibration, screen shake).</li>
+  <li><code>hc_controller_v1</code> holds button assignments, stick settings and label preferences. The browser reads the paired controller’s inputs locally.</li>
   <li><code>hc_speed</code>: the game speed you last chose, so a continued realm runs at the same speed.</li>
   <li><code>hc_selhint</code>: that you have seen the tip on selecting several companies.</li>
   <li><code>hc_tut_done</code> records that you entered a new realm, so future games can skip the tutorial by default.</li>
@@ -42,8 +43,12 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <p><b>App Store and Google Play versions:</b> the whole game is inside the app. It makes no network requests while you play.</p>
 <p><b>Web version</b> (heart-and-crown.vercel.app): your browser downloads the game's files from our hosting provider, Vercel. Like any web server, it receives the technical details every web request carries (such as your IP address, browser type and the time) and may keep them briefly in server logs to deliver and protect the site. We do not use these logs to identify you, and the game adds nothing to them. See <a href="https://vercel.com/legal/privacy-policy" rel="noopener" target="_blank">Vercel's privacy policy</a>.</p>
 
+<h2>Optional Council letters</h2>
+<p>Sharing the story is optional. You choose whether to copy and send a link. It contains the current chapter, pledge and public story outcomes, plus one-use reply codes for an invitation. Anyone with an invitation can propose a choice. The host confirms it and can renew the invitation. An ending link is read-only.</p>
+<p>The game stores these details after the hash mark in the link. Browsers omit that part when requesting the page from the web server. Whoever receives the link and any service you use to send it can read it. The letter excludes your full game save, player-entered names and map seed.</p>
+
 <h2>Third parties</h2>
-<p>The game contains no third-party advertising, analytics, crash-reporting or social SDKs, and shares no data with anyone. The native apps use Capacitor, an open-source runtime that shows the game and passes app events (such as going to the background) and vibration requests to it; it does not collect or send data.</p>
+<p>The game contains no third-party advertising, analytics, crash-reporting or social SDKs. The native apps use Capacitor, an open-source runtime that shows the game and passes app events (such as going to the background) and vibration requests to it; it does not collect or send data.</p>
 
 <h2>Permissions</h2>
 <p>The game asks for no permissions that reveal anything about you: no location, contacts, camera, microphone or photos. On phones the app may vibrate briefly when you select companies or give them orders, which you can turn off in Settings.</p>

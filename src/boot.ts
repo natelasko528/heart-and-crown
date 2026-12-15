@@ -34,7 +34,7 @@ function fetchAll(names: string[], lanes: number) {
 export async function preloadArt() {
   let list: [string, number][]; try { list = await (await fetch(assetUrl('assets/preload.json'), { cache: 'force-cache' })).json(); } catch { return; } // absent in dev: art then loads on demand as before
   // first: everything on the top bar and the nav (resource icons, HUD and nav icons, the steward) and the new-realm screen
-  const skip = /^(tex_|app_icon|screen_(?!newgame))/, first = /^(ico_|ui_|advisor|screen_newgame|diff_|size_)/, late = /^(ev_|era_|card_|cal_)/; // ending screens load when an ending comes
+  const skip = /^(tex_|saga_|app_icon|screen_(?!newgame))/, first = /^(ico_|ui_|advisor|screen_newgame|diff_|size_)/, late = /^(ev_|era_|card_|cal_)/; // Load large narrative and ending plates on demand.
   const names = list.filter(([n]) => !skip.test(n)); const pick = (f: (n: string) => boolean) => names.filter(([n]) => f(n)).sort((a, b) => a[1] - b[1]).map(([n]) => n);
   await fetchAll(pick(n => first.test(n)), 4);                                  // alongside the map art
   await readyP; await fetchAll(pick(n => !first.test(n) && !late.test(n)), 4); // every icon and card the sheets use

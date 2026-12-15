@@ -1,4 +1,4 @@
-import { shipPose } from './river-motion';
+import { cutterAction, shipPose } from './river-motion';
 import { app } from '../app';
 import { ABIL, VOLLEY } from '../sim/data';
 import { abilityOn, battleEvents, battleState, hostile, walled, type Building, type Company, type State } from '../sim/sim';
@@ -30,6 +30,14 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
     const p=project(x,z);
     p[1]+=unit*.11-rise*h;
     return p;
+  }
+  // Keep visibility checks in world coordinates. Aim and contact effects
+  // on a ship follow its rendered berth, including through a turn.
+  function shipPoint(id:number,x:number,y:number,h=0){
+    const ship=s.ships?.find(v=>v.id===id);
+    if(!ship || (ship.owner&&!known(ship.x,ship.y)))return point(x,y,h);
+    const pose=shipPose(s,ship,now);
+    return point(pose.x,pose.y,h);
   }
   function near([x,y]:Point,r=unit) {
     return x>=-r && y>=top-r && x<=width+r && y<=height+r;
@@ -141,11 +149,13 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
       if(!still)arc(p,radius,-Math.PI/2+Math.PI*u,Math.PI*u,color,2.8);
     }
     if(!detail)return;
+    const launch=launchFraction('archers')!;
+    const flight=(u-launch)/(1-launch);
     for(let i=0;i<(compact?4:7);i++) {
       const r=.39*Math.sqrt(i),x=v.x+r*Math.sin(i*2.4),z=v.y+r*Math.cos(i*2.4);
       if(!known(x,z))continue;
       const to=point(x,z,.08);
-      missile([src[0],src[1]-rise*.38],to,(u-i*.032)/(1-i*.032),rise*(1.03+i*.061));
+      missile([src[0],src[1]-rise*.38],to,(flight-i*.032)/(1-i*.032),rise*(1.03+i*.061));
     }
   }
 
@@ -155,10 +165,11 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
     const p=rendered?point(...rendered):point(x,z), [cx,cy]=p;
     if(!near(p,unit*7))return;
     const phase=battleState(s,c,now),target=phase.target;
-    const aim=target && (target.owner===0 || known(target.x,target.y))?point(target.x,target.y):null;
+    const aim=target && (target.owner===0 || known(target.x,target.y))
+      ?target.kind==='ship'?shipPoint(target.id,target.x,target.y):point(target.x,target.y):null;
     if('fight' in c && c.abT)volley(c,p);
     if(phase.phase==='windup' && target && aim && !('fight' in c && c.abT)) {
-      const to:Point=[aim[0],aim[1]-rise*(target.kind==='company'?.27:.38)];
+      const to:Point=[aim[0],aim[1]-rise*(target.kind==='company'?.27:target.kind==='ship'?.29:.38)];
       windup(c,p,aim,to,phase.progress);
     }
     if(!('fight' in c) || !near(p))return;
@@ -189,15 +200,17 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
 
   for(const v of s.ships??[]) {
     if(v.aimAt===undefined || (v.owner && !known(v.x,v.y)))continue;
-    const target=s.ships?.find(u=>u.id===v.target)??s.companies.find(c=>c.id===v.target)??s.buildings.find(b=>b.id===v.target);
+    const ship=s.ships?.find(u=>u.id===v.target);
+    const target=ship??s.companies.find(c=>c.id===v.target)??s.buildings.find(b=>b.id===v.target);
     if(!target)continue;
-    const offset='order' in target?0:.5;
+    const offset=ship||'order' in target?0:.5;
     const tx=target.x+offset,ty=target.y+offset;
     if(target.owner&&!known(tx,ty))continue;
-    const pose=shipPose(s,v,now), src=point(pose.x,pose.y), aim=point(tx,ty);
-    const f=clamp(1-(v.aimAt-now)/.4);
-    arc(src,unit*.46,heading(src,aim),.22+.48*f,side(v.owner),1.4*scale);
-    missile([src[0],src[1]-rise*.34],[aim[0],aim[1]-rise*.29],(f-.25)/.75,rise*.57);
+    const pose=shipPose(s,v,now), src=point(pose.x,pose.y);
+    const aim=ship?shipPoint(ship.id,tx,ty):point(tx,ty);
+    const {progress,flight}=cutterAction(v.aimAt,now);
+    arc(src,unit*.46,heading(src,aim),still?.46:.22+.48*progress,side(v.owner),1.4*scale);
+    missile([src[0],src[1]-rise*.34],[aim[0],aim[1]-rise*.29],flight,rise*.57);
   }
   // Contacts are recorded by the simulation. A cancelled windup creates
   // neither an impact nor a lingering hit marker.
@@ -207,7 +220,7 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
     const h=hits[i],heavy=h.type==='siege'||h.result==='kill';
     const age=now-h.t,duration=heavy?.55:.35;
     if(age<0 || age>duration || (h.targetOwner!==0 && !known(h.tx,h.ty)))continue;
-    const at=point(h.tx,h.ty,h.kind==='company'?.27:.38);
+    const at=h.kind==='ship'?shipPoint(h.target,h.tx,h.ty,.29):point(h.tx,h.ty,h.kind==='company'?.27:.38);
     if(!near(at))continue;
     budget--;
     const [x,y]=at,t=age/duration,miss=h.result==='miss',block=h.result==='block';

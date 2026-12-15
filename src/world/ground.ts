@@ -1,3 +1,5 @@
+import { relief } from './material-relief';
+import { heightSampler } from './company-ground';
 import * as T3 from 'three';
 import { T } from '../sim/data';
 import type { State } from '../sim/sim';
@@ -27,6 +29,7 @@ function noise(x:number,z:number,seed:number){
 
 export type Scenery={x:number;z:number;id:string;v:number;size:number;angle:number;y?:number;stretch?:number};
 export function landscape(s:MapData) {
+  const bases=new Int32Array(s.w*s.h).fill(-1);
   const pos:number[]=[],colours:number[]=[],weights:number[]=[],faces:number[]=[];
   const waterPos:number[]=[],current:number[]=[],surface:number[]=[],banks:Scenery[]=[];
   const known=(x:number,y:number)=>x>=0&&y>=0&&x<s.w&&y<s.h&&s.explored[x+y*s.w];
@@ -56,6 +59,7 @@ export function landscape(s:MapData) {
   for(let z=0;z<s.h;z++)for(let x=0;x<s.w;x++){
     if(!known(x,z))continue;
     const base=pos.length/3,riverBase=waterPos.length/3;
+    bases[x+z*s.w]=base;
     const shore=fine[x+z*s.w],n=detailed(x,z)?10:5;
     for(let b=0;b<=n;b++)for(let a=0;a<=n;a++){
       // Collapse odd boundary samples where two mesh resolutions meet.
@@ -130,7 +134,7 @@ export function landscape(s:MapData) {
       const path=clamp(soil+.07*ox+wet*.52+woods*.24);
       const bed=hill*.119*(1-cut)**3-.212*cut+(grain-.5)*(.038+.112*hill)*(1-soil)*(1-cut);
       const h=bed-edge**3*(.34+grain*.17);
-      const l=(.85+.14*Math.sin(px*2.43+pz*.98)+.09*oy+.17*grain)*(1-.43*woods-shade)*(1-.62*contact);
+      const l=(.92+.21*noise(px*.71,pz*.71,s.seed+151)+.07*oy+.14*grain)*(1-.43*woods-shade)*(1-.62*contact);
       pos.push(px,h,pz);
       colours.push(l*(1+field*.61),l*(1-field*.12),l*(1-field*.23));
       weights.push(path,clamp(hill*.84+edge*edge),edge,cut);
@@ -167,7 +171,7 @@ export function landscape(s:MapData) {
   water.setAttribute('position',new T3.Float32BufferAttribute(waterPos,3));
   water.setAttribute('current',new T3.Float32BufferAttribute(current,4));
   water.setIndex(surface);water.computeVertexNormals();
-  return {ground,water,banks};
+  return {ground,water,banks,heightAt:heightSampler(s.w,bases,fine,ground.getAttribute('position'))};
 }
 export function groundMaterial(map:T3.Texture) {
   const mat=new T3.MeshLambertMaterial({vertexColors:true});
@@ -184,19 +188,26 @@ export function groundMaterial(map:T3.Texture) {
       vec2 wrap(vec2 p){return .018+.464*abs(fract(p*.5)*2.-1.);}
       `+shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
-        vec2 uv=coords*vec2(1.,1.11)+.016*sin(coords.yx*7.);
-        vec3 grass=texture2D(earth,wrap(uv*.93)).rgb;
-        vec3 road=texture2D(earth,wrap(uv*.98)+vec2(.5,0.)).rgb;
-        vec3 hill=texture2D(earth,wrap(uv*.74)+vec2(0.,.5)).rgb;
+        // Two rotated samples break up recognizable patches and hide
+        // mirror axes. Coordinates stay fixed to the world under the camera.
+        vec2 uv=coords+vec2(.047,.058)*sin(coords.yx*3.7+.73*sin(coords*2.));
+        vec2 bias=mat2(.8,.6,-.6,.8)*coords+vec2(.271,.759);
+        vec3 turf=texture2D(earth,wrap(uv*.68)).rgb;
+        vec3 thatch=texture2D(earth,wrap(bias*1.17)).rgb;
+        vec3 road=texture2D(earth,wrap(bias*.87)+vec2(.5,0.)).rgb;
+        vec3 hill=texture2D(earth,wrap(uv*.71)+vec2(0.,.5)).rgb;
+        float variation=.5+.26*sin(uv.x*2.18+uv.y*1.19)+.24*sin(bias.y*4.9);
+        vec3 grass=mix(turf,thatch,.16+.31*variation);
         float value=dot(grass,vec3(.22,.63,.15));
-        vec3 meadow=mix(grass,vec3(value),.31)*vec3(1.76,1.03,.83);
-        float path=smoothstep(.06,.99,ground.x+grass.g*.26);
-        diffuseColor.rgb*=mix(mix(meadow,road*1.26,path),hill,ground.y);
+        vec3 meadow=mix(grass,vec3(value),.26)*mix(vec3(1.05,1.08,.74),vec3(1.48,1.06,.83),variation);
+        float path=smoothstep(.08,.96,ground.x+.26*(grass.g-.11)+.18*(road.r-.12));
+        vec3 floorTone=mix(mix(meadow,road*1.18,path),hill,ground.y);
         float bank=smoothstep(.025,.32,ground.w+.06*(hill.r-grass.g));
         vec3 shingle=mix(road,hill,.54)*vec3(.76,.73,.62);
-        diffuseColor.rgb=mix(diffuseColor.rgb,shingle,bank);
+        float heightDetail=dot(floorTone,vec3(.25,.62,.13))*mix(.008,.016,ground.y)*(1.-bank);
+        diffuseColor.rgb=mix(diffuseColor.rgb*floorTone,shingle,bank);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.106,.138,.15),ground.z*ground.z);
-      `);
+      `).replace('#include <normal_fragment_maps>',relief);
   };
   return mat;
 }

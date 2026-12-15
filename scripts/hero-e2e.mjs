@@ -78,6 +78,7 @@ export default async function hero({page, tapSel, ff, state, shot, evalJs, drag,
     await page.waitForSelector('#hero-aim.ready',{timeout:15000});
     await shot('in-reach');
     await tap('[data-hero="strike"]');
+    await page.waitForFunction(()=>__hc.app.s.generals[0].strikeAt>__hc.app.s.time,{timeout:15000});
     const health=await evalJs(pair=>pair.map(id=>__hc.app.s.companies.find(c=>c.id===id).hp),contact);
     assert.equal(health[0],110);
     assert(health[1]<110);

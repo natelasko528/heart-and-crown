@@ -1,3 +1,6 @@
+import { smoothStep, type Animal } from './company-frames';
+import { poseSheet, drawPose } from './pose-atlas';
+
 // Drawing functions use world pixels. These layers only run on the visible map.
 type Pen = CanvasRenderingContext2D;
 
@@ -104,45 +107,90 @@ export function wake(g: Pen, x: number, y: number, width: number, t: number) {
   g.globalAlpha = 1;
 }
 
-// A porter walks between the store and the yard, carrying a load on the
-// outward trip. Footfall follows distance travelled, so it stops at each end.
-export function porter(g: Pen, cx: number, by: number, width: number, t: number, cloth: string) {
-  const p = (t * .104) % 1;
-  const along = Math.min(1, (p % .5) * 2.48);
-  const distance = width * along * along * (3 - 2 * along);
-  const direction = p < .5 ? 1 : -1;
-  const stride = Math.sin(distance * .86);
-  const bob = Math.abs(stride) * .58;
-  g.save();
-  g.translate(cx + (distance - width / 2) * direction, by - Math.sin(along * Math.PI) * 3);
-  g.scale(direction, 1);
-  shadow(g, 1.5, 0, 12, 4.8, .52);
-  g.lineCap = 'round';
-  g.lineWidth = 1.3;
-  g.strokeStyle = '#3a281c';
-  g.beginPath();
-  g.moveTo(-2.1 * stride, -bob);
-  g.lineTo(0, -4 - bob);
-  g.lineTo(2.1 * stride, 0);
-  g.stroke();
-  g.translate(0, -bob);
-  g.lineWidth = 3.5;
-  g.strokeStyle = '#41291a';
-  g.beginPath(); g.moveTo(0, -4); g.lineTo(.45, -7); g.stroke();
-  g.lineWidth = 2.65;
-  g.strokeStyle = cloth; g.stroke();
-  g.fillStyle = '#925e39'; g.fillRect(-.25, -10, 2.5, 2.5);
-  g.fillStyle = '#efd5ac'; g.fillRect(-.9, -10.6, 3.1, 1.5);
-  g.fillStyle = '#ffcd94'; g.fillRect(1.2, -9.1, 1, 1.3);
-  if (p < .5) {
-    g.fillStyle = '#744327'; g.fillRect(.8, -7.1, 3.9, 3.2);
-    g.fillStyle = '#dfaa67'; g.fillRect(.8, -7.1, 3.9, .9);
-    g.fillStyle = '#dab38a'; g.fillRect(1.4, -5.8, 1.8, 1);
-  } else {
-    g.lineWidth = 1.2; g.strokeStyle = '#d0ae85';
-    g.beginPath(); g.moveTo(.5, -7); g.lineTo(-1.45 * stride, -4.5); g.stroke();
+// Preserve position, direction, stride and cargo while the village page
+// loads or retries. The same frame index drives both versions of the porter.
+export function drawPorterPose(g: Pen, sheet: HTMLImageElement|undefined, frame: number) {
+  if(sheet){drawPose(g,sheet,'porter',frame,0,0);return}
+  const loaded=frame>=16 && frame<32 || frame>=40 && frame<48;
+  const stride=frame<32?Math.sin(frame*Math.PI/8):0;
+  const bend=frame>=32 && frame<48?(frame%8)/7:0;
+  const hip=-6+1.9*bend, shoulder=hip-4.5+1.1*bend;
+  const lean=.7+2*bend;
+  g.lineCap='round';g.lineWidth=1.9;g.strokeStyle='#402d22';
+  for(const side of [-1,1]){
+    const foot=side*(.74+2.65*stride);
+    g.beginPath();g.moveTo(0,hip);g.lineTo(foot*.46+bend,-3.1);g.lineTo(foot,-.6);g.stroke();
+  }
+  g.lineWidth=4.6;g.strokeStyle='#64523c';
+  g.beginPath();g.moveTo(0,hip);g.lineTo(lean,shoulder);g.stroke();
+  g.fillStyle='#bc8a5c';g.fillRect(lean-1.25,shoulder-3.4,3,3);
+  g.fillStyle='#483522';g.fillRect(lean-1.75,shoulder-3.8,3.6,1.5);
+  if(loaded){
+    g.fillStyle='#764327';g.fillRect(1.6,shoulder,5.2,4.8);
+    g.fillStyle='#c49057';g.fillRect(1.6,shoulder,5.2,1);
+  }
+  g.lineWidth=1.6;g.strokeStyle='#946845';
+  g.beginPath();g.moveTo(lean-1,shoulder);g.lineTo(-.6,hip-1);
+  g.lineTo(loaded?3.6:-1.7*stride,hip+.3);g.stroke();
+}
+
+// Stop, set the load down, turn through the camera-facing pose, and return
+// empty-handed. The porter covers less ground per second on the loaded trip.
+export function porter(g: Pen, cx: number, by: number, width: number, t: number) {
+  const sheet=poseSheet('village-motion');
+  const p=t*.104%1, returning=p>=.56;
+  const progress=returning ? (p-.59)/.31 : (p-.08)/.38;
+  const along=smoothStep(progress), distance=width*along;
+  const direction=1-2*smoothStep((p-.54)/.05)+2*smoothStep((p-.9)/.05);
+  const bend=1-smoothStep(p/.08)+smoothStep((p-.46)/.062)-smoothStep((p-.522)/.022)+smoothStep((p-.95)/.05);
+  const x=cx+(distance-width/2)*(returning?-1:1);
+  const y=by-Math.sin(along*Math.PI)*3;
+  const frame=progress>0 && progress<1 ? (returning?0:16)+(Math.round(distance*16/11)&15)
+    : Math.abs(direction)<1 ? 48+Math.round(7*(1-Math.abs(direction)))
+    : (p<.522?40:32)+Math.round(7*bend);
+  shadow(g,x+1.5,y,15,5,.52);
+  g.save();g.translate(x,y);g.scale(direction<0?-1:1,1);
+  drawPorterPose(g,sheet,frame);
+  g.restore();
+}
+
+// Keep feet planted while grazing. The youngsters move their heads at a
+// different pace. Swimming families leave a wake behind the last duckling.
+export function wildlifeGroup(g:Pen,key:Animal,x:number,y:number,seed:number,t:number,moonlight:number){
+  const sheet=poseSheet('village-motion');
+  if(!sheet)return false;
+  const swimming=key==='duck', phase=t*.37+seed*6;
+  const side=swimming ? 1 : seed<.5?-1:1;
+  g.save();g.translate(x,y);g.scale(side,1);
+  const stamp=(kind:Animal,dx:number,dy:number,k:number,age:number)=>{
+    const pace=swimming?.98:kind==='hare'?1.28:.81;
+    const frame=Math.floor((age*pace+seed*35)*8/Math.PI)&15;
+    if(!swimming)shadow(g,dx+2,dy,29*k,11*k,.47);
+    drawPose(g,sheet,kind,frame,dx,dy,k);
+    if(moonlight>.01){
+      g.save();g.globalCompositeOperation='lighter';g.globalAlpha*=moonlight*.64;
+      drawPose(g,sheet,kind,frame,dx,dy,k);
+      g.restore();
+    }
+  };
+  if(swimming){
+    const count=1+Math.floor(seed*3);
+    for(let j=count;j>=0;j--){
+      // Each duckling reaches the bend a moment later than its leader.
+      const angle=phase-j*.66;
+      g.save();
+      g.translate((Math.sin(angle)-Math.sin(phase))*10,(Math.cos(angle)-Math.cos(phase))*3+j*1.35);
+      g.scale(Math.cos(angle)<0?-1:1,1);
+      stamp(key,0,0,j===0?1:.39+.03*j,t-j*1.3);
+      g.restore();
+    }
+  }else{
+    stamp(key,0,0,1,t);
+    stamp(key,-14,6,.52+seed*.19,t+2.4);
+    if(seed>.63)stamp('hare',14,8,.79,t+4.2);
   }
   g.restore();
+  return true;
 }
 
 // A timber hoist lifts masonry to the level being built. The empty sling

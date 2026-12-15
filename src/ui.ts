@@ -30,6 +30,7 @@ import { reportFights } from './battle-report';
 import { EventDef, State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU, canAfford, canPlace, placeBuilding, demolish, fundCathedral, availableTechs, setResearch, trainCompany, armyInfo, armyRoster, loyaltyDrags, loyaltyFalling, companiesOf, orderCompany, declareWar, proposePeace, proposePact, EVENTS, resolveEvent, victoryInfo, prestige, strength, fmtTime, countOf, toast, isDone, has, techCost, setEdict, AMB, ambReward } from './sim/sim';
 import { buildingSprite, centerOn, placeTiles, bestSite, clampCam, TS } from './render';
 import { sfx } from './audio';
+import { sagaInvite } from './saga';
 import { missionRefresh, missionGo, goWhere, resetMissionUI, togglePeek, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
 // the late-game economy: upgrades, the market exchange, feasts, the cathedral's stages, The Flowering's works
 import { sellSurplus, buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, SELL_STEPS, tributaryRate, rushPrice, rushBuilding } from './sim/sim';
@@ -333,7 +334,7 @@ function fieldBar(s:State){
   const btn=(id:string,label:string,attrs='')=>`<button id="field-${id}" data-a="field:${id}" ${attrs}>${label}</button>`;
   return `<section class="orders general-orders" aria-label="General orders">
     <div class="field-head">
-      ${btn('focus',`<img src="/marshal.png" alt=""><span><b>${name}</b><small>${Math.ceil(h.hp)} HP <em>${a.radius?strength+' inspired':'No bonus'}</em></small></span>`,'title="Find your general"')}
+      ${btn('focus',`<i class="hero-medal" data-portrait="${h.officer?.id??'rowan'}" aria-hidden="true"></i><span><b>${name}</b><small>${Math.ceil(h.hp)} HP <em>${a.radius?strength+' inspired':'No bonus'}</em></small></span>`,'title="Find your general"')}
       ${btn('enter','First person',fieldView.failed?'disabled title="First person needs WebGL 2"':'')}
       ${btn('close','×','aria-label="Deselect general"')}
     </div>
@@ -359,7 +360,7 @@ export function commandGeneral(s:State){
 
 export function closeSheet() { generalMap.select(null); app.tab = ''; app.goal = null; for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
 
-export function initUI(actions: { atlas: () => void; quit: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
+export function initUI(actions: { atlas: () => void; story: () => void; quit: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
   window.addEventListener('keydown', e => {
     const s = app.s;
     if (e.key.toLowerCase() !== 'i' || e.repeat || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -635,6 +636,7 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
       case 'sound': app.settings.sound = !app.settings.sound; try { localStorage.setItem('hc_settings', JSON.stringify(app.settings)); } catch { } break;
       case 'mus': case 'sfxv': app.settings[a === 'mus' ? 'music' : 'sfxVol'] = +arg; try { localStorage.setItem('hc_settings', JSON.stringify(app.settings)); } catch { } if (a === 'sfxv') sfx.done(); break;
       case 'atlas': actions.atlas(); break;
+      case 'saga': actions.story(); break;
       case 'quit': actions.quit(); break;
       case 'noticeok': notice = null; noticeEnd = performance.now(); break;
       case 'mis': actions.missions?.(); break;
@@ -960,7 +962,7 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
   else closeSheet();
 }
 let keysOpen = false;
-const KEYS_HELP = '<span class="keys">Space: pause or resume<br>1 2 3: game speed<br>B Build, T Army, L Learn, R Realm, M Menu<br>J opens your general and first-person controls.<br>I selects the next idle company<br>Esc: close the sheet, cancel, deselect (then opens the menu)<br>Arrow keys or W A S D: pan (hold Shift for faster)<br>+ and -: zoom, H: home, G: survey the map<br>In 3D, Q and E rotate, V tilts, 0 resets the camera.<br>Alt+drag or middle drag to orbit and tilt.<br>Enter: confirm a placement, or the steward\'s Go on<br>Click: select, place, order. Drag: pan. Right click: order the selected companies<br>Shift+drag: box-select, Shift+click: add. Wheel: zoom</span>';
+const KEYS_HELP = '<span class="keys">Space: pause or resume<br>1 2 3: game speed<br>B Build, T Army, L Learn, R Realm, M Menu<br>J opens your general and first-person controls.<br>K opens the story.<br>I selects the next idle company<br>Esc: close the sheet, cancel, deselect (then opens the menu)<br>Arrow keys or W A S D: pan (hold Shift for faster)<br>+ and -: zoom, H: home, G: survey the map<br>In 3D, Q and E rotate, V tilts, 0 resets the camera.<br>Alt+drag or middle drag to orbit and tilt.<br>Enter: confirm a placement, or the steward\'s Go on<br>Click: select, place, order. Drag: pan. Right click: order the selected companies<br>Shift+drag: box-select, Shift+click: add. Wheel: zoom</span>';
 const CMD_TIP: Record<string, string> = {
   amove: 'March to a spot and fight foes along the way', stop: 'Stop and hold this ground',
   scout: 'Follow the scouts into the fog. Drag the map to stop following.', patrol: 'Patrol between two points',
@@ -1371,7 +1373,7 @@ export function refresh() {
   // resource chips
   const yard = storeCap(s, k), isFull = (x: string) => x === 'food' ? k.res.food >= r.foodCap - 1 : x === 'timber' || x === 'stone' || x === 'iron' ? k.res[x as ResKey] >= yard - 1 : x === 'gold' ? goldIdle(s, k) : false; // a full store (or idle gold) wears a gold rim
   const roomy = innerWidth >= 600;
-  const chip = (key: string, val: string, net?: number, bad = false, extra = '') => `<button class="chip${bad ? ' bad' : ''}${isFull(key) ? ' full' : ''}" aria-label="${NAME[key]} ${val}${net !== undefined ? `, ${rate(net)} per minute` : ''}${isFull(key) ? key === 'gold' ? ' (idle)' : ' (full)' : ''}" title="${key === 'loyalty' ? 'Loyalty: tap to see what pulls it down and what raises it' : NAME[key] + ': where it comes from and goes'}" data-a="chip:${key}" id="chip-${key}">${roomy ? glyph(key) : `<img src="${img(ICON[key])}" alt="${NAME[key]}">`}<b>${val}</b>${extra}${net !== undefined && Math.abs(net) > 0.004 ? `<i class="${net >= 0 ? 'up' : 'dn'}">${rate(net)}</i>` : roomy ? `<small>${net === undefined ? NAME[key] : '±0'}</small>` : ''}</button>`;
+  const chip = (key: string, val: string, net?: number, bad = false, extra = '') => `<button class="chip${bad ? ' bad' : ''}${isFull(key) ? ' full' : ''}" aria-label="${NAME[key]} ${val}${net !== undefined ? `, ${rate(net)} per minute` : ''}${isFull(key) ? key === 'gold' ? ' (idle)' : ' (full)' : ''}" title="${key === 'loyalty' ? 'Loyalty: tap to see what pulls it down and what raises it' : NAME[key] + ': where it comes from and goes'}" data-a="chip:${key}" id="chip-${key}"><img class="stock-art" src="${img(ICON[key])}" alt=""><b>${val}</b>${extra}${net !== undefined && Math.abs(net) > 0.004 ? `<i class="${net >= 0 ? 'up' : 'dn'}">${rate(net)}</i>` : roomy ? `<small>${net === undefined ? NAME[key] : '±0'}</small>` : ''}</button>`;
   set('chips', RES.map(x => chip(x, num(k.res[x]), r.net[x], x === 'food' && (k.starving || (r.net.food < 0 && k.res.food < 40)))).join('') + chip('pop', `${k.pop}/${r.popCap}`, undefined, r.staff < 0.7) + chip('loyalty', `${Math.round(k.loyalty)}`, undefined, k.loyalty < LOYALTY.low || (loyaltyFalling(k) && k.loyalty < 60), loyaltyFalling(k) ? '<i class="dn">▼</i>' : r.loyTarget > k.loyalty + 2 ? '<i class="up">▲</i>' : ''));
   const t = k.researching ? TECH[k.researching] : null; const left = s.limit - s.time; const tc = k.researching ? techCost(s, k.researching) : 1;
   const am = s.amb ? AMB[s.amb.id] : null; const amHtml = am ? `<div class="amb"><img src="${img('ui_goal')}" alt=""><span>${esc(am.label(s.amb!.target))} <b>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</b></span><i>${ambReward(am)}</i></div>` : '';
@@ -1592,8 +1594,9 @@ function menuSheet(s: State) {
     <div class="list menu-grid">
       <button class="item" data-a="mis" id="menu-mission"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>Your mission</b>Goals and rewards</span></button>
       <button class="item" data-a="tmore" id="menu-news"><img class="ic" src="${img('ui_realm')}" alt=""><span class="t"><b>Recent news</b>Find events</span></button>
-      <button class="item" data-a="settings" id="menu-settings">${glyph('menu')}<span class="t"><b>Settings</b>Time &amp; weather</span></button>
+      <button class="item" data-a="settings" id="menu-settings"><img class="ic" src="${img('ui_settings')}" alt=""><span class="t"><b>Settings</b>Time &amp; weather</span></button>
       <button class="item" data-a="quit"><img class="ic" src="${img('ui_home')}" alt=""><span class="t"><b>Save and leave</b>Back to title</span></button>
+      ${sagaInvite(s, 'menu')}
       ${s.tut >= 0 ? '<button class="item menu-link" data-a="tutskip" id="menu-skip">Skip tutorial</button>' : ''}
       <button class="item menu-link" data-a="brief" id="menu-brief">Mission briefing</button>
       <button class="item menu-link" data-a="about" id="menu-about">About &amp; privacy</button>
@@ -1621,7 +1624,7 @@ function sheet(s: State, k: Kingdom): string {
   switch (app.tab) {
     case 'build': return buildSheet(s, k);
     case 'army': return armySheet(s, k);
-    case 'fleet': return head('River fleet','cutter','<button class="fleet-open" data-a="tab:army">Army</button>', true) + fleetSheet(s,costHtml);
+    case 'fleet': return head('River fleet','ui_fleet','<button class="fleet-open" data-a="tab:army">Army</button>', true) + fleetSheet(s,costHtml);
     case 'learn': return learnSheet(s, k);
     case 'realm': return realmSheet(s, k);
     case 'menu': return menuSheet(s);

@@ -37,6 +37,9 @@ export default async function animation({page,viewMode,wait,shot,tapSel,ff,VW,VH
     app.cam.z=2.15; center(mine.x,mine.y-.4,.42);app.ui++;
   });
   await ff(1.8);
+  // Advancing the simulation directly can leave the last unpaused image in
+  // the compositor. Wait for a real draw and presentation even on a busy GPU.
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
   await wait(1000);
   await checkPhoneHud(page,'Paused battle','#cmd-info','#cmd-pause','#cmd-more');
   const snap=async()=>{

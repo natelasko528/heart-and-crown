@@ -1,4 +1,4 @@
-import { app } from './app';
+import { app, img } from './app';
 import { sfx } from './audio';
 import { skyAt } from './sky';
 import { active, view } from './world/view';
@@ -97,10 +97,11 @@ export function syncSheetControls() {
 }
 export function initMobile(){
   controls().insertAdjacentHTML('beforebegin','<small id="weather-note" hidden></small>');
-  for(const name of ['build','army','learn','realm','menu','home','selall','armyall','boxq','hud','camera-toggle','hide-hud']){
-    const button=el(['build','army','learn','realm','menu'].includes(name)?'nav-'+name:name);
+  for(const name of ['selall','armyall','boxq','hud','camera-toggle','hide-hud']){
+    const button=el(name);
     const key:Record<string,string>={'camera-toggle':'compass',hud:'view','hide-hud':'view',selall:'view',armyall:'flag',boxq:'box'};
-    button.insertAdjacentHTML('afterbegin',glyph(key[name]??name));
+    const art=name==='camera-toggle'?'ui_compass':name==='armyall'?'ui_muster':'';
+    button.insertAdjacentHTML('afterbegin',art?`<img class="herald" src="${img(art)}" alt="">`:glyph(key[name]??name));
   }
   for(const [id,key] of Object.entries({left:'turn',right:'turn',in:'closer',out:'further'})){
     el('orbit-'+id).innerHTML=glyph(key);

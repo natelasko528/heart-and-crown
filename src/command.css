@@ -32,17 +32,6 @@
     content:'';position:absolute;left:0;top:18%;height:64%;width:1px;
     background:linear-gradient(transparent,var(--fillet) 24% 76%,transparent)
   }
-  #app #chips .chip .herald {
-    width:clamp(21px,2.05vw,28px);height:auto;grid-area:1/1/3;stroke-width:1.55;
-    fill:currentColor;fill-opacity:.09
-  }
-  #app #chips #chip-food .herald {color:#efc977}
-  #app #chips #chip-timber .herald {color:#e6aa79}
-  #app #chips #chip-stone .herald {color:#d6d0bd}
-  #app #chips #chip-iron .herald {color:#a7bece}
-  #app #chips #chip-gold .herald {color:#ffcb5f}
-  #app #chips #chip-pop .herald {color:#ebd6a9}
-  #app #chips #chip-loyalty .herald {color:#f99782;fill-opacity:.26}
   #app #chips .chip b {
     grid-area:1/2;
     font:650 clamp(15px,1.4vw,18px)/1.1 system-ui,sans-serif;letter-spacing:-.025em;
@@ -156,7 +145,7 @@
   #app #orbit button {position:relative;border:0;border-radius:8px;color:var(--brass)}
   #app #orbit button svg {width:22px;height:22px;pointer-events:none}
   #app #orbit::after {background:var(--rail);color:var(--bone)}
-  #app #nav img,#app #float .fl img {display:none}
+  #app #float .fl :is(#selall,#armyall) img {display:none}
   #app #bottom #nav {padding:2px 2px calc(var(--sab) + 2px);border-radius:0;border-width:1px 0 0}
   #app #bottom #nav button, #app #bottom #float .fl button:not([hidden],#hud) {
     position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -238,8 +227,6 @@ html.tab #app #mis {border-top:1px solid var(--fillet)}
   #app #bottom #orbit button:hover {background-color:#e2bc771a}
 }
 
-/* Keep the dark iron silhouette visible on the compact resource strip. */
-#app #chips #chip-iron img {filter:brightness(2.1) saturate(.52) drop-shadow(0 1px 2px #000b)}
 @media (min-width:600px) {
   #app.selmode:has(#cmd-pause,#field-clock) #strip #clock.paused span {
     color:var(--bone);background:#e9cc8d0b;

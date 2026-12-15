@@ -123,6 +123,8 @@ try {
   assert.equal(await speed(), 3);
   await page.waitForFunction(t => window.__hc.app.s.tick > t, {}, saved.tick);
   await page.setViewport({ width: 844, height: 390, hasTouch: true, isMobile: true });
+  await page.waitForFunction(t => !document.querySelector('#rotate').offsetHeight && window.__hc.app.s.tick > t, {}, saved.tick);
+  await page.setViewport({ width: 500, height: 277, hasTouch: true, isMobile: true });
   await visible('#rotate');
   await wait(180);
   const before = await run(() => window.__hc.app.s.tick);

@@ -19,8 +19,10 @@
     { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "screenshots": [
+    { "src": "assets/screens/campaign.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Investigate The Drowned Bell solo or with an ally" },
+    { "src": "assets/screens/combat.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Take first-person command of your general" },
     { "src": "assets/screens/title.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Title screen: raise a hamlet into a kingdom" },
-    { "src": "assets/screens/town.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "A thriving town in the High Middle Ages" },
+    { "src": "assets/screens/town.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Command your general and found a riverside settlement" },
     { "src": "assets/screens/build.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Choose what to build, then where" },
     { "src": "assets/screens/realm.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Survey the valley and manage commissions and rival courts" }
   ]

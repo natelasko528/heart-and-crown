@@ -1,3 +1,5 @@
+import { validThreats } from './duel';
+import { validSaga } from './saga';
 import { validOfficer } from './officers';
 import { validFieldOrder } from './general-orders';
 import { B, DT, EDICTS, ERA_NAMES, MAP_SIZES, RES, T, TECH, U } from './data';
@@ -84,6 +86,7 @@ export function looksLikeSave(s: State): boolean {
         (g.officer === undefined || owner===0 && validOfficer(g.officer)) &&
         (g.field === undefined || g.order==='hold' && validFieldOrder(s,g.field)) &&
         s.terrain[Math.floor(g.y) * s.w + Math.floor(g.x)] !== T.WATER &&
+        (g.shieldReady === undefined || Number.isFinite(g.shieldReady)) &&
         [g.hp, g.maxHp, g.yaw, g.hurtAt, g.downUntil, g.rallyUntil, g.readyAt, g.strikeAt, g.repath].every(Number.isFinite) &&
         g.maxHp > 0 && g.hp >= 0 && g.hp <= g.maxHp && (g.hp > 0 ? g.downUntil === 0 : !ks[owner].alive || g.downUntil > 0) &&
         ['hold', 'follow', 'recall'].includes(g.order) && path(g.path) &&
@@ -118,6 +121,7 @@ export function looksLikeSave(s: State): boolean {
       Number.isSafeInteger(f.defeated) && f.defeated >= 0 && f.defeated <= f.foes.length))) return false;
   if (s.cev !== undefined && (!Array.isArray(s.cev) || !s.cev.every(e => e && [e.t, e.x, e.y].every(Number.isFinite) &&
       (e.source === undefined || (Number.isSafeInteger(e.source) && e.source > 0 && e.source < s.nextId))))) return false;
+  if (s.saga !== undefined && !validSaga(s)) return false;
   if (s.mis !== undefined && (!s.mis || !numbers(s.mis.base) || !numbers(s.mis.since) ||
     !Number.isSafeInteger(s.mis.ch) || s.mis.ch < 0 || (s.mis.road !== '' && !roads.includes(s.mis.road)) ||
     (s.mis.passed !== undefined && (!Array.isArray(s.mis.passed) || !s.mis.passed.every(Number.isSafeInteger))) ||
@@ -143,7 +147,7 @@ export function looksLikeSave(s: State): boolean {
     && [c.pace, c.mor, c.cohesion].every(optionalNumber) && attack(c.swing)
     && (c.resume === undefined || order(c.resume)) && (c.then === undefined || order(c.then))
     && (c.owner === -1 || owns(c.owner)) && known(U, c.type);
-  if (!Array.isArray(s.companies) || !s.companies.every(company)) return false;
+  if (!Array.isArray(s.companies) || !s.companies.every(company) || !validThreats(s)) return false;
   if (s.ships?.some(v => v.passenger !== undefined || v.pickup !== undefined || v.meeting !== undefined || v.landing !== undefined)) {
     const assigned = new Set<number>();
     for (const v of s.ships) {

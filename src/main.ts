@@ -1,5 +1,8 @@
+import { pollPad, suspendPad } from './pad-state';
+import { mapPad, type MapHooks } from './pad-map';
+import { openPadSettings, closePadSettings, padSettingsOpen, updatePadSettings } from './pad-settings';
 import { hitGeneral } from './general-markers';
-import { clearHeroInput, leaveGeneral, updateHero } from './hero';
+import { clearHeroInput, leaveGeneral, updateHero, heroPad, heroFrame } from './hero';
 import { firstPerson, generalMap } from './hero-view';
 import { generals, commandOrder } from './sim/generals';
 import { initMobile, rotateCompass, dismissTools } from './mobile';
@@ -7,11 +10,15 @@ import { battleAudio } from './world/battle-audio';
 import { setBattleTime } from './world/time';
 import { view, active, paintTitle, orbit, setAngles, homeZoom, dragAngles, prepare3D, pick, pan, project, zoom as zoomAt } from './world/view';
 import { atlasHtml } from './atlas';
+import { sagaPage } from './saga';
+import { sagaAct, sagaView } from './sim/saga';
+import { openCouncilLetter, openCouncilPost } from './saga-council';
 import { discoveredSites } from './sim/sites';
 import './court.css';
 import './mobile.css';
 import './command.css';
 import './panels.css';
+import './artwork.css';
 import { archiveHtml, crownsHtml, recent, resultFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
 import { challengeHtml, recordTime, replayFor, pickRace, sameSetup, type Replay } from './challenge';
 import { replaceContents, coverHud } from './focus';
@@ -24,9 +31,9 @@ import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
 import { commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
-import { sfx, music, audioAway } from './audio';
+import { sfx, music, audioAway, buildingAudio } from './audio';
 import './sim/missions';
-import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
+import { briefingHtml, missionPageHtml, endReportHtml, missionGo, goWhere, setMissionPage, roadAsk } from './missionui';
 import { chooseOpening, chooseRoad, skipObjective, Road } from './sim/missions';
 import { registerServiceWorker, initLifecycle, haptic } from './platform';
 import { loadSettings, saveSettings, changeSky, deleteAllData, settingsHtml, aboutHtml, privacyHtml, KEYS } from './settings';
@@ -271,6 +278,11 @@ let pending: State | null = null; // a new realm waiting behind its briefing
 function briefing(s: State, fresh: boolean) { show(briefingHtml(s, fresh), 'screen_newgame'); }
 let pageCard = '';
 function missionPage() { const s = app.s; if (!s) return; pageCard = cardNow(); const y = screen.classList.contains('on') ? screen.scrollTop : 0; show(missionPageHtml(s), 'screen_chronicle'); screen.scrollTop = y; }
+function story(page?: string, error='') {
+  const s = app.s;
+  if (!s || s.over || firstPerson(s) || document.querySelector('dialog[open]')) return;
+  show(sagaPage(s,page,error), 'saga_bell');
+}
 function atlas() {
   const s = app.s;
   if (!s || s.over || screen.classList.contains('on')) return;
@@ -486,6 +498,7 @@ screen.addEventListener('click', async ev => {
     pageFrom = 'title'; settingsPage();
   }
   else if (a === 'set-close' || a === 'about-close') { if (a === 'about-close' && screen.dataset.back === 'settings') { screen.dataset.back = ''; settingsPage(); } else leavePage(); }
+  else if (a === 'controller') openPadSettings();
   else if (a === 'about') { if (screen.querySelector('[data-s="set-close"]')) screen.dataset.back = 'settings'; else { screen.dataset.back = ''; pageFrom = app.s ? 'game' : 'title'; } aboutPage(); }
   else if (a === 'privacy') privacyPage();
   else if (a === 'privacy-close') aboutPage();
@@ -519,15 +532,41 @@ screen.addEventListener('click', async ev => {
     screen.querySelector<HTMLButtonElement>(`[data-s="opening:${arg}"]`)?.focus({preventScroll:true});
   }
   else if (a === 'brief-back' && pending) { pending = null; newScreen(); }
-  else if (a === 'brief-go') {
+  else if (a === 'brief-go' || a === 'brief-saga') {
     const g = pending; pending = null;
     if (g) whenReady(() => {
       start(g); sfx.horn(); save();
+      if (a === 'brief-saga') story();
       try { localStorage.setItem(KEYS.tutorial, '1'); } catch { /* private browsing */ }
     });
     else backToRealm();
   }
   else if (a === 'brief') { if (app.s) briefing(app.s, false); }
+  else if (a === 'saga') story(arg);
+  else if (a === 'saga-close') backToRealm();
+  else if (a === 'saga-send' && app.s) openCouncilPost(app.s, save);
+  else if (a === 'saga-act' && app.s) {
+    const before = app.s.saga?.choices.length;
+    const why = sagaAct(app.s, el.dataset.token ?? '', el.dataset.id ?? '');
+    if (why) sfx.deny();
+    else {
+      const after = app.s.saga?.choices.length;
+      if (before === undefined && after === 0) sfx.petition();
+      else if (before !== after && after === 4) sfx.ferry();
+      else if (before !== after && sagaView(app.s).phase === 'ending') sfx.verdict();
+      else sfx.good();
+      void save();
+    }
+    story('story', why);
+  }
+  else if (a === 'saga-go' && app.s) {
+    const v = sagaView(app.s);
+    const q = arg === 'side' ? v.side : v.task;
+    backToRealm();
+    if (arg === 'realm') goWhere({tab:'realm'}, 'Rival courts');
+    else if (q) goWhere({tab:q.tab,tile:q.tile},q.hint);
+    refresh();
+  }
   else if (a === 'atlas-zoom' && app.s) {
     const svg = $('survey'), full = svg.getAttribute('viewBox') === svg.dataset.near;
     svg.setAttribute('viewBox', full ? `0 0 ${app.s.w} ${app.s.h}` : svg.dataset.near!);
@@ -697,6 +736,10 @@ addEventListener('keydown', e => {
     return;
   }
   if (!app.s || app.s.over || pageOn || rotateBlocked || e.defaultPrevented) return;
+  if(key==='k'){
+    if(!e.repeat) story();
+    e.preventDefault();return;
+  }
   if(key==='j'){
     if(!e.repeat)commandGeneral(app.s);
     e.preventDefault();return;
@@ -714,12 +757,64 @@ addEventListener('keydown', e => {
   else if (key === 'h' && !e.repeat) press('#home');
   else if (key === 'enter' && !e.repeat && (app.place ? app.place.x >= 0 : !!document.querySelector('#tut [data-a="tutnext"]'))) { e.preventDefault(); press(app.place ? '#confirm' : '#tut [data-a="tutnext"]'); } // Enter: confirm the chosen tile, or carry on with the steward
   else if (key === '+' || key === '=' || key === '-' || key === '_') { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, key === '+' || key === '=' ? 1.15 : 1 / 1.15); clampCam(); }
-  else if (PAN[key]) { e.preventDefault(); held.add(key); }
+  else if (PAN[key]) { e.preventDefault(); if (!e.repeat) held.add(key); }
 });
 addEventListener('keyup', e => held.delete(e.key.toLowerCase()));
 addEventListener('blur', () => held.clear());
 /** Held pan keys move the map in the frame loop: about 900 screen pixels a second, double with Shift. */
 function keyPan(dt: number) { if (!held.size || !app.s || screen.classList.contains('on')) return; let vx = 0, vy = 0; for (const k of held) { const d = PAN[k]; if (d) { vx += d[0]; vy += d[1]; } } if (!vx && !vy) return; const v = (shiftDown ? 1800 : 900) * dt / app.cam.z; pan(vx*v*app.cam.z,vy*v*app.cam.z); app.flags.moved += Math.abs(vx * v) + Math.abs(vy * v); clampCam(); }
+const padHooks:MapHooks={
+  mapOpen:()=>!!app.s&&!app.s.over&&!screen.classList.contains('on')&&!document.querySelector('dialog[open]')&&!rotateBlocked,
+  tap(x,y){
+    if(!this.mapOpen())return;
+    const bounds=cv.getBoundingClientRect();
+    noteMapTap(bounds.left+x,bounds.top+y);
+    tap(x,y);
+  },
+  box(x0,y0,x1,y1){
+    if(!this.mapOpen()||!app.s)return;
+    app.boxNext=false;app.lasso=null;
+    boxSelect(app.s,x0,y0,x1,y1);
+    refresh();
+  },
+  back(){androidBack()},
+  pan(x,y,dt){
+    if(!this.mapOpen())return;
+    const speed=Math.min(875,Math.max(view.width,view.height)*.83)*dt;
+    pan(x*speed,y*speed);
+    app.flags.moved+=Math.hypot(x,y)*speed/app.cam.z;
+    clampCam();
+  },
+  zoom(direction,x,y,dt){
+    if(!this.mapOpen())return;
+    zoomAt(x,y,Math.exp(direction*dt*1.42));clampCam();
+  },
+  rotate(direction){if(this.mapOpen())cameraControl(String(direction))},
+  shortcut(name){
+    if(!app.s||!this.mapOpen())return;
+    switch(name){
+      case 'general':commandGeneral(app.s);break;
+      case 'overview':atlas();break;
+      case 'home':press('#home');break;
+      case 'pause':press('#clock');break;
+      case 'build':case 'army':press('#nav-'+name);break;
+    }
+  },
+};
+let padMode='',padPresent=false;
+function controllers(dt:number){
+  const mode=padSettingsOpen()?'settings':app.s&&firstPerson(app.s)?'field':'map';
+  if(padMode!==mode){
+    if(padMode==='map')mapPad(null,0,padHooks);
+    suspendPad();
+    padMode=mode;
+  }
+  const pad=pollPad();
+  if(mode==='settings')updatePadSettings(pad,dt);
+  else if(mode==='field')heroPad(pad,dt);
+  else if(pad||padPresent)mapPad(pad,dt,padHooks);
+  padPresent=!!pad;
+}
 let shiftDown = false; addEventListener('keydown', e => { shiftDown = e.shiftKey; }); addEventListener('keyup', e => { shiftDown = e.shiftKey; });
 void viewSize;
 
@@ -743,16 +838,21 @@ function onScreen(s: State, x: number, y: number) {
 let frameErrs = 0;
 function frame(t: number) { requestAnimationFrame(frame); try { frameBody(t); frameErrs = 0; } catch (e) { if (frameErrs++ < 5) console.error(e); } }
 function frameBody(t: number) {
-  const dt = lastT ? Math.min(active() ? .3 : .1, (t - lastT) / 1000) : 0; lastT = t; if (rotateBlocked && !view.field) return; const s = app.s;
+  const dt = lastT ? Math.min(active() ? .3 : .1, (t - lastT) / 1000) : 0; lastT = t; controllers(Math.min(dt,.09)); if (rotateBlocked && !view.field) return; const s = app.s;
   const commander=updateHero(s,dt,screen.classList.contains('on'));
   if(commander)held.clear();else keyPan(dt);
   if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
   if (s) setBattleTime(s, acc);
+  if (s && commander) heroFrame(s);
   if (!screen.classList.contains('on')) {
     if (s && !commander) { followCutter(s); followScout(s, dt); }
     draw(dt, t / 1000);
     rotateCompass();
-    if (s) battleAudio(s, !!app.speed && !s.over && !document.hidden && app.settings.sound && app.settings.sfxVol > 0, onScreen, sfx);
+    if (s) {
+      const audible = !!app.speed && !s.over && !document.hidden && app.settings.sound && app.settings.sfxVol > 0;
+      battleAudio(s, audible, onScreen, sfx);
+      buildingAudio(s, audible, onScreen);
+    }
   }
   if (s && screen.classList.contains('on') && screen.querySelector('[data-s="mis-close"]')) { const ck = cardNow(); if (ck && ck !== pageCard) backToRealm(); }   // a decision card or notice arrived behind the mission page: bring the map and the card back
   else if (!s && screen.querySelector('.court')) paintTitle(t/1000);
@@ -782,6 +882,10 @@ initLifecycle({
 });
 /** Android back: close whatever is open, step back through pages, open the menu on the bare map. Never leaves a realm. */
 function androidBack(): boolean {
+  const letter = document.getElementById('saga-letter');
+  if (letter instanceof HTMLDialogElement && letter.open) { letter.close(); return true; }
+  if (screen.querySelector('[data-s="saga-close"]')) { backToRealm(); return true; }
+  if(padSettingsOpen()){closePadSettings();return true}
   if(leaveGeneral()||dismissTools())return true;
   if(app.s && generalMap.realm===app.s){
     if(generalMap.attack)generalMap.attack=false;else generalMap.select(null);
@@ -837,7 +941,7 @@ document.addEventListener('touchmove', e => {
 addEventListener('blur', () => {
   clearTimeout(lpT); ptr.clear(); lasso=rotating=false; app.lasso=null; hideTip();
 });
-initUI({ atlas, quit: saveAndLeave, missions: missionPage, briefing: () => { if (app.s) briefing(app.s, false); }, settings: openSettings, about: openAbout });
+initUI({ atlas, story, quit: saveAndLeave, missions: missionPage, briefing: () => { if (app.s) briefing(app.s, false); }, settings: openSettings, about: openAbout });
 // the title appears as soon as this script runs; the map art (most of the download) loads behind it
 $('orbit').addEventListener('click',e=>{
   const button=(e.target as HTMLElement).closest<HTMLButtonElement>('button[data-orbit]');
@@ -850,7 +954,7 @@ window.addEventListener('hc-camera',()=>{
 });
 initMobile(); bootAlive();
 void recoverExit().then(() => {
-  void prepare3D(automaticView); title(); bootTitleUp(); requestAnimationFrame(frame); preloadArt();
+  void prepare3D(automaticView); title(); bootTitleUp(); openCouncilLetter(); requestAnimationFrame(frame); preloadArt();
 });
 const loadMap = () => { initRender(cv, bootProgress, bootSlow).then(bootReady, e => { console.warn('map art failed', e); bootFailed(loadMap); }); };
 loadMap();

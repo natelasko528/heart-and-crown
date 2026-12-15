@@ -10,6 +10,9 @@
 // The live wrapper at the bottom owns the single AudioContext, unlocks it on the first gesture and reads
 // app.settings ({ sound, music, sfxVol }) on every pump, so callers only flip settings.
 import { app } from './app';
+import { T } from './sim/data';
+import type { State } from './sim/sim';
+import { strokes } from './sim/duel';
 import { skyAt, type Sky } from './sky';
 import { WeatherAudio } from './weather-audio';
 import { battleTime } from './world/time';
@@ -245,6 +248,7 @@ const STRIPS: Record<string, StripDef> = {
   bells: { g: 0.2, pan: -0.38, wet: 0.5 },
   toll: { g: 0.3, pan: 0.1, wet: 0.5 },
   fx: { g: 1, pan: 0, wet: 0.16 },
+  hero: { g: 1, pan: 0, wet: 0.075 },
   ui: { g: 1, pan: 0, wet: 0.05 },
 };
 class Rack {
@@ -862,12 +866,31 @@ const SAMPLES: Record<string, SampleDef> = {
 };
 const sampleBuf = new Map<string, AudioBuffer>(), sampleVoices: Record<string, number> = {}; let samplesAsked = false, sampleFails = 0, samplePlays = 0;
 const decodeBuf = (c: AudioContext, data: ArrayBuffer) => new Promise<AudioBuffer>((res, rej) => { try { const p = c.decodeAudioData(data, res, rej); if (p && p.catch) p.catch(rej); } catch (err) { rej(err); } });
+// Align the hollow knocks with contact once, for both map and first-person
+// playback. Fade in the cut edge over 2 ms to prevent a click.
+function alignImpact(c: AudioContext, id: string, sample: AudioBuffer) {
+  const offset = id === 'clash_7' ? .100 : id === 'clash_8' ? .213 : 0;
+  if (!offset) return sample;
+  const start = Math.round(offset * sample.sampleRate);
+  const out = c.createBuffer(sample.numberOfChannels, sample.length - start, sample.sampleRate);
+  const fade = Math.round(.002 * sample.sampleRate);
+  for (let ch = 0; ch < out.numberOfChannels; ch++) {
+    const data = out.getChannelData(ch);
+    data.set(sample.getChannelData(ch).subarray(start));
+    for (let i = 0; i < fade; i++) data[i] *= i / fade;
+  }
+  return out;
+}
 function loadSamples(c: AudioContext) {
   if (samplesAsked) return; samplesAsked = true;
   const ids: string[] = []; for (const [k, d] of Object.entries(SAMPLES)) for (let i = 1; i <= d.n; i++) ids.push(k + '_' + i);
   const lane = async () => {
     for (let id; (id = ids.shift()) !== undefined;) {
-      try { const r = await fetch('assets/sfx/' + id + '.mp3'); if (!r.ok) throw new Error(String(r.status)); sampleBuf.set(id, await decodeBuf(c, await r.arrayBuffer())); } catch { sampleFails++; }
+      try {
+        const r = await fetch('assets/sfx/' + id + '.mp3');
+        if (!r.ok) throw new Error(String(r.status));
+        sampleBuf.set(id, alignImpact(c, id, await decodeBuf(c, await r.arrayBuffer())));
+      } catch { sampleFails++; }
     }
   };
   void Promise.all([lane(), lane(), lane()]);
@@ -885,6 +908,22 @@ export const SFX: Record<string, Fx> = {};
 for (const key of [...Object.keys(SAMPLES), ...Object.keys(FLEET)]) SFX[key] = (e, t) => gesture(e, key, t, false);
 SFX.victory = SFX.fanfare; SFX.defeat = SFX.dirge;
 
+// The ferryman's signal is heard only as the relevant page turns. Choking
+// the first two strokes makes the answer audible even under the score.
+function ferryBell(e: Engine, at: number, strength: number, held: boolean) {
+  const c=e.ctx, src=c.createBufferSource(), decay=c.createGain();
+  src.buffer=e.bellBuf('church',57);
+  const length=held?3.52:.36;
+  decay.gain.setValueAtTime(strength,at);
+  decay.gain.setValueAtTime(strength,at+(held?1.8:.14));
+  decay.gain.exponentialRampToValueAtTime(.0001,at+length);
+  src.connect(decay).connect(S(e,'fx'));
+  src.start(at);src.stop(at+length);
+}
+SFX.sagaTwice=(e,t)=>{ferryBell(e,t,.36,false);ferryBell(e,t+.48,.31,false)};
+SFX.sagaSignal=(e,t)=>{SFX.sagaTwice(e,t);ferryBell(e,t+1.47,.5,true)};
+SFX.sagaLast=(e,t)=>ferryBell(e,t,.49,true);
+
 // Compensate the largest differences in decoded loudness within a family.
 const TRIM: Record<string, number> = {
   tap_2: 3.5, tap_3: .82, deny_1: .64, done_2: .64, card_2: 1.37,
@@ -892,6 +931,7 @@ const TRIM: Record<string, number> = {
   arrows_2: .77, arrows_3: 1.18, collapse_1: .74, collapse_4: .84, age_3: .76,
 };
 function effect(e: Engine, name: string, t: number) {
+  if (name==='sagaSignal'||name==='sagaTwice'||name==='sagaLast') return SFX[name](e,t);
   const fleet = FLEET[name], source = fleet?.source ?? name, d = SAMPLES[source];
   if ((sampleVoices[name] ?? 0) >= (fleet ? 2 : d.max)) return;
   const ids: number[] = [];
@@ -979,8 +1019,165 @@ function fire(name: string, delay = 0) {
     effect(live, name, now + .008 + delay);
   } catch { /* ignore */ }
 }
+// First-person effects stay at ear distance even if the map camera was
+// zoomed out. Only a confirmed contact plays the impact layer.
+const heroGap = { hurt: .32, attack: .12, hit: .08, blocked: .12, lift: .21, parry: .12, step: .13 };
+type HeroCue = keyof typeof heroGap;
+const feet = new WeakMap<Engine, number>();
+
+function heroFoley(e: Engine, t: number, cue: HeroCue, index = 0) {
+  const c = e.ctx, random = e.rand;
+  const out = S(e, 'hero');
+  const pitch = [.96, 1.04, .89, 1.1][take(e, 'close/' + cue, [0, 1, 2, 3])] * (.96 + .08 * random());
+  const weight = .89 + .11 * random();
+  // Pan the air and clothing past the listener, leaving the actual impact
+  // near the centre. Each source stops on the audio clock.
+  function pan(start: number, end = start, span = 0): AudioNode {
+    if (!c.createStereoPanner) return out;
+    const p = c.createStereoPanner();
+    p.pan.setValueAtTime(start, t);
+    if (span) p.pan.linearRampToValueAtTime(end, t + span);
+    p.connect(out);
+    return p;
+  }
+  function rustle(to: AudioNode, at: number, level: number) {
+    nz(e, to, at, { f: 1720 * pitch, to: 640, a: .021, dur: .115, v: level * .65, q: .66 });
+    nz(e, to, at + .022, { f: 3730 * pitch, to: 2200, a: .012, dur: .07, v: level * .21 });
+    tone(e, to, at + .026 + random() * .022, { f: 2240 * pitch, a: .001, dur: .038, v: level * .074 });
+  }
+  if (cue === 'hurt') {
+    // A short, low thump in the centre of the mix. Keep it separate
+    // from the brighter, directional metal sounds of a successful hit.
+    tone(e, out, t, { f: 159*pitch, to: 48, a: .003, dur: .215, v: .19*weight });
+    nz(e, out, t, { f: 780*pitch, to: 140, a: .003, dur: .16, v: .32*weight, q: 1.1 });
+    rustle(out, t+.041, .22);
+    return;
+  }
+  if (cue === 'step') {
+    const side = -(feet.get(e) ?? 1);
+    feet.set(e, side);
+    const foot = pan(.16 * side);
+    const wet = index === T.FORD || index === T.WATER;
+    const stone = index === T.HILL, forest = index === T.FOREST;
+    const surface = stone ? 1380 : forest ? 2210 : wet ? 860 : 680;
+    const toe = t + .045 + random() * .019;
+    // Heel, a softer roll onto the toe, then the movement of the coat.
+    tone(e, foot, t, { f: (stone ? 184 : 133) * pitch, to: 72, a: .006, dur: .108, v: weight * (wet ? .045 : .087) });
+    nz(e, foot, t, { f: surface * pitch, to: 240, a: .006, dur: .092, v: weight * (stone ? .29 : .19), q: .62 });
+    nz(e, foot, toe, { f: surface * 1.34, to: 760, a: .014, dur: .113, v: weight * (forest ? .17 : .115) });
+    if (wet) {
+      nz(e, foot, t + .011, { f: 600, to: 3080, a: .041, dur: .23, v: .3, q: .67 });
+      for (let j = 0; j < 3; j++) {
+        const f = 440 + random() * 1110;
+        tone(e, foot, toe + j * .035 + random() * .022, { f, to: f * 1.33, a: .002, dur: .047, v: .028 });
+      }
+    } else if (forest || stone) {
+      for (let j = 0; j < 3; j++) nz(e, foot, t + .011 + j * .024 + random() * .025,
+        { f: (forest ? 3200 : 2050) * (.8 + random() * .6), v: weight * .145, dur: .024, a: .001, q: stone ? 2 : .75 });
+    }
+    rustle(foot, toe + .01, .092);
+    return;
+  }
+
+  const finish = index === 2;
+  if (cue === 'attack') {
+    const contact = (strokes[index] ?? strokes[0]).impact;
+    const side = index === 1 ? -1 : 1;
+    const arc = pan(finish ? .17 : side * .56, finish ? -.07 : -side * .43, contact + .08);
+    rustle(arc, t, .31);
+    // Two broad bands give an unvoiced exhale, then the passing air
+    // brightens as the hand accelerates into the centre of the view.
+    nz(e, out, t + .013, { f: 580 * pitch, to: 304, a: .038, dur: contact, v: weight * .36, q: 1.6 });
+    nz(e, out, t + .017, { f: 1570 * pitch, to: 840, a: .052, dur: contact, v: weight * .13, q: 2.1 });
+    const rush = finish ? .155 : .109;
+    nz(e, arc, t + contact - rush - .02, { type: 'lowpass', f: 420 * pitch, to: 125,
+      a: rush, dur: .16, v: weight * (finish ? 1.22 : .96) });
+    nz(e, arc, t + contact - rush, { f: 2120 * pitch, to: 310, a: rush * .69, dur: .122, v: weight * .39, q: .68 });
+    return;
+  }
+  if (cue === 'lift') {
+    const left = pan(-.58, -.24, .16);
+    rustle(left, t, .46);
+    nz(e, left, t + .022, { f: 610 * pitch, to: 205, a: .057, dur: .135, v: .39 });
+    tone(e, left, t + .078, { f: 285 * pitch, to: 182, a: .002, dur: .105, v: .091 });
+    return;
+  }
+  // Reuse the same takes as map battles. The synthetic body works before
+  // decoding finishes and keeps the cue audible on phone speakers.
+  const hit = cue === 'hit', timed = cue === 'parry';
+  const bus = pan(timed ? -.24 : hit ? 0 : -.12);
+  const source = hit ? 'hit' : 'clash';
+  const takeId = take(e, 'impact/' + cue, hit ? [1, 2, 3] : timed ? [1, 2, 3, 4] : [7, 8]);
+  const sample = sampleBuf.get(source + '_' + takeId);
+  if (sample) {
+    const src = c.createBufferSource(), trim = c.createGain(), lp = c.createBiquadFilter();
+    src.buffer = sample;
+    src.playbackRate.value = pitch * (timed ? .89 : finish ? .8 : .98);
+    lp.type = 'lowpass'; lp.frequency.value = timed ? 7600 : 4400;
+    trim.gain.setValueAtTime(0, t);
+    trim.gain.linearRampToValueAtTime(weight * (timed ? .52 : hit ? .66 : .47), t + .002);
+    src.connect(lp).connect(trim).connect(bus);
+    src.start(t);
+    if (e === live) samplePlays++;
+  }
+  const body = weight * (hit ? (finish ? 1.52 : 1.18) : 1);
+  tone(e, bus, t, { f: (hit ? 155 : 296) * pitch, to: hit ? 59 : 176, glide: .091, a: .002, dur: finish ? .25 : .17, v: body * .21 });
+  tone(e, bus, t + .003, { f: (hit ? 329 : 604) * pitch, to: hit ? 186 : 509, dur: .093, v: body * .124 });
+  nz(e, bus, t, { f: hit ? 1630 : 3060, to: 660, a: .001, dur: .091, v: body * .56, q: .66 });
+  if (timed) {
+    for (const [f, v, dur] of [[1110, .127, .53], [1862, .095, .32], [3220, .052, .19]])
+      tone(e, bus, t, { f: f * pitch, v: v * weight, dur, a: .001 });
+  } else rustle(bus, t + .018, body * .27);
+}
+
+function heroSound(cue: HeroCue, index = 0) {
+  const st = settings();
+  if (!app.s || app.s.over || app.speed <= 0 || !st.on || st.sfx <= 0 || !unlocked ||
+      hidden() || !live || !actx || actx.state !== 'running') return;
+  try {
+    const now = actx.currentTime, key = 'hero/' + cue;
+    if (now < (nextOk[key] ?? 0)) return;
+    nextOk[key] = now + heroGap[cue];
+    if (cue !== 'step') pendingTap = false;
+    heroFoley(live, now + .005, cue, index);
+  } catch { /* Audio availability must not affect combat. */ }
+}
+
 const fx = (name: string) => () => fire(name);
+// One listener per realm, independent of renderer and camera. Consume new
+// rubble even in silence or fog so a reveal or resume never replays it.
+const buildingsHeard = new WeakMap<State, { time: number; last?: State['rubble'][number] }>();
+export function buildingAudio(s: State, enabled: boolean, hears: (s: State, x: number, y: number) => boolean) {
+  const last = s.rubble[s.rubble.length - 1], cursor = buildingsHeard.get(s);
+  if (!cursor || cursor.time > s.time) {
+    buildingsHeard.set(s, { time: s.time, last });
+    return;
+  }
+  const previous = cursor.last, advanced = cursor.time !== s.time;
+  cursor.last = last;
+  cursor.time = s.time;
+  if (!enabled) return;
+  // Several structures can fall in one tick. A demolition can also append
+  // rubble between ticks. Only the newest audible collapse needs a voice.
+  if (last !== previous) {
+    for (let i = s.rubble.length - 1; i >= 0 && s.rubble[i] !== previous; i--) {
+      const r = s.rubble[i];
+      if (s.time - r.t > .45 || s.bAt[r.y * s.w + r.x] || !hears(s, r.x + .5, r.y + .5)) continue;
+      sfx.collapse();
+      break;
+    }
+  }
+  // Check once per tick. The mixer controls crackle spacing on the audio clock.
+  if (advanced && s.buildings.some(b => b.hp < .6 * b.maxHp && (b.type === 'cathedral' || b.prog >= 1)
+    && hears(s, b.x + .5, b.y + .5))) sfx.burn();
+}
 export const sfx = {
+  petition: fx('sagaTwice'), ferry: fx('sagaSignal'), verdict: fx('sagaLast'),
+  heroHurt: () => heroSound('hurt'),
+  heroAttack: (index: number) => heroSound('attack', index),
+  heroContact: (index: number, blocked: boolean) => heroSound(blocked ? 'blocked' : 'hit', index),
+  heroDefend: (parry: boolean) => heroSound(parry ? 'parry' : 'lift'),
+  heroStep: (terrain: number) => heroSound('step', terrain),
   ship: fx('ship'), sail: fx('sail'), embark: fx('embark'), land: fx('land'), trade: fx('trade'),
   // Most input handlers request a tap before they know the outcome. Let a
   // more specific cue in that handler replace the tap, without a frame of lag.
@@ -1026,4 +1223,4 @@ export const music = {
   info() { return { unlocked, ctx: actx ? actx.state : 'none', time: actx ? actx.currentTime : 0, samples: sampleBuf.size, sampleFails, samplePlays, ...(live ? live.info() : {}) }; },
 };
 export const __test = { PIECES, buildPass };
-if (hasWin) (window as any).__hcAudio = { Engine, SFX, VOICES, PIECES, validateScore, scoreSeconds, music, sfx, ctx: () => actx };
+if (hasWin) (window as any).__hcAudio = { Engine, SFX, heroFoley, buildingAudio, VOICES, PIECES, validateScore, scoreSeconds, music, sfx, ctx: () => actx };

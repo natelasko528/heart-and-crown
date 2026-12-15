@@ -4,6 +4,7 @@ export { battleState, battleEvents, type BattleHit, type BattleState, type Battl
 import { FORMATION, TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE, ARMY, LOYALTY } from './data'; // tactics
 import { CIVIC_FX, CATH_START, FULL_GO, EVENT_RULES, GATE, ECON16, LATE, RIVAL_LEARN, ANSWER, WITH_HUMAN } from './data';
 import { MAP_SIZES, type MapSize, B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
+import { tickSaga, sagaDiplomacy } from './saga';
 import { tickNavy, CUTTER_SIGHT, type Ship, type Launch } from './navy';
 import { GENERAL, generals, tickGenerals, type General } from './generals';
 import { harborSite } from './waterways';
@@ -1341,6 +1342,7 @@ export function hurtCompany(s: State, c: Company, dmg: number, by: number, src?:
   if (c.hp <= 0) { const i = s.companies.indexOf(c); if (i >= 0) s.companies.splice(i, 1);
     cev(s, 'kill', c, by, src?.id);
     if (!k) {
+      if (by === 0 && i >= 0 && s.saga?.pledge?.goal === 'battle') s.saga.outlaws++;
       if (by === 0) toast(s, 0, `Your men cut down the ${U[c.type].name.toLowerCase()}.`, 'good', Math.floor(c.x), Math.floor(c.y));
       if (i >= 0) finishOutlawRaid(s, c.order);
       return;
@@ -2143,6 +2145,7 @@ export function declareWar(s: State, a: number, b: number, why = '') {
   if (a === 0 && inTruce) for (const o of s.kingdoms) if (o.id !== 0 && o.id !== b && o.alive) noteRel(s, o.id, -15, `You broke your truce with ${Bk.name}`);
   if (a === 0 && hadPact) for (const o of s.kingdoms) if (o.id !== 0 && o.id !== b && o.alive) noteRel(s, o.id, 0, `You tore up your pact with ${Bk.name}`);
   s.war[a][b] = s.war[b][a] = 1; s.warSince[a][b] = s.warSince[b][a] = s.time; s.rel[a][b] = s.rel[b][a] = -60; s.truce[a][b] = s.truce[b][a] = 0;
+  if (s.saga) sagaDiplomacy(s);
   if (a === 0) noteRel(s, b, 0, inTruce ? 'You broke the truce and declared war' : 'You declared war'); else if (b === 0) noteRel(s, a, 0, why ? `War: ${why.replace(/\.$/, '')}` : 'They declared war');
   if (A.ai.wary && A.ai.wary.k === b) A.ai.wary = undefined;
   chronicle(s, `${A.name} declared war on ${Bk.name}.`, 'war');
@@ -2151,6 +2154,7 @@ export function declareWar(s: State, a: number, b: number, why = '') {
 }
 export function makePeace(s: State, a: number, b: number, truce = 180) {
   if (!s.war[a][b]) return; s.war[a][b] = s.war[b][a] = 0; s.rel[a][b] = s.rel[b][a] = -10; s.truce[a][b] = s.truce[b][a] = s.time + truce;
+  if (s.saga) sagaDiplomacy(s);
   if ((a === 0 || b === 0) && s.event?.data?.from === (a || b) && (s.event.id === 'peace_offer' || s.event.id === 'lastpush')) s.event = null;
   if (a === 0 || b === 0) noteRel(s, a || b, 0, `Peace, with a truce of ${Math.round(truce / 60)} minutes`);
   for (const id of [a, b]) { const h = s.kingdoms[id]; if (h.human && !s.headless && !econCfg.legacy) razeAid(s, h); }
@@ -2297,7 +2301,9 @@ export function proposePact(s: State, from: Kingdom, to: Kingdom): boolean {
 export function signPact(s: State, a: number, b: number) {
   if (a === b || s.pact[a][b] || s.war[a][b] || !s.kingdoms[a].alive || !s.kingdoms[b].alive) return;
   if ((a === 0 || b === 0) && s.event?.data?.from === (a || b) && ['pact_offer', 'tribute'].includes(s.event.id)) s.event = null;
-  s.pact[a][b] = s.pact[b][a] = 1; s.rel[a][b] += 15; s.rel[b][a] += 15; chronicle(s, `${s.kingdoms[a].name} and ${s.kingdoms[b].name} signed a trade pact.`, 'peace'); }
+  s.pact[a][b] = s.pact[b][a] = 1; s.rel[a][b] += 15; s.rel[b][a] += 15; chronicle(s, `${s.kingdoms[a].name} and ${s.kingdoms[b].name} signed a trade pact.`, 'peace');
+  if (s.saga) sagaDiplomacy(s);
+}
 
 // ---------- decisions put to the player ----------
 const studyRequired = (_s: State, k: Kingdom) => k.researching ? '' : 'Your scholars have no study under way.';
@@ -2680,6 +2686,7 @@ export function step(s: State) {
   // decisions for the human ruler
   if (!s.headless) {
     if (s.event && s.time > s.event.until) { const e = s.event; if (e.data?.dflt !== undefined && EVENTS[e.id]) { const msg = resolveEvent(s, e.data.dflt); toast(s, 0, `${EVENTS[e.id].title}: no answer came. ${msg}`, 'warn'); } s.event = null; } /* a site decision left unanswered: its default comes to pass */
+    if (s.saga) tickSaga(s);
     if (s.tick % 5 === 0) { ambitions(s); missionHook(s); }
     // nothing interrupts the steward: decision cards and calamities wait until the tutorial is over
     if (s.tut >= 0) { s.nextEventAt = Math.max(s.nextEventAt, s.time + 50); const hk = s.kingdoms[0]; hk.nextCalamity = Math.max(hk.nextCalamity, s.time + 150); }

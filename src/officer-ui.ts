@@ -6,15 +6,6 @@ import './officer.css';
 
 type Officer = ReturnType<typeof officerRoster>['current'];
 
-// Distinct arms stay with the officer even if their name changes.
-const arms: Record<Officer['id'], [string, string]> = {
-  rowan: ['#27604c', 'M18 7 7 21h7L8 28h8v6h4v-6h8l-6-7h7Z'],
-  edith: ['#923b33', 'M10 8h2v24h-2zm4 1h14l-5 5 5 6H14Z'],
-  hugh: ['#315576', 'M7 9h5v5h4V9h4v5h4V9h5v10h-4v12h-5v-7h-4v7h-5V19H7Z'],
-  maud: ['#614268', 'm18 6 3 10 10-2-8 7 5 9-10-5-10 5 5-9-8-7 10 2Z'],
-  captain: ['#54595a', 'm7 20 11-8 11 8v6l-11-8-11 8Z'],
-};
-
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '') {
   const node = document.createElement(tag);
   node.className = cls;
@@ -41,12 +32,9 @@ function button(label: string, id: string, action: () => void) {
 
 function profile(person: Officer) {
   const row = element('div', 'officer-profile');
-  const shield = element('span', 'officer-arms');
-  const [color, path] = arms[person.id];
-  // Both SVG values are static artwork. Player text only enters text nodes or form values.
-  shield.innerHTML = '<svg viewBox="0 0 36 44" aria-hidden="true"><path fill="' + color +
-    '" stroke="#946729" stroke-width="1.5" d="M2 3Q18 0 34 3V20Q34 34 18 42Q2 34 2 20Z"/>' +
-    '<path fill="#ffe19a" d="' + path + '"/></svg>';
+  const shield = element('span', 'officer-arms hero-medal');
+  shield.dataset.portrait = person.id;
+  shield.setAttribute('aria-hidden', 'true');
   const bio = element('div', 'officer-bio');
   const {label, morale, cohesion, radius} = person.bonus;
   const effects = [morale && '+' + morale + ' morale', cohesion && '+' + cohesion + ' cohesion'].filter(Boolean);

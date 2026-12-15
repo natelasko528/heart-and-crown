@@ -26,7 +26,7 @@
 }
 #officers .officer-profile+.officer-profile{border-top:1px solid #94672955}
 #officers .officer-arms{display:flex;align-self:start;filter:drop-shadow(0 2px 1px #51250c45)}
-#officers .officer-arms svg{width:100%}
+#officers .officer-arms{width:100%;aspect-ratio:1}
 #officers .officer-bio{grid-column:2;display:grid;gap:2px;font-size:13px;line-height:1.2;color:#775129}
 #officers .officer-bio strong{font:700 18px/1.12 Georgia,serif;overflow-wrap:anywhere;color:#352314}
 #officers .officer-profile:not(:has(button)) .officer-bio{grid-column:2/-1}

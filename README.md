@@ -1,6 +1,6 @@
 # Hearth & Crown
 
-A medieval strategy game for phones: build a town where layout matters, study through four ages, and outbuild, outthink or outfight rival courts.
+In this medieval strategy game for phones, tablets and desktops, build a town where layout matters, study through four ages, and outbuild, outthink or outfight rival courts.
 
 ```
 npm install
@@ -25,6 +25,18 @@ Open **Realm → Survey the map** (G) to pause and jump to a general, company, s
 Use **Menu → Recent news** to revisit messages. A finished game goes into **Hall of Reigns**
 on the title screen. Replay opens setup with that map and its original rules.
 
+## The Drowned Bell
+
+Six winters after the abbey sank, a woman appears at your gate holding her own death certificate. Someone has kept collecting tolls from the dead. Kit knows the ferryman’s call. The abbey register has a page missing. Another court has the only other copy.
+
+Open **The Drowned Bell** in the briefing, from the mission page, or from **Menu**. Press **K** on the map. The realm pauses while the folio is open. Leave through **Map** to complete your pledge, then come back to report. Check the optional objective before reporting back. There are eight acts, three possible clues and six verdicts. The journal records what happened. Your diplomatic relationship and the families’ trust can change the outcome.
+
+Choose **Play solo** or **Share the story**. The Crown runs the realm and chooses a pledge. The Council chooses how to help each act. You can pass the device or use **Invite a distant ally**. Send your ally the private link, enter their one-use reply and confirm the choice. Anyone with that turn’s link can propose an answer. Renewing it revokes the previous codes. The host can return to solo or send a read-only ending. There is one RTS simulation on the host. The co-player takes story turns, with no live synchronized armies.
+
+The role, court, trust, discoveries and pending commitments persist with the reign. Story play is optional. A normal victory or defeat can close the reign before the investigation finishes.
+
+See [art direction](docs/ART-DIRECTION.md) for the visual references, asset inventory and screen-size checks.
+
 Use Node 24 and a recent Chrome or Chromium. Run `npm ci` then `npm test` for the build,
 campaign, combat, terrain and navy tests, three browser journeys and save/offline checks. Set `CHROME_PATH` if
 the executable is outside the usual locations. See [QA.md](QA.md) for longer runs.
@@ -43,11 +55,20 @@ Choose **First person** on the command bar or **Take control** in the panel to e
 | Look around | Drag the scene or use the arrows | Drag the scene |
 | Call or release up to three free companies | G | Escort or Release |
 | Rally nearby companies | R | Rally |
-| Strike a nearby enemy in front of you | Space | Strike |
+| Strike a nearby enemy in front of you | Space or click | Strike or tap the view |
+| Raise your shield | F or right click | Shield |
 | Pause or resume | P | Pause button |
 | Return to the strategy map | Escape or J | Map |
 
+Hold Strike or Space to chain landed hits into a three-part attack. A single tap commits one strike. The small bar beneath the enemy’s health fills during an incoming attack. Raise your shield as it fills to reduce frontal damage. A timed block stops the first hit and gives your next strike a 35% bonus for 1.35 seconds. Watch for **Counter**. Leaving reach or turning before contact can turn a hit into a miss.
+
 The arrow points home and the number beside Keep shows distance in tiles. Blue dots show nearby allies and red diamonds show visible enemies. Cross buildings, woods, hills and fords like infantry. Deep water and foreign walls block movement. Generals can claim caches, shrines and abbeys. The match continues while you lead. Returning to the map leaves your general and escort holding position. A defeated general recovers at the keep after 24 game seconds. Saving preserves your general’s position, health and recovery time. Resuming starts on the strategy map.
+
+## Play with a controller
+
+Pair an Xbox or PlayStation controller with the device, open the game, then press and release a face button. Visit **Settings → Controller** to change bindings for either mode, adjust each stick or check the connection. The [controller guide](docs/GAMEPAD-REFERENCES.md) has the button layouts and platform notes.
+
+On the map, move the pointer with the left stick, pan with the right and use A or Cross to select or issue an order. Press View or Share to open your general’s panel. In first person, move with the left stick, look with the right, hold RT or R2 to attack, and press LT or L2 to guard. B or Circle returns to the map.
 
 ## Valley camera and artwork
 
@@ -60,6 +81,9 @@ The playable 3D scene uses an orthographic camera, instanced Blender meshes, sun
 ```sh
 npm run models -- -- /tmp/Hearth-and-Crown.blend
 npm run sprites
+node scripts/bake-companies.mjs
+node scripts/bake-marshals.mjs
+npm run art:thumbnails
 ART_OUT=/tmp/hearth-art npm run test:art
 node scripts/shipyard.mjs --check
 ```

@@ -1,9 +1,12 @@
+import { relief } from './material-relief';
+import { canopy, flowers } from './canopy';
 import { software } from './quality';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import houses from '../../art/buildings.png';
 import meadow from '../../art/valley.png';
 import url from './valley.glb?url';
+import { addOverviewMeshes } from './company-detail';
 
 export type Library = Map<string, THREE.BufferGeometry>;
 // Close to the bank a flat triangle reads as a dark spike. Bend slender
@@ -11,14 +14,14 @@ export type Library = Map<string, THREE.BufferGeometry>;
 // All clumps share one instanced mesh, including the wind animation.
 function riverGrass() {
   const points:number[]=[], colours:number[]=[], uv:number[]=[], faces:number[]=[];
-  for (let i=0;i<14;i++) {
+  for (let i=0;i<18;i++) {
     const angle=i*2.39996, x=Math.cos(angle), z=Math.sin(angle);
-    const spread=Math.sqrt((i+.5)/14);
+    const spread=Math.sqrt((i+.5)/18);
     const height=.148-.063*spread+.022*Math.cos(i*7);
     const tip=new THREE.Color(i%4 ? 0x9f9d49 : 0xd1af62);
     const base=points.length/3;
     for (const t of [0,.55,1]) {
-      const r=spread*(.046+.067*t*t), width=.007*(1-t*t);
+      const r=spread*(.046+.067*t*t), width=.0045*(1-t*t);
       const shade=.23+.77*t;
       for(const side of t===1?[0]:[-1,1]){
         points.push(r*x+side*z*width, t*height-.01, r*z-side*x*width);
@@ -70,11 +73,16 @@ export async function library(): Promise<Library> {
           if(Math.abs(paint.getY(i)/red-.52)<.05 && Math.abs(paint.getZ(i)/red-.03)<.012)uv.setX(i,3.5);
         }
       }
-      models.set(obj.name, g);
+      if (/^(oak|fir|hedge)\d/.test(obj.name)) canopy(obj.name,g);
+      if (/^flowers\d/.test(obj.name)) {
+        models.set(obj.name,flowers(Number(obj.name.slice(-1))));
+        g.dispose();
+      } else models.set(obj.name, g);
       obj.material.dispose();
     }
   });
   if (!models.has('hall0')) throw new Error('Missing village assets');
+  addOverviewMeshes(models);
   models.get('tuft')?.dispose();
   models.set('tuft',riverGrass());
   return models;
@@ -116,10 +124,21 @@ export function paint(maps:THREE.Texture[], darkness={value:0}) {
       #include <color_fragment>
       vec2 st=vec2(fract(atlasUV.x),atlasUV.y);
       vec3 pigment=diffuseColor.rgb;
+      float heightDetail=0.;
+      vec3 luma=vec3(.25,.63,.12);
       if (atlasUV.x < 2.) {
         bool land=atlasUV.x>=1.;
         vec3 texel = land ? texture2D(wilds,st).rgb : texture2D(walls,st).rgb;
-        if(land && st.y>.5 && st.x>.5){
+        if(land && st.y<.5 && st.x<.5){
+          // Flattened turf at a wall's foot used to stretch across the
+          // entire courtyard. Wear it down to soil near the entrance.
+          vec2 lawn=.016+.468*abs(fract(localPoint.xz*.63+.38)*2.-1.);
+          vec3 blades=texture2D(wilds,lawn).rgb*vec3(1.15,.87,.61);
+          vec3 dust=texture2D(wilds,lawn+vec2(.5,0.)).rgb;
+          float worn=.32+.57*(1.-smoothstep(.02,.21,abs(localPoint.x)));
+          texel=mix(blades,dust,worn);
+          heightDetail=.006*dot(texel,luma);
+        } else if(land && st.y>.5 && st.x>.5){
           // Project leaves on the dominant face. The original UVs stretch
           // into stripes on the sides of steeply sloping branches.
           vec3 n=abs(cross(dFdx(localPoint),dFdy(localPoint)));
@@ -129,20 +148,41 @@ export function paint(maps:THREE.Texture[], darkness={value:0}) {
           vec3 leaf=texel;
           texel=vec3(intensity*1.2)*mix(vec3(1.),max(vec3(.06),pigment-.54)*2.9,.69);
           texel+=.32*leaf;
-        } else if(!land && st.x>.5 && st.y>.5 && pigment.b>pigment.r){
-          texel=dot(texel,vec3(.27,.61,.12))*vec3(.63,.89,1.25);
+          // Let light through the upper leaves. The shaded understory
+          // stays cool and the low branches pick up less warm skylight.
+          float sky=smoothstep(.12,.77,localPoint.y);
+          texel*=mix(vec3(.77,.84,.81),vec3(1.04,1.15,.89),sky);
+          heightDetail=.013*intensity;
+        } else if(land){
+          // Moss collects close to the shady foot of each outcrop.
+          vec3 face=normalize(cross(dFdx(localPoint),dFdy(localPoint)));
+          float moss=(1.-smoothstep(.04,.21,localPoint.y))*smoothstep(.15,.84,face.y);
+          texel*=mix(vec3(.99,.99,1.),vec3(.66,.79,.48),moss);
+          heightDetail=.018*dot(texel,luma);
+        } else {
+          bool masonry=st.x<.5 && st.y<.5;
+          bool timber=st.x<.5 && st.y>.5;
+          if(st.x>.5 && st.y>.5 && pigment.b>pigment.r)
+            texel=dot(texel,luma)*vec3(.58,.86,1.19);
+          float foot=1.-smoothstep(.008,.18,localPoint.y);
+          // Darken splash marks where stone and timber meet damp ground.
+          float pore=dot(texel,luma);
+          float wear=foot*(.14+.23*(1.-smoothstep(.025,.25,pore)));
+          texel*=mix(vec3(1.),vec3(.39,.54,.41),wear);
+          heightDetail=pore*(masonry?.016:timber?.008:.012);
         }
-        diffuseColor.rgb = texel*pigment*1.27;
+        diffuseColor.rgb = texel*pigment*1.29;
       } else if(atlasUV.x>3.9){
         vec2 board=vec2(.014,.514)+.472*abs(fract((atlasUV-vec2(4.5,0.))*.58+.27)*2.-1.);
         vec3 wood=texture2D(walls,board).rgb;
         diffuseColor.rgb=wood*(.22+.79*pigment)*(.58+.85*smoothstep(-.04,.105,localPoint.y));
+        heightDetail=.009*dot(wood,luma);
       } else {
         diffuseColor.rgb=mix(vec3(dot(pigment,vec3(.31,.6,.09))),pigment,.79);
         // Known but unwatched buildings carry a dim paint multiplier.
         if(atlasUV.x>3.) totalEmissiveRadiance+=vec3(1.1,.46,.082)*darkness*smoothstep(.5,.75,pigment.r);
       }
-    `);
+    `).replace('#include <normal_fragment_maps>',relief);
   };
   return mat;
 }

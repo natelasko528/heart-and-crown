@@ -4,7 +4,10 @@ import { marketNeighbors } from './sim/district';
 import { baseYield } from './sim/missions';
 import { view, active, unproject, anchor, centre, fail3D, updateCamera } from './world/view';
 import { miniature } from './world/sprites';
-import { battleTime } from './world/time';
+import { castShadow, lightTerrain, terrainLayer, warmLandscape } from './world/flat-land';
+import { battleTime, launchFraction } from './world/time';
+import { drawFormation } from './world/flat-companies';
+import { poseSheet } from './world/pose-atlas';
 import { atmosphere, flatLighting, glow } from './atmosphere';
 import { skyAt } from './sky';
 import { drawHarbor, drawShip } from './river-flat';
@@ -13,12 +16,12 @@ import { shipPose } from './world/river-motion';
 import { riverOverlay } from './world/river-overlay';
 import type { Ship } from './sim/navy';
 import { battleFx } from './world/battle-fx';
-import { cloudBanks, coverOpacity, firelight, hoist, porter, shadow, wake, wind } from './world/flat-motion';
+import { cloudBanks, coverOpacity, firelight, hoist, porter, wildlifeGroup, shadow, wake, wind } from './world/flat-motion';
 import { State, Building, Company, Camp, Site, foundingSite, reveal, getB, canPlace, yieldAt, unlockedB, hostile, canUpgradeNow, upgradeInfo } from './sim/sim';
 import { battleState } from './sim/sim';
 import { fieldBattles, type Battle } from './battle-report';
 import { rangeOf, terrainOf, walled, abilityOn, onHillRanged } from './sim/sim'; // tactics on the map
-import { VOLLEY, TACT } from './sim/data';
+import { DT, VOLLEY, TACT } from './sim/data';
 import { COMBAT } from './sim/data';
 import type { Project } from './sim/sim';
 import { projLabel, ZONE } from './sim/projects';
@@ -75,11 +78,14 @@ export async function initRender(canvas: HTMLCanvasElement, onProgress?: (f: num
     frames.keep_0 ? null : critical('assets/atlas.json', async b => { const j = JSON.parse(await b.text()); const f = j.frames ?? j; if (!f || !f.keep_0) throw new Error('frame table is incomplete'); return f; }, undefined, onRetry).then(f => { frames = f; prog('json', 1); }),
     ...TEX_IDS.map(id => tex[id] ? null : critical(`assets/img/${id}.webp`, decode, undefined, onRetry).then(i => { tex[id] = i; prog(id, 1); })),
   ]);
-  // The two starter sheets include the keep, terrain and cottages. Begin
-  // decoding during setup, without delaying the map or loading any 3D art.
+  // Warm terrain, buildings and the packed animation sheets during setup.
+  // None blocks map startup or requires loading the 3D renderer.
   if (!app.settings.three) {
     miniature('keep_0', 32, 64);
     miniature('cottage_0', 32, 64);
+    poseSheet('companies');
+    poseSheet('village-motion');
+    warmLandscape(dropChunks);
   }
   void total;
 }
@@ -112,7 +118,7 @@ let lastFrameAt = 0;
 function watchFrameTime(_dt: number) {
   // own clock: the loop caps dt at 0.1 s, which would hide exactly the slowest frames; gaps over a second are the page being hidden
   const now = performance.now(), ms = now - lastFrameAt; lastFrameAt = now; if (ms <= 0 || ms > 1000) return; const dt = ms / 1000;
-  frameMs += (ms - frameMs) * 0.08; if (!autoScale) return;
+  frameMs += (ms - frameMs) * 0.08; if (!autoScale || !app.speed) return;
   slowFor = frameMs > 36 ? slowFor + dt : Math.min(0, slowFor + dt); // under about 28 frames a second (30 is normal in low-power mode); heavy late-game views sat at 25-29 fps at full scale
   fastFor = frameMs < 18 ? fastFor + dt : 0;                          // at the display's full rate
   if (slowFor > (farNow ? 1 : 1.5) && scaleCap > 1) { if (now < probeUntil) scaleCeil = scaleCap - 0.5; scaleCap = Math.max(1, scaleCap - (farNow ? 1 : 0.5)); /* zoomed out and slow: straight down a whole step */ slowFor = -2.5; fastFor = 0; frameMs = 20; resize(); }
@@ -197,7 +203,8 @@ let reduced = false;
 function emit(id: string, x: number, y: number, o: Partial<P> = {}) { if (reduced || !app.speed || parts.length > (lowFx ? 60 : 160) || (lowFx && Math.random() < 0.5)) return; /* thinned first when frames run slow, before the picture loses sharpness */ /* 160 is plenty on a phone; more only cost frames in big fights */ parts.push({ x, y, vx: 0, vy: 0, life: 0, max: 1, id, size: 20, grow: 0, rot: 0, spin: 0, a: 1, g: 0, ...o }); }
 // per company on screen: drawn position and gait, plus what reading a fight needs (last hp seen, when it was last hurt, harm not yet shown as a "-N")
 interface CompanyPose {
-  x: number; y: number; face: number; walk: number; moving: number; scan: number;
+  x: number; y: number; face: number; walk: number; moving: number; scan: number; brace: number;
+  fromX: number; fromY: number; toX: number; toY: number; tick: number;
   hp?: number; hurt?: number; acc?: number; accT?: number;
 }
 const cvis = new Map<number, CompanyPose>();
@@ -217,8 +224,8 @@ function sprImg(id: string, f: number[], w: number, source:HTMLImageElement): HT
   if (!c) { if (sprBytes > 24 * 1048576) { sprC.clear(); sprBytes = 0; } c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d')!; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(source, f[0], f[1], f[2], f[3], 0, 0, px, px); sprC.set(key, c); sprBytes += px * px * 4; }
   return c;
 }
-function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number; icon?:boolean } = {}) {
-  const art=o.icon ? undefined : miniature(id,cx,by,o.unit);
+function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number } = {}) {
+  const art=miniature(id,cx,by,o.unit);
   const source=art?.img??atlas, f=art?.rect??frames[id]; if (!f || !source) { ctx.fillStyle = '#8a6a3c'; ctx.fillRect(cx - w / 3, by - w * 0.6, w / 1.5, w * 0.6); return; }
   const h = w; ctx.save(); ctx.translate(cx, by); if (o.alpha !== undefined) ctx.globalAlpha *= o.alpha;
   if (o.rot) ctx.rotate(o.rot); if (o.skew) ctx.transform(1, 0, o.skew, 1, 0, 0); if (o.sx || o.sy) ctx.scale(o.sx ?? 1, o.sy ?? 1);
@@ -294,7 +301,17 @@ function chunkCanvas(ch: Chunk, cx: number, cy: number, R: number) {
   const g = ch.c.getContext('2d')!; g.setTransform(R, 0, 0, R, -cx * CW * R, -cy * CW * R); return g;
 }
 function buildGround(s: State, ch: Chunk, cx: number, cy: number, R: number) {
-  const g = chunkCanvas(ch, cx, cy, R), ex = (x: number, y: number) => s.explored[y * s.w + x] === 1;
+  const g=chunkCanvas(ch,cx,cy,R);
+  if(!terrainLayer(g,s,cx*CT,cy*CT,CT,TS)){
+    warmLandscape(dropChunks);
+    starterGround(g,s,cx,cy);
+  }
+  for (let y = cy * CT; y < (cy + 1) * CT && y < s.h; y++)
+    for (let x = cx * CT; x < (cx + 1) * CT && x < s.w; x++)
+      if (x >= 0 && y >= 0) riverBed(g, s, x, y, TS, R);
+}
+function starterGround(g:CanvasRenderingContext2D,s:State,cx:number,cy:number) {
+  const ex=(x:number,y:number)=>s.explored[y*s.w+x]===1;
   const x0 = Math.max(0, cx * CT - 1), y0 = Math.max(0, cy * CT - 1), x1 = Math.min(s.w - 1, cx * CT + CT), y1 = Math.min(s.h - 1, cy * CT + CT);
   // one continuous meadow underneath everything; every other kind of ground is painted over it as a soft-edged
   // patch that bleeds half a tile into its neighbours, so nothing reads as a square
@@ -320,9 +337,6 @@ function buildGround(s: State, ch: Chunk, cx: number, cy: number, R: number) {
     if (s.bAt[i] && t !== T.HILL) layers[4].push([x, y, 'tex_dirt']);
   }
   layers.forEach((layer, li) => { g.globalAlpha = li === 0 ? 0.55 : li === 1 ? 0.92 : 1; for (const [x, y, id] of layer) { const c = splat(id, x, y); if (c) g.drawImage(c, x * TS - off + (h2(x, y, 11) - 0.5) * 14, y * TS - off + (h2(x, y, 12) - 0.5) * 14, SP, SP); } });
-  for (let y = cy * CT; y < (cy + 1) * CT && y < s.h; y++)
-    for (let x = cx * CT; x < (cx + 1) * CT && x < s.w; x++)
-      if (x >= 0 && y >= 0) riverBed(g, s, x, y, TS, R);
 }
 // Blend the edges of a single continuous parchment once. Both fully hidden
 // chunks and partly explored ones use exactly this texture at the same phase.
@@ -536,8 +550,17 @@ function terrainSprite(s: State, x: number, y: number, now: number, sway: boolea
   if (t === T.FOREST) {
     const gust = sway && !lowFx ? wind(x, y, now) : 0;
     if (!lowFx) shadow(ctx, cx + 7 - gust, by - 11, 77, 29, .42);
-    const v = r < 0.34 ? 'forest' : r < 0.6 ? 'forest_2' : r < 0.82 ? 'forest_3' : r < 0.93 ? 'forest_5' : 'forest_4'; spr(frames[v] ? v : 'forest', cx + (h2(x, y, 2) - 0.5) * 8, by + 3, TS * (1.3 + r * 0.14), { skew: gust * .032 }); return true; }
-  if (t === T.HILL && !s.bAt[i]) { if (!lowFx) shadow(ctx, cx + 4, by - 10, 68, 25, .37); const v = r < 0.45 ? 'hill' : r < 0.85 ? 'hill_2' : 'hill_3'; spr(frames[v] ? v : 'hill', cx, by, TS * 1.22); return true; }
+    const v = r < 0.34 ? 'forest' : r < 0.6 ? 'forest_2' : r < 0.82 ? 'forest_3' : r < 0.93 ? 'forest_5' : 'forest_4';
+    const xPos=cx+(h2(x,y,2)-.5)*8,width=TS*(1.3+r*.14);
+    if(sway&&!lowFx)castShadow(ctx,v,xPos,by+3,width,1.07);
+    spr(frames[v] ? v : 'forest', xPos, by + 3, width, { skew: gust * .032 });
+    return true;
+  }
+  if (t === T.HILL && !s.bAt[i]) {
+    if (!lowFx) shadow(ctx, cx + 4, by - 10, 68, 25, .37);
+    const v = r < .45 ? 'hill' : r < .85 ? 'hill_2' : 'hill_3';
+    spr(frames[v] ? v : 'hill', cx, by, TS * 1.22);return true;
+  }
   if (t === T.FORD) {
     const vertical = verticalCrossing(s, x, y), cy = (y + .5) * TS;
     shadow(ctx, cx + 4, cy + 9, vertical ? 48 : 98, vertical ? 105 : 48, .62);
@@ -657,6 +680,7 @@ export function draw(dt: number, now: number) {
   const elapsed = previousTime < 0 || !app.speed ? 0 : Math.max(0, Math.min(.35, time - previousTime));
   previousTime = time;
   const ambient = reduced ? 0 : time;
+  lightTerrain(sky);
   const z = app.cam.z; shake = (reduced || !app.settings.shake || !app.speed) ? 0 : Math.max(0, shake - elapsed * 14);
   const sx = shake * .48 * Math.sin(time * 61), sy = shake * .39 * Math.cos(time * 83);
   ctx.setTransform(dpr * z, 0, 0, dpr * z, (-app.cam.x * z + sx) * dpr, (-app.cam.y * z + sy) * dpr);
@@ -715,7 +739,6 @@ export function draw(dt: number, now: number) {
     if (r.x < x0 || r.x > x1 || r.y < y0 || r.y > y1 || !ex(r.x, r.y) || s.bAt[r.y * s.w + r.x]) continue;
     const age = time - r.t;
     if (age >= 90) continue;
-    if (age < elapsed) sfx.collapse();
     spr('rubble', (r.x + .5) * TS, (r.y + .95) * TS, TS * 1.1, { alpha: Math.min(1, (90 - age) / 30) });
     if (detail && age < 40 && Math.random() < elapsed * 1.5) emit('fx_smoke', (r.x + .5) * TS, (r.y + .5) * TS, { vy: -14, vx: 5, max: 2.2, size: 16, grow: 16, a: .6 });
   }
@@ -862,23 +885,25 @@ function drawDecor(s: State, x: number, y: number, t: number, r: number, now: nu
     // Only playable vessels should look like boats on the river.
     if (q < .035) {
       const size = 19, phase = now * .37 + r * 6;
-      const wx = cx + Math.sin(phase) * 10, wy = by - 8 + Math.sin(now * 1.7 + r * 5) * 1.2;
-      if (!lowFx && app.cam.z > .7) wake(ctx, wx, wy - size * .21, size, now + r * 2);
-      litDecor('decor_14', wx, wy, size, Math.sin(phase * 3) * .037);
+      const wx = cx + Math.sin(phase) * 10, wy = by - 8 + Math.cos(phase) * 3;
+      if (!lowFx && app.cam.z > .7) {
+        ctx.save(); ctx.translate(wx,wy-size*.21); ctx.scale(Math.cos(phase)<0?-1:1,1);
+        wake(ctx, 0, 0, size, now + r * 2); ctx.restore();
+      }
+      if (!wildlifeGroup(ctx, 'duck', wx, wy - 3, r, now, moonlight)) litDecor('decor_14', wx, wy, size);
     } else if (q < .12) spr('decor_3', cx + ox, by + oy * .4, 30, { skew: wind(x,y,now) * .055 });
     return;
   }
   if(t===T.GRASS && q>.93){spr('decor_3',cx+ox,by+oy,29,{skew:wind(x,y,now)*.066});return}
   if (t === T.FERTILE) { if (q < 0.07) spr('decor_10', cx + ox, by + oy, 34); else if (q < 0.11) spr('decor_15', cx + ox, by + oy, 30, { skew: wind(x, y, now) * .055 }); return; }
   if (t !== T.GRASS || q >= .195) return;
-  // Animals graze between short walks instead of hopping in place.
-  const drift = Math.sin(now * .3 + r * 29);
-  const step = Math.sin(drift * 7) * .65;
   if (q < 0.05) spr('decor_1', cx + ox, by + oy, 30, { skew: wind(x, y, now) * .046 });
   else if (q < 0.085) spr('decor_2', cx + ox, by + oy, 30);
-  else if (q < 0.105) litDecor('decor_4', cx + ox + drift * 6, by + oy - step, 40);
-  else if (q < 0.12) litDecor('decor_5', cx + ox + Math.sin(now * 0.08 + r * 30) * 4, by + oy, 42);
-  else if (q < 0.132) litDecor('decor_6', cx + ox + drift * 8, by + oy - step, 42);
+  else if (q < .132) {
+    const kind=q<.105?'sheep':q<.12?'cow':'deer';
+    if(!wildlifeGroup(ctx, kind, cx+ox, by+oy-6, r, now, moonlight))
+      litDecor(kind==='sheep'?'decor_4':kind==='cow'?'decor_5':'decor_6',cx+ox,by+oy,42);
+  }
   else if (q < 0.15) spr('decor_15', cx + ox, by + oy, 30, { skew: wind(x, y, now) * .055 });
   else if (q < 0.162) spr('decor_11', cx + ox, by + oy, 30);
   else if (q < 0.172) spr('decor_16', cx + ox * 0.4, by, 52, { skew: wind(x, y, now) * .025 });
@@ -924,7 +949,10 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
   const hurt = b.hp / b.maxHp;
   const close = detail && !lowFx && app.cam.z >= .9 && !app.place && !app.order;
   const localTime = now + h2(b.x, b.y) * 52;
-  if (detail && !lowFx && b.type !== 'harbor') shadow(ctx, cx + 4, by - w * .14, w * .98, w * .42, .5);
+  if (detail && !lowFx && b.type !== 'harbor') {
+    shadow(ctx, cx + 4, by - w * .14, w * .98, w * .42, .5);
+    if(done)castShadow(ctx,id,cx,by,w,b.type==='tower'?1.17:.84);
+  }
   if (b.type === 'harbor') {
     drawHarbor(ctx, s, b);
     if (!done) bar(cx, by + 4, TS * .8, b.prog, '#d9a531');
@@ -951,11 +979,11 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
     const level = b.up !== undefined ? .49 : b.type === 'cathedral' ? (b.stage + b.prog) / CATHEDRAL_STAGES : v.progress;
     if (close) {
       hoist(ctx, cx - w * .32, by - 8, Math.min(w * .79, 24 + level * w * .6), localTime);
-      porter(ctx, cx, by - 3, w * .45, localTime, '#afa27a');
+      porter(ctx, cx, by - 3, w * .45, localTime);
     }
     if (detail && Math.random() < dt * 3) emit('fx_dust', cx - 10, by - 13 - level * w * .45, { vy: -9, vx: 4, max: .8, size: 9, grow: 14, a: .53 });
   } else if (close && hurt >= .6 && (b.sick ?? 0) <= 0 && (b.type === 'market' || b.type === 'farm' || b.type === 'granary' || b.type === 'lumber' || b.type === 'mine')) {
-    porter(ctx, cx, by - 3, w * .52, localTime, b.type === 'market' ? '#9e4b33' : '#657b76');
+    porter(ctx, cx, by - 3, w * .52, localTime);
   }
   if (hurt < .6 && done) {
     const fx = cx - w * .14, fy = by - w * .28;
@@ -964,7 +992,6 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
     if (hurt < .3) spr('fire', cx + w * .18, by - w * .15, TS * .46, { sy: fl });
     if (detail && Math.random() < dt * 3) {
       emit('fx_smoke', fx, fy - 16, { vy: -22, vx: 8, max: 1.8, size: 14, grow: 22, a: .7 });
-      sfx.burn();
     }
   }
   if (hurt < 0.999) bar(cx, by - w * 0.92, TS * 0.8, hurt, hurt > 0.5 ? '#4f9b46' : '#c8362f');
@@ -1017,23 +1044,32 @@ function prepareCompany(s: State, c: Company, time: number, dt: number, detail: 
   const wx = c.x * TS, wy = c.y * TS;
   let v = cvis.get(c.id);
   if (!v) {
-    v = { x: wx, y: wy, face: 1, walk: c.id, moving: 0, scan: -1 };
+    v = { x: wx, y: wy, face: 1, walk: c.id, moving: 0, scan: -1, brace: 0,
+      fromX: wx, fromY: wy, toX: wx, toY: wy, tick: s.tick };
     cvis.set(c.id, v);
   }
-  const dx = wx - v.x, dy = wy - v.y, distance = Math.hypot(dx, dy);
-  const snap = reduced || distance > TS * 2;
-  const f = snap ? 1 : 1 - Math.exp(-dt * 13);
-  v.x += dx * f;
-  v.y += dy * f;
+  // Interpolate samples rather than accelerating and stopping at each
+  // simulation tick. Keep stride and wheel travel locked to ground distance.
+  const snap = reduced || Math.abs(s.tick - v.tick) > 1 || Math.hypot(wx-v.x, wy-v.y) > TS;
+  if (s.tick !== v.tick) {
+    v.fromX = v.toX; v.fromY = v.toY;
+    v.tick = s.tick;
+  }
+  v.toX = wx; v.toY = wy;
+  if (snap) { v.fromX = wx; v.fromY = wy; }
+  const dx = wx - v.fromX, dy = wy - v.fromY;
+  const fraction = Math.min(1, Math.max(0, (time - s.time) / DT));
+  const x = v.fromX + dx * fraction, y = v.fromY + dy * fraction;
+  const step = snap ? 0 : Math.hypot(x - v.x, y - v.y);
+  v.x = x; v.y = y;
   noteHurt(c, v, time);
   const mounted = c.type === 'knights', siege = c.type === 'siege';
   const attack = battleState(s, c, time);
-
-  // Derive stride from actual distance covered, even when frame rate changes.
-  const moving = !snap && distance > .48;
-  const step = moving ? distance * f : 0;
+  const moving = !snap && dx * dx + dy * dy > .04;
+  const f = snap ? 1 : 1 - Math.exp(-dt * 19);
+  v.brace += ((attack.braced ? 1 : 0) - v.brace) * f;
   v.moving += ((moving ? 1 : 0) - v.moving) * f;
-  v.walk += step * (mounted ? .25 : siege ? .45 : .38);
+  v.walk = (v.walk + step * (mounted ? .14 : siege ? .147 : .23)) % (Math.PI * 2);
   if (moving) {
     if (Math.abs(dx) > .42) v.face = Math.sign(dx);
     if (detail && !lowFx && Math.random() < step * (mounted ? .16 : .08))
@@ -1076,7 +1112,7 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
     const p = attack.progress;
     let offset = 0;
     if (siege || ranged) {
-      const release = siege ? .18 : .25;
+      const release = launchFraction(c.type)!;
       const t = attack.phase === 'windup' ? p - release : 1;
       const pull = t < 0 ? smooth(1 + t / release) : 1 - smooth(t / .12);
       const recoil = t < 0 ? 0 : smooth(t / .1) * (1 - smooth(t / .52));
@@ -1105,7 +1141,10 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
   if (hurt) { ctx.strokeStyle = c.owner === 0 ? '#ff5a4a' : '#fff2c0'; ctx.lineWidth = 4 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 3 * pz, ry + 2 * pz, 0, 0, 7); ctx.stroke(); lx -= v.face * 2.8 * (1 - smooth((time - v.hurt!) / .18)); }
   if (reduced) { lx = ly = rot = bob = 0; sqy = 1; }
   if (detail && !lowFx) shadow(ctx, v.x + lx + 2, v.y + ly + 5, size * .9, size * .37, .45);
-  if (out) sprDark(sprite, v.x + lx, v.y + 14 - bob + ly, size, v.face, sqy, rot, c.id); else spr(sprite, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot, unit:c.id });
+  if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx)) {
+    if (out) sprDark(sprite, v.x + lx, v.y + 14 - bob + ly, size, v.face, sqy, rot, c.id);
+    else spr(sprite, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot, unit:c.id });
+  }
   companyBadges.push({ c, v, size, rx, ry, hurt, sel, foeOfMine });
 }
 function drawBadge(s: State, badge: Badge, now: number) {
@@ -1418,9 +1457,9 @@ function drawPlacement(s: State, now: number, labels = false) {
     ctx.strokeStyle = '#29190c'; ctx.lineWidth = 5 / z; ctx.stroke();
     ctx.strokeStyle = '#ffdb56'; ctx.lineWidth = 2.6 / z; ctx.stroke();
     if (p.type === 'harbor') drawHarbor(ctx, s, { x: p.x, y: p.y, owner: 0, prog: 1, id: 0 }, true);
-    // The irregular stone miniature blends into an undeveloped hill.
-    // Use the same bright quarry icon as the selection card on a solid plinth.
-    else if (p.type === 'quarry') spr('quarry',cx,by-TS*.10,TS*.86,{icon:true});
+    // Keep the quarry on its high-contrast plinth and preview the same
+    // era and site variant as the completed building.
+    else if (p.type === 'quarry') spr(buildingSprite(s,{type:p.type,owner:0,stage:1}),cx,by-TS*.10,TS*.86);
     else spr(buildingSprite(s, { type: p.type, owner: 0, stage: 1 }), cx, by - Math.abs(Math.sin(now * 3)) * 4, TS * (SIZE[p.type] ?? 1.12), { alpha: 1 });
   }
   const unit = TS * z;

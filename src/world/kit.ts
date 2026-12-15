@@ -129,7 +129,7 @@ export function design(id:string, v:number):Piece[] {
         put('rock'+(v+era)%6,0,-.135,1.33,a,0,1.12);
         put('hoist',side*.182,-.138,.826,-side*.438,0,height);
         put(type==='mine'?'adit':'crates',0,.177,.885);
-        if(type==='mine'||era>0)put('chimneys',-.198,-.214,.688,a,.26,height);
+        if(type==='mine'||era>0)put('chimneys',-.198,-.214,.688,a,.26,type==='mine'&&era===3?height*1.24:height);
         break;
       case 'market':
         put(stalls[v%4],-.122,-.242,1.03,a,0,height);

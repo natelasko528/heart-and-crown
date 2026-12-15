@@ -21,13 +21,17 @@ const key = process.env.OPENAI_API_KEY;
 await fs.mkdir(RAW, { recursive: true });
 await fs.mkdir(path.join(OUT, 'img'), { recursive: true });
 
+// Approved game renders, including Blender bakes and illustrated medallions,
+// are shipped directly. An absent raw cache must not regenerate those files.
+const keep = a => !force.has(a.id) && existsSync(path.join(OUT, 'img', a.id + '.webp'));
 async function generate(a) {
+  if (keep(a)) return 'published';
   const file = path.join(RAW, a.id + (a.kind === 'anim' ? '.gif' : '.png'));
   if (existsSync(file) && !force.has(a.id)) return 'cached';
   const opaque = ['texture', 'screen', 'illus', 'portrait', 'ui'].includes(a.kind);
   const body = {
     model: manifest.model[a.model], prompt: manifest.styles[a.kind] + a.subject + '.',
-    size: a.size, quality: a.quality, n: 1, output_format: 'png',
+    size: a.size, quality: a.quality ?? manifest.quality, n: 1, output_format: 'png',
     background: opaque ? 'opaque' : 'transparent',
   };
   if (a.kind === 'anim') { body.output_format = 'gif'; body.frame_count = a.frames; body.frame_duration_ms = 120; }
@@ -74,8 +78,9 @@ async function cutout(file, size) {
     .composite([{ input: fit, left: Math.round((size - m.width) / 2), top: size - m.height - Math.round(size * 0.02) }])
     .png().toBuffer();
 }
-const cells = []; let missing = 0; const anims = {};
+let missing = 0;
 for (const a of manifest.assets) {
+  if (keep(a)) continue;
   const file = path.join(RAW, a.id + (a.kind === 'anim' ? '.gif' : '.png'));
   if (!existsSync(file)) { missing++; continue; }
   const dest = path.join(OUT, 'img', a.id + '.webp');
@@ -90,7 +95,7 @@ for (const a of manifest.assets) {
       strip.push({ input: await sharp(data, { raw: info }).png().toBuffer(), left: i * a.out, top: 0 });
     }
     await sharp({ create: { width: n * a.out, height: a.out, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite(strip).webp({ quality: 88, alphaQuality: 92 }).toFile(dest);
-    anims[a.id] = n; void fh; continue;
+    void fh; continue;
   }
   if (a.kind === 'texture' || a.kind === 'ui' || a.kind === 'portrait') await sharp(file).resize(a.out, a.out).webp({ quality: 82 }).toFile(dest);
   else if (a.kind === 'screen') await sharp(file).resize(720, 1080).webp({ quality: 80 }).toFile(dest);
@@ -98,14 +103,9 @@ for (const a of manifest.assets) {
   else {
     const buf = await cutout(file, a.out);
     await sharp(buf).webp({ quality: 86, alphaQuality: 90 }).toFile(dest);
-    if (a.kind !== 'icon') cells.push({ id: a.id, buf: await sharp(buf).resize(192, 192, { fit: 'contain', position: 'south', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer() });
   }
 }
-const cols = Math.ceil(Math.sqrt(cells.length)) || 1, rows = Math.ceil(cells.length / cols) || 1, C = 192;
-const frames = {};
-cells.forEach((c, i) => { frames[c.id] = [(i % cols) * C, Math.floor(i / cols) * C, C, C]; });
-await sharp({ create: { width: cols * C, height: rows * C, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-  .composite(cells.map((c, i) => ({ input: c.buf, left: (i % cols) * C, top: Math.floor(i / cols) * C })))
-  .webp({ quality: 80, alphaQuality: 80, effort: 6 }).toFile(path.join(OUT, 'atlas.webp')); // a third smaller than 88/92, indistinguishable at 3x zoom
-await fs.writeFile(path.join(OUT, 'atlas.json'), JSON.stringify({ frames, anims }));
-console.log(`Processed. atlas ${cols}x${rows} (${cells.length} sprites). Missing raw: ${missing}`);
+// The frame layout is versioned with the renderer. Repack the complete set
+// from stable paths, even when only one raw asset has changed.
+if (!missing) await import('./pack-atlas.mjs');
+else console.warn('Preserved existing atlas. Missing source images', missing);

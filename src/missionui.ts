@@ -1,4 +1,5 @@
 import './opening.css';
+import { sagaInvite, sagaPin, sagaResult } from './saga';
 import { challengeHtml, challengeLabel, goalTitle, openingAdvice } from './challenge';
 import { replaceContents, pressed } from './focus';
 // Missions on screen: the objective tracker under the top bar, the mission page, the briefing, "show me where",
@@ -187,13 +188,15 @@ export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
       <button id="mis-next" data-a="${target ? 'mgo:' + target : 'mis'}">
         <strong><b>${esc(label)}</b>${amount ? `<em>${esc(amount)}</em>` : ''}</strong><span>${shortGoal ? esc(shortGoal) + ' · ' : ''}${action} ›</span>
       </button>
+      ${sagaPin(s)}
       <button id="mis-peek" class="pk" data-a="mispeek" aria-label="Show or hide the objectives">▾</button>
     </div>${(more.length ? more : objs).slice(0, rows).map((x, i) => objRow(x, i === 0, now)).join('')}`;
   }
   const peekRows = mode === 'full' || !phone ? '' : M.activeObjectives(s, rows, false).map((x, i) => objRow(x, i === 0, now)).join(''), pk = !phone ? '' : `<span class="pk" data-a="mispeek" id="mis-peek" role="button" tabindex="0" aria-label="Show or hide the objectives">▾</span>`;
   if (mode === 'line') return `<div class="mline v-${r.verdict}" data-a="mis" id="mis-line" role="button" tabindex="0"><img src="${img('ui_goal')}" alt=""><span>${placing || (move ? move.label : o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : chap)}</span>${(() => { const u = o && o.urgent ? o : M.activeObjectives(s, 4, false).find(x => x.urgent); return u ? `<button class="mshow" data-a="mgo:${u.id}" id="mline-go">Show ›</button>` : record ? `<i class="record">${esc(record)}</i>` : `<i>${VERDICT[r.verdict]}</i>`; })()}${pk}</div>${peekRows}`; /* in a war the line keeps a Show › for the defence (the most pressing objective) */
   if (mode === 'mini') return `<button class="mhead mini v-${r.verdict}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${move ? move.label : chap} <em>${p.done}/${p.total}</em></b><span class="rc">${record ? esc(record) : o ? `${esc(o.label)}${o.txt ? ` <b>${esc(o.txt)}</b>` : ''}` : esc(r.headline)}</span></span>${race3(r)}${pk}<span class="chev">☰</span></button>${peekRows}`;
-  return `<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${note && (!record || note.urgent) ? (note.urgent ? `<b class="ralert">! ${esc(note.text)}</b>` : `<b class="rnote">${esc(note.text)}</b>`) : `<u class="dot"></u>${esc(challenge || r.headline)}`}</span></span>${race3(r)}<span class="pk" data-a="mispeek" id="mis-peek" role="button" tabindex="0" aria-label="Show or hide the objectives">▾</span><span class="chev">☰</span></button>${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
+  const pin = sagaPin(s);
+  return `${pin?'<div class="saga-track">':''}<button class="mhead v-${r.verdict}${now < chapterFlash ? ' tick' : ''}" data-a="mis" id="mis-head"><img src="${img('ui_goal')}" alt=""><span class="t"><b>${chap} <em>${p.done}/${p.total}</em></b><span class="rc">${note && (!record || note.urgent) ? (note.urgent ? `<b class="ralert">! ${esc(note.text)}</b>` : `<b class="rnote">${esc(note.text)}</b>`) : `<u class="dot"></u>${esc(challenge || r.headline)}`}</span></span>${race3(r)}<span class="pk" data-a="mispeek" id="mis-peek" role="button" tabindex="0" aria-label="Show or hide the objectives">▾</span><span class="chev">☰</span></button>${pin}${pin?'</div>':''}${objs.map((x, i) => objRow(x, i === 0, now)).join('')}`;
 }
 
 // ---------- cause and effect ----------
@@ -243,7 +246,7 @@ export function missionRefresh(s: State, k: Kingdom, st: { busy: boolean; mapMod
   const el = document.getElementById('mis'); if (!el) return;
   const ms = M.missionState(s); if (lastChapter >= 0 && ms.ch > lastChapter) chapterFlash = performance.now() + 2500; lastChapter = ms.ch;
   const tutBanner = s.tut >= 0 && !app.tab && !app.selB && !app.breakdown; // the tutorial points at the banner: a skirmish of your scouts must not fold it away
-  const mode = s.over || !k.alive || st.mapMode || (st.busy && !tutBanner) ? 'line' : s.tut >= 0 ? 'mini' : app.selC ? 'line' : st.card ? 'mini' : 'full'; // one line of text whenever the map is being worked on
+  const mode = s.over || !k.alive || st.mapMode || (st.busy && !tutBanner) ? 'line' : s.tut >= 0 ? 'mini' : app.selC ? 'line' : st.card || (innerWidth>=600 && innerHeight<=500) ? 'mini' : 'full'; // one line of text whenever the map is being worked on
   if (!pressed(el)) {
     const html = trackerHtml(s, mode);
     if (html !== lastHtml) { lastHtml = html; replaceContents(el, html); }
@@ -298,7 +301,7 @@ export function briefingHtml(s: State, fresh: boolean): string {
   return `<div class="mbar briefing-actions">
       ${fresh ? '<button class="btn sm skipb" data-s="brief-back">‹ Back to setup</button>' : ''}
       <button class="btn sm skipb${fresh ? ' go' : ''}" data-s="brief-go">${fresh ? 'Start reign' : 'Close'} ›</button>
-    </div>${picker ? openingPicker(s,advice) : '<h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley before a rival does.</small></h1>'}
+    </div>${sagaInvite(s, fresh?'start':'mission')}${picker ? openingPicker(s,advice) : '<h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley before a rival does.</small></h1>'}
     <div class="panel parch"><div class="row" style="align-items:flex-start"><img class="portrait" src="${img('advisor')}" alt=""><p style="margin:0;font-size:14px;line-height:1.35">My lord, this wooden hall and six souls are yours. ${rivals.length === 2 ? 'Two' : 'Three'} rival courts share the valley, and each means to rule it. <b>Win before they do.</b> I will tell you what to do next at every step.</p></div>
     ${picker ? '' : challengeHtml(s)}
     ${!picker && advice ? `<p class="valley-advice"><b>Map #${s.seed} · Opening move</b><br>${esc(advice)}</p>` : ''}
@@ -341,6 +344,7 @@ export function missionPageHtml(s: State): string {
   const am = s.amb ? AMB[s.amb.id] : null;
   const side = am ? `<label class="f">Side goal from your court</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>${esc(am.label(s.amb!.target))} <em>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</em></b>Optional. Reward: ${ambReward(am) || 'prestige'}. It lapses in ${fmtTime(Math.max(0, (s.amb!.until ?? s.time) - s.time))}.</span></div>` : '';
   return `<div class="mbar">${jump}<button class="btn sm skipb" data-s="mis-close">Close ›</button></div><h1 class="mission-title" style="font-size:30px">Your mission<small>${ERA_NAMES[k.era]} · ${fmtTime(s.time)} of ${fmtTime(s.limit)}<span>. Win by sword, spire or book. If time runs out, prestige decides.</span></small></h1>
+    ${sagaInvite(s, 'mission')}
     <div class="mcols"><div class="panel parch">${challengeHtml(s)}<section class="standings"><label class="f" style="margin-top:0">Who is winning</label>${raceHtml(s, r)}</section></div>
     <div class="panel parch">${canChoose ? roads : ''}${chapters}${canChoose ? '' : roads}${side}</div></div>
     <div class="stack"><button class="btn go" data-s="mis-close">Back to the realm</button><button class="btn" data-s="brief">Read the briefing again</button></div>`;
@@ -352,5 +356,5 @@ export function endReportHtml(s: State): string {
   const table = `<label class="f">How far each realm got</label><div class="endt"><div class="h"><span></span>${M.ROAD_ORDER.map(r => `<span><img src="${img(M.ROADS[r].icon)}" alt="${M.ROADS[r].name}"></span>`).join('')}</div>${e.rows.map(row => `<div class="${row.winner ? 'win' : ''}"><span><b>${esc(row.name)}</b>${row.alive ? '' : ' †'}<small>prestige ${row.prestige}</small></span>${M.ROAD_ORDER.map((r, i) => `<span><u><u style="width:${pct(row.v[r])}%"></u></u><small>${esc(row.txt[i].replace(' rival keeps taken', ' keeps taken').replace(/, \d+ fell to others/, '').replace(/ of \d+ studies/, ' studies').replace(', building', '').replace(', awaiting gold', ''))}</small></span>`).join('')}</div>`).join('')}</div>`;
   const chaps = `<label class="f">Your chapters</label><div class="chaps">${e.chapters.map((c, i) => `<span class="${c.done ? 'ok' : c.current ? 'cur' : ''}">${c.done ? '✓' : c.current ? '➤' : '○'} ${i + 1}. ${esc(c.title)}${c.passed ? ' · no reward' : ''}${c.current && c.total ? ` (${c.n}/${c.total})` : ''}</span>`).join('')}</div>`;
   const tip = `<section class="next-reign"><label class="f">For next time</label><p>${esc(e.tip)}</p></section>`;
-  return e.won ? head + table + chaps + tip : tip + head + table + chaps;
+  return sagaResult(s) + (e.won ? head + table + chaps + tip : tip + head + table + chaps);
 }
