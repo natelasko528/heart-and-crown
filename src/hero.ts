@@ -1,7 +1,10 @@
 import { app } from './app';
 import { sfx } from './audio';
-import { pov } from './hero-view';
-import { GENERAL, callGuard, commandOrder, generalName, generals, rallyGeneral, setGeneralControl, strikeGeneral } from './sim/generals';
+import { pov, generalMap } from './hero-view';
+import { showRoster } from './officer-ui';
+import { officerBonus } from './sim/officers';
+import { fieldLabel } from './sim/general-orders';
+import { GENERAL, inspiredBy, callGuard, commandOrder, generalName, generals, rallyGeneral, setGeneralControl, strikeGeneral } from './sim/generals';
 import { toast, type State } from './sim/sim';
 import { battleTime } from './world/time';
 import { prepare3D, view } from './world/view';
@@ -33,25 +36,31 @@ const hint=(message:string,ms=2350)=>{
 
 function council(s:State) {
   const h=generals(s)[0],down=seconds(h.downUntil,s),cool=seconds(h.readyAt,s);
-  const allies=s.companies.filter(c=>!c.owner&&Math.hypot(c.x-h.x,c.y-h.y)<=GENERAL.rallyRadius).length;
+  const bonus=officerBonus(s,0);
+  const allies=s.companies.filter(c=>inspiredBy(h,c,bonus.radius)).length;
+  const boosts=[bonus.morale?'+'+bonus.morale+' morale':'',bonus.cohesion?'+'+bonus.cohesion+' cohesion':''].filter(Boolean).join(' and ');
+  const name=generalName(s,0).replace(/&/g,'&amp;').replace(/</g,'&lt;');
   const command=(id:keyof typeof status,name:string)=>`<button data-hero="${id}" aria-pressed="${h.order===id}">${name}</button>`;
   layer.innerHTML=`<section id="hero-card">
-    <header><img src="/marshal.png" alt=""><div><small>GENERAL OF THE REALM</small><h2>${generalName(s,0)}</h2>
-    <span>${down?'Recovering at the keep':status[h.order]}</span></div>
+    <header><img src="/marshal.png" alt=""><div><small>GENERAL OF THE REALM</small><h2>${name}</h2>
+    <span>${down?'Recovering at the keep':h.field?fieldLabel(h):status[h.order]}</span></div>
     <button data-hero="map" aria-label="Close">×</button></header>
     <article>
-    <div class="hero-line"><strong>${Math.ceil(h.hp)} / ${h.maxHp} HP</strong><span>${down?'Returns in '+down+'s':allies+' '+(allies===1?'company':'companies')+' nearby'}</span></div>
+    <div class="hero-line"><strong>${Math.ceil(h.hp)} / ${h.maxHp} HP</strong><span>${down?'Returns in '+down+'s':allies+' '+(allies===1?'company':'companies')+' inspired'}</span></div>
     <div class="hero-bar"><i style="width:${100*h.hp/h.maxHp}%"></i></div>
+    <p class="hero-aura"><b>${bonus.label}</b> · ${bonus.radius?`${boosts} per second within ${bonus.radius} tiles.`:'Hire an officer for a leadership bonus.'}</p>
+    <button data-hero="roster" id="hero-roster">Officers <span>Rename · Hire · Dismiss ›</span></button>
     ${down?'':`<div class="hero-commands">${command('hold','Hold')}${command('follow','Follow army')}${command('recall','Recall')}</div>
     <button id="hero-rally-order" data-hero="rally" ${cool?'disabled':''}>${cool?'Rally ready in '+cool+'s':'Rally nearby companies'}</button>
     <p>Restore morale and cohesion within ${GENERAL.rallyRadius} tiles for ${GENERAL.rallyDuration} seconds. Rally recharges in ${GENERAL.rallyCooldown} seconds.</p>`}
+    ${down?'':'<button data-hero="select" id="hero-select">Command on the map</button>'}
     <div id="hero-hint" role="status">${down?'Return to the map and resume time to recover.':view.failed?'First person requires WebGL 2. Map orders are available.':''}</div>
     ${down||view.failed?'<button class="hero-enter" data-hero="map">Back to map</button>':`<button class="hero-enter" id="hero-enter" data-hero="enter" autofocus>Take control <span>First person · 1×</span></button>
     <p>${coarse()?'Move with the left stick and drag to look.':'Move with WASD. Drag or use arrows to look.'} Call an escort to lead up to three companies. Return to the map at any time.</p>`}
     </article></section>`;
 }
 
-export function openGeneral(s:State) {
+export function openGeneral(s:State, mode:'council'|'enter'='council') {
   if(current || s.over || s!==app.s || !s.kingdoms[0].alive)return;
   if(!layer.isConnected)root().append(layer);
   current=s;
@@ -62,6 +71,8 @@ export function openGeneral(s:State) {
   council(s);
   pressedInside=false;
   layer.showModal();
+  layer.scrollTop=0;
+  if(mode==='enter')action('enter');
 }
 
 function start(s:State) {
@@ -76,7 +87,7 @@ function start(s:State) {
   layer.classList.add('field');
   layer.innerHTML=`<div id="hero-look" aria-label="Drag to look around"></div>
     <header id="hero-head">
-      <div class="hero-life"><strong>${generalName(s,0)}</strong> <span id="hero-health"></span><div class="hero-bar"><i id="hero-fill"></i></div></div>
+      <div class="hero-life"><strong></strong> <span id="hero-health"></span><div class="hero-bar"><i id="hero-fill"></i></div></div>
       <div class="hero-home" title="Direction and distance to your keep"><span id="hero-arrow">➤</span><span id="hero-distance"></span></div>
       <button data-hero="pause" id="hero-pause" aria-label="Pause"></button><button data-hero="map" id="hero-map">Map ${key('Esc')}</button>
     </header>
@@ -94,6 +105,7 @@ function start(s:State) {
   drive(s,0);
   readout(s);
   measureHeading();
+  layer.querySelector('.hero-life strong')!.textContent=generalName(s,0);
   hint(coarse()?'Left stick to move · Drag to look':'WASD to move · Drag to look',4300);
 }
 
@@ -116,7 +128,10 @@ export function leaveGeneral(){
   if(!current)return false;
   const s=current,field=pov.realm===s;
   const paused=field&&!app.speed;
-  if(field)setGeneralControl(s,0,null);
+  if(field){
+    setGeneralControl(s,0,null);
+    if(generalMap.realm===s)generalMap.focus=true;
+  }
   pov.realm=null;
   current=null;
   clearHeroInput();
@@ -141,7 +156,15 @@ function action(id:string){
   if(loading||s!==app.s||s.over)return;
   const h=generals(s)[0];
   const field=pov.realm===s;
-  if(id==='pause'&&field){
+  if(!field && id==='select'){
+    leaveGeneral();generalMap.select(s,true);app.ui++;return;
+  }
+  if(!field && id==='roster'){
+    showRoster(s,el('card'),()=>{council(s);layer.scrollTop=0;el('roster').focus({preventScroll:true});app.ui++});
+    layer.scrollTop=0;
+    return;
+  }
+  if(field&&id==='pause'){
     clearHeroInput();
     app.speed=app.speed?0:1;
     if(!app.speed)hint('Paused · Resume to move');else hint('');

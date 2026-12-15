@@ -1,3 +1,5 @@
+import { validOfficer } from './officers';
+import { validFieldOrder } from './general-orders';
 import { B, DT, EDICTS, ERA_NAMES, MAP_SIZES, RES, T, TECH, U } from './data';
 import { AMB, EVENTS, step, type Company, type Kingdom, type Order, type State } from './sim';
 import type { Attack } from './battle';
@@ -79,6 +81,8 @@ export function looksLikeSave(s: State): boolean {
     && (k.ruins === undefined || (Array.isArray(k.ruins) && k.ruins.every(r => tile(r) && known(B, r.type)))))) return false;
   if (s.generals !== undefined && (!Array.isArray(s.generals) || s.generals.length !== ks.length ||
       !s.generals.every((g, owner) => onMap(g) && g.owner === owner &&
+        (g.officer === undefined || owner===0 && validOfficer(g.officer)) &&
+        (g.field === undefined || g.order==='hold' && validFieldOrder(s,g.field)) &&
         s.terrain[Math.floor(g.y) * s.w + Math.floor(g.x)] !== T.WATER &&
         [g.hp, g.maxHp, g.yaw, g.hurtAt, g.downUntil, g.rallyUntil, g.readyAt, g.strikeAt, g.repath].every(Number.isFinite) &&
         g.maxHp > 0 && g.hp >= 0 && g.hp <= g.maxHp && (g.hp > 0 ? g.downUntil === 0 : !ks[owner].alive || g.downUntil > 0) &&

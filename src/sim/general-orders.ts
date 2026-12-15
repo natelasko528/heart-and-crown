@@ -1,0 +1,194 @@
+import { DT, T } from './data';
+import { blocked, GENERAL, generals, inReach, isGeneralControlled, setOrder, strike, unavailable, type General } from './generals';
+import { hostile, reveal, toast, type Company, type State } from './sim';
+import { advanceLand, canStep, landPath, N8, walkable } from './terrain';
+
+type Unit = Company | General;
+type Target = { type: 'company' | 'general'; id: number };
+export interface FieldOrder {
+  kind: 'move' | 'attack' | 'explore';
+  x: number; y: number;
+  target?: Target;
+  auto?: true;
+}
+
+const tile = (s: State, u: Unit) => Math.floor(u.y) * s.w + Math.floor(u.x);
+const distance = (g: General, u: Unit) => Math.hypot(u.x - g.x, u.y - g.y);
+const onMap = (s: State, x: number, y: number) =>
+  Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < s.w && y < s.h;
+
+export function validFieldOrder(s: State, q: unknown): boolean {
+  if (!q || typeof q !== 'object' || Array.isArray(q)) return false;
+  const { kind, x, y, target, auto } = q as FieldOrder;
+  if (!onMap(s, x, y) || !walkable(s, x, y) || !['move', 'attack', 'explore'].includes(kind)) return false;
+  if (auto !== undefined && (kind !== 'explore' || auto !== true)) return false;
+  if (target === undefined) return true;
+  return kind === 'attack' && !!target && Number.isSafeInteger(target.id) &&
+    (target.type === 'company' ? target.id > 0 && target.id < s.nextId :
+      target.type === 'general' && target.id >= 0 && target.id < s.kingdoms.length);
+}
+
+export function fieldLabel(g: General): string {
+  switch (g.field?.kind) {
+    case 'move': return 'Moving';
+    case 'explore': return 'Exploring';
+    case 'attack': return g.field.target ? 'Attacking' : 'Attack move';
+    default: return g.order === 'follow' ? 'Following' : g.order === 'recall' ? 'Recalling' : 'Holding';
+  }
+}
+
+// Use the same live sight as the map. A previously explored tile cannot identify a unit.
+function visibleUnits(s: State, g: General) {
+  const sight = new Uint8Array(s.w * s.h);
+  reveal(s, sight, g.owner);
+  return [...generals(s), ...s.companies].filter(u => u.owner !== g.owner && u.hp > 0 &&
+    (u.owner < 0 || s.kingdoms[u.owner].alive) && sight[tile(s, u)]);
+}
+
+function reference(u: Unit): Target {
+  return 'downUntil' in u ? { type: 'general', id: u.owner } : { type: 'company', id: u.id };
+}
+
+function openStep(s: State, g: General, next: number) {
+  const x = Math.floor(g.x), y = Math.floor(g.y);
+  const nx = next % s.w, ny = Math.floor(next / s.w);
+  const wall = (i: number) => blocked(s, g.owner, s.bAt[i]);
+  return canStep(s, x, y, nx, ny) && !wall(next) &&
+    (nx === x || ny === y || (!wall(y * s.w + nx) && !wall(ny * s.w + x)));
+}
+
+// A wall blocks both the destination and a diagonal across its corner.
+// Apply the ordinary land planner to a temporary terrain mask, keeping town streets open.
+function navigation(s: State, owner: number): State {
+  const terrain = s.terrain.slice();
+  for (const b of s.buildings) {
+    if (blocked(s, owner, b.id)) terrain[b.y * s.w + b.x] = T.WATER;
+  }
+  return { ...s, terrain };
+}
+
+function pathTo(s: State, g: General, dest: number, reuse = true): number[] | null {
+  if (tile(s, g) === dest) return [];
+  if (reuse && g.destination === dest && g.path[g.path.length - 1] === dest && openStep(s, g, g.path[0])) return g.path;
+  const path = landPath(navigation(s, g.owner), Math.floor(g.x), Math.floor(g.y),
+    dest % s.w, Math.floor(dest / s.w), 'militia', false, () => 0);
+  return path.length ? path : null;
+}
+
+// Choose the closest reachable unexplored land. Include live sight between world reveals.
+function frontier(s: State, g: General): number | undefined {
+  const map = navigation(s, g.owner), known = s.explored.slice();
+  reveal(s, known, g.owner);
+  const seen = new Uint8Array(known.length), queue = [tile(s, g)];
+  seen[queue[0]] = 1;
+  for (let n = 0; n < queue.length; n++) {
+    const i = queue[n], x = i % s.w, y = Math.floor(i / s.w);
+    if (!known[i]) return i;
+    for (const [dx, dy] of N8) {
+      const j = i + dy * s.w + dx;
+      if (!seen[j] && canStep(map, x, y, x + dx, y + dy)) {
+        seen[j] = 1;
+        queue.push(j);
+      }
+    }
+  }
+}
+
+export function issueFieldOrder(s: State, owner: number, mode: FieldOrder['kind'], x: number, y: number): string {
+  const reason = unavailable(s, owner);
+  if (reason) return reason;
+  const g = generals(s)[owner];
+  if (isGeneralControlled(g)) return 'Leave direct control to give an order';
+  const q: FieldOrder = {kind: mode, x, y};
+  if (mode === 'explore' && x === -1 && y === -1) {
+    const dest = frontier(s, g);
+    if (dest === undefined) return 'All reachable land has been explored';
+    q.x = dest % s.w;
+    q.y = Math.floor(dest / s.w);
+    q.auto = true;
+  }
+  if (!onMap(s, q.x, q.y) || !walkable(s, q.x, q.y)) return 'Choose a land tile or a crossing';
+  const dest = q.y * s.w + q.x;
+  if (blocked(s, owner, s.bAt[dest])) return 'A foreign wall blocks that tile';
+  if (mode !== 'explore') {
+    const units = visibleUnits(s, g).filter(u => tile(s, u) === dest);
+    const foe = units.find(u => hostile(s, owner, u.owner));
+    if (foe) {
+      q.kind = 'attack';
+      q.target = reference(foe);
+    } else if (units.length && mode === 'attack') return 'You are at peace with this realm';
+  }
+  const path = pathTo(s, g, dest, false);
+  if (!path) return 'No land route to that tile';
+  setOrder(g, 'hold');
+  g.field = q;
+  g.destination = dest;
+  g.path = path;
+  return '';
+}
+
+function hold(s: State, g: General, message?: string) {
+  setOrder(g, 'hold');
+  if (message) toast(s, g.owner, message, 'info', Math.floor(g.x), Math.floor(g.y));
+}
+
+function march(s: State, g: General, dest: number, path: number[]) {
+  g.destination = dest;
+  g.path = path;
+  const next = g.path[0] ?? dest;
+  const x = next % s.w + .5, y = Math.floor(next / s.w) + .5;
+  if (x !== g.x || y !== g.y) g.yaw = Math.atan2(x - g.x, g.y - y);
+  advanceLand(s, g, x, y, GENERAL.speed * DT);
+  if (tile(s, g) === next) g.path.shift();
+  return next === dest && g.x === x && g.y === y;
+}
+
+// An attack move detours only for local contacts. A unit across an impassable
+// river, or a long ride around it, must not pin the march in place.
+function engage(s: State, g: General, foe: Unit, directed: boolean) {
+  if (inReach(s, g, foe)) {
+    g.yaw = Math.atan2(foe.x - g.x, g.y - foe.y);
+    if (g.strikeAt <= s.time + 1e-7) strike(s, g, foe);
+    if (directed && foe.hp <= 0) hold(s, g);
+    return true;
+  }
+  const dest = tile(s, foe), path = pathTo(s, g, dest);
+  if (!path || (!directed && path.length > GENERAL.sight + 1)) return false;
+  march(s, g, dest, path);
+  return true;
+}
+
+export function tickFieldOrder(s: State, g: General): void {
+  const q = g.field;
+  if (!q) return;
+  if (q.kind !== 'move') {
+    const units = visibleUnits(s, g);
+    const target = q.target;
+    if (target) {
+      const foe = units.find(u => 'downUntil' in u ? target.type === 'general' && u.owner === target.id
+        : target.type === 'company' && u.id === target.id);
+      if (foe) {
+        if (!hostile(s, g.owner, foe.owner)) return hold(s, g, 'At peace. Holding position.');
+        q.x = Math.floor(foe.x);
+        q.y = Math.floor(foe.y);
+        if (!engage(s, g, foe, true)) hold(s, g, 'Target out of reach. Holding position.');
+        return;
+      }
+      delete q.target;
+      q.kind = 'move';
+      toast(s, g.owner, 'Target lost. Moving to its last known position.', 'info', q.x, q.y);
+    } else {
+      const nearby = units.filter(u => hostile(s, g.owner, u.owner) && distance(g, u) <= GENERAL.sight);
+      if (q.kind === 'explore' && nearby.length) return hold(s, g, 'Enemy spotted. Exploration halted.');
+      nearby.sort((a, b) => distance(g, a) - distance(g, b));
+      if (nearby.some(u => engage(s, g, u, false))) return;
+    }
+  }
+  const dest = q.y * s.w + q.x, path = pathTo(s, g, dest);
+  if (path && !march(s, g, dest, path)) return;
+  if (!q.auto) return hold(s, g, path ? undefined : 'Route blocked. Holding position.');
+  const next = frontier(s, g);
+  if (next === undefined) return hold(s, g, 'All reachable land has been explored.');
+  q.x = next % s.w;
+  q.y = Math.floor(next / s.w);
+}

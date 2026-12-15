@@ -1,6 +1,6 @@
 import { hitGeneral } from './general-markers';
 import { clearHeroInput, leaveGeneral, updateHero } from './hero';
-import { firstPerson } from './hero-view';
+import { firstPerson, generalMap } from './hero-view';
 import { generals, commandOrder } from './sim/generals';
 import { initMobile, rotateCompass, dismissTools } from './mobile';
 import { battleAudio } from './world/battle-audio';
@@ -22,7 +22,7 @@ import { canResume, looksLikeSave } from './sim/checkpoint';
 import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { commandGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
+import { commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, setMissionPage, roadAsk } from './missionui';
@@ -580,8 +580,8 @@ function cameraControl(action:string) {
 }
 function tap(px: number, py: number, add = false) {
   const s = app.s!;
-  if(!add&&s.tut<0&&!app.place&&!app.order&&!app.ship&&!app.boxNext&&!app.ask&&hitGeneral(s,px,py)){
-    sfx.tap();commandGeneral(s);return;
+  if(!add&&!app.place&&!app.order&&!app.ship&&!app.boxNext&&!app.ask&&hitGeneral(s,px,py)){
+    sfx.tap();if(generalMap.realm!==s)selectGeneral(s);return;
   }
   const [fx, fy] = pick(px, py); const tx = Math.floor(fx), ty = Math.floor(fy); if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return; sfx.tap();
   if (app.place) {
@@ -601,12 +601,17 @@ function tap(px: number, py: number, add = false) {
     }
     app.ui++; refresh(); return;
   }
+  if(generalMap.realm===s&&!add){fieldTarget(s,tx,ty);return}
   mapTap(s, fx, fy, false, add); // selection, orders, attacks, and looking at things: see ui.ts
   app.ui++; refresh();
 }
 /** Right click: cancels a placement or a waiting order; with companies selected it orders them where you clicked (march, attack, guard, go home). */
 function rightClick(px: number, py: number) {
   const s = app.s!; if (app.place || app.order) { app.place = null; app.order = null; app.ui++; refresh(); sfx.tap(); return; }
+  if(generalMap.realm===s){
+    if(generalMap.attack){generalMap.attack=false;app.ui++;refresh();return}
+    const [x,y]=pick(px,py);fieldTarget(s,Math.floor(x),Math.floor(y));return;
+  }
   if (!app.sel.length && !app.ship) return; const [fx, fy] = pick(px, py); if (fx < 0 || fy < 0 || fx >= s.w || fy >= s.h) return; sfx.tap(); mapTap(s, fx, fy, true); app.ui++; refresh();
 }
 // ---- keyboard (desktop and tablets with a keyboard): Space pause, 1 2 3 speed, B build, T or Shift+A army, L learn, R realm, M menu,
@@ -715,6 +720,10 @@ initLifecycle({
 /** Android back: close whatever is open, step back through pages, open the menu on the bare map. Never leaves a realm. */
 function androidBack(): boolean {
   if(leaveGeneral()||dismissTools())return true;
+  if(app.s && generalMap.realm===app.s){
+    if(generalMap.attack)generalMap.attack=false;else generalMap.select(null);
+    app.ui++;refresh();return true;
+  }
   const s = app.s, on = screen.classList.contains('on'), sv = (sel: string) => !!screen.querySelector(sel);
   if (on) {
     if (sv('[data-s="privacy-close"]')) aboutPage();

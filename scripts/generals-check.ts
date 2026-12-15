@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { canResume, looksLikeSave } from '../src/sim/checkpoint';
 import { DT, T, TACT, U, type UType } from '../src/sim/data';
-import { callGuard, commandOrder, GENERAL, generals, generalName, rallyGeneral, setGeneralControl, strikeGeneral } from '../src/sim/generals';
+import { appointOfficer } from '../src/sim/officers';
+import { tickGenerals, callGuard, commandOrder, GENERAL, generals, generalName, rallyGeneral, setGeneralControl, strikeGeneral } from '../src/sim/generals';
 import { armyRoster, declareWar, getB, hurtBuilding, makePeace, newGame, orderCompany, placeBuilding, reveal, step,
   terrainOf, type Company, type State } from '../src/sim/sim';
 
@@ -305,3 +306,20 @@ for(const [terrain,ratio] of [[T.GRASS,1],[T.FERTILE,1],[T.FOREST,TACT.forestSlo
   assert(looksLikeSave(s));
 }
 console.log('Generals passed movement, sight, orders, guards, abilities, AI, recovery and checkpoint checks.');
+
+// Check actual per-second leadership gains at the boundary and just outside.
+for(const [id,morale,cohesion,radius] of [['rowan',.25,.2,3],['edith',.65,0,4],['hugh',0,.6,4],['maud',.4,.4,3],['captain',0,0,0]] as const){
+  const {s,g,k}=field();
+  k.res.gold=100;
+  if(id!=='rowan')assert.equal(appointOfficer(s,id),'');
+  const near=company(s,0,13+radius,14),far=company(s,0,14+radius,14);
+  const foe=company(s,1,13,15);
+  for(const c of [near,far,foe]){c.mor=50;c.cohesion=50}
+  for(let t=0;t<5;t++)tickGenerals(s);
+  close(near.mor!,50+morale);close(near.cohesion!,50+cohesion);
+  for(const c of [far,foe]){close(c.mor!,50);close(c.cohesion!,50)}
+  g.hp=0;g.downUntil=50;
+  tickGenerals(s);
+  close(near.mor!,50+morale);close(near.cohesion!,50+cohesion);
+}
+console.log('Officer bonuses passed range, rate, ownership and recovery checks.');

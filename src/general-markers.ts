@@ -1,6 +1,8 @@
 import { app } from './app';
 import { DT, type Personality } from './sim/data';
-import { generals, generalName, GENERAL } from './sim/generals';
+import { generalMap } from './hero-view';
+import { officerBonus } from './sim/officers';
+import { generals, generalName, inspiredBy, GENERAL } from './sim/generals';
 import type { State } from './sim/sim';
 import { shadow } from './world/flat-motion';
 import { battleTime } from './world/time';
@@ -88,7 +90,7 @@ export function hitGeneral(s:State,px:number,py:number):boolean{
   const dx=Math.abs(px-x);
   // Leave enough room for a finger on the crown and on the raised nameplate.
   if(dx<=22 && Math.abs(py-badgeY)<=22)return true;
-  if(named && dx<=46 && py>=badgeY-34 && py<=badgeY)return true;
+  if(named && dx<=Math.min(68,14+generalName(s,0).length*4.5) && py>=badgeY-34 && py<=badgeY)return true;
   // Include the shoulders and shield, then follow the footprint of the ring.
   if(py>=badgeY && py<=ground && dx<=Math.max(18,radius*.84))return true;
   return Math.hypot(dx/(radius+5),(py-ground)/(radius*squash+5))<=1;
@@ -163,6 +165,41 @@ function insignia(g:Pen,colour:string,scale:number){
   g.restore();
 }
 
+function drawCommand(g:Pen,s:State,h:General,p:Pose,depth:boolean) {
+  const unit=density(),squash=depth?Math.sin(view.pitch):1;
+  const [x,y]=project(p.x,p.y,depth?p.height:0);
+  const {radius}=officerBonus(s,h.owner);
+  g.save();
+  if(radius){
+    g.beginPath();g.ellipse(x,y,radius*unit,radius*unit*squash,0,0,tau);
+    g.fillStyle='rgba(69,173,145,.075)';g.fill();
+    g.setLineDash([8,6]);g.strokeStyle='rgba(180,245,210,.84)';g.lineWidth=1.6;g.stroke();
+    g.setLineDash([]);
+    for(const c of s.companies){
+      if(!inspiredBy(h,c,radius))continue;
+      const [u,v]=project(c.x,c.y),r=Math.max(11,unit*.26);
+      g.beginPath();g.ellipse(u,v,r,r*squash,0,0,tau);
+      g.strokeStyle='#16372c';g.lineWidth=4;g.stroke();
+      g.strokeStyle='#87efb4';g.lineWidth=2;g.stroke();
+    }
+  }
+  const q=h.field;
+  if(q){
+    const [tx,ty]=project(q.x+.5,q.y+.5);
+    const colour=q.kind==='attack'?'#ff9c72':'#ffdf84';
+    g.beginPath();g.moveTo(x,y);
+    for(const i of h.path){
+      const [px,py]=project(i%s.w+.5,Math.floor(i/s.w)+.5);
+      g.lineTo(px,py);
+    }
+    g.lineTo(tx,ty);g.setLineDash([5,6]);g.lineWidth=2;g.strokeStyle=colour;g.stroke();
+    g.setLineDash([]);g.beginPath();g.arc(tx,ty,11,0,tau);
+    g.lineWidth=5;g.strokeStyle='#261b12';g.stroke();
+    g.lineWidth=2.5;g.strokeStyle=colour;g.stroke();
+  }
+  g.restore();
+}
+
 export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwner=-1){
   const unit=density();
   const leaders=generals(s);
@@ -170,6 +207,8 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
     if(owner===povOwner)continue;
     const h=leaders[owner],p=generalPose(s,h,owner,visible,depth);
     if(!p)continue;
+    const selected=owner===0 && generalMap.realm===s;
+    if(selected)drawCommand(g,s,h,p,depth);
     const {x,ground,size,scale:badge,badgeY,radius:r,squash,named}=anchor(p,depth,unit);
     if(x<-unit-48||x>view.width+unit+48||ground<-unit||ground>view.height+unit+48)continue;
     const k=s.kingdoms[owner],rally=h.rallyUntil>s.time;
@@ -178,7 +217,7 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
     g.beginPath();
     g.ellipse(0,0,r,r*squash,0,depth?-.32:0,depth?Math.PI+.32:tau);
     g.lineWidth=3.3;g.strokeStyle='#241611bb';g.stroke();
-    g.lineWidth=1.65;g.strokeStyle=rally?light:gilt;g.stroke();
+    g.lineWidth=selected?3:1.65;g.strokeStyle=selected?'#9cffe4':rally?light:gilt;g.stroke();
     if(rally){
       const wave=r+4+(reduced?.matches?0:4*(1+Math.sin(p.phase*5)));
       g.beginPath();g.ellipse(0,0,wave,wave*squash,0,depth?-.32:0,depth?Math.PI+.32:tau);

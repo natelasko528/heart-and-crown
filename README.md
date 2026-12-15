@@ -31,9 +31,11 @@ the executable is outside the usual locations. See [QA.md](QA.md) for longer run
 
 ## Lead your army in first person
 
-Each kingdom starts with a named general outside its keep. The general travels separately from the companies and takes no training slot. Tap the winged crown over your general, choose **Army → General**, or press **J**. Order the general to hold, follow your field army or return home. **Rally** restores morale and cohesion to friendly companies within four tiles for ten seconds. It is available every 45 seconds.
+Each kingdom starts with a named general outside its keep. The general travels separately from the companies and takes no training slot. Tap your general, the name, the winged crown or the ring to select them on the map. Tap land to move, tap a visible enemy to pursue, or choose Attack and tap a destination. Explore scouts until contact. Hold stops the order. The portrait centers the map. Orders issued while paused wait for Resume. Choose **Manage**, **Army → General** or press **J** for the full command panel. Order the general to hold, follow your field army or return home. **Rally** restores morale and cohesion to friendly companies within four tiles for ten seconds. It is available every 45 seconds.
 
-Choose **Take control** to enter the same match at 1×. A 2D map opens the 3D view temporarily. Direct control needs WebGL 2. On devices without it you can still give orders on the map.
+Use **Manage → Officers** to rename, hire or fire a general. A free acting captain takes over after dismissal. A new appointment keeps the existing position, health, orders and cooldowns. Paid hires commit for 30 game seconds. Officers recover morale and cohesion for nearby friendly companies. The dashed circle shows their range, green rings mark affected companies and the panel shows the rates.
+
+Choose **First person** on the command bar or **Take control** in the panel to enter the same match at 1×. A 2D map opens the 3D view temporarily. Direct control needs WebGL 2. On devices without it you can still give orders on the map.
 
 | Action | Keyboard or mouse | Touch |
 | --- | --- | --- |
@@ -45,7 +47,7 @@ Choose **Take control** to enter the same match at 1×. A 2D map opens the 3D vi
 | Pause or resume | P | Pause button |
 | Return to the strategy map | Escape or J | Map |
 
-The arrow points home and the number beside Keep shows distance in tiles. Blue dots show nearby allies and red diamonds show visible enemies. The match continues while you lead. Returning to the map leaves your general and escort holding position. A defeated general recovers at the keep after 24 game seconds. Saving preserves your general’s position, health and recovery time. Resuming starts on the strategy map.
+The arrow points home and the number beside Keep shows distance in tiles. Blue dots show nearby allies and red diamonds show visible enemies. Cross buildings, woods, hills and fords like infantry. Deep water and foreign walls block movement. Generals can claim caches, shrines and abbeys. The match continues while you lead. Returning to the map leaves your general and escort holding position. A defeated general recovers at the keep after 24 game seconds. Saving preserves your general’s position, health and recovery time. Resuming starts on the strategy map.
 
 ## Valley camera and artwork
 

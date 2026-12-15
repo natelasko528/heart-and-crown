@@ -1,4 +1,6 @@
 // A general belongs to a kingdom, independently of its muster roll.
+import { tickFieldOrder, type FieldOrder } from './general-orders';
+import { officerBonus, type OfficerState } from './officers';
 import { COMBAT, DT, T, TACT, U } from './data';
 import { armsMail, canReach, getB, fireMul, formationSlots, hostile, hurtCompany, isDone, orderCompany, rangeOf,
   toast, walled, type Company, type Kingdom, type State } from './sim';
@@ -10,6 +12,8 @@ export const GENERAL = {
   strikeRange: 1.25, strikeCooldown: 1.2, strikeDamage: 4,
 } as const;
 export interface General {
+  field?: FieldOrder;
+  officer?: OfficerState;
   owner: number; x: number; y: number; yaw: number;
   hp: number; maxHp: number; downUntil: number; hurtAt: number;
   rallyUntil: number; readyAt: number; strikeAt: number;
@@ -25,7 +29,7 @@ const home = (k: Kingdom) => ({ x: k.hx + .5, y: k.hy + .5 });
 const tile = (s: State, p: Point) => Math.floor(p.y) * s.w + Math.floor(p.x);
 
 export function generalName(s: State, owner: number): string {
-  if (owner === 0) return 'Rowan Vale';
+  if (owner === 0) return s.generals?.[owner]?.officer?.name ?? 'Rowan Vale';
   const k = s.kingdoms[owner];
   const name = {warlord: 'Yrsa Flint', expansionist: 'Oren Alder', merchant: 'Miriel Vey'}[k.personality];
   // Custom games can seat several courts of a single temperament.
@@ -47,13 +51,16 @@ export function generals(s: State): General[] {
   }));
 }
 
-function unavailable(s: State, owner: number) {
+export function isGeneralControlled(g:General){return controls.has(g)}
+
+export function unavailable(s: State, owner: number) {
   if (s.over || !s.kingdoms[owner]?.alive) return 'The reign has ended';
   const g = generals(s)[owner];
   return g.hp <= 0 || g.downUntil > s.time + EPS ? 'The general is recovering' : '';
 }
 
-function setOrder(g: General, kind: General['order']) {
+export function setOrder(g: General, kind: General['order']) {
+  g.field = undefined;
   g.order = kind;
   g.guide = undefined;
   g.path.length = 0;
@@ -125,9 +132,13 @@ export function callGuard(s: State, owner: number): string {
   return '';
 }
 
-function inspire(s: State, g: General, morale: number, cohesion: number) {
+export function inspiredBy(g:General,c:Company,radius:number) {
+  return radius>0 && g.hp>0 && c.hp>0 && c.owner===g.owner &&
+    distance(c,g)<=radius;
+}
+function inspire(s: State, g: General, morale: number, cohesion: number, radius:number=GENERAL.rallyRadius) {
   for (const c of s.companies) {
-    if (c.owner !== g.owner || distance(c, g) > GENERAL.rallyRadius) continue;
+    if (!inspiredBy(g,c,radius)) continue;
     // The normal nerve update handles a rally, including the order to resume.
     if (c.mor !== undefined) c.mor = Math.min(100, c.mor + morale);
     if (c.cohesion !== undefined) c.cohesion = Math.min(100, c.cohesion + cohesion);
@@ -159,11 +170,11 @@ function wound(s: State, g: General, damage: number) {
 }
 
 type Foe = General | Company;
-function inReach(s: State, g: General, foe: Foe) {
+export function inReach(s: State, g: General, foe: Foe) {
   return foe.hp > 0 && hostile(s, g.owner, foe.owner) && distance(g, foe) <= GENERAL.strikeRange &&
     canStep(s, Math.floor(g.x), Math.floor(g.y), Math.floor(foe.x), Math.floor(foe.y));
 }
-function strike(s: State, g: General, foe: Foe) {
+export function strike(s: State, g: General, foe: Foe) {
   g.strikeAt = s.time + GENERAL.strikeCooldown;
   if ('downUntil' in foe) {
     wound(s, foe, GENERAL.strikeDamage * 1.5);
@@ -197,7 +208,7 @@ export function strikeGeneral(s: State, owner: number): string {
 
 // Buildings are part of a town's streets. Use the same land and corner
 // rules as companies. A foreign wall still has to be breached first.
-function blocked(s: State, owner: number, id: number) {
+export function blocked(s: State, owner: number, id: number) {
   const b = id ? getB(s, id) : undefined;
   return b?.type === 'wall' && b.owner !== owner;
 }
@@ -354,7 +365,10 @@ export function tickGenerals(s: State) {
     }
     const control = controls.get(g);
     if (control) steer(s, g, control);
+    else if (g.field) tickFieldOrder(s,g);
     else lead(s, g, k);
+    const bonus = officerBonus(s, g.owner);
+    if (bonus.radius) inspire(s, g, bonus.morale*DT, bonus.cohesion*DT, bonus.radius);
     if (g.guards.length && s.tick % 3 === 0) escort(s, g);
     if (g.rallyUntil > s.time + EPS) inspire(s, g, 2 * DT, 1.5 * DT);
     pressure(s, g);

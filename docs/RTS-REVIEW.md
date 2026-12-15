@@ -40,10 +40,14 @@ Campaign runs use computer-controlled seats and accelerated time. Nine examples 
 
 ### General and direct control
 
-Run the following in separate output directories. The wall check starts the general at the western approach to the keep. The movement check accelerates company training, then uses live inputs. The fallback check runs without WebGL.
+Run the following in separate output directories. The keep check uses the stick or W to cross its full footprint. The movement check accelerates company training, then uses live inputs. The fallback check runs without WebGL.
 
 ```sh
 node_modules/.bin/tsx scripts/generals-check.ts
+node_modules/.bin/tsx scripts/general-orders-check.ts
+node_modules/.bin/tsx scripts/officers-check.ts
+PORT=48009 VIEW=3d VW=1280 VH=830 DPR=1 OUT=/tmp/hc-direct node scripts/qa.mjs scripts/general-tap.mjs
+PORT=48010 VIEW=2d VW=390 VH=844 DPR=1 OUT=/tmp/hc-leadership node scripts/qa.mjs scripts/leadership-e2e.mjs
 PORT=48004 VIEW=2d VW=390 VH=844 DPR=1 HERO_GL=1 ROTATE=1 OUT=/tmp/hc-lead node scripts/qa.mjs scripts/hero-e2e.mjs
 PORT=48008 VIEW=2d VW=390 VH=844 DPR=1 HERO_GL=1 ROTATE=1 RESTORE=1 OUT=/tmp/hc-resume-lead node scripts/qa.mjs scripts/hero-e2e.mjs
 PORT=48005 VIEW=3d VW=1280 VH=720 INPUT=mouse DPR=1 OUT=/tmp/hc-general node scripts/qa.mjs scripts/hero-e2e.mjs

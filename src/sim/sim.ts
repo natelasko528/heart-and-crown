@@ -412,8 +412,14 @@ export function startUpgrade(s: State, k: Kingdom, b: Building, to = 2): string 
   const u = upgradeInfo(s, k, b), o = u.opts.find(x => x.tier === to); if (!o) return u.why || 'It cannot be upgraded.'; if (o.why) return o.why; if (!o.afford) return 'Not enough resources.';
   pay(k, o.cost); b.up = 0; b.upTo = to; k.stats.ups = (k.stats.ups ?? 0) + 1; return '';
 }
-/** The same specialisation for every building of this kind that can take it and that you can pay for, cheapest first. Returns how many were begun. */
-export function upgradeAll(s: State, k: Kingdom, type: BType, to: number): number { let n = 0; for (const b of s.buildings) if (b.owner === k.id && b.type === type && !startUpgrade(s, k, b, to)) n++; return n; }
+/** The All button buys the entire quoted group or leaves the treasury untouched. */
+export function upgradeAll(s: State, k: Kingdom, type: BType, to: number): number {
+  const all = upgradeAllInfo(s, k, type, to);
+  if (!all.n || !canAfford(k, all.cost)) return 0;
+  let n = 0;
+  for (const b of s.buildings) if (b.owner === k.id && b.type === type && !startUpgrade(s,k,b,to)) n++;
+  return n;
+}
 /** How many buildings of this kind could take this specialisation now (ignoring price), and what all of them would cost. */
 export function upgradeAllInfo(s: State, k: Kingdom, type: BType, to: number): { n: number; cost: Cost } { const cost: Cost = {}; let n = 0;
   for (const b of s.buildings) if (b.owner === k.id && b.type === type) { const o = upgradeInfo(s, k, b).opts.find(x => x.tier === to); if (!o || o.why) continue; n++; for (const r of RES) if (o.cost[r]) cost[r] = (cost[r] ?? 0) + o.cost[r]!; } return { n, cost }; }
@@ -1564,6 +1570,15 @@ function nerve(s: State, c: Company, k: Kingdom | null) {
 }
 /** Why an ability cannot be used now ('' = it can). */
 export function abilityWhy(s: State, c: Company): string { const a = ABIL[c.type]; if (!a) return 'No ability'; if (c.route !== undefined) return 'Routing'; const left = (c.ab ?? 0) - s.time; return left > 0 ? `Ready in ${Math.ceil(left)}s` : ''; }
+// Shared live sight only. Avoid building a sight map when the company
+// itself can see the tile. Exploration alone never follows a moving unit.
+function spots(s: State, c: Company, e: Company) {
+  const x=Math.floor(e.x),y=Math.floor(e.y);
+  if(c.owner<0 || (x-Math.floor(c.x))**2 + (y-Math.floor(c.y))**2 <= COMPANY_SIGHT**2+1)return true;
+  const sight=new Uint8Array(s.w*s.h);
+  reveal(s,sight,c.owner);
+  return !!sight[x+y*s.w];
+}
 function chargeTarget(s: State, c: Company) {
   // The order is available immediately. Contact (c.tgt) updates on the next
   // tick and may refer to a screening line instead of the intended target.
@@ -1572,7 +1587,7 @@ function chargeTarget(s: State, c: Company) {
   for (const e of s.companies) {
     if (!hostile(s, c.owner, e.owner)) continue;
     const d = Math.hypot(e.x - c.x, e.y - c.y);
-    if (d > CHARGE.reach || (e.id !== id && d >= best)) continue;
+    if (d > CHARGE.reach || (e.id !== id && d >= best) || !spots(s,c,e)) continue;
     if (!canReach(s, c, Math.floor(e.x), Math.floor(e.y))) continue;
     if (e.id === id) return e;
     nearest = e;
@@ -1631,8 +1646,8 @@ function abilities(s: State, c: Company) {
 /** The spot within this bowman company's reach where a volley would catch the most foes (at least minN), or null. */
 export function bestVolleySpot(s: State, c: Company, minN = 1): [number, number] | null {
   let best: [number, number] | null = null, bn = minN - 1; const reach = VOLLEY.reach + (onHillRanged(s, c) ? TACT.hillRange : 0);
-  for (const e of s.companies) { if (!hostile(s, c.owner, e.owner) || Math.hypot(e.x - c.x, e.y - c.y) > reach) continue; let n = 1, sx = e.x, sy = e.y;
-    for (const f of s.companies) if (f !== e && hostile(s, c.owner, f.owner) && Math.hypot(f.x - e.x, f.y - e.y) <= VOLLEY.radius * 0.8) { n++; sx += f.x; sy += f.y; }
+  for (const e of s.companies) { if (!hostile(s, c.owner, e.owner) || Math.hypot(e.x - c.x, e.y - c.y) > reach || !spots(s,c,e)) continue; let n = 1, sx = e.x, sy = e.y;
+    for (const f of s.companies) if (f !== e && hostile(s, c.owner, f.owner) && Math.hypot(f.x - e.x, f.y - e.y) <= VOLLEY.radius * 0.8 && spots(s,c,f)) { n++; sx += f.x; sy += f.y; }
     if (n > bn) { const cx = sx / n, cy = sy / n; const ok = Math.hypot(cx - c.x, cy - c.y) <= reach; bn = n; best = ok ? [cx, cy] : [e.x, e.y]; } }
   return best;
 }
@@ -1641,6 +1656,7 @@ export function bestVolleySpot(s: State, c: Company, minN = 1): [number, number]
 export const autoSkills = (s: State, k: Kingdom) => k.autoAb ?? s.difficulty < 2;
 function aiAbility(s: State, c: Company, auto = false) {
   if ((s.tick + c.id) % 5 || !ABIL[c.type]) return;
+  if (c.stance===2 && ABIL[c.type]!.id!=='wall') return;
   if (auto) { if (c.ab !== undefined && c.ab !== c.autoUsed && s.time < c.ab - ABIL[c.type]!.cd + 30) return; if (s.time - (c.cmdAt ?? -1e9) < 20) return; // under your hand: no auto skill for 20 s after an order of yours
     const was = c.ab; aiAbilityAct(s, c, true); if (c.ab !== was) c.autoUsed = c.ab; return; }
   aiAbilityAct(s, c, false);
@@ -1660,7 +1676,7 @@ function aiAbilityAct(s: State, c: Company, auto: boolean) {
   // yours charge only what a charge is for: bowmen, engines, a company already running or already taken in the flank; never a shield wall or spearmen
   if (id === 'charge' && auto) { let t: Company | undefined, bd = 5.5; for (const e of s.companies) {
       if (c.order.kind === 'attack' && c.order.tt === 'c' && e.id !== c.order.id) continue;
-      if (!hostile(s, c.owner, e.owner) || walled(s, e) || e.type === 'militia') continue; const d = Math.hypot(e.x - c.x, e.y - c.y); if (d <= 1.6 || d >= bd) continue;
+      if (!hostile(s, c.owner, e.owner) || walled(s, e) || e.type === 'militia') continue; const d = Math.hypot(e.x - c.x, e.y - c.y); if (d <= 1.6 || d >= bd || !spots(s,c,e)) continue;
       if (e.type === 'archers' || e.type === 'siege' || e.route !== undefined || (e.flank !== undefined && s.time - e.flank < 2) || s.companies.some(o => o.owner === c.owner && o !== c && s.time - o.fight < 2 && Math.hypot(o.x - e.x, o.y - e.y) < 1.6 && isFlanked(s, e, c))) { bd = d; t = e; } }
     if (t && canReach(s, c, Math.floor(t.x), Math.floor(t.y))) { c.tgt = t.id; useAbility(s, c); } return; }
   if (id === 'charge') { const t = s.companies.find(e => e.id === c.tgt); if (t && hostile(s, c.owner, t.owner) && !walled(s, t) && !braced(s, t)) { const d = Math.hypot(t.x - c.x, t.y - c.y); if (d > 1.6 && d < 5.5) useAbility(s, c); } return; }
@@ -1833,7 +1849,18 @@ function tickCompany(s: State, c: Company) {
     else return;
   }
   // a target the player pointed at: pursued whatever the stance
-  if (o.kind === 'attack' && o.tt === 'c' && c.route === undefined) { const foe = s.companies.find(e => e.id === o.id); if (!foe || !hostile(s, c.owner, foe.owner)) { if (c.then) { c.order = c.then; c.then = undefined; c.path = []; } else holdHere(c); return; } o.tx = Math.floor(foe.x); o.ty = Math.floor(foe.y); engage(s, c, foe); return; }
+  if (o.kind === 'attack' && o.tt === 'c' && c.route === undefined) {
+    const foe=s.companies.find(e=>e.id===o.id);
+    if (!foe || !hostile(s,c.owner,foe.owner) || !spots(s,c,foe)) {
+      c.tgt=undefined;
+      if (c.then) { c.order=c.then; c.then=undefined; c.path=[]; }
+      else if(foe && hostile(s,c.owner,foe.owner)) {
+        c.order={kind:'move',tx:o.tx,ty:o.ty,k:-1};c.path=[];
+      } else holdHere(c);
+      return;
+    }
+    o.tx=Math.floor(foe.x);o.ty=Math.floor(foe.y);engage(s,c,foe);return;
+  }
   // who to fight unasked: sight R around the company, leash L around its post
   let R = 0, L = 1e9, ax = c.x, ay = c.y;
   switch (o.kind) {

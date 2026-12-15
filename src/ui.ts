@@ -1,5 +1,9 @@
 import { openGeneral } from './hero';
-import { firstPerson } from './hero-view';
+import { firstPerson, generalMap } from './hero-view';
+import { generals, generalName, commandOrder, inspiredBy, rallyGeneral } from './sim/generals';
+import { fieldLabel, issueFieldOrder } from './sim/general-orders';
+import { officerBonus } from './sim/officers';
+import { view as fieldView } from './world/view';
 import { tradeChoices } from './trade';
 import { foundingBenefit, foundingSite, siteWorkers, foundingLabel, taxTerms } from './sim/sim';
 import './worksites.css';
@@ -261,7 +265,7 @@ function revealSelection(s: State) {
   if (scr(low)[1] > f.bottom - density() * .75) keepPositionVisible(low.x, low.y);
 }
 
-export function openTab(t: Tab) { clearShip(); const showing = app.tab === t && !app.breakdown && !app.selB && !app.place && !app.order; app.tab = showing ? '' : t; if (app.tab !== t || !showing) for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.order = null; app.breakdown = ''; app.ask = null; if (t !== 'army') app.selC = 0; if (t === 'realm') app.flags.realm = true; app.ui++; }
+export function openTab(t: Tab) { generalMap.select(null); clearShip(); const showing = app.tab === t && !app.breakdown && !app.selB && !app.place && !app.order; app.tab = showing ? '' : t; if (app.tab !== t || !showing) for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.order = null; app.breakdown = ''; app.ask = null; if (t !== 'army') app.selC = 0; if (t === 'realm') app.flags.realm = true; app.ui++; }
 /** Start placing a building (the Show me action of an objective does this): same as picking its card. */
 export function startPlace(type: BType) { clearShip(); app.place = { type, x: -1, y: -1 }; placeInfo = false; builtHere = 0; app.order = null; app.selB = 0; app.breakdown = ''; app.goal = null; app.ui++; }
 /** After the goal is set: shrink the sheet and bring the lit tiles into the free part of the map. */
@@ -282,6 +286,68 @@ export function keepArrow(s: State, hide: boolean) {
   el.style.top = isWide() ? `clamp(calc(var(--topH) + 92px), ${ay}px, calc(100% - var(--sab) - 104px))` : ay + 'px';
   (el.firstElementChild as HTMLElement).style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
 }
+// A map selection never pauses the simulation or opens a modal.
+export function selectGeneral(s:State) {
+  if(cardForced){say('Finish the court decision first.');return}
+  closeSheet();setSel([]);
+  app.selE=0;app.boxNext=false;app.hover=null;
+  generalMap.select(s);
+  app.ui++;
+  refresh();
+}
+export function fieldTarget(s:State,x:number,y:number) {
+  const why=issueFieldOrder(s,0,generalMap.attack?'attack':'move',x,y);
+  if(why){warnTarget(why);sfx.deny()}
+  else {
+    dismissTargetHint();
+    const field=generals(s)[0].field;
+    orderMark(x+.5,y+.5,field?.kind==='attack'?'atk':'move');
+    generalMap.attack=false;
+    sfx.place();
+  }
+  app.ui++;refresh();
+}
+function fieldAction(s:State,action:string){
+  const h=generals(s)[0];
+  if(action==='close'){generalMap.select(null);dismissTargetHint();return}
+  if(action==='focus'){focusRiver(h.x,h.y);return}
+  if(action==='attack'){generalMap.attack=!generalMap.attack;return}
+  generalMap.attack=false;
+  if(action==='enter'||action==='manage'){
+    openGeneral(s,action==='enter'?'enter':'council');
+    return;
+  }
+  const why=action==='explore'?issueFieldOrder(s,0,'explore',-1,-1):
+    action==='hold'?commandOrder(s,0,'hold'):action==='rally'?rallyGeneral(s,0):'';
+  if(why){warnTarget(why);sfx.deny();return}
+  dismissTargetHint();
+  if(action==='rally')sfx.horn();
+  if(action==='explore'&&h.field)orderMark(h.field.x+.5,h.field.y+.5,'move');
+}
+function fieldBar(s:State){
+  const h=generals(s)[0],a=officerBonus(s,0);
+  const strength=s.companies.filter(c=>inspiredBy(h,c,a.radius)).length;
+  const wait=Math.max(0,Math.ceil(h.readyAt-s.time-.00001)),buff=Math.max(0,Math.ceil(h.rallyUntil-s.time-.00001));
+  const name=esc(generalName(s,0)),intent=generalMap.attack;
+  const line=intent?'Tap a foe or land to attack':h.field||h.order!=='hold'?fieldLabel(h)+' · Tap land to redirect':'Tap land to move or a foe to attack';
+  const btn=(id:string,label:string,attrs='')=>`<button id="field-${id}" data-a="field:${id}" ${attrs}>${label}</button>`;
+  return `<section class="orders general-orders" aria-label="General orders">
+    <div class="field-head">
+      ${btn('focus',`<img src="/marshal.png" alt=""><span><b>${name}</b><small>${Math.ceil(h.hp)} HP <em>${a.radius?strength+' inspired':'No bonus'}</em></small></span>`,'title="Find your general"')}
+      ${btn('enter','First person',fieldView.failed?'disabled title="First person needs WebGL 2"':'')}
+      ${btn('close','×','aria-label="Deselect general"')}
+    </div>
+    <div class="field-note"><span>${line}</span><button data-a="speed:t" id="field-clock" aria-label="${app.speed?'Pause':'Resume'}">${app.speed?'Ⅱ':'▶'}</button></div>
+    <div class="field-buttons">
+      ${btn('attack',intent?'Cancel':'Attack','aria-pressed="'+intent+'"')}
+      ${btn('explore','Explore','aria-pressed="'+(h.field?.kind==='explore')+'"')}
+      ${btn('hold','Hold')}
+      ${btn('rally',buff?'Rally '+buff+'s':wait?'In '+wait+'s':'Rally',wait?'disabled aria-label="Rally recharging"':'')}
+      ${btn('manage','Manage')}
+    </div>
+  </section>`;
+}
+
 export function commandGeneral(s:State){
   if(cardForced){say('Finish the court decision first.');return}
   closeSheet();
@@ -291,7 +357,7 @@ export function commandGeneral(s:State){
   refresh();
 }
 
-export function closeSheet() { app.tab = ''; app.goal = null; for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
+export function closeSheet() { generalMap.select(null); app.tab = ''; app.goal = null; for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
 
 export function initUI(actions: { atlas: () => void; quit: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
   window.addEventListener('keydown', e => {
@@ -434,6 +500,7 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
         break;
       }
       case 'general': commandGeneral(s);return;
+      case 'field': if(generalMap.realm===s)fieldAction(s,arg);break;
       case 'armyinfo': {
         const sh = $('sheet');
         const top = sh.scrollTop > 16 ? 0 : $('traincards').getBoundingClientRect().bottom - sh.querySelector('h2')!.getBoundingClientRect().bottom;
@@ -595,7 +662,7 @@ const SELHINT = 'hc_selhint'; let selHintUntil = 0;
 /** Once, the first time the player takes command outside the tutorial: a line over the command bar on how to take more than one company. */
 function selHint() { const s = app.s; if (!s || s.tut >= 0) return; try { if (localStorage.getItem(SELHINT)) return; localStorage.setItem(SELHINT, '1'); } catch { return; } selHintUntil = performance.now() + SEL_HINT_MS; }
 const selHintLine = () => performance.now() < selHintUntil && app.sel.length === 1 ? `<div id="selhint">${isFine() ? 'Shift+click adds troops. Drag with Shift to select.' : 'Tap the portrait for groups and tactics.'}</div>` : '';
-export function setSel(ids: number[]) { clearShip(); orderPanel = ''; if (ids.length) { haptic(8); selHint(); } selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
+export function setSel(ids: number[]) { generalMap.select(null); clearShip(); orderPanel = ''; if (ids.length) { haptic(8); selHint(); } selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
 const scr = (c: { x: number; y: number }) => project(c.x,c.y);
 function inView(s: State) { const f = freeWindow(); return companiesOf(s, 0).filter(c => { const [x, y] = scr(c); return x > 0 && x < f.w && y > f.top - 6 && y < f.bottom + 6; }); }
 function selectInView(s: State) {
@@ -889,6 +956,7 @@ const CMD_TIP: Record<string, string> = {
 const ORDER_NOW: Record<string, string> = { hold: 'Holding ground', scout: 'Scouting', raid: 'Raiding', assault: 'Assaulting a keep', recall: 'Marching home', move: 'Marching', amove: 'Attack-moving', attack: 'Attacking', patrol: 'On patrol', guard: 'Standing guard' };
 // the bar above the navigation: orders for the selection, a war that waits for a yes, or what a foreign company is
 function cmdBar(s: State): string {
+  if(generalMap.realm===s)return fieldBar(s);
   const ship=selectedShip(s);
   if(ship)return app.tab||app.breakdown||app.selB?'':shipBar(s,ship,orderIcon);
   if (app.ask) { const a = app.ask, o = s.kingdoms[a.k]; const e = a.what === 'c' ? s.companies.find(c => c.id === a.id) : undefined, b = a.what === 'b' ? getB(s, a.id) : undefined;
@@ -1297,7 +1365,7 @@ export function refresh() {
   const study = t
     ? `<span>${esc(t.name)}</span><b>${progress}%</b><u style="width:${progress}%"></u>`
     : !availableTechs(k).length ? '<span>No studies available</span>'
-    : k.chosen && k.idleAt !== undefined ? `<span>Pick a study · Auto in ${Math.max(0, Math.ceil(45 - s.time + k.idleAt))}s</span>`
+    : k.chosen && k.idleAt !== undefined ? s.time-k.idleAt>=45 ? '<span>Choose a study · Your decision</span>' : `<span>Pick a study · Auto in ${Math.ceil(45-s.time+k.idleAt)}s</span>`
     : '<span>Choose a study</span>';
   const clock = app.speed === 0 && (app.sel.length || app.ship) ? fmtTime(s.time) : app.speed === 0 ? 'Resume' : left < 300 ? glyph('hourglass') + fmtTime(Math.max(0, left)) : fmtTime(s.time);
   set('strip', `<span class="era">${ERA_NAMES[k.era]}${skyReadout(s.time, s.seed)}</span><button class="study" data-a="tab:learn" title="Study: open Learn (L)">${glyph('learn')}<div>${study}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="${app.speed ? `Pause at ${fmtTime(s.time)}` : `Resume at ${lastSpeed}×`}" title="Pause or resume (Space)"><span>${clock}</span></button>`);
@@ -1347,7 +1415,9 @@ export function refresh() {
   }
   if(app.ship&&!selectedShip(s))clearShip();
   if(app.sail==='land'&&!selectedShip(s)?.passenger)app.sail='';
-  const troops = app.sel.length > 0 || !!app.ship;
+  if(generalMap.realm && (generalMap.realm!==s || busy || app.sel.length || app.ship || app.selE || app.ask || s.over || generals(s)[0].hp<=0))
+    generalMap.select(null);
+  const troops = app.sel.length > 0 || !!app.ship || generalMap.realm===s;
   // while you command or your troops are fighting, decision cards and notices wait as a pill, and the card's clock stops
   const fighting = companiesOf(s, 0).some(c => s.time - c.fight < 5 && (Math.hypot(c.x - k.hx, c.y - k.hy) < 9 || (() => { const [x, y] = scr(c), f = freeWindow(); return x >= 0 && x <= f.w && y >= f.top && y <= f.bottom; })())), commanding /* only a fight near home or on screen folds the tracker and holds the cards */ = troops || (!!app.order && app.order.kind !== 'rally') || fighting;
   // a card tapped open from its pill is shown in full (the game pauses until it is answered); one that is only a pill keeps its time
@@ -1443,6 +1513,9 @@ export function refresh() {
       }
     }
   }
+  if(generalMap.realm===s && generalMap.focus){
+    const g=generals(s)[0];focusRiver(g.x,g.y);generalMap.focus=false;
+  }
   { const sk = app.sel.join(','); if (sk !== selKey && performance.now() - selAt > 520) { // after a pause, so a double tap is not spoilt by the camera moving under it
     selKey = sk; const cs = selected(s); if (cs.length) keepTileVisible(Math.floor(cs.reduce((a, c) => a + c.x, 0) / cs.length), Math.floor(cs.reduce((a, c) => a + c.y, 0) / cs.length)); } } // the bar that just appeared must not hide the troops it commands
   { const n = companiesOf(s, 0).length, show = n > 0 && !troops, sa = $('selall'); if (sa.hidden === show) sa.hidden = !show;
@@ -1482,6 +1555,7 @@ export function resetUI() { clearShip();
   targetHint = null;
   lastSpeed = app.speed || 1; volleySpeed = 0;
   addMode = false; orderPanel = '';
+  generalMap.select(null);
   app.sel = []; app.selE = 0; app.boxNext = false; siegeAsk = null; app.ask = null; app.lasso = null;
   tutB = false; tutFocus = -1; tutSeen = -2; tutFold = false; resetMissionUI();
   // A new realm reuses company and message IDs and starts its clock over at zero.
@@ -1728,7 +1802,7 @@ function upBlock(s: State, k: Kingdom, b: Building): string {
   const now = d.out ? baseOutput(s, k, b) : 0;
   const row = (o: UpOpt) => { const all = upgradeAllInfo(s, k, b.type, o.tier); const eff = d.out ? `Base ${RES_NAME[d.out]} ${Math.round(now)} → ${Math.round(now * o.def.mul)}${o.def.workers > u.cur!.workers ? ', +1 worker' : ''}` : `homes ${u.cur!.housing} → ${o.def.housing}`;
     return `<div class="row uprow"><span class="ln grow"><b>${o.def.name}</b> · ${esc(upgradeEffect(o.def, k.rates.staff))}<br><span class="note" style="margin:0">${eff}</span>${o.why ? `<span class="note" style="color:#8a2a20;margin:0">${esc(o.why)}</span>` : ''}</span>
-      <button class="btn${o.ok ? ' go' : ''}" data-a="upg:${o.tier}" id="upg-${o.tier}" ${o.ok ? '' : 'disabled'}>${o.ok || o.why ? 'Upgrade' : 'Too dear'}${costHtml(k, o.cost)}</button>${all.n >= 2 ? `<button class="btn all" data-a="upgall:${o.tier}" id="upgall-${o.tier}" ${o.why || !o.afford ? 'disabled' : ''}>All<small>${all.n} ${d.plural.toLowerCase()}</small></button>` : ''}</div>`; };
+      <button class="btn${o.ok ? ' go' : ''}" data-a="upg:${o.tier}" id="upg-${o.tier}" ${o.ok ? '' : 'disabled'}>${o.ok || o.why ? 'Upgrade' : 'Too dear'}${costHtml(k, o.cost)}</button>${all.n >= 2 ? `<button class="btn all" data-a="upgall:${o.tier}" id="upgall-${o.tier}" ${o.why || !canAfford(k,all.cost) ? 'disabled' : ''}>All<small>${all.n} ${d.plural.toLowerCase()}</small>${costHtml(k,all.cost)}</button>` : ''}</div>`; };
   return `<div class="upg"><span class="ln"><b>Specialise it</b>, once and for good:</span>${u.opts.map(row).join('')}</div>`;
 }
 /** Ruins left by raids, riots or war: one tap rebuilds them where they stood. */

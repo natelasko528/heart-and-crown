@@ -127,7 +127,11 @@ function sitesStep(s: State) {
     const near = (r: number) => s.companies.filter(c => c.owner >= 0 && Math.hypot(c.x - v.x - 0.5, c.y - v.y - 0.5) < r);
     if (v.sk !== 'village') {
       const c = near(0.8)[0];
-      if (c) claim(s, v, s.kingdoms[c.owner]);
+      // A general who takes the detour can collect the find personally.
+      // Companies already on the site keep their normal priority.
+      const visitor = c ?? s.generals?.find(g=>g.hp>0 && s.kingdoms[g.owner].alive &&
+        Math.hypot(g.x-v.x-.5,g.y-v.y-.5)<.8);
+      if (visitor) claim(s, v, s.kingdoms[visitor.owner]);
       else if (human) announce(s, v);
       continue;
     }

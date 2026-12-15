@@ -36,17 +36,18 @@ export default async function direct({page,tapSel,tapXY,evalJs,shot,viewMode,VW,
   for(const [part,px,py] of points){
     const start=Date.now();
     await tapXY(px,py);
-    await page.waitForSelector('#hero-layer[open] #hero-card',{visible:true,timeout:6000});
-    assert.equal(await evalJs(()=>document.querySelector('#hero-layer[open] #hero-card h2')?.textContent),'Rowan Vale','single tap on '+part);
+    await page.waitForSelector('#field-focus',{visible:true,timeout:6000});
+    assert.equal(await evalJs(()=>document.querySelector('#field-focus b')?.textContent),'Rowan Vale','single tap on '+part);
+    assert.equal(await evalJs(()=>!!document.querySelector('#hero-layer[open]')),false,'no automatic menu');
     assert.equal(await evalJs(()=>__hc.app.s.generals[0].readyAt),0,'tap must not fire Rally');
     assert.equal(await evalJs(()=>__hc.app.s.generals[0].order),'hold');
     console.log('PASS',part,Date.now()-start,'ms');
-    if(part==='body')await shot('opened');
-    await tap('[data-hero="map"]');
-    assert.equal(await evalJs(()=>!!document.querySelector('#hero-layer[open]')),false);
+    if(part==='body')await shot('selected');
+    await tap('#field-close');
+    assert.equal(await evalJs(()=>!!document.querySelector('#field-focus')),false);
     assert.equal(await evalJs(()=>__hc.app.speed),0);
   }
   await tapXY(x+rad+42,ground);
-  assert.equal(await evalJs(()=>!!document.querySelector('#hero-layer[open]')),false,'neighbor remains usable');
+  assert.equal(await evalJs(()=>!!document.querySelector('#field-focus')),false,'neighbor remains usable');
   console.log('PASS outside the general');
 }

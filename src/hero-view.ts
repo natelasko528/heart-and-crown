@@ -9,3 +9,11 @@ export const pov = {
   walking: false, session: 0,
 };
 export function firstPerson(s:State) { return pov.realm === s; }
+
+export const generalMap = {
+  realm: null as State | null,
+  attack: false, focus: false,
+  select(s:State|null, focus=false){
+    this.realm=s;this.attack=false;this.focus=focus;
+  }
+};

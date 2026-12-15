@@ -8,7 +8,7 @@
 //   Sword: two to four border holds (old forts), garrisoned by brigands. Taken the same way. Each held: vision, a place where your
 //          companies heal, +20 prestige, and your troops hit rival keeps 15% harder (at most two).
 // Runs once a second for every game (see setProjectHook in sim.ts). Rivals use them too (aiProjects, below).
-import { State, Kingdom, Project, Company, rnd, toast, chronicle, findPath, setProjectHook, orderCompany, companiesOf, fmtTime } from './sim';
+import { State, Kingdom, Project, Company, rnd, toast, chronicle, findPath, setProjectHook, orderCompany, companiesOf, reveal, fmtTime } from './sim';
 import { T, U } from './data';
 
 export const PROJ_START = 780, PROJ_EARLY = 600; // seconds: at the latest / at the earliest
@@ -105,7 +105,10 @@ export function aiProjects(s: State, k: Kingdom) {
   const P = s.proj; if (!P) return; const mine = companiesOf(s, k.id); const own = (c: Company) => c.proj !== undefined && P.some(p => p.id === c.proj);
   const home = (c: Company) => { c.proj = undefined; orderCompany(s, c, { kind: 'hold', tx: k.hx + (c.id % 3) - 1, ty: k.hy + 1 + (c.id % 2), k: -1 }); };
   // danger at home, or a war to fight: everyone comes back
-  const threatened = s.companies.some(c => c.owner !== k.id && (c.owner < 0 ? false : !!s.war[k.id][c.owner]) && Math.hypot(c.x - k.hx, c.y - k.hy) < 9);
+  const sight = new Uint8Array(s.w*s.h);
+  reveal(s,sight,k.id);
+  const threatened = s.companies.some(c => c.owner>=0 && c.owner!==k.id && s.war[k.id][c.owner] &&
+    Math.hypot(c.x-k.hx,c.y-k.hy)<9 && sight[Math.floor(c.x)+s.w*Math.floor(c.y)]);
   for (const c of mine) if (c.proj !== undefined) { const p = P.find(q => q.id === c.proj); if (!p || threatened || (p.kind === 'manuscript' && p.owner >= 0) || c.hp < c.maxHp * 0.35) home(c); }
   if (threatened) return;
   const want = P.filter(p => PROJ_ROAD[p.kind] === k.ai.aim || (k.personality === 'warlord' && p.kind === 'hold'));
