@@ -111,6 +111,11 @@ export function looksLikeSave(s: State): boolean {
     ['manuscript', 'marble', 'hold'].includes(p.kind) && (p.owner === -1 || owns(p.owner))))) return false;
   if (s.camps !== undefined && (!Array.isArray(s.camps) || !s.camps.every(c => place(c) && (c.kind === 'camp' || c.kind === 'ruin')
     && [c.hp, c.maxHp, c.next, c.gar].every(Number.isFinite)))) return false;
+  if (s.fights !== undefined && (!Array.isArray(s.fights) || !s.fights.every(f =>
+      f && [f.x,f.y,f.seen].every(Number.isFinite) && f.seen <= s.time &&
+      [f.mine,f.foes].every(ids => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id > 0 && id < s.nextId)) &&
+      Number.isSafeInteger(f.lost) && f.lost >= 0 && f.lost <= f.mine.length &&
+      Number.isSafeInteger(f.defeated) && f.defeated >= 0 && f.defeated <= f.foes.length))) return false;
   if (s.cev !== undefined && (!Array.isArray(s.cev) || !s.cev.every(e => e && [e.t, e.x, e.y].every(Number.isFinite)))) return false;
   if (s.mis !== undefined && (!s.mis || !numbers(s.mis.base) || !numbers(s.mis.since) ||
     !Number.isSafeInteger(s.mis.ch) || s.mis.ch < 0 || (s.mis.road !== '' && !roads.includes(s.mis.road)) ||

@@ -40,7 +40,7 @@ for (const study of [null, 'crop_rotation']) {
   reveal(s, v);
   const expected = study ? 'Finish Crop Rotation' : '+90 gold';
   assert.ok(s.toasts[0].text.includes(expected));
-  assert.equal(s.toasts[0].go?.a, study ? undefined : 'tab:learn');
+  assert.equal(s.toasts[0].go?.a, study ? 'atlas' : 'tab:learn');
   assert.ok(siteReward(v, s).includes(expected));
   siteHook(s);
   assert.equal(s.toasts.length, 1, 'discovery should only fire once');
@@ -119,4 +119,22 @@ for (const rival of [undefined, 1]) {
   s.time += 1;
   assert.match(siteReward(v, s), /^Pay 20 gold/);
 }
-console.log('Discovery fog, study previews, claims, era rewards, village trade and cooldown passed.');
+{
+  const s = realm(), k = s.kingdoms[0], v = s.sites!.find(p => p.sk === 'village')!;
+  const g = s.generals![0];
+  s.companies = [];
+  Object.assign(g, { x: v.x + .5, y: v.y + .5, hp: 0 });
+  reveal(s, v);
+  assert.equal(Boolean(s.event), false, 'a fallen general cannot negotiate');
+  g.hp = 100;
+  siteHook(s);
+  assert.equal(s.event?.id, 'village');
+  assert.equal(s.event?.data.id, v.id);
+  const gold = k.res.gold;
+  resolveEvent(s, 0);
+  siteHook(s);
+  assert.equal(v.friend, 0);
+  assert.equal(k.res.gold, gold - 20, 'the general pays once');
+  assert.ok(!s.event, 'a friendly village does not ask twice');
+}
+console.log('Discovery fog, study previews, claims, era rewards, village trade, general visits and cooldown passed.');

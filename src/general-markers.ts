@@ -81,16 +81,16 @@ function anchor(p:Pose,depth:boolean,unit:number){
 
 /** Use the same interpolated position and screen geometry as the artwork.
  * The name and helmet can project onto a different tile from the feet. */
-export function hitGeneral(s:State,px:number,py:number):boolean{
-  const h=generals(s)[0];
-  if(!h||!s.kingdoms[0]?.alive||h.hp<=0||h.downUntil>s.time)return false;
+export function hitGeneral(s:State,px:number,py:number,owner=0):boolean{
+  const h=generals(s)[owner];
+  if(!h||!s.kingdoms[owner]?.alive||h.hp<=0||h.downUntil>s.time)return false;
   const pose=poses.get(h);
   if(!pose)return false;
   const {x,ground,badgeY,radius,squash,named}=anchor(pose,active(),density());
   const dx=Math.abs(px-x);
   // Leave enough room for a finger on the crown and on the raised nameplate.
   if(dx<=22 && Math.abs(py-badgeY)<=22)return true;
-  if(named && dx<=Math.min(68,14+generalName(s,0).length*4.5) && py>=badgeY-34 && py<=badgeY)return true;
+  if(named && dx<=Math.min(68,14+generalName(s,owner).length*4.5) && py>=badgeY-34 && py<=badgeY)return true;
   // Include the shoulders and shield, then follow the footprint of the ring.
   if(py>=badgeY && py<=ground && dx<=Math.max(18,radius*.84))return true;
   return Math.hypot(dx/(radius+5),(py-ground)/(radius*squash+5))<=1;

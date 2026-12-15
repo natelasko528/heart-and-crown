@@ -557,7 +557,10 @@ function formLeague(s: State, L: Kingdom) {
   // Keep the earliest time actually promised even if the league dissolves.
   const deadline = Math.min(...ks.map(o => marchAt(s, o)));
   for (const o of ks) o.warn.leagueUntil = Math.max(o.warn.leagueUntil ?? 0, deadline);
-  toast(s, 0, `${names(ks)} ${ks.length > 1 ? 'are uniting' : 'is arming'} against you to stop your ${projectOf(s, L)}. ${ks.length > 1 ? 'They march' : 'It marches'} in ${Math.round(deadline - s.time)} seconds unless you pay them off (Realm).`, 'bad', ks[0].hx, ks[0].hy);
+  const buyers = ks.filter(o => !racing(s, o) && o.ai.pushAsk !== L.id);
+  const terms = buyers.length ? `Check terms with ${names(buyers)} in Realm.`
+    : ks.every(o => racing(s,o)) ? 'They refuse payment. Prepare your defence.' : 'Check the envoy’s terms in Realm.';
+  toast(s, 0, `${names(ks)} ${ks.length > 1 ? 'are uniting' : 'is arming'} against you to stop your ${projectOf(s, L)}. ${ks.length > 1 ? 'They march' : 'It marches'} in ${Math.round(deadline - s.time)} seconds. ${terms}`, 'bad', ks[0].hx, ks[0].hy);
   offerLeague(s, L, at);
 }
 function offerLeague(s: State, L: Kingdom, at: number) {

@@ -186,12 +186,8 @@ export function strike(s: State, g: General, foe: Foe) {
   if (k) k.alarm = { x: g.x, y: g.y, t: s.time };
 }
 
-/** A short forward arc. Empty swings cost nothing, and peace is never broken by a swing. */
-export function strikeGeneral(s: State, owner: number): string {
-  const why = unavailable(s, owner);
-  if (why) return why;
-  const g = generals(s)[owner];
-  if (g.strikeAt > s.time + EPS) return 'Strike is recovering';
+/** The first-person readiness cue and the action share the same forward arc. */
+export function strikeTarget(s: State, g: General): Foe | undefined {
   let target: Foe | undefined, best = Infinity;
   for (const foe of [...s.companies, ...generals(s)]) {
     if (!inReach(s, g, foe) || (foe.owner >= 0 && !s.kingdoms[foe.owner].alive)) continue;
@@ -201,6 +197,16 @@ export function strikeGeneral(s: State, owner: number): string {
     const score = d + .6 * (d - aim);
     if (score < best) { best = score; target = foe; }
   }
+  return target;
+}
+
+/** Empty swings cost nothing, and peace is never broken by a swing. */
+export function strikeGeneral(s: State, owner: number): string {
+  const why = unavailable(s, owner);
+  if (why) return why;
+  const g = generals(s)[owner];
+  if (g.strikeAt > s.time + EPS) return 'Strike is recovering';
+  const target = strikeTarget(s, g);
   if (!target) return 'Face a nearby enemy';
   strike(s, g, target);
   return '';

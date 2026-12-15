@@ -525,3 +525,36 @@ for (const ranks of ['AMS','ASM','SAM','SMA','MAS','MSA']) {
   }
 }
 console.log('All 36 rank crossing and arrival checks passed.');
+
+// An archer across a river cannot pin an advancing line. An explicit
+// long pursuit remains possible, and archers can shoot across the channel.
+for (const ford of [-1,6]) {
+  const s=arena();
+  for(let y=0;y<s.h;y++) s.terrain[y*s.w+14] = y===ford ? T.FORD : T.WATER;
+  const c=company(s,0,'militia',13);
+  c.stance=0;
+  const foe=company(s,1,'archers',15);
+  orderGroup(s,[c],'amove',13,20);
+  tick(s,65);
+  assert.equal(c.order.kind,'hold');
+  assert.equal(Math.floor(c.y),20);
+  assert.equal(foe.hp,foe.maxHp);
+  const bow=company(s,0,'archers',13);
+  bow.stance=0;
+  orderGroup(s,[bow],'amove',13,20);
+  tick(s,14);
+  assert(foe.hp < foe.maxHp, 'an archer already in range can still fire');
+}
+{
+  const s=newGame({seed:4242,size:'small',difficulty:1,tutorial:false});
+  s.companies=[]; s.camps=[]; s.time=20; s.tick=100;
+  for(const k of s.kingdoms){k.ai.next=1e9;k.autoAb=false}
+  declareWar(s,0,1);
+  const c=company(s,0,'militia',16,18);c.stance=0;
+  const foe=company(s,1,'militia',13,20);foe.stance=1;
+  orderGroup(s,[c],'amove',18,15);
+  tick(s,30);
+  assert.equal(c.order.kind,'hold');
+  assert.deepEqual([Math.floor(c.x),Math.floor(c.y)],[18,15]);
+}
+console.log('Advance passed isolated banks, a distant ford and generated map 4242.');

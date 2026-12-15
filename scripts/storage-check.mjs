@@ -284,8 +284,32 @@ try {
   }
 
   const base = JSON.stringify(saved);
+  // Hold the final write across both ways to leave the results. The still
+  // playable checkpoint must never reappear as a new Continue option.
+  for (const reload of [false, true]) {
+    await saveRaw(base);
+    await action('continue');
+    await map();
+    await holdCheckpoint();
+    await run(() => {
+      const s = window.__hc.app.s;
+      s.over = {winner: 0, type:'prestige', time:s.time, why:'End of the reign'};
+    });
+    await visible('[data-s="rematch"]');
+    if (!reload) {
+      await action('title');
+      await title();
+      assert.equal(await page.$('[data-s="continue"]'), null);
+      await releaseCheckpoint();
+    }
+    await page.reload();
+    await title();
+    assert.equal(await snapshot(), null, 'a finished reign cannot be resumed');
+    assert.equal(await page.$('[data-s="continue"]'), null);
+  }
+  console.log('PASS  End of reign clears the right save across Title and interrupted reload');
   const damage = [
-    ...['camps', 'sites', 'proj', 'cev'].map(field => [field, s => { (s[field] ??= [])[0] = null; }]),
+    ...['camps', 'sites', 'proj', 'cev', 'fights'].map(field => [field, s => { (s[field] ??= [])[0] = null; }]),
     ['missing loyalty', s => { delete s.kingdoms[0].loyalty; }],
     ['rival population', s => { s.kingdoms[1].pop = '6'; }],
     ['research queue', s => { s.kingdoms[0].rq = ['bad-study']; }],

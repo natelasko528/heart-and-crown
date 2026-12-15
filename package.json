@@ -11,7 +11,7 @@
     "balance": "tsx scripts/balance.ts",
     "native:sync": "npm run build && cap sync",
     "test:e2e": "node scripts/e2e-matrix.mjs",
-    "test:hero": "VIEW=2d VW=1280 VH=830 DPR=1 node scripts/qa.mjs scripts/general-tap.mjs && VIEW=2d node scripts/qa.mjs scripts/hero-e2e.mjs && VIEW=2d HERO_GL=1 node scripts/qa.mjs scripts/hero-e2e.mjs",
+    "test:hero": "VIEW=2d VW=1280 VH=830 DPR=1 node scripts/qa.mjs scripts/general-tap.mjs && VIEW=2d node scripts/qa.mjs scripts/leadership-e2e.mjs && VIEW=2d node scripts/qa.mjs scripts/expedition-e2e.mjs && VIEW=2d node scripts/qa.mjs scripts/hero-e2e.mjs && VIEW=2d HERO_GL=1 node scripts/qa.mjs scripts/hero-e2e.mjs",
     "test:scout": "node scripts/qa.mjs scripts/scout-e2e.mjs",
     "test:storage": "node scripts/storage-check.mjs",
     "test:combat": "tsx scripts/generals-check.ts && tsx scripts/general-orders-check.ts && tsx scripts/officers-check.ts && tsx scripts/combat-check.ts && tsx scripts/battle-report-check.ts",

@@ -7,6 +7,7 @@ import { battleAudio } from './world/battle-audio';
 import { setBattleTime } from './world/time';
 import { view, active, paintTitle, orbit, setAngles, homeZoom, dragAngles, prepare3D, pick, pan, project, zoom as zoomAt } from './world/view';
 import { atlasHtml } from './atlas';
+import { discoveredSites } from './sim/sites';
 import './court.css';
 import './mobile.css';
 import './command.css';
@@ -15,7 +16,7 @@ import { archiveHtml, crownsHtml, recent, resultFor, setupHtml, titleHtml, remem
 import { challengeHtml, recordTime, replayFor, pickRace, sameSetup, type Replay } from './challenge';
 import { replaceContents, coverHud } from './focus';
 import { app, img, inputHtml } from './app';
-import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf } from './sim/sim';
+import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf, hostile } from './sim/sim';
 import './sim/ai';
 import { DT, ERA_NAMES } from './sim/data';
 import { canResume, looksLikeSave } from './sim/checkpoint';
@@ -57,6 +58,7 @@ const { observe: observeSave, write: withSaveLock } = checkpointLock(SAVE);
 const EXIT_PREFIX = 'hc_exit_';
 const exitKey = EXIT_PREFIX + crypto.getRandomValues(new Uint32Array(4)).join('-');
 let pendingExit: string | null = null;
+let finishing: Promise<boolean> | undefined;
 function clearExit(payload: string | null) {
   // If storage was denied before a copy was staged, discarding needs no storage access.
   if (payload === null || payload !== pendingExit) return;
@@ -78,12 +80,21 @@ async function recoverExit() {
         const pending = localStorage.getItem(key);
         if (pending === null) continue;
         try {
-          const {base, next} = JSON.parse(pending);
+          const {base, next, finished} = JSON.parse(pending);
           const s = JSON.parse(next);
           // Recovery replaces the last known checkpoint. Apply the same
           // simulation probe as Continue before allowing that replacement.
           if (s?.v === 1 && !s.over && looksLikeSave(s) && canResume(s) && localStorage.getItem(SAVE) === base) {
             localStorage.setItem(SAVE, next);
+          } else if (finished === true && s?.v === 1 && s.over && typeof base === 'string' &&
+              localStorage.getItem(SAVE) === base && looksLikeSave(s)) {
+            // A reload can interrupt the final write just as it can interrupt
+            // Save and leave. Only retire the match whose checkpoint we read.
+            const old = JSON.parse(base);
+            if (old?.v === 1 && old.seed === s.seed && old.tick <= s.tick &&
+                s.over.time === s.time && Number.isSafeInteger(s.over.winner) && s.kingdoms[s.over.winner]) {
+              localStorage.removeItem(SAVE);
+            }
           }
         } catch (e) {
           if (!(e instanceof SyntaxError || e instanceof TypeError)) throw e;
@@ -99,9 +110,11 @@ async function save(exiting = false, departure?: symbol) {
   let staged: string | null = null;
   try {
     const next = s.over ? null : snapshot(s);
-    if (exiting && next && next !== checkpoint && localStorage.getItem(SAVE) === checkpoint) {
+    if (exiting && next !== checkpoint && localStorage.getItem(SAVE) === checkpoint) {
       try {
-        const payload = JSON.stringify({base:checkpoint, next});
+        const payload = JSON.stringify(next === null
+          ? {base:checkpoint, next:snapshot(s), finished:true}
+          : {base:checkpoint, next});
         localStorage.setItem(exitKey, payload);
         pendingExit = staged = payload;
       } catch { /* A normal update may still fit when no room remains for a second copy. */ }
@@ -110,7 +123,9 @@ async function save(exiting = false, departure?: symbol) {
       // The lock callback is synchronous. Free the temporary copy now so it
       // cannot take up the space needed to grow an existing save.
       clearExit(staged);
-      if (app.s !== s || (departure && departure !== leaving)) return false;
+      if (app.s !== s && !(next === null && !app.s)) return false;
+      if (departure && departure !== leaving) return false;
+      if (next !== null && s.over) return false;
       const current = localStorage.getItem(SAVE);
       if (current !== checkpoint && !(staged && current === next)) return failure(CONFLICT);
       if (next === null) localStorage.removeItem(SAVE);
@@ -338,7 +353,9 @@ function musicState(s: State) {
   };
 }
 function title() {
-  app.s = null; const sv = loadSave(); music.setState({ screen: 'title' }); const note = saveNote; saveNote = '';
+  // Reading the previous save here would reset the lock revision while the
+  // final clear is queued and offer Continue for an already completed reign.
+  app.s = null; const sv = finishing ? null : loadSave(); music.setState({ screen: 'title' }); const note = saveNote; saveNote = '';
   show(titleHtml(sv, note, savedSpeed(sv?.resume?.speed)), 'screen_title');
 }
 const opts: Setup = { pace: 'standard', difficulty: 1, size: 'small', seed: Math.floor(Math.random() * 99999) + 1, tutorial: (() => { try { return !localStorage.getItem('hc_tut_done'); } catch { return true; } })() };
@@ -373,7 +390,15 @@ function endScreen(s: State) {
       <div class="record-note">${recorded ? 'Recorded in the Hall of Reigns' : 'Could not save the result on this device'}</div>
       <div class="row"><button class="btn go grow" data-s="rematch">Replay map #${Number(s.seed)}</button><button class="btn grow" data-s="again">New map</button><button class="btn" data-s="title">Title</button></div>
     </div>`, bg);
-  (won ? sfx.fanfare : sfx.dirge)(); music.setState({ screen: 'end', won }); save();
+  (won ? sfx.fanfare : sfx.dirge)(); music.setState({ screen: 'end', won });
+  finishing = save(true);
+  void finishing.then(ok => {
+    finishing = undefined;
+    if (!ok && !app.s && screen.querySelector('.court')) {
+      saveNote = saveError;
+      title();
+    }
+  });
 }
 screen.addEventListener('change', ev => {
   if (ev.target instanceof HTMLSelectElement) changeSky(ev.target);
@@ -460,6 +485,10 @@ screen.addEventListener('click', async ev => {
   else if (a === 'diff') { readSeed(); opts.difficulty = +arg; newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as Setup['size']; newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; newScreen(); }
   else if (a === 'reseed') { opts.seed = Math.floor(Math.random() * 99999) + 1; newScreen(); }
   else if (a === 'start') {
+    if (finishing) {
+      await finishing;
+      if (!el.isConnected) return;
+    }
     const input = $('seed') as HTMLInputElement;
     if (!input.reportValidity()) return;
     readSeed(); confirmNewRealm(); }
@@ -497,6 +526,17 @@ screen.addEventListener('click', async ev => {
     el.textContent = full ? 'Explored land' : 'Full valley';
   }
   else if (a === 'atlas-close') backToRealm();
+  else if (a === 'dispatch' && app.s) {
+    const s = app.s;
+    const site = discoveredSites(s).find(v => v.id === Number(arg));
+    if (!site || s.over) return;
+    backToRealm();
+    selectGeneral(s);
+    if (generalMap.realm === s) {
+      fieldTarget(s, site.x, site.y);
+      centreTile(site.x, site.y);
+    }
+  }
   else if (a === 'locate') { const [x, y] = arg.split(',').map(Number); locate(x, y); }
   else if (a === 'mis-close') backToRealm();
   else if (a === 'mgo') { const s = app.s; if (s) { backToRealm(); missionGo(s, arg); refresh(); } }
@@ -578,8 +618,22 @@ function cameraControl(action:string) {
     clampCam();
   } else orbit(Number(action));
 }
+// Match a visible enemy's raised badge or model before projecting the tap
+// onto the ground. At a low camera angle the tiles can be far apart.
+function targetLeader(s:State,px:number,py:number) {
+  for(const g of generals(s)){
+    if(!hostile(s,0,g.owner))continue;
+    const x=Math.floor(g.x),y=Math.floor(g.y);
+    if(isVisible(s,x,y)&&hitGeneral(s,px,py,g.owner)){
+      fieldTarget(s,x,y,{type:'general',id:g.owner});
+      return true;
+    }
+  }
+  return false;
+}
 function tap(px: number, py: number, add = false) {
   const s = app.s!;
+  if(!add && generalMap.realm===s && targetLeader(s,px,py)){sfx.tap();return}
   if(!add&&!app.place&&!app.order&&!app.ship&&!app.boxNext&&!app.ask&&hitGeneral(s,px,py)){
     sfx.tap();if(generalMap.realm!==s)selectGeneral(s);return;
   }
@@ -610,6 +664,7 @@ function rightClick(px: number, py: number) {
   const s = app.s!; if (app.place || app.order) { app.place = null; app.order = null; app.ui++; refresh(); sfx.tap(); return; }
   if(generalMap.realm===s){
     if(generalMap.attack){generalMap.attack=false;app.ui++;refresh();return}
+    if(targetLeader(s,px,py))return;
     const [x,y]=pick(px,py);fieldTarget(s,Math.floor(x),Math.floor(y));return;
   }
   if (!app.sel.length && !app.ship) return; const [fx, fy] = pick(px, py); if (fx < 0 || fy < 0 || fx >= s.w || fy >= s.h) return; sfx.tap(); mapTap(s, fx, fy, true); app.ui++; refresh();

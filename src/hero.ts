@@ -4,8 +4,8 @@ import { pov, generalMap } from './hero-view';
 import { showRoster } from './officer-ui';
 import { officerBonus } from './sim/officers';
 import { fieldLabel } from './sim/general-orders';
-import { GENERAL, inspiredBy, callGuard, commandOrder, generalName, generals, rallyGeneral, setGeneralControl, strikeGeneral } from './sim/generals';
-import { toast, type State } from './sim/sim';
+import { GENERAL, inspiredBy, callGuard, commandOrder, generalName, generals, rallyGeneral, setGeneralControl, strikeGeneral, strikeTarget } from './sim/generals';
+import { toast, hostile, reveal, type State } from './sim/sim';
 import { battleTime } from './world/time';
 import { prepare3D, view } from './world/view';
 import './hero.css';
@@ -192,6 +192,7 @@ function action(id:string){
     drive(s,0);
     why=strikeGeneral(s,0);
     if(!why || why==='Face a nearby enemy')pov.swing=battleTime(s);
+    if(why==='Face a nearby enemy')why=strikeHint(s);
     if(!why){sfx.clash();hint('Hit',600)}
   }else if(field&&id==='guard'){
     why=callGuard(s,0);
@@ -208,6 +209,23 @@ function action(id:string){
   app.ui++;
 }
 
+function strikeHint(s:State) {
+  const h=generals(s)[0],sight=new Uint8Array(s.w*s.h);
+  reveal(s,sight,0);
+  let distance=GENERAL.sight+0.001, angle=0, seen=false;
+  for(const u of [...s.companies,...generals(s)]){
+    if(u.hp<=0||!hostile(s,0,u.owner)||(u.owner>0&&!s.kingdoms[u.owner].alive))continue;
+    if(!sight[Math.floor(u.y)*s.w+Math.floor(u.x)])continue;
+    const d=Math.hypot(u.x-h.x,u.y-h.y);
+    if(d>=distance)continue;
+    const delta=Math.atan2(u.x-h.x,h.y-u.y)-h.yaw;
+    seen=true;distance=d;angle=Math.atan2(Math.sin(delta),Math.cos(delta));
+  }
+  if(!seen)return 'No enemy nearby. Look for a red diamond.';
+  if(Math.abs(angle)>Math.PI/3)return angle>0?'Turn right toward the red diamond →':'← Turn left toward the red diamond';
+  if(distance>GENERAL.strikeRange)return 'Move closer · '+distance.toFixed(1)+' tiles away';
+  return 'The way is blocked. Approach from another side.';
+}
 function look(dx:number,dy:number){
   pov.yaw=(pov.yaw+dx)%(2*Math.PI);
   pov.pitch=Math.max(-1.11,Math.min(.95,pov.pitch-dy));
@@ -233,7 +251,11 @@ function readout(s:State){
   if(el('pause').getAttribute('aria-label')!==label)el('pause').setAttribute('aria-label',label);
   text('guard',h.guards.length?`Release ${h.guards.length}`:'Escort');
   text('rally',buff?`Rallied ${buff}s`:cool?`Rally ${cool}s`:'Rally');
-  text('strike',h.strikeAt>s.time+.001?'Recover':'Strike');
+  const recovering=h.strikeAt>s.time+.0000001;
+  const ready=!!app.speed&&!recovering&&!!strikeTarget(s,h);
+  text('strike',recovering?'Recover':ready?'Strike now':'Strike');
+  el('aim').classList.toggle('ready',ready);
+  el('strike').parentElement!.classList.toggle('ready',ready);
   el('rally').parentElement!.classList.toggle('charged',!!buff);
   el('guard').parentElement!.classList.toggle('charged',!!h.guards.length);
   el('decision').hidden=!s.event;

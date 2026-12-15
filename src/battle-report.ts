@@ -1,4 +1,4 @@
-import { companiesOf, hostile, toast, type Company, type CombatEvent, type State } from './sim/sim';
+import { companiesOf, hostile, toast, type Company, type State } from './sim/sim';
 
 type Point = { x: number; y: number };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -53,8 +53,8 @@ function nearest<T extends Point>(groups: T[], point: Point, radius: number) {
 }
 
 interface Fight extends Point {
-  mine: Set<number>;
-  foes: Set<number>;
+  mine: number[];
+  foes: number[];
   lost: number;
   defeated: number;
   seen: number;
@@ -65,33 +65,39 @@ interface Fight extends Point {
   exposed?: boolean;
   fortFire: boolean;
 }
-const histories = new WeakMap<State, { fights: Fight[]; read: WeakSet<CombatEvent> }>();
+// Keep only ongoing encounters, with ids instead of references to units.
+// A reload can happen between losses, or after one battle and before the next.
+declare module './sim/sim' {
+  interface State { fights?: Fight[] }
+  interface CombatEvent { counted?: boolean }
+}
+function include(ids: number[], id: number) {
+  if (!ids.includes(id)) ids.push(id);
+}
 
 /** Read each casualty once, even if a company joined and fell between frames.
  * The roster alone cannot distinguish a casualty from a retreat or embarkation. */
 export function reportFights(s: State, battles: Battle[]) {
-  let history = histories.get(s);
-  if (!history) {
-    // A restored save may contain the previous session's tactical events.
-    const old = s.cev?.filter(e => e.t < s.time - 3);
-    history = { fights: [], read: new WeakSet(old) };
-    histories.set(s, history);
+  if (!s.fights) {
+    // Saves from before engagement records have only the recent HUD events.
+    for (const e of s.cev ?? []) if (e.k === 'kill' && e.t < s.time - 3) e.counted = true;
+    s.fights = [];
   }
-  const { fights, read } = history;
+  const fights = s.fights;
   const active = new Map<Fight, Battle[]>();
   for (const b of battles) {
     // A chase can cross two local banners. Preserve one history until
     // the last participant disengages, even as the banners split apart.
-    const shared = fights.filter(f => b.mine.some(c => f.mine.has(c.id)) || b.foes.some(c => f.foes.has(c.id)));
+    const shared = fights.filter(f => b.mine.some(c => f.mine.includes(c.id)) || b.foes.some(c => f.foes.includes(c.id)));
     let m = shared.shift() ?? nearest(fights.filter(f => !active.has(f)), b, 4.5);
     if (!m) {
-      m = { x: b.x, y: b.y, mine: new Set(), foes: new Set(), lost: 0, defeated: 0, seen: s.time, fortFire: false };
+      m = { x: b.x, y: b.y, mine: [], foes: [], lost: 0, defeated: 0, seen: s.time, fortFire: false };
       fights.push(m);
     }
     const banners = active.get(m) ?? [];
     for (const other of shared) {
-      for(const id of other.mine)m.mine.add(id);
-      for(const id of other.foes)m.foes.add(id);
+      for(const id of other.mine)include(m.mine, id);
+      for(const id of other.foes)include(m.foes, id);
       m.lost+=other.lost;
       m.defeated+=other.defeated;
       m.fortFire ||= other.fortFire;
@@ -111,45 +117,45 @@ export function reportFights(s: State, battles: Battle[]) {
     m.outnumbered ||= b.foes.length > b.mine.length;
     m.exposed ||= b.mine.every(c=>c.type==='archers'||c.type==='siege') &&
       b.foes.some(e=>e.type==='knights' && b.mine.some(c=>distance(c,e)<1.5));
-    for (const c of b.mine) m.mine.add(c.id);
-    for (const c of b.foes) m.foes.add(c.id);
+    for (const c of b.mine) include(m.mine, c.id);
+    for (const c of b.foes) include(m.foes, c.id);
     banners.push(b);
     active.set(m, banners);
   }
   for (const e of s.cev ?? []) {
-    if (e.k !== 'kill' || e.id === undefined || (e.o !== 0 && e.by !== 0) || read.has(e)) continue;
-    read.add(e);
+    if (e.k !== 'kill' || e.id === undefined || (e.o !== 0 && e.by !== 0) || e.counted) continue;
+    e.counted = true;
     const id = e.id;
-    const m = fights.find(f => f.mine.has(id) || f.foes.has(id)) ?? nearest(fights, e, 6);
+    const m = fights.find(f => f.mine.includes(id) || f.foes.includes(id)) ?? nearest(fights, e, 6);
     if (!m) continue;
-    if (e.o === 0) { m.mine.add(id); m.lost++; }
-    else { m.foes.add(id); m.defeated++; }
+    if (e.o === 0) { include(m.mine, id); m.lost++; }
+    else { include(m.foes, id); m.defeated++; }
     m.seen = Math.max(m.seen, e.t);
   }
   for (let i = fights.length - 1; i >= 0; i--) {
     const m = fights[i], b = active.get(m);
     if (b) { for(const banner of b)banner.lost=m.lost; continue; }
-    const wiped = m.lost === m.mine.size;
+    const wiped = m.lost === m.mine.length;
     // Pausing shouldn't end the engagement. Allow a brief lull in game time.
     if (!wiped && s.time - m.seen < 6) continue;
     // A fleeing company can stay out of reach long after the last hit.
     // Leave its recap open while a nearby opponent is in active pursuit.
     if(!wiped && s.companies.some(foe=>{
-      if(!m.foes.has(foe.id) || foe.route!==undefined || !hostile(s,0,foe.owner))return false;
+      if(!m.foes.includes(foe.id) || foe.route!==undefined || !hostile(s,0,foe.owner))return false;
       const target=foe.order.kind==='attack'&&foe.order.tt==='c'?foe.order.id:foe.tgt;
-      return target!==undefined && m.mine.has(target) &&
+      return target!==undefined && m.mine.includes(target) &&
         s.companies.some(c=>c.id===target && distance(c,foe)<6);
     }))continue;
     fights.splice(i, 1);
-    const retreat = m.withdrawal || s.companies.some(c=>m.mine.has(c.id) && (c.order.kind==='recall'||c.route!==undefined));
+    const retreat = m.withdrawal || s.companies.some(c=>m.mine.includes(c.id) && (c.order.kind==='recall'||c.route!==undefined));
     if (!m.lost && !m.defeated) {
-      const displaced=m.enemyBreak || s.companies.some(c=>m.foes.has(c.id)&&c.route!==undefined);
+      const displaced=m.enemyBreak || s.companies.some(c=>m.foes.includes(c.id)&&c.route!==undefined);
       if (displaced && !retreat) toast(s,0,'Enemy line broke. No companies lost. They can regroup.','good',Math.floor(m.x),Math.floor(m.y));
       else if (retreat) toast(s,0,'Withdrawal. No companies lost. Regroup near your keep to heal.','info',Math.floor(m.x),Math.floor(m.y));
       continue;
     }
-    const won = !wiped && !m.fortFire && m.defeated === m.foes.size &&
-      s.companies.some(c => m.mine.has(c.id) && c.route === undefined && distance(c, m) < 8);
+    const won = !wiped && !m.fortFire && m.defeated === m.foes.length &&
+      s.companies.some(c => m.mine.includes(c.id) && c.route === undefined && distance(c, m) < 8);
     const outcome = wiped ? 'Defeat' : won ? 'Victory' : 'Battle ended';
     const losses = `You lost ${m.lost} ${m.lost === 1 ? 'company' : 'companies'}. They lost ${m.defeated}.`;
     const note = m.fortFire ? ' Your companies took fire from fortifications.'

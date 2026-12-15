@@ -35,7 +35,7 @@
   color:#fff6d7;border-bottom:3px double #e0bd69; padding:8px 0 0 9px;
 }
 #hero-card header img{width:27%;height:auto;max-height:142px;object-fit:contain;align-self:end}
-#hero-card header small{letter-spacing:.13em;font:bold 10px system-ui;color:var(--gilt)}
+#hero-card header small{letter-spacing:.13em;font:bold 12px system-ui;color:var(--gilt)}
 #hero-card h2{font:700 29px/1.25 Georgia,serif;margin:4px 0;color:#fff6de}
 #hero-card header button{position:absolute;top:0;right:0;width:44px;font:26px Georgia}
 #hero-card article{padding:14px 18px}
@@ -58,7 +58,7 @@
 @media(max-width:360px),(max-height:615px){
   #hero-card header{min-height:100px}
   #hero-card header button{top:-5px;right:-5px}
-  #hero-card header small{font-size:9px}
+  #hero-card header small{font-size:11px;letter-spacing:.08em}
   #hero-card h2{font-size:23px}
   #hero-card article{padding:10px 12px}
   #hero-card p{font-size:13px}
@@ -99,6 +99,8 @@
   position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
   width:7px;height:7px;background:#fffce8;border-radius:50%;box-shadow:0 0 0 1px #2c1d0cce,0 0 7px #0006;pointer-events:none
 }
+#hero-aim.ready{outline:3px solid #ffdb75;outline-offset:5px;box-shadow:0 0 0 7px #4b1e1766,0 0 0 10px #32180e}
+#hero-layer #hero-tools [data-hero="strike"].ready{background:#ffdc74;color:#291709;box-shadow:0 0 0 2px #522914,0 0 14px #ffa73c}
 #hero-layer kbd{display:inline-block;font:600 11px system-ui;letter-spacing:.03em;padding:2px 5px;border:1px solid;border-radius:5px}
 #hero-foot{left:var(--inset);bottom:var(--bottom);font-size:12px}
 #hero-layer #hero-tools button{display:grid;place-items:center;gap:4px;min-width:82px;min-height:57px}
@@ -156,13 +158,13 @@
 #field-focus span{min-width:0}
 #field-focus b,#field-focus small{display:block;overflow-wrap:anywhere}
 #field-focus small{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-#field-focus em{font:650 11px/1.2 system-ui,sans-serif;color:#95eac3}
+#field-focus em{font:650 12px/1.2 system-ui,sans-serif;color:#95eac3}
 #field-focus b{font:bold 16px Georgia,serif;color:#ffdf91}
 #field-focus small{font:500 11.5px/1.35 system-ui,sans-serif;color:#e2efd8}
 #cmd #field-enter{color:#2d1b0a;background:linear-gradient(#ffdf89,#ddb456);padding:0 12px;font:700 15px Georgia,serif}
 #cmd #field-close{font:22px Georgia,serif;color:#f7ccaa;background:#160e086e}
 .field-note{display:flex;align-items:center;justify-content:space-between;gap:3px;background:#142927;border-radius:7px;padding-left:8px}
-#cmd #field-clock{font-size:12px;min-height:44px;width:44px;background:#244b41;color:#ffda7c}
+#cmd #field-clock{display:flex;align-items:center;justify-content:center;gap:4px;flex-shrink:0;font-size:13px;min-height:44px;width:66px;padding:0;background:#244b41;color:#ffda7c}
 .field-buttons{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
 #cmd .general-orders .field-buttons button{min-width:0;padding:0 2px}
 #cmd .general-orders #field-rally{background:linear-gradient(#28455d,#1b2e41)}

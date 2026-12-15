@@ -5,6 +5,7 @@ import { SHIPS } from './sim/navy';
 import { T, U } from './sim/data';
 import type { State } from './sim/sim';
 import { discoveredSites, siteReward } from './sim/sites';
+import { generals, generalName, unavailable } from './sim/generals';
 import './atlas.css';
 import { escapeText } from './court';
 
@@ -27,6 +28,11 @@ export function atlasHtml(s: State) {
   const link = (x: number, y: number, label: string) =>
     links.push(`<button data-s="locate:${x},${y}">${escapeText(label)} <span aria-hidden="true">›</span></button>`);
   const you = '#7dcaff', rival = '#ff805e';
+  const leader = generals(s)[0];
+  const canSend = !unavailable(s, 0);
+  if (canSend) {
+    link(Math.floor(leader.x), Math.floor(leader.y), generalName(s, 0) + ' · General');
+  }
   for (const b of s.buildings) {
     if (!known(b.x, b.y)) continue;
     const fill = b.owner === 0 ? you : rival;
@@ -63,14 +69,18 @@ export function atlasHtml(s: State) {
   const home = s.kingdoms[0];
   const distance = (p: { x: number; y: number }) => Math.hypot(p.x - home.hx, p.y - home.hy);
   const sites = discoveredSites(s).sort((a, b) => distance(a) - distance(b));
+  if (canSend) markers.push(`<path transform="translate(${leader.x} ${leader.y})" fill="${you}"
+    d="M-.72 .52l-.14-1 .51 .38L0-.79l.35 .69.51-.38-.14 1Z"/>`);
   const rewards = sites.map((v, i) => {
     const number = i + 1;
     markers.push(`<g transform="translate(${v.x + .5} ${v.y + .5}) scale(${Math.max(.5, side * .026)})">
       <circle r="1" fill="#ffdb7a"/><text y=".38" text-anchor="middle" stroke="none" fill="#25140b" font-family="system-ui" font-weight="800" font-size="1.12">${number}</text></g>`);
-    return `<button class="discovery" data-s="locate:${v.x},${v.y}">
+    return `<div class="expedition"><button class="discovery" data-s="locate:${v.x},${v.y}">
       <span class="site-number">${number}</span>
       <span><b>${escapeText(v.name)}</b><small>${escapeText(siteReward(v, s))}</small></span>
-      <span aria-hidden="true">›</span></button>`;
+      <span aria-hidden="true">›</span></button>
+      ${canSend && v.friend !== 0 ? `<button class="dispatch" data-s="dispatch:${v.id}"
+        aria-label="Send general to ${escapeText(v.name)}">Send general</button>` : ''}</div>`;
   });
   const { x, y, z } = app.cam, map = document.getElementById('c')!;
   return `<div class="atlas">
@@ -95,7 +105,7 @@ export function atlasHtml(s: State) {
           <input type="radio" id="atlas-places" name="atlas-group">
           <label for="atlas-places">Other places</label>
           <div class="destinations atlas-rewards">
-            <small>Send a company to claim rewards or trade. Nearest to your keep first.</small>
+            <small>${canSend ? 'Claim rewards or negotiate a trade.' : 'General recovering. Send a company.'}</small>
             ${rewards.join('')}
           </div>` : '<small>Explore the fog to find rewards.</small>'}
         <div class="destinations atlas-places">${links.join('')}</div>

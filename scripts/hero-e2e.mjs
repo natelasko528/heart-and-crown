@@ -58,6 +58,33 @@ export default async function hero({page, tapSel, ff, state, shot, evalJs, drag,
   console.log({start});
   assert.equal(start.speed,1);
   assert.equal(start.three,before.three);
+  if (process.env.DUEL === '1') {
+    // Stage a stationary rival on each side of the general's forward arc.
+    // Both attempts use the actual field control, with no time skip.
+    const contact = await evalJs(()=>{
+      const {s}=window.__hc.app,h=s.generals[0];
+      s.war[0][1]=s.war[1][0]=1;
+      s.kingdoms[1].ai.next=s.time+120;
+      const pair=[-1,1].map(dir=>{
+        const x=h.x+dir*Math.sin(h.yaw), y=h.y-dir*Math.cos(h.yaw);
+        const c={id:s.nextId++,owner:1,type:'militia',x,y,hp:110,maxHp:110,
+          order:{kind:'hold',tx:Math.floor(x),ty:Math.floor(y),k:-1},
+          stance:2,ab:1000,path:[],repath:0,fight:0};
+        s.companies.push(c);
+        return c.id;
+      });
+      return pair;
+    });
+    await page.waitForSelector('#hero-aim.ready',{timeout:15000});
+    await shot('in-reach');
+    await tap('[data-hero="strike"]');
+    const health=await evalJs(pair=>pair.map(id=>__hc.app.s.companies.find(c=>c.id===id).hp),contact);
+    assert.equal(health[0],110);
+    assert(health[1]<110);
+    console.log('PASS live Strike hit the indicated opponent and spared the one behind',health);
+    await tap('#hero-map');
+    return;
+  }
   await tap('[data-hero="guard"]');
   assert.equal((await get()).guards,1);
   await tap('[data-hero="rally"]');

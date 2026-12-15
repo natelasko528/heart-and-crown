@@ -3,7 +3,7 @@
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
 import { State, Kingdom, Building, countOf, companiesOf, armyRoster, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, researchRate, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
 import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK, TOWER_NEAR, ROAD_NUDGE, QUESTS, QuestDef, QUEST_GAP, QUEST_WAIT, CHARTER, CIVIC_FX, SIEGE } from './data';
-import { storeCap, canUpgradeNow, civicCost, unlockedB, civicWhy, buildCivic, goldIdle, setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef, cottageLoyalty, armyInfo, armyCap, outputMultiplier, winterCropFactor } from './sim';
+import { storeCap, canUpgradeNow, civicCost, unlockedB, civicWhy, buildCivic, goldIdle, setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef, edictYield, cottageLoyalty, armyInfo, armyCap, outputMultiplier, winterCropFactor } from './sim';
 import { etas, etaRange, leagueForecast, names, leagueAgainstMe, WARN_LEAD, marchAt } from './diplo';
 import { meetNearest } from './sites';
 import { projectView } from './projects';
@@ -55,7 +55,6 @@ function techStep(c: Ctx, id: string): Step {
   if (has(k, id)) return { where: { tab: 'learn' }, hint: '' };
   if (k.researching === id) { const rate = researchRate(s, k); const left = rate > 0 ? Math.max(0, (techCost(s, id) - k.rprog) / rate) : 0; return { where: { tab: 'learn', sel: '#tech-' + id }, hint: `Your scholars are at work on ${t.name}: about ${fmtTime(left)} to go. Monasteries make every study faster.` }; }
   if (t.era > k.era) { const r = techStep(c, advanceOf(k.era)); return { where: r.where, hint: `${t.name} belongs to the ${ERA_NAMES[t.era]}. ${r.hint}` }; }
-  const busy = k.researching ? `Your scholars are busy with ${TECH[k.researching].name}; ` : '';
   if (t.advance && eraStudies(k) < ADVANCE_NEEDS) {
     const n = ADVANCE_NEEDS - eraStudies(k);
     // Earlier studies can still be available. Only this age counts for advancement.
@@ -65,7 +64,10 @@ function techStep(c: Ctx, id: string): Step {
       hint: `Finish ${n} more ${ERA_NAMES[k.era]} ${n === 1 ? 'study' : 'studies'}, then choose ${t.name}.` };
   }
   const miss = (t.req ?? []).filter(r => !has(k, r)); if (miss.length) { const r = techStep(c, miss[0]); return { where: r.where, hint: `${t.name} needs ${TECH[miss[0]].name} first. ${r.hint}` }; }
-  return { where: { tab: 'learn', sel: '#tech-' + id }, hint: busy ? `${busy}choose ${t.name} in Learn when they finish (switching now loses their progress).` : `Open Learn and choose ${t.name}.` };
+  const hint = !k.researching ? `Open Learn and choose ${t.name}.`
+    : k.researching === k.autoStudy ? `Choose ${t.name} in Learn. You can replace the automatic study freely.`
+    : `Finish ${TECH[k.researching].name} before choosing ${t.name} to keep your progress.`;
+  return { where: { tab: 'learn', sel: '#tech-' + id }, hint };
 }
 /** The Build shelf and the mission tracker point to the same study. Never start or switch it here. */
 export function buildingStudy(s: State, type: BType): Step | undefined {
@@ -241,7 +243,7 @@ const serving = (id:string, n:number): ObjDef => ({
 });
 const frontier: ObjDef = {
   id:'frontier', label:'Chart new ground',target:24,
-  why:'Reveal 24 new tiles. Send a company to scout or sail a cutter along the river.',
+  why:'Reveal 24 tiles. Tap your general and choose Explore, send a company to scout or sail a cutter.',
   cur:({s})=>Math.max(0,s.explored.filter(Boolean).length-(s.openingKnown ?? 0)),
   step:c=>companiesOf(c.s,0).some(u=>u.type!=='siege') ? {where:scoutWhere(c.s), hint:'Tap troops → More → Scout to explore the fog.'} : unitStep(c,'militia'),
 };
@@ -842,7 +844,7 @@ const VERB: Record<string, string> = { farm: 'Growing', lumber: 'Cutting', quarr
 /** One short line for the moment a building is finished, shown at the building. */
 function fullStaffOutput(s:State, k:Kingdom, b:Building) {
   const winter = b.type === 'farm' ? winterCropFactor(s,k) : 1;
-  return baseOutput(s,k,b) * (.7 + .006 * k.loyalty) * winter;
+  return baseOutput(s,k,b) * (.7 + .006 * k.loyalty) * winter * (1 + edictYield(k, b.type));
 }
 export function builtText(s: State, k: Kingdom, b: Building): { text: string; res: string } {
   const d = B[b.type]; if (d.out) return { text: `+${Math.round(fullStaffOutput(s,k,b)*k.rates.staff)} ${d.out} a minute`, res: d.out };
@@ -916,7 +918,7 @@ export function endReport(s: State) {
   }
   else if (ms.ch <= 2 && cur) {
     const goal = next?.id === 'homes'
-      ? `At the end, ${next.cur} of ${next.target} cottage sites remained. Build early and restore burned homes to keep room for settlers.`
+      ? `${next.cur ? 'Build a second cottage' : 'Build two cottages'} early to make room for settlers. You finished with ${next.cur} of ${next.target}.`
       : `After ${mins} minutes you were in chapter ${ms.ch + 1}.${next ? ' Next goal · ' + next.label + '.' : ''}`;
     tip = goal + (ms.road ? ' Follow your mission banner to finish the chapter.' : ' Follow your mission banner and choose a road by minute 15.');
   }

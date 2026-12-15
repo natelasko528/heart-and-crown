@@ -1,7 +1,7 @@
 import { openGeneral } from './hero';
 import { firstPerson, generalMap } from './hero-view';
 import { generals, generalName, commandOrder, inspiredBy, rallyGeneral } from './sim/generals';
-import { fieldLabel, issueFieldOrder } from './sim/general-orders';
+import { fieldLabel, issueFieldOrder, type FieldOrder } from './sim/general-orders';
 import { officerBonus } from './sim/officers';
 import { view as fieldView } from './world/view';
 import { tradeChoices } from './trade';
@@ -36,7 +36,7 @@ import { sellSurplus, buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebu
 import { CIVIC, paceName, NOTICE_GAP } from './sim/data';
 import { masonKeep, UpOpt, upgradeAll, upgradeAllInfo, levyWhy, callLevy, swordsWhy, swordsType, hireSellswords } from './sim/sim';
 import { LEVY, SELLSWORDS, LABOUR, LOYALTY } from './sim/data';
-import { gateReserve, siegeHireWhy, hireSiege, hireOver, goldIdle, endowFloor, CATH_RULES, siteTask, computeRates, tradeLot, sinkKeep, demandCardUp, ruinShare, ruinPrice, woodless } from './sim/sim'; // idle gold, the cathedral's gates
+import { gateReserve, siegeHireWhy, hireSiege, hireOver, goldIdle, endowFloor, CATH_RULES, siteTask, computeRates, tradeLot, foodReserve, sinkKeep, demandCardUp, ruinShare, ruinPrice, woodless } from './sim/sim'; // idle gold, the cathedral's gates
 import { ENDOW, PICK } from './sim/data';
 import { upgradeEffect, upgradeInfo, startUpgrade, tradeQuote, trade, canFeast, holdFeast, cathedralGate, cathedralStatus, cathedralEta, stageBill, stageSecs, pendingWork, chooseWork, workCost, cottageLoyDelta, sickCottages, tierDef } from './sim/sim';
 import { TIERS, TRADE_RES, FEAST, WORKS, CATH_STAGE_NAMES } from './sim/data';
@@ -295,8 +295,8 @@ export function selectGeneral(s:State) {
   app.ui++;
   refresh();
 }
-export function fieldTarget(s:State,x:number,y:number) {
-  const why=issueFieldOrder(s,0,generalMap.attack?'attack':'move',x,y);
+export function fieldTarget(s:State,x:number,y:number,preferred?:FieldOrder['target']) {
+  const why=issueFieldOrder(s,0,generalMap.attack?'attack':'move',x,y,preferred);
   if(why){warnTarget(why);sfx.deny()}
   else {
     dismissTargetHint();
@@ -337,7 +337,7 @@ function fieldBar(s:State){
       ${btn('enter','First person',fieldView.failed?'disabled title="First person needs WebGL 2"':'')}
       ${btn('close','×','aria-label="Deselect general"')}
     </div>
-    <div class="field-note"><span>${line}</span><button data-a="speed:t" id="field-clock" aria-label="${app.speed?'Pause':'Resume'}">${app.speed?'Ⅱ':'▶'}</button></div>
+    <div class="field-note"><span>${line}</span><button data-a="speed:t" id="field-clock" aria-label="${app.speed?'Pause':'Resume'}">${orderIcon(app.speed?'pause':'play')}${app.speed?app.speed+'×':'Play'}</button></div>
     <div class="field-buttons">
       ${btn('attack',intent?'Cancel':'Attack','aria-pressed="'+intent+'"')}
       ${btn('explore','Explore','aria-pressed="'+(h.field?.kind==='explore')+'"')}
@@ -500,6 +500,12 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
         break;
       }
       case 'general': commandGeneral(s);return;
+      case 'study-explore': {
+        const h = generals(s)[0];
+        selectGeneral(s);
+        if (generalMap.realm === s) focusRiver(h.x, h.y);
+        return;
+      }
       case 'field': if(generalMap.realm===s)fieldAction(s,arg);break;
       case 'armyinfo': {
         const sh = $('sheet');
@@ -579,7 +585,15 @@ export function initUI(actions: { atlas: () => void; quit: () => void; missions?
       case 'gomarket': { const m = s.buildings.find(b => b.owner === 0 && b.type === 'market' && isDone(b)); if (m) { app.selB = m.id; app.breakdown = ''; centreTile(m.x, m.y); } break; }
       case 'tech': { if (!availableTechs(k).includes(arg)) { sfx.deny(); say(`${TECH[arg]?.name ?? 'That study'} cannot be started yet: ${lockWhy(k, arg) || (TECH[arg]?.excl && k.techs.includes(TECH[arg].excl!) ? 'you chose its rival for good.' : 'it is not open to you now.')}`, 'warn'); break; } // round 9: a locked study used to be a dead button that did nothing, silently
         const key = 'tech:' + arg; if (k.researching && k.researching !== arg && k.rprog > techCost(s, k.researching) * 0.1 && k.autoStudy !== k.researching && !confirmed(key)) { if (!isArmed(key)) arm(key); } else { armed = null; if (setResearch(s, k, arg)) { sfx.done(); k.chosen = true; } } break; }
-      case 'train': { const w = unitPath(s, k, arg as UType); if (w) { sfx.tap(); goUnitPath(w); break; } const r = trainCompany(s, k, arg as UType); if (r) { sfx.deny(); say(needText(k, costOfU(k, arg as UType), r), 'warn'); } else sfx.place(); break; }
+      case 'train': { const w = unitPath(s, k, arg as UType); if (w) {
+          if (s.tut === TUT_TRAIN) {
+            sfx.deny();
+            warnTarget(U[arg as UType].name + ' are locked. Train Spearmen now. Check Details for requirements.');
+          } else { sfx.tap(); goUnitPath(w); }
+          break;
+        }
+        dismissTargetHint();
+        const r = trainCompany(s, k, arg as UType); if (r) { sfx.deny(); say(needText(k, costOfU(k, arg as UType), r), 'warn'); } else sfx.place(); break; }
       case 'unitgo': { const w = unitPath(s, k, arg as UType); if (w) { sfx.tap(); goUnitPath(w); } break; }
       case 'arms': { const r = buyArms(s, k, arg); if (r) { sfx.deny(); say(needText(k, armsCost(k, arg), r), 'warn'); } else { sfx.done(); say(`${ARMS[arg].name}: tier ${armsTier(k, arg)} for the whole army.`, 'good'); } break; }
       case 'rq': { if (queueStudy(k, arg)) { sfx.place(); k.chosen = true; const lf = TECH[arg].final ? D.leagueForecast(s) : ''; if (lf) say(`The Flowering is queued. Beware: ${lf}`, 'bad'); } else if ((k.rq ?? []).length >= RQ_MAX && !(k.rq ?? []).includes(arg)) { sfx.deny(); say(`The queue holds ${RQ_MAX} studies after the current one.`, 'warn'); } else sfx.tap(); break; }
@@ -1367,7 +1381,7 @@ export function refresh() {
     : !availableTechs(k).length ? '<span>No studies available</span>'
     : k.chosen && k.idleAt !== undefined ? s.time-k.idleAt>=45 ? '<span>Choose a study · Your decision</span>' : `<span>Pick a study · Auto in ${Math.ceil(45-s.time+k.idleAt)}s</span>`
     : '<span>Choose a study</span>';
-  const clock = app.speed === 0 && (app.sel.length || app.ship) ? fmtTime(s.time) : app.speed === 0 ? 'Resume' : left < 300 ? glyph('hourglass') + fmtTime(Math.max(0, left)) : fmtTime(s.time);
+  const clock = app.speed === 0 && (app.sel.length || app.ship || generalMap.realm === s) ? fmtTime(s.time) : app.speed === 0 ? 'Resume' : left < 300 ? glyph('hourglass') + fmtTime(Math.max(0, left)) : fmtTime(s.time);
   set('strip', `<span class="era">${ERA_NAMES[k.era]}${skyReadout(s.time, s.seed)}</span><button class="study" data-a="tab:learn" title="Study: open Learn (L)">${glyph('learn')}<div>${study}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="${app.speed ? `Pause at ${fmtTime(s.time)}` : `Resume at ${lastSpeed}×`}" title="Pause or resume (Space)"><span>${clock}</span></button>`);
   void amHtml; // the ambition now shows on the mission page as a side goal (see missionui.ts)
   set('speed', [0, 1, 2, 3].map(v => {
@@ -1481,7 +1495,7 @@ export function refresh() {
     // messages still open independently, including the paused decision.
     pill = app.ship && view.width < 600 && warnT.length
       ? `<button class="toast warn fleet-event" data-a="evopen" id="evpill"><span><b>${title}</b><br>${timer} · <u>Decide</u> ›</span></button>`
-      : `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)}" alt="" onerror="this.remove()"><span><b>${title}</b> · ${timer} · <u>${view.width<380 ? 'Decide' : 'tap to decide'}</u> ›</span></button>`;
+      : `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)}" alt="" onerror="this.remove()"><span><b>${title}</b>${view.width < 460 ? '<br>' : ' · '}${timer} · <u>Decide</u> ›</span></button>`;
   }
   else if (ev) { const d = EVENTS[ev.id]; evEl.style.display = ''; const pct = Math.min(100, Math.max(0, (ev.until - s.time) / 45 * 100));
     if (set('event', `<div class="pic" style="background-image:url(${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)})"><h3>${esc(d.title)}</h3></div><div class="timer"><u id="evt"></u></div><p>${esc(d.text(s, ev.data))}</p><div class="ch">${d.choices.map((c, i) => evChoice(s, k, c, i, ev.data)).join('')}</div>`)) sfx.card(ev.id + ev.until);
@@ -1850,7 +1864,7 @@ function tradeRows(s: State, k: Kingdom, goods: ResKey[], compact: boolean): str
   if (!has1) return compact ? `<p class="note">${unlockedB(k, 'market') ? 'Build a market to sell what piles up and buy what runs short.' : 'With Guilds (Feudal Age) a market lets you sell what piles up and buy what runs short.'}</p>` : '';
   const rows = goods.map(r => { const sq = tradeQuote(s, k, r, false), bq = tradeQuote(s, k, r, true); const trend = sq.mul < 0.97 ? ' <i class="dn">price low</i>' : sq.mul > 1.03 ? ' <i class="up">price high</i>' : '';
     return `<div class="trow"><img src="${img(ICON[r])}" alt="${r}"><span class="tn">${num(k.res[r])}${trend}</span><button class="btn" data-a="sell:${r}" id="sell-${r}" ${k.res[r] >= sq.lot ? '' : 'disabled'}>Sell ${sq.lot}<small>+${sq.gold} gold</small></button><button class="btn" data-a="buy:${r}" id="buy-${r}" ${k.res.gold >= bq.gold ? '' : 'disabled'}>Buy ${bq.lot}<small>−${bq.gold} gold</small></button></div>`; }).join('');
-  const ord = k.sellAbove ?? 0, ordRow = `<button class="item" data-a="sellabove" id="sellabove" style="min-height:48px;margin:4px 0"><span class="t"><b>Standing order · ${ord ? `keep ${ord}` : 'off'}</b>${ord ? `Sell ${tradeLot(k)} at a time from the surplus.${ord > k.rates.foodCap - 40 ? ' Keep ' + (k.rates.foodCap - 40) + ' food.' : ''} Tap to change.` : 'Tap to sell surplus in whole lots.'}</span></button>`;
+  const ord = k.sellAbove ?? 0, ordRow = `<button class="item" data-a="sellabove" id="sellabove" style="min-height:48px;margin:4px 0"><span class="t"><b>Standing order · ${ord ? `keep ${ord}` : 'off'}</b>${ord ? `Sell ${tradeLot(k)} at a time from the surplus.${ord > foodReserve(k) ? ' Keep ' + foodReserve(k) + ' food.' : ''}${ord + tradeLot(k) > storeCap(s,k) ? ' Build more storage to sell other goods.' : ''} Tap to change.` : 'Tap to sell surplus in whole lots.'}</span></button>`;
   return `<div class="trade">${compact ? '' : '<label class="f" style="margin:6px 0 2px">Trade</label>'}${compact ? '' : ordRow}${rows}${compact ? `<button class="item" data-a="gomarket" style="min-height:48px;margin-top:4px"><img class="ic" src="${img(buildingSprite(s, { type: 'market', owner: 0 }))}" alt=""><span class="t"><b>All goods at the market ›</b></span></button>` : '<p class="note">Prices sag with every lot you sell and climb with every lot you buy; they recover in a minute or two.</p>'}</div>`;
 }
 /** A feast: a full larder turned into loyalty. */
@@ -1950,8 +1964,10 @@ function learnSheet(s: State, k: Kingdom): string {
   const canQ = (id: string) => !!k.researching && id !== k.researching && !TECH[id].advance && !(TECH[id].excl && coming.has(TECH[id].excl!)) && (av.includes(id) || (!!TECH[id].req && TECH[id].req!.every(r => k.techs.includes(r) || coming.has(r))));
   const row = (id: string, state: string) => { const i = q.indexOf(id); const qb = i >= 0 || canQ(id) ? `<button class="qbtn${i >= 0 ? ' on' : ''}" data-a="rq:${id}" id="rq-${id}" aria-label="${i >= 0 ? 'Unqueue' : 'Queue'} ${esc(TECH[id].name)}" aria-pressed="${i >= 0}">${i >= 0 ? `#${i + 1}<small>queued</small>` : `+<small>queue</small>`}</button>` : ''; return qb ? `<div class="orow">${item(id, state)}${qb}</div>` : item(id, state); };
   const qLine = q.length ? `<p class="note" style="margin:0 0 6px">${q.map((id, i) => `${i + 1}. ${TECH[id].name} (${duration(id)})`).join(' · ')}<br>Tap a queue number to remove that study.</p>` : k.researching ? `<p class="note" style="margin:0 0 6px">Tap <b>+ queue</b> to plan up to ${RQ_MAX} more studies.</p>` : '';
+  const expedition = q.length && s.tut < 0 && generals(s)[0].hp > 0 ?
+    '<button class="item" id="study-expedition" data-a="study-explore"><span class="t"><b>Scout while you study</b>Find an abbey to finish a study. Select your general and tap Explore.</span><span aria-hidden="true">›</span></button>' : '';
   const auto = k.autoStudy && k.autoStudy === k.researching ? `<p class="note" style="margin:0 0 6px;color:#7a4a00">Your scholars chose ${TECH[k.autoStudy].name} themselves while you were busy. Pick another freely: nothing is lost.</p>` : '';
-  return head('Learn', 'ui_learn', `<small class="study-era">${ERA_NAMES[k.era]}</small>`, true) + worksBlock(s, k) + `<p class="note">${(lr * 60).toFixed(1)} learning per minute.${drag}${pay} ${auto ? '' : k.researching ? 'Switching resets progress.' : av.length ? 'Some studies rule out others.' : 'No studies available.'}</p>${auto}${qLine}<div class="list">${sorted.map(id => row(id, '')).join('')}${locked.map(id => row(id, 'lock')).join('')}</div><p class="note" style="margin-top:8px">Mastered: ${k.techs.map(t => TECH[t].name).join(', ') || 'nothing yet'}.</p>`;
+  return head('Learn', 'ui_learn', `<small class="study-era">${ERA_NAMES[k.era]}</small>`, true) + worksBlock(s, k) + `<p class="note">${(lr * 60).toFixed(1)} learning per minute.${drag}${pay} ${auto ? '' : k.researching ? 'Switching resets progress.' : av.length ? 'Some studies rule out others.' : 'No studies available.'}</p>${auto}${qLine}${expedition}<div class="list">${sorted.map(id => row(id, '')).join('')}${locked.map(id => row(id, 'lock')).join('')}</div><p class="note" style="margin-top:8px">Mastered: ${k.techs.map(t => TECH[t].name).join(', ') || 'nothing yet'}.</p>`;
 }
 /** An honest comparison of two armies: what each would do to the other's actual mix (counters, studies, edicts, armoury), in the field and at each keep. */
 function armyCompare(s: State, o: Kingdom): string {
@@ -2039,6 +2055,7 @@ function buildStep(type: BType, why: string, where: string) {
     if (listOpen('build')) return [`${why} Choose <b>${n}</b>.`, '#card-' + type];
     return [`${why} Tap <b>Build</b>, then choose <b>${n}</b>.`, '#nav-build']; };
 }
+const TUT_TRAIN = 7;
 const TUT_MARCH = 9; // the step that asks for a tap on open ground
 const STEPS: Step[] = [
   { text: 'I’m your steward. Let’s build a town and train your first company.', mood: 'advisor_happy' },
@@ -2073,7 +2090,7 @@ const STEPS: Step[] = [
       return orderPanel === 'more' ? ['Tap <b>Scout</b> to explore the fog.', '#cmd-scout'] : ['Well struck. Tap <b>More</b> for stances and scouting.', '#cmd-more'];
     }, done: s => companiesOf(s, 0).some(c => c.order.kind === 'scout') },
   { text: () => app.sel.length && !app.tab ? ['Tap <b>Deselect</b> to return to your mission.', '#cmd-x'] : app.tab || app.selB || app.breakdown || app.place || app.order ? ['Good. Now close this panel with the <b>×</b>.', '#sheet h2 .x'] : ['Tap the <b>mission banner</b> above to see your objectives and rivals.', '#mis-head'], done: () => mflags.opened },
-  { text: 'Tap an <b>objective</b> to find it on the map. Your neighbours will give you a few minutes of peace.', glow: '#speed', mood: 'advisor_happy' },
+  { text: 'Tap an <b>objective</b> to find it. Tap the <b>winged crown</b> to lead your general. Nearby troops gain a bonus.', glow: '#speed', mood: 'advisor_happy' },
 ];
 let glowing: Element[] = [];
 let tutSeen = -2, tutFold = false, tutGlow = ''; let selKey = ''; let tutB = false, tutFocus = -1; // the tutorial's bandit scout has been placed; the camera has been brought to the troops

@@ -551,6 +551,10 @@ function razeAid(s: State, k: Kingdom) {
 // ---- the market exchange
 const marketsOf = (s: State, k: Kingdom) => countOf(s, k.id, 'market', true);
 export const tradeLot = (k: Kingdom) => Math.round(TRADE.lot * (1 + 0.5 * Math.max(0, k.era - 1)));
+// Reserve room for a whole lot. Both food capacity and lot size change over time.
+export function foodReserve(k: Kingdom) {
+  return Math.max(0, Math.min(k.sellAbove ?? 0, k.rates.foodCap - tradeLot(k)));
+}
 /** One lot of a good: what it fetches (sell) or costs (buy) in gold right now. Prices sag as you sell and climb as you buy, and recover with time. */
 export function tradeQuote(s: State, k: Kingdom, r: ResKey, buy: boolean): { lot: number; gold: number; mul: number } {
   const lot = tradeLot(k), p = k.mkt?.[r] ?? 0;
@@ -893,6 +897,12 @@ export function winterCropFactor(s: State, k: Kingdom, hasGranary?: boolean) {
   if (s.time >= k.famineUntil) return 1;
   return (hasGranary ?? countOf(s, k.id, 'granary', true) > 0) ? .7 : .4;
 }
+export function edictYield(k: Kingdom, type: BType) {
+  if (k.edict === 'harvest' && type === 'farm') return .25;
+  if (k.edict === 'works' && (type === 'lumber' || type === 'quarry')) return .2;
+  if (k.edict === 'fairs' && type === 'lumber') return -.2;
+  return 0;
+}
 export function computeRates(s: State, k: Kingdom): Rates {
   const parts: Record<string, [string, number][]> = { food: [], timber: [], stone: [], iron: [], gold: [], learning: [], loyalty: [], pop: [] };
   const sums: Record<string, number> = {}; const cnt: Record<string, number> = {};
@@ -932,9 +942,10 @@ export function computeRates(s: State, k: Kingdom): Rates {
     for (const [nm, [v, r]] of Object.entries(ex)) put(r, `${nm}s`, v / 60 * staff); if (hosp) put('loyalty', 'Hospices', Math.min(6, hosp)); }
   { const gh = k.civic?.guildhall ?? 0, aq = k.civic?.aqueduct ?? 0; if (gh) put('gold', `Guildhalls ×${gh}`, gh * CIVIC_FX.guildhall.gold / 60); if (aq) cap += aq * CIVIC_FX.aqueduct.homes; }
   const ed = k.edict;
-  if (ed === 'harvest') put('food', 'Harvest Edict', (sums.farm ?? 0) * 0.25);
-  if (ed === 'works') { put('timber', 'Great Works', (sums.lumber ?? 0) * 0.2); put('stone', 'Great Works', (sums.quarry ?? 0) * 0.2); }
-  if (ed === 'fairs') put('timber', 'Market Fairs', -(sums.lumber ?? 0) * 0.2);
+  for (const type of ['farm', 'lumber', 'quarry'] as const) {
+    const change = edictYield(k, type);
+    if (change) put(B[type].out!, EDICTS[ed].name, (sums[type] ?? 0) * change);
+  }
   put('food', 'Keep gardens', 0.4); put('timber', 'Keep woodlot', ECON16.woodlot); put('gold', 'Keep tolls', 0.12); put('learning', 'Court scribes', 0.6);
   put('food', `${k.pop} people eat`, -0.045 * k.pop);
   if (famine < 1 && !econCfg.legacy) put('food', 'Hard winter: cold hearths, hungry mouths', -0.045 * k.pop * ((hasGranary ? CALAMITY.winter.eatGranary : CALAMITY.winter.eat) - 1));
@@ -1036,7 +1047,7 @@ function econ(s: State, k: Kingdom) {
   if (k.res.food > r.foodCap && r.net.food > 0.02 && !k.warn.foodwaste) { k.warn.foodwaste = s.time; toast(s, k.id, 'The larder is full and food is going to waste. Hold a feast, sell it at a market, or build a granary. A full larder also draws settlers faster.', 'warn', undefined, undefined, undefined, undefined, k.human ? fullUse(s, k, 'food') : undefined); }
   k.res.food = Math.min(k.res.food, r.foodCap);
   if (!econCfg.legacy) { // standing orders at the market sell what piles up; the yards hold only so much
-    if (k.sellAbove && (s.tick + k.id) % 25 === 11) for (const g of TRADE_RES) { const top = g === 'food' ? Math.min(k.sellAbove, r.foodCap - 40) : k.sellAbove; if (k.res[g] >= top + tradeLot(k) && !trade(s, k, g, false)) break; }
+    if (k.sellAbove && (s.tick + k.id) % 25 === 11) for (const g of TRADE_RES) { const top = g === 'food' ? foodReserve(k) : k.sellAbove; if (k.res[g] >= top + tradeLot(k) && !trade(s, k, g, false)) break; }
     if (k.buyStone && (s.tick + k.id) % 5 === 2) masonsBuy(s, k);
     if (k.human && !s.headless && (s.tick + k.id) % 25 === 4) idleGoldHint(s, k);
     const cap = storeCap(s, k); for (const g of ['timber', 'stone', 'iron'] as ResKey[]) if (k.res[g] > cap) { k.res[g] = cap; if (r.net[g] > 0 && (k.warn['full' + g] === undefined || s.time - k.warn['full' + g] > 240)) { k.warn['full' + g] = s.time; toast(s, k.id, `Your yards are full: ${g} is going to waste (${cap} is all you can store). A granary stores goods too; a standing order at the market sells the surplus; great works at the keep spend it.`, 'bad', undefined, undefined, undefined, undefined, k.human ? fullUse(s, k, g) : undefined); } } }
@@ -1719,6 +1730,17 @@ function engage(s: State, c: Company, foe: Company) {
     }
   }
 }
+// A nearby target can be a long march away across a river. Only interrupt
+// an advance for a local fight. Deliberate attacks can still take a long route.
+function localFight(s:State,c:Company,x:number,y:number,distance:number) {
+  if (distance <= rangeOf(s,c)) return true;
+  const cx=Math.floor(c.x),cy=Math.floor(c.y),tx=Math.floor(x),ty=Math.floor(y);
+  if (canStep(s,cx,cy,tx,ty)) return true;
+  const limit=Math.ceil(distance)+2;
+  if (c.path[c.path.length-1]===ty*s.w+tx && c.repath>0 && c.path.length<=limit) return true;
+  const steps=findPath(s,c.owner,cx,cy,tx,ty,c.type).length;
+  return steps>0 && steps<=limit;
+}
 // the best foe within R of the company (and within L of its post, or beside a cry for help): nearest, but reaching further for the troops it counters
 function acquire(s: State, c: Company, R: number, ax: number, ay: number, L: number, al: { x: number; y: number } | null): Company | null {
   // Preference for a counter or a previous target only matters if a
@@ -1730,15 +1752,16 @@ function acquire(s: State, c: Company, R: number, ax: number, ay: number, L: num
     const d = Math.hypot(e.x - c.x, e.y - c.y);
     if (d > (fixedReach ?? R + (e.id === c.tgt ? 1.5 : 0))) continue;
     if (Math.hypot(e.x - ax, e.y - ay) > L && !(al && Math.hypot(e.x - al.x, e.y - al.y) <= 4)) continue;
+    if ((c.order.kind==='amove'||c.order.kind==='patrol') && !localFight(s,c,e.x,e.y,d)) continue;
     const sc = d - COMBAT.counterPull * (COUNTER[c.type][e.type] - 1) - (e.id === c.tgt ? COMBAT.stick : 0); if (sc < bs) { bs = sc; best = e; } }
   return best;
 }
 // attack-move and patrol also fall on outlaw camps and, in wartime, on unfortified enemy buildings beside the road
 function strikeNearby(s: State, c: Company): boolean {
   const def = U[c.type];
-  if (s.camps) for (const cp of s.camps) if (cp.kind === 'camp') { const d = Math.hypot(cp.x + 0.5 - c.x, cp.y + 0.5 - c.y); if (d > 2.6) continue; if (d <= Math.max(def.range, 1.45)) { beginAttack(s, c, cp); } else moveToward(s, c, cp.x + 0.5, cp.y + 0.5); return true; }
+  if (s.camps) for (const cp of s.camps) if (cp.kind === 'camp') { const d = Math.hypot(cp.x + 0.5 - c.x, cp.y + 0.5 - c.y); if (d > 2.6 || (d > 1.45 && !localFight(s,c,cp.x+.5,cp.y+.5,d))) continue; if (d <= Math.max(def.range, 1.45)) { beginAttack(s, c, cp); } else moveToward(s, c, cp.x + 0.5, cp.y + 0.5); return true; }
   if (!s.war[c.owner].some(v => v)) return false;
-  let tb: Building | undefined, bd = 2.2; for (const b of s.buildings) if (b.owner !== c.owner && s.war[c.owner][b.owner] && !isFort(b.type)) { const d = Math.hypot(b.x + 0.5 - c.x, b.y + 0.5 - c.y); if (d < bd) { bd = d; tb = b; } }
+  let tb: Building | undefined, bd = 2.2; for (const b of s.buildings) if (b.owner !== c.owner && s.war[c.owner][b.owner] && !isFort(b.type)) { const d = Math.hypot(b.x + 0.5 - c.x, b.y + 0.5 - c.y); if (d < bd && (d <= 1.45 || localFight(s,c,b.x+.5,b.y+.5,d))) { bd = d; tb = b; } }
   if (!tb) return false; if (bd <= Math.max(def.range, 1.45)) beginAttack(s, c, tb); else moveToward(s, c, tb.x + 0.5, tb.y + 0.5); return true;
 }
 // walk to a tile; a company that cannot get any nearer gives up and holds where it stands, instead of pushing at a wall or a shore forever
@@ -2513,6 +2536,37 @@ export function victoryInfo(s: State, k: Kingdom) {
   return { conquest: total ? (dead >= total ? 1 : Math.min(1, (k.stats.keeps ?? 0) / total)) : 0, cathedral: c ? Math.min(1, (c.stage + Math.max(0, c.prog)) / CATHEDRAL_STAGES) : 0,
     learning: k.techs.includes('the_flowering') ? 1 : lp.done / lp.total };
 }
+// Report the nearest incoming threat and count only that court's attackers.
+// A retreating column, a parked engine or an army marching on a third realm
+// should not use up the warning for the next attack.
+function warnApproach(s:State) {
+  const home=s.kingdoms[0];
+  if (!home.alive) return;
+  const distance=(c:Company)=>Math.hypot(c.x-home.hx-.5,c.y-home.hy-.5);
+  const troops=s.companies.filter(c=>{
+    if (c.owner<=0 || !s.war[0][c.owner] || c.route!==undefined || c.hp<=0) return false;
+    const o=c.order;
+    if (o.kind==='amove') return s.kingdoms[c.owner].ai.muster?.k===0 &&
+      Math.hypot(o.tx-home.hx,o.ty-home.hy)<distance(c);
+    return o.k===0 && (o.kind==='assault'||o.kind==='raid'||o.kind==='attack');
+  }).sort((a,b)=>distance(a)-distance(b));
+  if (!troops.length) return;
+  const engines=troops.filter(c=>c.type==='siege' && distance(c)<GATE.engines);
+  const host=troops.filter(c=>distance(c)<GATE.hostNear);
+  const closest=engines[0] ?? host.find(c=>host.filter(u=>c.owner===u.owner).length>=GATE.host);
+  if (closest && throttled(s,home,'engines',GATE.gap)) {
+    const count=(engines.length ? engines : host).filter(c=>c.owner===closest.owner).length;
+    const name=s.kingdoms[closest.owner].name;
+    const what=engines.length ? count+' trebuchet'+(count===1?'':'s') : count+' companies';
+    const message=name+' is attacking with '+what+'. The nearest is '+Math.ceil(distance(closest))+' tiles from your keep. '+
+      (engines.length ? 'The gate holds for '+GATE.secs+' seconds once the blows fall. Bring your companies home.' : 'Call your companies home.');
+    toast(s,0,message,'bad',Math.floor(closest.x),Math.floor(closest.y));
+    home.warn.sighted=s.time;
+  } else if (distance(troops[0])<10 && throttled(s,home,'sighted',90)) {
+    const near=troops[0];
+    toast(s,0,s.kingdoms[near.owner].name+' is marching on your lands. Call your companies home.','bad',Math.floor(near.x),Math.floor(near.y));
+  }
+}
 export const prestige = (s: State, k: Kingdom) => Math.round(k.pop + s.buildings.filter(b => b.owner === k.id).length * 2 + k.techs.length * 8 + victoryInfo(s, k).cathedral * 150 + k.stats.kills * 5 + k.stats.razed * 3 + (k.stats.keeps ?? 0) * 90 + projOf(s, k.id, 'hold') * 20 + (k.civic?.monument ?? 0) * 25 + (k.id === 0 && !s.headless ? s.ambDone * 10 : 0));
 
 export function step(s: State) {
@@ -2594,10 +2648,8 @@ export function step(s: State) {
   tickNavy(s);
   if (s.tick % 5 === 0) {
     if (!s.headless) { reveal(s);
-      // a siege should be seen coming: warn while the enemy is still on the march
-      const hk = s.kingdoms[0]; if (hk.alive) { const foes = s.companies.filter(c => c.owner !== 0 && c.owner >= 0 && s.war[0][c.owner]); const eng = foes.filter(c => c.type === 'siege' && Math.hypot(c.x - hk.hx, c.y - hk.hy) < GATE.engines), host = foes.filter(c => Math.hypot(c.x - hk.hx, c.y - hk.hy) < GATE.hostNear);
-        if ((eng.length || host.length >= GATE.host) && throttled(s, hk, 'engines', GATE.gap)) { const f = eng[0] ?? host[0]; toast(s, 0, eng.length ? `Siege engines sighted: ${eng.length} trebuchet${eng.length > 1 ? 's' : ''} of ${s.kingdoms[f.owner].name} ${Math.round(Math.hypot(f.x - hk.hx, f.y - hk.hy))} tiles from your keep. The gate holds only ${GATE.secs} seconds once the blows fall: bring your companies home, mend the walls.` : `A host of ${host.length} companies of ${s.kingdoms[f.owner].name} is within ${GATE.hostNear} tiles of your keep. Call your companies home.`, 'bad', Math.floor(f.x), Math.floor(f.y)); }
-        const near = s.companies.find(c => c.owner !== 0 && s.war[0][c.owner] && Math.hypot(c.x - hk.hx, c.y - hk.hy) < 10); if (near && throttled(s, hk, 'sighted', 90)) toast(s, 0, `Enemy banners sighted: ${s.kingdoms[near.owner].name} is marching on your lands. Call your companies home.`, 'bad', Math.floor(near.x), Math.floor(near.y)); } }
+      warnApproach(s);
+    }
     for (const k of s.kingdoms) for (const o of s.kingdoms) if (k.id !== o.id && s.pact[k.id][o.id]) s.rel[k.id][o.id] = Math.min(100, s.rel[k.id][o.id] + 0.05); else if (k.id !== o.id && !s.war[k.id][o.id] && s.rel[k.id][o.id] < 0) s.rel[k.id][o.id] += 0.03;
   }
   if (s.time >= s.limit) {

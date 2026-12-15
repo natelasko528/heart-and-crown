@@ -139,6 +139,19 @@ function tick(s: State, count = 1) {
   assert(issueFieldOrder(s, 0, 'attack', 16, 12));
 }
 
+// Crowded combat still honors the individual tapped in a shared tile.
+{
+  const {s, g, rival} = field();
+  s.war[0][1] = 1;
+  rival.x = 15.5; rival.y = 12.5;
+  const unit = company(s, 1, 15);
+  const pick = {type:'company' as const, id:unit.id};
+  assert.equal(issueFieldOrder(s, 0, 'move', 15, 12, pick), '');
+  assert.deepEqual(g.field?.target, pick);
+  assert.equal(issueFieldOrder(s, 0, 'move', 15, 12, {type:'general', id:1}), '');
+  assert.deepEqual(g.field?.target, {type:'general', id:1});
+}
+
 // A rival general can be singled out. Lose sight and visit only the last seen tile.
 {
   const {s, g, rival} = field();

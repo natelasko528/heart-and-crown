@@ -1,7 +1,7 @@
 // The fog holds things worth the trip: free villages (trade, recruit or sack), an abandoned abbey whose books finish a study,
 // a shrine with a relic, caches of stone, iron, timber or gold. Also first contact: meeting a rival court reveals its capital.
 // Runs once a second for every game (see setSiteHook in sim.ts); the AI's scouts can claim sites too.
-import { State, Kingdom, Site, rnd, toast, chronicle, techCost, setSiteHook, offerEvent, findPath, threat } from './sim';
+import { State, Kingdom, Site, rnd, toast, chronicle, techCost, setSiteHook, offerEvent, findPath, threat, reveal as liveSight } from './sim';
 import { T, TECH, PERSONALITY_BLURB, ResKey, type MapSize } from './data';
 import { trackEtas, SOUR_AT, coolRate } from './diplo';
 
@@ -41,9 +41,9 @@ export function siteReward(v: Site, s: State): string {
 function announce(s: State, v: Site) {
   if (v.seen || !s.explored[v.y * s.w + v.x]) return;
   v.seen = 1;
-  const hint = v.sk === 'village' ? 'Send a company to trade, hire or plunder.' : 'Send a company to reach it first.';
+  const hint = v.sk === 'village' ? 'Visit with your general or a company to negotiate.' : 'Send your general or a company to claim it.';
   const study = v.sk === 'abbey' && !s.kingdoms[0].researching;
-  toast(s, 0, `${v.name} · ${siteReward(v, s)}. ${hint}`, 'info', v.x, v.y, undefined, undefined, study ? { a: 'tab:learn', label: 'Learn' } : undefined);
+  toast(s, 0, `${v.name} · ${siteReward(v, s)}. ${hint}`, 'info', v.x, v.y, undefined, undefined, study ? { a: 'tab:learn', label: 'Learn' } : { a: 'atlas', label: 'Map' });
 }
 
 function spot(s: State, minKeep: number, between: boolean): [number, number] | null {
@@ -76,10 +76,14 @@ export function meetNearest(s: State, how: string) { const h = s.kingdoms[0]; co
 
 function contact(s: State) {
   const quiet = !s.met && s.time > 30; // a realm saved before first contact existed: the courts it already knew are met, without fanfare
-  const m = s.met ?? []; const mine = s.companies.filter(c => c.owner === 0);
+  const m = s.met ?? [];
+  const sight = new Uint8Array(s.w * s.h);
+  liveSight(s, sight);
+  const seen = [...s.companies, ...(s.generals ?? [])].filter(c => c.owner > 0 && c.hp > 0 &&
+    sight[Math.floor(c.y) * s.w + Math.floor(c.x)]);
   for (const o of s.kingdoms) { if (o.id === 0 || !o.alive || m.includes(o.id)) continue;
     let hit = s.buildings.some(b => b.owner === o.id && s.explored[b.y * s.w + b.x]);
-    if (!hit) hit = s.companies.some(c => c.owner === o.id && (mine.some(q => Math.hypot(q.x - c.x, q.y - c.y) < 4.5) || s.buildings.some(b => b.owner === 0 && Math.hypot(b.x - c.x, b.y - c.y) < 4)));
+    if (!hit) hit = seen.some(c => c.owner === o.id);
     if (hit) meet(s, o, 'Your men have crossed paths with strangers.', quiet);
     // what every court hears of: a cathedral past its second stage, or The Flowering begun
     else if (o.researching === 'the_flowering') meet(s, o, `Word of ${o.name}'s Flowering spreads through the valley.`, quiet); }
@@ -123,14 +127,12 @@ function sitesStep(s: State) {
   if (human) { contact(s); sour(s); }
   schools(s);
   trackEtas(s);
+  const visitors = [...s.companies, ...(s.generals ?? [])].filter(c => c.hp > 0 && s.kingdoms[c.owner]?.alive);
   for (const v of s.sites!.slice()) {
-    const near = (r: number) => s.companies.filter(c => c.owner >= 0 && Math.hypot(c.x - v.x - 0.5, c.y - v.y - 0.5) < r);
+    // Keep companies first when two visitors arrive on the same tick.
+    const near = (r: number) => visitors.filter(c => Math.hypot(c.x - v.x - 0.5, c.y - v.y - 0.5) < r);
     if (v.sk !== 'village') {
-      const c = near(0.8)[0];
-      // A general who takes the detour can collect the find personally.
-      // Companies already on the site keep their normal priority.
-      const visitor = c ?? s.generals?.find(g=>g.hp>0 && s.kingdoms[g.owner].alive &&
-        Math.hypot(g.x-v.x-.5,g.y-v.y-.5)<.8);
+      const visitor = near(0.8)[0];
       if (visitor) claim(s, v, s.kingdoms[visitor.owner]);
       else if (human) announce(s, v);
       continue;

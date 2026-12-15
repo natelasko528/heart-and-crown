@@ -324,7 +324,12 @@
   #app #traincards .card .cost img {width:16px;height:16px}
 }
 
+@media(max-width:459px){
+  #app #toasts #evpill:not(.fleet-event) span {white-space:normal;line-height:1.2}
+  #app #toasts #evpill:not(.fleet-event) span b {display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+}
 /* Give military alerts a different surface to routine parchment news. */
+#app #toasts .toast.battle.bad .why {color:#ffeabb;font-size:14px}
 #app #toasts :is(.toast.bad,.toast.raid,.toast.danger) {
   background:linear-gradient(105deg,#6d261e,#421d18f7);
   border-color:#ee9566;color:#fff3da;

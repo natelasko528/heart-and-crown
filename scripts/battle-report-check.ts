@@ -158,3 +158,24 @@ console.log('Battle reports passed for sparse updates, simultaneous fights, retr
   refresh(s);
   assert.equal(s.toasts.filter(t=>t.text.startsWith('Defeat.')).length,1);
 }
+
+// Save immediately after a loss, then again once the event is old. Neither
+// the event buffer nor repeated redraws may count the same death twice.
+{
+  let s = encounter();
+  const first = company(s,0,12,'archers');
+  const second = company(s,0,13,'archers');
+  company(s,1,12);
+  refresh(s);
+  hurtCompany(s, first, 500, 1);
+  assert.equal(refresh(s)[0].lost,1);
+  for (const dt of [0,4.2]) {
+    s.time += dt;
+    for (const c of s.companies) c.fight=s.time;
+    s = JSON.parse(JSON.stringify(s));
+    assert.equal(refresh(s)[0].lost,1);
+  }
+  hurtCompany(s,s.companies.find(c=>c.id===second.id)!,500,1);
+  refresh(s);
+  assert.equal(s.toasts.filter(t => t.text.startsWith('Defeat. You lost 2 companies.')).length,1);
+}

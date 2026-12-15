@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { EVENTS, cottageLoyDelta, demolish, computeRates, newGame, step, canPlace, placeBuilding, setResearch, startUpgrade, upgradeInfo, upgradeEffect, trade, tradeQuote, costOfB, ruinsInfo, rebuildRuins, trainCompany, makePeace, stageBill, stageSecs, fundCathedral } from '../src/sim/sim';
+import { foodReserve, EVENTS, cottageLoyDelta, demolish, computeRates, newGame, step, canPlace, placeBuilding, setResearch, startUpgrade, upgradeInfo, upgradeEffect, trade, tradeQuote, costOfB, ruinsInfo, rebuildRuins, trainCompany, makePeace, stageBill, stageSecs, fundCathedral } from '../src/sim/sim';
 import { objectiveStep, chooseOpening, chooseRoad, roadWait, builtText, buildingNow, baseOutput, baseYield } from '../src/sim/missions';
-import { TIERS, DT } from '../src/sim/data';
+import { EDICTS, TIERS, DT } from '../src/sim/data';
 import '../src/sim/ai';
 const opts={seed:1739,difficulty:1,size:'small',tutorial:false,pace:'short'} as const;
 const s=newGame(opts), k=s.kingdoms[0];
@@ -341,3 +341,34 @@ for(const stone of [349,350,351]) {
   assert(s.toasts.some(t=>/half price for 5 minutes.*Loyalty stays at 35 or more for 4 minutes.*demands for 5 minutes/.test(t.text)));
 }
 console.log('12 cathedral bills, standing order boundary and recovery timers verified.');
+
+// Standing orders must leave a sale possible even when the selected
+// reserve exceeds the whole larder. The effective floor changes with lot size.
+for (const era of [0,1,2,3]) {
+  const s = newGame(opts), k = s.kingdoms[0];
+  assert(placeBuilding(s,k,'market',4,6,true));
+  k.era = era;
+  k.rates = computeRates(s,k);
+  k.sellAbove = 1000;
+  k.res.food = k.rates.foodCap;
+  const lot = tradeQuote(s,k,'food',false).lot;
+  assert.equal(foodReserve(k), k.rates.foodCap-lot);
+  while (s.tick < 11) step(s);
+  assert.equal(k.stats.trades,1);
+  assert.equal(k.res.food, foodReserve(k));
+  assert.equal(k.mkt?.stone,undefined);
+}
+for (const [edict,type,x,y] of [['works','quarry',6,7],['harvest','farm',3,6],['fairs','lumber',4,3]] as const) {
+  const s = newGame(opts), k = s.kingdoms[0];
+  const b = placeBuilding(s,k,type,x,y,true);assert(b);
+  k.edict = edict;
+  k.rates = computeRates(s,k);
+  const key = type==='quarry'?'stone':type==='farm'?'food':'timber';
+  const base = baseOutput(s,k,b)*(.7+.006*k.loyalty)*k.rates.staff;
+  const bonus = k.rates.parts[key].find(([label]) => label === EDICTS[edict].name);
+  assert(bonus);
+  const label = Math.round(base+bonus[1]*60)+' '+key+' a minute';
+  assert(buildingNow(s,k,b).includes(label),label);
+  assert(builtText(s,k,b).text.includes(label),label);
+}
+console.log('Standing food sales and active edicts match the ledger.');

@@ -94,7 +94,7 @@ function frontier(s: State, g: General): number | undefined {
   }
 }
 
-export function issueFieldOrder(s: State, owner: number, mode: FieldOrder['kind'], x: number, y: number): string {
+export function issueFieldOrder(s: State, owner: number, mode: FieldOrder['kind'], x: number, y: number, preferred?: Target): string {
   const reason = unavailable(s, owner);
   if (reason) return reason;
   const g = generals(s)[owner];
@@ -112,7 +112,9 @@ export function issueFieldOrder(s: State, owner: number, mode: FieldOrder['kind'
   if (blocked(s, owner, s.bAt[dest])) return 'A foreign wall blocks that tile';
   if (mode !== 'explore') {
     const units = visibleUnits(s, g).filter(u => tile(s, u) === dest);
-    const foe = units.find(u => hostile(s, owner, u.owner));
+    const foe = units.find(u => preferred && hostile(s, owner, u.owner) &&
+      reference(u).type === preferred.type && reference(u).id === preferred.id) ??
+      units.find(u => hostile(s, owner, u.owner));
     if (foe) {
       q.kind = 'attack';
       q.target = reference(foe);

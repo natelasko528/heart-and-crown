@@ -627,3 +627,20 @@ console.log('Rival sight, counters, paid truces, hired raids, siege spending, ma
   assert(buyOut(s,h,k));
   assert.equal(h.res.gold,1200);
 }
+
+// Idle and withdrawing companies must not trigger the approaching-host alert.
+{
+  const {s,h,a}=arena();
+  const dir=h.hx<s.w/2?1:-1;
+  company(s,a,'siege',h.hx+14*dir,h.hy);
+  const retreat=company(s,a,'militia',h.hx+8*dir,h.hy);
+  orderCompany(s,retreat,{kind:'recall',tx:a.hx,ty:a.hy,k:-1});
+  for(let n=0;n<5;n++) step(s);
+  assert(!s.toasts.some(t=>/trebuchet|marching on your lands/.test(t.text)));
+  for(const d of [9,8,9]) {
+    const unit=company(s,a,'siege',h.hx+d*dir,h.hy);
+    orderCompany(s,unit,{kind:'assault',tx:h.hx,ty:h.hy,k:h.id});
+  }
+  for(let n=0;n<5;n++) step(s);
+  assert(s.toasts.some(t=>/3 trebuchets.*nearest is 8 tiles/.test(t.text)),JSON.stringify(s.toasts));
+}

@@ -53,6 +53,8 @@ PORT=48008 VIEW=2d VW=390 VH=844 DPR=1 HERO_GL=1 ROTATE=1 RESTORE=1 OUT=/tmp/hc-
 PORT=48005 VIEW=3d VW=1280 VH=720 INPUT=mouse DPR=1 OUT=/tmp/hc-general node scripts/qa.mjs scripts/hero-e2e.mjs
 PORT=48006 VIEW=2d VW=320 VH=568 DPR=1 OUT=/tmp/hc-orders node scripts/qa.mjs scripts/hero-e2e.mjs
 PORT=48007 VIEW=3d WALL=1 VW=430 VH=860 DPR=1 OUT=/tmp/hc-wall node scripts/qa.mjs scripts/hero-e2e.mjs
+PORT=48011 VIEW=3d DUEL=1 VW=390 VH=844 DPR=1 OUT=/tmp/hc-duel node scripts/qa.mjs scripts/hero-e2e.mjs
+PORT=48012 VIEW=2d VW=390 VH=844 DPR=1 OUT=/tmp/hc-expedition node scripts/qa.mjs scripts/expedition-e2e.mjs
 ```
 
 Confirm the expected renderer and map camera after leaving. Check movement and turning simultaneously on a real phone, and check the frame pacing during a storm before making device performance claims.

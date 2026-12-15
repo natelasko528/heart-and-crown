@@ -257,6 +257,10 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
   await step(7);
   assert.ok((await state()).researching);
   await tab('army', 't');
+  if (await rect('#train-archers[aria-disabled="true"]')) {
+    await tap('#train-archers');
+    assert.equal((await state()).tab, 'army', 'a locked unit should not leave the training tutorial');
+  }
   await tap('#train-militia');
   await step(8);
   await until(() => window.__hc.app.s.companies.some(c => c.owner === 0));
