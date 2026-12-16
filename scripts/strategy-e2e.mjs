@@ -232,7 +232,7 @@ export default async function strategy(api) {
   await tap('#ship-trade');
   await tap('#ship-bulk');
   await show('import-order','#cmd');
-  assert.match(await page.$eval('#cmd',e=>e.innerText),/7 gold.*8 stone/);
+  assert.match(await page.$eval('#cmd',e=>e.innerText),/9 gold.*8 stone/);
   let importer=await barge();
   for(let j=0;j<60 && !importer.stoneEarned;j++) {
     await ff(1);
@@ -241,7 +241,7 @@ export default async function strategy(api) {
   console.log('Stone route',importer.receipt,importer.stoneEarned);
   assert.ok(importer.stoneEarned>=4);
   assert.ok(importer.receipt.stone>=4);
-  assert.ok(importer.receipt.gold>0);
+  assert.equal(importer.receipt.gold,9);
   await tap('#ship-yard');
   await show('import-receipt');
   assert.match(await page.$eval('#sheet',e=>e.innerText),/Last trip[\s\S]*stone/);

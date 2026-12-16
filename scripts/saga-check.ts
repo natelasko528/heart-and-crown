@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { canResume, looksLikeSave } from '../src/sim/checkpoint';
 import { DT, T, type BType } from '../src/sim/data';
+import { issueFieldOrder } from '../src/sim/general-orders';
 import { queueShip } from '../src/sim/navy';
 import { sagaAct, sagaBrief, sagaView, tickSaga, validSaga } from '../src/sim/saga';
 import {
@@ -45,6 +46,24 @@ const begin = (mode = 'solo') => {
   take(s,mode,'court-1');
   return s;
 };
+// Ask for a destination twice, just as a player reopening the book would.
+// Only the explicit order should move the general, including across a reload.
+for(const shore of [false,true]){
+  const s=begin();
+  take(s,...(shore?['supper','claim','table']:['ride']));
+  const pick=(state:State)=>shore?sagaView(state).side:sagaView(state).task;
+  const q=pick(s);
+  assert(q?.ride && q.tile && !q.ready,JSON.stringify(q));
+  assert(s.explored[q.tile[1]*s.w+q.tile[0]]);
+  assert.deepEqual(q.tile,pick(copy(s))?.tile);
+  assert(!s.generals![0].field);
+  assert.equal(issueFieldOrder(s,0,'move',...q.tile),'');
+  const loaded=copy(s);
+  assert(canResume(loaded));
+  wait(loaded,12);
+  assert(pick(loaded)?.ready,JSON.stringify(pick(loaded)));
+  if (!shore) report(loaded);
+}
 function build(s: State, type: BType) {
   const cell = s.terrain.findIndex((t,i) => !s.bAt[i] && t === (type === 'harbor' ? T.WATER : T.GRASS));
   assert(cell >= 0);
@@ -308,7 +327,6 @@ console.log('The Drowned Bell passed',goals.size-1,'quest types plus the vigil f
 await import('../src/sim/ai');
 await import('../src/sim/missions');
 await import('../src/sim/sites');
-const { issueFieldOrder } = await import('../src/sim/general-orders');
 for (const size of ['small','medium','large','grand'] as const) for (const seed of [1739,288]) {
   const s = newGame({seed,difficulty:1,size,tutorial:false}), k = s.kingdoms[0];
   function commission(type: BType) {

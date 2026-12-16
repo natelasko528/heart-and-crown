@@ -20,6 +20,8 @@ export const EDICTS: Record<string, { name: string; desc: string }> = {
   war: { name: 'War Footing', desc: 'Troops hit 20% harder and train faster. Loyalty −8.' },
 };
 export const ERA_NAMES = ['Dark Age', 'Feudal Age', 'High Middle Ages', 'Renaissance'];
+// Each yard stores this much of each material. Food has its own larder.
+export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300, foodPerGranary: 250, useAt: 0.6 } as const;
 
 export type BType = 'harbor' | 'keep' | 'cottage' | 'farm' | 'lumber' | 'quarry' | 'mine' | 'market' | 'monastery'
   | 'barracks' | 'wall' | 'tower' | 'granary' | 'infirmary' | 'university' | 'cathedral';
@@ -41,7 +43,7 @@ export const B: Record<BType, BDef> = {
   barracks: { name: 'Barracks', plural: 'Barracks', desc: 'Each finished barracks lets you field 2 more companies (limit: 2 to start, +2 per barracks, +1 per age, at most 14) and trains better troops.', cost: { timber: 60, stone: 30 }, time: 12, hp: 420, workers: 1, era: 0, on: 'land' },
   wall: { name: 'Wall', plural: 'Walls', desc: 'Blocks enemy companies until broken. Cheap, but strangles nearby markets.', cost: { stone: 20 }, time: 5, hp: 520, workers: 0, era: 0, tech: 'masonry', on: 'land' },
   tower: { name: 'Watchtower', plural: 'Watchtowers', desc: 'Sees far and shoots attackers within 3 tiles.', cost: { stone: 45, timber: 30 }, time: 10, hp: 480, workers: 0, era: 0, tech: 'masonry', on: 'land' },
-  granary: { name: 'Granary', plural: 'Granaries', desc: 'Stores 250 more food, and in a hard winter less of it spoils and the fields suffer less.', cost: { timber: 50, stone: 20 }, time: 10, hp: 320, workers: 0, era: 0, on: 'land' },
+  granary: { name: 'Granary', plural: 'Granaries', desc: `Stores ${STORE.foodPerGranary} more food and ${STORE.perGranary} more each of timber, stone and iron. In hard winters less food spoils and fields suffer less.`, cost: { timber: 50, stone: 20 }, time: 10, hp: 320, workers: 0, era: 0, on: 'land' },
   infirmary: { name: 'Infirmary', plural: 'Infirmaries', desc: 'Herbalists who halve the toll of plague.', cost: { timber: 60, stone: 40, gold: 30 }, time: 12, hp: 320, workers: 1, era: 1, tech: 'herbalism', on: 'land' },
   university: { name: 'University', plural: 'Universities', desc: 'Much learning, for a salary in gold. Better beside monasteries and other colleges.', cost: { timber: 100, stone: 150, gold: 140 }, time: 20, hp: 420, workers: 3, era: 2, tech: 'universities', on: 'land', out: 'learning' },
   cathedral: { name: 'Great Cathedral', plural: 'Cathedral', desc: 'Five stages, each asking for something of its own; the masons build them from your stores as stone, timber, gold and iron arrive, so every quarry speeds them. Finish it and the realm is yours. Every rival will see it rising. Must stand four tiles from your keep, so guard it.', cost: { stone: 420, timber: 140, gold: 340, iron: 50 }, time: 70, hp: 1300, workers: 0, era: 2, tech: 'cathedral_architecture', on: 'land', unique: true },
@@ -114,8 +116,6 @@ export const RAZE = { stone: 1.5, gold: 1.2, ruins: 6, share: 0.25, aid: 0.5, ai
 export const RUIN_FIRST: Partial<Record<string, number>> = { lumber: 0, farm: 1, cottage: 2, quarry: 3, mine: 3, granary: 3, market: 4 }; // the order ruins are rebuilt in (the rest after)
 // the Spire's late stages: from stage `from` + 1 on, a decision at the site every `gap` seconds while the masons work (rivals answer by themselves); `card`: seconds to answer before the default comes to pass
 export const SITE_EV = { from: 2, gap: [60, 90], card: 50 } as const;
-// storage: timber, stone and iron stop piling up at a cap that grows with the age and with every granary (its yard stores goods too)
-export const STORE = { base: [400, 700, 1000, 1400], perGranary: 300, useAt: 0.6 } as const; // useAt: a ruler turns a yard that is this full into a great work
 // tribute: the warlord's price stops climbing after this many payments; a tributary pays a fixed sum a minute instead; walls and towers make him think twice
 export const TRIBUTE = { capPaid: 3, tributary: { share: 0.15, floor: [20, 40, 60, 80], loy: 6 }, tower: 3, wall: 0.4, wallMax: 12 } as const;
 // great works: a late sink for stone, timber and iron. Costs rise ×1.35 with each one built (and with the pace). road '' is open to all
@@ -275,7 +275,7 @@ export const OUTLAW = {
   // a bounty on one bandit camp every few minutes: burn it in time for the reward
   bountyEvery: 180, bountyFor: 240, bountyGold: 60,
   sight: 3.2, leash: 5, flee: 0.35,
-  tutorial: { hp: 34, atk: 2 },          // the tutorial's lone bandit scout
+  tutorial: { hp: 22, atk: 3 },          // the tutorial's lone bandit scout
 } as const;
 
 export interface TDef { name: string; era: number; cost: number; desc: string; excl?: string; advance?: boolean; req?: string[]; final?: boolean; }

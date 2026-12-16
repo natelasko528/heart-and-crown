@@ -511,6 +511,29 @@ for(const dir of [-1,1]) {
   assert.deepEqual(column.map(c=>c.order.ty),[14+dir,14,14-dir]);
 }
 
+// Two melee companies can be closer than their reach across a closed
+// corner. Water stops contact, but the same duel on open land is valid.
+for (const closed of [false,true]) {
+  const s=arena();
+  if (closed) for(let i=0;i<s.w;i++) s.terrain[i*s.w+i]=T.WATER;
+  const a=company(s,0,'militia',13),b=company(s,1,'militia',14,13);
+  Object.assign(a,{stance:1,x:13.65,y:14.35});
+  Object.assign(b,{stance:1,x:14.35,y:13.65});
+  tick(s,12);
+  assert.equal(a.hp===a.maxHp,closed);
+  assert.equal(b.hp===b.maxHp,closed);
+}
+
+// Passing troops must not push a stationary rank across a terrain boundary.
+{
+  const s=arena();
+  const a=company(s,0,'militia',14,14), b=company(s,0,'archers',13,14);
+  a.x=14.01;
+  b.x=14.21;
+  step(s);
+  assert.equal(Math.floor(a.x),14);
+}
+
 // A slow formation must be able to swap ranks without cancelling a
 // marching company's entire stride against its neighbour each tick.
 for (const ranks of ['AMS','ASM','SAM','SMA','MAS','MSA']) {

@@ -70,6 +70,24 @@ export function shipCount(s: State, dock: Building) {
 type Position = Pick<Ship, 'owner' | 'x' | 'y'>;
 const known = (s: State, owner: number, i: number) => !s.kingdoms[owner].human || !!s.explored[i];
 
+function navigationSight(s: State, owner: number, run?: Ship) {
+  if (s.kingdoms[owner].human) return s.explored;
+  const sight = new Uint8Array(s.w * s.h);
+  reveal(s, sight, owner);
+  if (!run) return sight;
+  // A crew repeating its run remembers the water within three steps of
+  // the far stop. Together with harbor sight this covers all seven steps,
+  // even if the scout that first opened the route has since moved on.
+  if (run.order.inbound) {
+    const {tx: x, ty: y} = run.order;
+    for (let row = Math.max(0, y - 3); row <= Math.min(s.h - 1, y + 3); row++) {
+      const reach = 3 - Math.abs(row - y);
+      sight.fill(1, row * s.w + Math.max(0, x - reach), row * s.w + Math.min(s.w, x + reach + 1));
+    }
+  } else for (const cell of run.path) sight[cell] = 1;
+  return sight;
+}
+
 // Count only fog bits in the same sight circle as reveal(). A forecast must
 // never inspect the terrain, inhabitants or resources behind the fog.
 export const CUTTER_SIGHT = 4.5;
@@ -114,9 +132,10 @@ export function paymentText(work: unknown) {
 
 // The first tile is the point of departure. Only include subsequent waypoints.
 // With no chosen destination, find a patrol/trade run of up to seven steps.
-function chart(s: State, start: Position, goal?: number | 'explore', options?: RouteOption[], prev = new Map<number,number>()): number[] | null {
+function chart(s: State, start: Position, goal?: number | 'explore', sight = navigationSight(s, start.owner),
+    options?: RouteOption[], prev = new Map<number,number>()): number[] | null {
   const origin = index(s, start);
-  if (!known(s, start.owner, origin) || !isWater(s, start.x, start.y)) return null;
+  if (!sight[origin] || !isWater(s, start.x, start.y)) return null;
   prev.set(origin, origin);
   const queue = [origin];
   let last = origin, depth = 0, frontier = 1, best = origin, score = 0;
@@ -135,7 +154,7 @@ function chart(s: State, start: Position, goal?: number | 'explore', options?: R
     const x = last % s.w, y = Math.floor(last / s.w);
     for (const [dx, dy] of banks) {
       const u = x + dx, v = y + dy, next = v * s.w + u;
-      if (prev.has(next) || !known(s, start.owner, next) || !isWater(s, u, v)) continue;
+      if (prev.has(next) || !sight[next] || !isWater(s, u, v)) continue;
       prev.set(next, last);
       queue.push(next);
     }
@@ -149,9 +168,13 @@ function chart(s: State, start: Position, goal?: number | 'explore', options?: R
 
 /** Tile indices along an explored, cardinal channel, including fords and occupied docks. */
 export function waterRoute(s: State, start: Position, tx: number, ty: number): number[] | null {
+  return findRoute(s, start, tx, ty);
+}
+
+function findRoute(s: State, start: Position, tx: number, ty: number, run?: Ship) {
   if (!Number.isInteger(tx) || !Number.isInteger(ty)) return null;
-  const end = ty * s.w + tx;
-  return known(s, start.owner, end) && isWater(s, tx, ty) ? chart(s, start, end) : null;
+  const end = ty * s.w + tx, sight = navigationSight(s, start.owner, run);
+  return sight[end] && isWater(s, tx, ty) ? chart(s, start, end, sight) : null;
 }
 
 // Each leg finishes on a simulation tick. Round only after timing both legs.
@@ -159,7 +182,10 @@ export function tradeFigures(s: State, owner: number, steps: number) {
   const ticks = 2 * Math.ceil(steps / (SHIPS.barge.speed * DT));
   const seconds = Math.round(ticks * DT * 10) / 10;
   const bonus = owner === 0 && steps >= LONG_RUN && chartCount(s) >= CHART_TARGET ? 1 : 0;
-  const gold = Math.min(6, Math.floor(steps / TRADE_MIN)) + bonus;
+  // Reward exposure on the open sea even before the trade charter.
+  // Existing cargo keeps its loading price until it reaches the pier.
+  const distancePay = steps>=18 ? 2 : steps>=12 ? 1 : 0;
+  const gold = Math.min(6, Math.floor(steps / TRADE_MIN)) + distancePay + bonus;
   const stone = bonus * STONE_LOT * (steps >= 18 ? 2 : steps >= 12 ? 1 : 0);
   const perMinute = seconds ? Math.round(60 * gold / seconds) : 0;
   return {steps, gold, stone, seconds, perMinute, bonus};
@@ -175,7 +201,7 @@ export function tradeRun(s: State, v: Ship) {
   if (v.order.kind !== 'trade') return;
   const home = getB(s, v.home);
   if (!home || home.owner !== v.owner) return;
-  return tradeFigures(s, v.owner, waterRoute(s, home, v.order.tx, v.order.ty)?.length ?? 0);
+  return tradeFigures(s, v.owner, findRoute(s, home, v.order.tx, v.order.ty, v)?.length ?? 0);
 }
 
 export function openingTrade(s: State, dock: Building) {
@@ -185,7 +211,7 @@ export function openingTrade(s: State, dock: Building) {
 export function surveyOptions(s: State, v: Ship, prev?: Map<number,number>): RouteOption[] {
   if (v.type !== 'cutter' || v.owner !== 0 || !s.kingdoms[0].human || v.order.survey !== undefined) return [];
   const options: RouteOption[] = [];
-  const path = chart(s, v, 'explore', options, prev);
+  const path = chart(s, v, 'explore', s.explored, options, prev);
   if (!path?.length) return [];
   const cell = path[path.length - 1];
   const primary = options.find(t=>index(s,t)===cell)!;
@@ -546,13 +572,16 @@ export function tickNavy(s: State) {
 
 function commission(s: State, dock: Building, type: ShipType) {
   const def = SHIPS[type], x = dock.x, y = dock.y;
+  // Chart before the new hull adds its own sight to the fleet.
+  const run = chart(s, dock);
   const v: Ship = {id: s.nextId++, owner: dock.owner, type, x: x + .5, y: y + .5, hp: def.hp, maxHp: def.hp,
     home: dock.id, heading: 0, path: [], order: {kind: 'hold', tx: x, ty: y}, cargo: 0};
   (s.ships ??= []).push(v);
-  const run = chart(s, dock);
-  if (run?.length) {
+  if (run?.length && (type === 'cutter' || run.length >= TRADE_MIN)) {
     const goal = run[run.length - 1];
-    orderShip(s, v, type === 'cutter' ? 'patrol' : 'trade', goal % s.w, Math.floor(goal / s.w));
+    v.order = {kind: type === 'cutter' ? 'patrol' : 'trade', tx: goal % s.w, ty: Math.floor(goal / s.w),
+      from: index(s, dock), inbound: false};
+    v.path = run;
   }
   const detail = v.order.kind === 'hold' ? 'Awaiting orders.' :
     v.order.kind === 'trade' ? 'Trading on the river.' : 'Patrolling the river.';
@@ -662,10 +691,10 @@ function arrive(s: State, v: Ship, dock: Building) {
   }
   if (o.kind !== 'trade' && o.kind !== 'patrol') { stop(s, v); return; }
 
-  o.inbound = !o.inbound;
-  const dest = o.inbound ? o.from! : o.ty * s.w + o.tx;
-  const path = waterRoute(s, v, dest % s.w, Math.floor(dest / s.w));
+  const dest = o.inbound ? o.ty * s.w + o.tx : o.from!;
+  const path = findRoute(s, v, dest % s.w, Math.floor(dest / s.w), v);
   if (!path?.length) { stop(s, v); return; }
+  o.inbound = !o.inbound;
   if (o.kind === 'trade' && o.inbound) {
     // Only completing the outward voyage creates cargo. Its value stays
     // fixed through recalls and trade destination changes on the way home.

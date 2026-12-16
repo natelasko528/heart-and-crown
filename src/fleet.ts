@@ -217,7 +217,7 @@ export function measureTradePanels() {
 function tradeMenu(s: State,v: Ship) {
   const {best,bulk}=tradeChoices(s,v);
   const n=CHART_TARGET-chartCount(s);
-  const legend=n ? `Chart ${n} more to earn a bonus` : `Double rings earn +1 at ${LONG_RUN}+ steps`;
+  const legend=n ? `12 steps pay +1, 18 pay +2 · ${n} charts to charter` : `Double rings earn +1 at ${LONG_RUN}+ steps`;
   const option=(route:NonNullable<typeof best>, large=false)=>{
     const id=large?'bulk':'best';
     const label=large?'Largest load':'Best rate';

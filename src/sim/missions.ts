@@ -1,9 +1,10 @@
 // The mission chain: chapters of concrete objectives that walk the player through a whole match, and the race status
 // ("who is winning, and what should I do about it"). Pure state logic, no DOM. Progress lives in state.mis as plain data,
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
-import { State, Kingdom, Building, countOf, companiesOf, armyRoster, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, researchRate, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
+import { stallWhy, State, Kingdom, Building, countOf, companiesOf, armyRoster, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, researchRate, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
 import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK, TOWER_NEAR, ROAD_NUDGE, QUESTS, QuestDef, QUEST_GAP, QUEST_WAIT, CHARTER, CIVIC_FX, SIEGE } from './data';
-import { storeCap, canUpgradeNow, civicCost, unlockedB, civicWhy, buildCivic, goldIdle, setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef, edictYield, cottageLoyalty, armyInfo, armyCap, outputMultiplier, winterCropFactor } from './sim';
+import { storeCap, rewardDelivery, canUpgradeNow, civicCost, unlockedB, civicWhy, buildCivic, goldIdle, setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef, edictYield, cottageLoyalty, armyInfo, armyCap, outputMultiplier, winterCropFactor } from './sim';
+import { STORE } from './data';
 import { etas, etaRange, leagueForecast, names, leagueAgainstMe, WARN_LEAD, marchAt } from './diplo';
 import { meetNearest } from './sites';
 import { projectView } from './projects';
@@ -11,7 +12,7 @@ import { projectView } from './projects';
 export type Road = 'conquest' | 'cathedral' | 'learning';
 /** Where to act: a tab to open, controls to light (first selector that exists wins), a map tile to show, a resource chip, or the mission page. */
 export interface Where { tab?: 'build' | 'army' | 'learn' | 'realm'; sel?: string; tile?: [number, number]; aim?: [number, number] /* placement starts at the free tile nearest this */; chip?: string; panel?: boolean; act?: string /* 'buystone', 'quest', 'charter:<id>' or 'road:<road>': a tap on the row does the thing itself */; place?: { type: BType; near: 'keep' | [number, number]; within: number; label: string } /* centre there, start placing, light the tiles that count */; }
-export interface MissionState { v: 1; ch: number; road: Road | ''; roadSince?: number; done: string[]; skipped: string[]; passed?: number[]; chDone: number[]; base: Record<string, number>; since: Record<string, number>; alert: { k: number; road: Road; level: number; goal?: string } | null; }
+export interface MissionState { v: 1; ch: number; road: Road | ''; roadSince?: number; done: string[]; skipped: string[]; passed?: number[]; chDone: number[]; receipts?: Record<number, Cost>; base: Record<string, number>; since: Record<string, number>; alert: { k: number; road: Road; level: number; goal?: string } | null; }
 declare module './sim' { interface State { mis?: MissionState } }
 
 export const ROADS: Record<Road, { name: string; icon: string; win: string; needs: string }> = {
@@ -304,9 +305,33 @@ function chapter(i:number, s?: State): ChapterDef {
 }
 export function chapterInfo(i:number,s?:State) {
   const ch=chapter(i,s);
-  return {title:ch.title,intro:ch.intro,reward:rewardText(ch)};
+  const preview = s && !s.mis?.chDone.includes(i);
+  const payment = preview ? chapterPayment(s,ch) : s?.mis?.receipts?.[i] ?? ch.reward;
+  return {title:ch.title,intro:ch.intro,reward:rewardText(ch,payment,preview)};
 }
-function rewardText(ch: ChapterDef) { const p = RES.filter(r => ch.reward[r]).map(r => `+${ch.reward[r]} ${r}`); if (ch.loy) p.push(`+${ch.loy} loyalty for a while`); return p.join(', '); }
+function chapterPayment(s: State, ch: ChapterDef): Cost {
+  const k = s.kingdoms[0], payment = { ...ch.reward };
+  for (const r of RES) {
+    if (r === 'gold' || !ch.reward[r]) continue;
+    const cap = r === 'food' ? k.rates.foodCap : storeCap(s,k);
+    const lot = rewardDelivery(r, ch.reward[r], cap - k.res[r]);
+    payment[r] = lot.kept;
+    if (lot.sold) payment.gold = Math.round(((payment.gold ?? 0) + lot.gold) * 100) / 100;
+  }
+  return payment;
+}
+function rewardText(ch: ChapterDef, payment: Cost, preview = false) {
+  const parts = RES.filter(r => payment[r] && Number.isFinite(payment[r])).map(r => `+${payment[r]} ${r}`);
+  if (ch.loy) parts.push(`+${ch.loy} loyalty for a while`);
+  const sold: string[] = [];
+  for (const r of RES) {
+    const n = (ch.reward[r] ?? 0) - (payment[r] ?? 0);
+    if (n > 0) sold.push(`${n} ${r}`);
+  }
+  const label = parts.join(', ');
+  if (!sold.length) return label;
+  return `${label} (${preview ? 'would sell' : 'sold'} ${sold.join(' and ')})`;
+}
 /** Which way the nearest unmet rival court lies from your keep, in words ("north-east of Keep"). */
 function rivalDir(s: State) { const h = s.kingdoms[0]; const o = s.kingdoms.filter(k => k.alive && k.id !== 0 && !(s.met ?? []).includes(k.id)).sort((a, b) => Math.hypot(a.hx - h.hx, a.hy - h.hy) - Math.hypot(b.hx - h.hx, b.hy - h.hy))[0]; if (!o) return 'beyond the fog';
   const ang = Math.atan2(o.hy - h.hy, o.hx - h.hx) * 180 / Math.PI; const d = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][((Math.round(ang / 45) % 8) + 8) % 8]; return `${d} of Keep`; }
@@ -369,8 +394,11 @@ function advance(c: Ctx, silent: boolean) {
       chronicle(s, `You passed chapter ${ms.ch} without its reward.`, 'note');
       return;
     }
-    for (const r of RES) k.res[r] += ch.reward[r] ?? 0; if (ch.loy) k.loyBuff += ch.loy;
-    const rw = rewardText(ch);
+    const payment = chapterPayment(s,ch);
+    for (const r of RES) k.res[r] += payment[r] ?? 0;
+    if (ch.loy) k.loyBuff += ch.loy;
+    (ms.receipts ??= {})[ms.ch - 1] = payment;
+    const rw = rewardText(ch,payment);
     toast(s, 0, `${ch.title} is done.${rw ? ` Your reward: ${rw}.` : ''} Next, chapter ${ms.ch + 1}: ${next.title}. ${next.intro}`, 'good', undefined, undefined, 'ev_ambition', `Chapter ${ms.ch} complete`, undefined, rw);
     chronicle(s, `You completed chapter ${ms.ch} of your reign: ${ch.title}.`, 'note');
     return; // one chapter at a time, so each is announced
@@ -787,7 +815,18 @@ function raceNow(s: State): Race {
   if (alert && !s.war[0][alert.k]) { const o = s.kingdoms[alert.k], wed = !!o.ai.wed, pact = !!s.pact[0][o.id];
     if (wed || pact) { const ties = [wed ? 'your marriage' : '', pact ? 'your trade pact' : ''].filter(Boolean).join(' and '); const a0: Alert = alert;
       const noun = a0.road === 'cathedral' ? 'cathedral' : a0.road === 'learning' ? 'Flowering' : 'siege train', act = a0.road === 'conquest' ? 'Attacking its army' : a0.road === 'cathedral' ? 'Razing it' : 'Burning its schools';
-      alert = { ...a0, goal: `Stall ${o.name}'s ${noun}: pay saboteurs`, why: `${a0.why.split('.')[0]}. ${act} means war: it would break ${ties}, and every court trusts a breaker less. Saboteurs paid in Realm set it back without a war; gifts keep them friendly meanwhile.`, hint: `Open Realm and use "Pay saboteurs" on ${o.name}. Or race them: every study or stage you finish first counts.`, where: { tab: 'realm', sel: '#stall-' + o.id } }; } }
+      const blocked = stallWhy(s, me, o);
+      const why = `${a0.why.split('.')[0]}. ${act} would break ${ties} and damage your standing with other courts.`;
+      alert = blocked ? {
+        ...a0, goal: `Race ${o.name} to victory`, why: `${blocked} ${why}`,
+        hint: 'Review your own progress and finish your closest victory route.', where: { tab: 'realm', sel: '#rival-' + o.id }
+      } : {
+        ...a0, goal: `Stall ${o.name}'s ${noun}: pay saboteurs`, why: `${why} Saboteurs can delay them without a war.`,
+        hint: `Open Realm and use "Pay saboteurs" on ${o.name}. Or race them to victory.`,
+        where: { tab: 'realm', sel: '#stall-' + o.id }
+      };
+    }
+  }
   // danger at home, apart from the race: enemies near the keep, or a war against a stronger army
   let danger: Alert | null = null;
   for (const o of rivals) { if (!s.war[0][o.id]) continue; const n = s.companies.filter(q => q.owner === o.id && Math.hypot(q.x - me.hx, q.y - me.hy) < 9).length;
@@ -864,7 +903,7 @@ export function builtText(s: State, k: Kingdom, b: Building): { text: string; re
     }
     case 'tower': return { text: 'Watching 6 tiles', res: '' };
     case 'wall': return { text: 'Road blocked', res: '' };
-    case 'granary': return { text: '+250 larder', res: 'food' };
+    case 'granary': return { text: `+${STORE.foodPerGranary} larder · +${STORE.perGranary} per material`, res: 'food' };
     case 'infirmary': return { text: 'Plague halved', res: '' };
     default: return { text: 'Ready', res: '' };
   }
@@ -887,7 +926,7 @@ export function buildingNow(s: State, k: Kingdom, b: Building): string {
     case 'barracks': return `Your army has ${armyRoster(s, k.id).length + k.training.length} of ${r.capCompanies} company slots filled. ${armyInfo(s, k).fix} Archers, knights and trebuchets are trained here.`;
     case 'tower': return 'Watching the land six tiles around and shooting any enemy company within three.';
     case 'wall': return 'Blocking enemy companies here until it is broken. Only trebuchets break it quickly.';
-    case 'granary': return `Adding 250 to your larder (${Math.floor(k.res.food)} of ${r.foodCap} stored) and halving the bite of the next hard winter.`;
+    case 'granary': return `Your larder holds ${Math.floor(k.res.food)} of ${r.foodCap} food. Your yards can hold ${storeCap(s,k)} each of timber, stone and iron.`;
     case 'infirmary': return s.time < k.plagueUntil ? 'Its herbalists are halving the toll of this plague.' : 'Its herbalists will halve the toll of the next plague.';
   }
   return '';

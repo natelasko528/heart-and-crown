@@ -133,6 +133,12 @@ export default async function({page,evalJs,wait,VW,VH,drag}){
     assert.ok(await read(()=>!document.querySelector('#screen.on')));
     if(await read(()=>__hc.app.tab))await press('#sheet [data-a="close"]');
     assert.equal(await read(()=>__hc.app.tab),'');
+    if(await read(()=>document.getElementById('boxq').getBoundingClientRect().width)){
+      await press('#boxq');
+      assert(await read(()=>__hc.app.boxNext));
+      await page.keyboard.press('Escape');
+      assert(await read(()=>!__hc.app.boxNext && !__hc.app.tab),'Back cancels Box before opening Menu');
+    }
     console.log('Menu, research, taxes, cancel, drag, recruitment and settings passed');
 
     // The tap on the canvas and the next, nearby tap on a menu are separate

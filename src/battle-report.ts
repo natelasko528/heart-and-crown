@@ -58,6 +58,7 @@ interface Fight extends Point {
   lost: number;
   defeated: number;
   seen: number;
+  general?: true;
   enemyBreak?: boolean;
   withdrawal?: boolean;
   routed?: boolean;
@@ -103,6 +104,7 @@ export function reportFights(s: State, battles: Battle[]) {
       m.lost+=other.lost;
       m.defeated+=other.defeated;
       m.fortFire ||= other.fortFire;
+      m.general ||= other.general;
       m.enemyBreak ||= other.enemyBreak;
       m.withdrawal ||= other.withdrawal;
       m.routed ||= other.routed;
@@ -133,8 +135,9 @@ export function reportFights(s: State, battles: Battle[]) {
     // Use the actual attacker. A distant battery may be outside the banner.
     if (!m && source !== undefined) m = fights.find(f => f.mine.includes(source) || f.foes.includes(source));
     m ??= nearest(fights, e, 6);
-    if (!m && source !== undefined && e.o >= 0 && (e.by ?? -1) >= 0) m = open(e,e.t);
+    if (!m && (source !== undefined || e.byGeneral) && e.o >= 0 && (e.by ?? -1) >= 0) m = open(e,e.t);
     if (!m) continue;
+    if (e.byGeneral && e.by === 0) m.general = true;
     if (source !== undefined) include(e.by===0 ? m.mine : m.foes,source);
     if (e.o === 0) { include(m.mine, id); m.lost++; }
     else { include(m.foes, id); m.defeated++; }
@@ -143,7 +146,11 @@ export function reportFights(s: State, battles: Battle[]) {
   for (let i = fights.length - 1; i >= 0; i--) {
     const m = fights[i], b = active.get(m);
     if (b) { for(const banner of b)banner.lost=m.lost; continue; }
-    const wiped = m.lost === m.mine.length;
+    // A general can win a skirmish alone. Keep their presence separate
+    // from company ids so a solo win never counts as a company loss.
+    const g = m.general && s.generals?.[0];
+    const present = g && g.hp > 0 && distance(g, m) < 8;
+    const wiped = !present && m.mine.length > 0 && m.lost === m.mine.length;
     // Pausing shouldn't end the engagement. Allow a brief lull in game time.
     if (!wiped && s.time - m.seen < 6) continue;
     // A fleeing company can stay out of reach long after the last hit.
@@ -162,14 +169,16 @@ export function reportFights(s: State, battles: Battle[]) {
       else if (retreat) toast(s,0,'Withdrawal. No companies lost. Regroup near your keep to heal.','info',Math.floor(m.x),Math.floor(m.y));
       continue;
     }
-    const won = !wiped && !m.fortFire && m.defeated === m.foes.length &&
-      s.companies.some(c => m.mine.includes(c.id) && c.route === undefined && distance(c, m) < 8);
+    const contested = present && s.companies.some(c => hostile(s, 0, c.owner) && c.route === undefined && distance(c, g) < 3);
+    const won = !contested && !wiped && !m.fortFire && m.defeated === m.foes.length &&
+      (present || s.companies.some(c => m.mine.includes(c.id) && c.route === undefined && distance(c, m) < 8));
     const outcome = wiped ? 'Defeat' : won ? 'Victory' : 'Battle ended';
     const losses = `You lost ${m.lost} ${m.lost === 1 ? 'company' : 'companies'}. They lost ${m.defeated}.`;
     const note = m.fortFire ? ' Your companies took fire from fortifications.'
       : m.exposed ? ' Knights reached your unguarded back line.'
       : m.outnumbered ? ' Your side was outnumbered.'
       : m.routed ? ' Your line broke. Rally near the keep.' : '';
-    toast(s, 0, `${outcome}. ${losses}${note}`, wiped ? 'bad' : won ? 'good' : 'info', Math.floor(m.x), Math.floor(m.y));
+    toast(s, 0, `${outcome}. ${losses}${note}`, wiped ? 'bad' : won ? 'good' : 'info', Math.floor(m.x), Math.floor(m.y),
+      undefined, undefined, {a:'chip:news',label:'Journal'});
   }
 }

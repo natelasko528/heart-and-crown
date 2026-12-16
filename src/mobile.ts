@@ -3,6 +3,7 @@ import { sfx } from './audio';
 import { skyAt } from './sky';
 import { active, view } from './world/view';
 
+const shelf=matchMedia('(max-width:599px), (orientation:landscape) and (max-height:499px)');
 const phone=matchMedia('(max-width:599px)');
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 const el=(id:string)=>document.getElementById(id)!;
@@ -66,13 +67,36 @@ export function dismissTools(){
   }
   return false;
 }
+function buildingPage(row: HTMLElement) {
+  const perPage=Number(getComputedStyle(row).getPropertyValue('--count')) || 3;
+  const pages=Math.ceil(row.childElementCount/perPage);
+  const first=row.children[0] as HTMLElement, second=row.children[1] as HTMLElement;
+  const stride=second ? second.offsetLeft-first.offsetLeft : row.clientWidth;
+  const atEnd=row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
+  const current=atEnd ? pages : Math.min(pages-1,1+Math.round(row.scrollLeft/Math.max(1,stride*perPage)));
+  return {current,pages,perPage};
+}
+
+// Move directly to a whole card. Refreshing costs during smooth scrolling
+// used to interrupt the animation and leave the row on the previous page.
+export function turnBuildingPage(direction: number) {
+  const row=el('cards');
+  const {current,pages,perPage}=buildingPage(row);
+  const target=Math.min(pages, Math.max(1,current+direction));
+  const start=row.children[0] as HTMLElement;
+  const card=row.children[(target-1)*perPage] as HTMLElement;
+  if (!card) return;
+  row.scrollTo({left:card.offsetLeft-start.offsetLeft,behavior:'instant'});
+  syncSheetControls();
+}
+
 export function syncSheetControls() {
   const tray = el('sheet');
   const more = el('sheet-scroll') as HTMLButtonElement | null;
   if (more) {
     const atEnd = tray.scrollTop + tray.clientHeight >= tray.scrollHeight - 3;
     // On narrow screens Army has a dedicated Details button and Build pages horizontally.
-    const specialized = phone.matches && ['army','build'].includes(tray.dataset.panel ?? '');
+    const specialized = phone.matches && tray.dataset.panel==='army' || shelf.matches && !document.documentElement.classList.contains('wide') && !!el('cards');
     // Ignore bottom padding and the fade when the final line is already visible.
     const end = tray.lastElementChild!.getBoundingClientRect().bottom + tray.scrollTop;
     more.hidden = specialized || tray.scrollHeight <= tray.clientHeight + 3 ||
@@ -81,15 +105,13 @@ export function syncSheetControls() {
     if (more.textContent !== label) more.textContent = label;
   }
   const row = el('cards');
-  if (row && phone.matches) {
+  if (row && shelf.matches) {
     const [prev, next] = tray.querySelectorAll<HTMLButtonElement>('.shelf-controls button');
     if (prev) prev.disabled = row.scrollLeft <= 1;
     if (next) next.disabled = row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
     const count = el('shelf-page');
     if (count && row.clientWidth) {
-      const perPage = Number(getComputedStyle(row).getPropertyValue('--count')) || 3;
-      const pages = Math.ceil(row.childElementCount / perPage);
-      const current = next?.disabled ? pages : Math.min(pages, 1 + Math.round(row.scrollLeft / row.clientWidth));
+      const {current,pages}=buildingPage(row);
       const text = current + ' / ' + pages;
       if (count.textContent !== text) count.textContent = text;
     }

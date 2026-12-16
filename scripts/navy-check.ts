@@ -5,7 +5,7 @@ import { looksLikeSave, canResume } from '../src/sim/checkpoint';
 import { armyInfo, armyRoster, companiesOf, computeRates, orderCompany, strength, trainCompany, canPlace, declareWar, demolish, isDone, makePeace, newGame, placeBuilding, step,
   type Building, type Company, type State } from '../src/sim/sim';
 import { embark, nearestPassenger, possibleLandings, landTroops, landingWhy, isWater, launchWhy, orderShip, queueShip, SHIPS, shipCapacity, shipCount,
-  tickNavy, tradeForecast, waterRoute, type ShipType } from '../src/sim/navy';
+  tickNavy, tradeForecast, tradeRoute, waterRoute, type ShipType } from '../src/sim/navy';
 
 const Y = 14;
 function arena() {
@@ -183,6 +183,38 @@ function launch(s: State, dock: Building, type: ShipType) {
   }
   assert(v.earned && v.earned > 0 && v.earned <= 12);
   assert(Math.abs(k.res.gold - idle.kingdoms[0].res.gold - v.earned) < 1e-6);
+}
+
+// An isolated rival harbor can see three steps. Neither the human's
+// complete chart nor the new cutter's sight may extend its first order.
+for (const type of ['cutter', 'barge'] as const) {
+  const s = arena(), b = port(s, 6, 1);
+  assert.equal(tradeRoute(s, b).steps, 3);
+  assert.equal(waterRoute(s, b, 10, Y), null);
+  const v = launch(s, b, type);
+  assert.equal(v.order.tx, 9);
+  assert.deepEqual(v.path, [7, 8, 9].map(x => Y * s.w + x));
+}
+
+// A scout can open a longer run. Its departure must not strand the
+// barge or cancel subsequent deliveries, even across a reload.
+{
+  const s = arena(), b = port(s, 6, 1), k = s.kingdoms[1];
+  s.explored.fill(0);
+  const scout = company(s, 10, Y - 1);
+  scout.owner = k.id;
+  k.res.timber = SHIPS.barge.cost.timber!;
+  const v = launch(s, b, 'barge');
+  assert.equal(v.order.tx, 13);
+  scout.x = 4.5;
+  assert.equal(tradeRoute(s, b).steps, 3);
+  assert.equal(tradeForecast(s, v), 2);
+  const copy: State = JSON.parse(JSON.stringify(s));
+  const roundTrip = 2 * Math.ceil(7 / (SHIPS.barge.speed * DT));
+  tick(copy, 2 * roundTrip - 1);
+  assert.equal(copy.ships![0].earned, 4);
+  assert.equal(copy.kingdoms[1].res.gold, k.res.gold + 4);
+  assert(!copy.explored.some(Boolean));
 }
 
 // Rival ports respect reserves, train a mixed fleet and operate without

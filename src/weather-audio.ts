@@ -10,6 +10,7 @@ export class WeatherAudio {
   private rush: BiquadFilterNode;
   private whistle: BiquadFilterNode;
   private breeze?: StereoPannerNode;
+  private drift: {rate: AudioParam; speed: number}[] = [];
   private nextDrop = 0;
   private lastStrike?: number;
   private pending?: { strike: Strike; at: number };
@@ -27,6 +28,7 @@ export class WeatherAudio {
 
     const layer = (bus: GainNode, hz: number, q: number, gain: number, speed: number, pan: number) => {
       const src = this.source(speed), filter = c.createBiquadFilter(), level = c.createGain();
+      this.drift.push({rate:src.playbackRate,speed});
       filter.type = 'bandpass';
       filter.frequency.value = hz;
       filter.Q.value = q;
@@ -91,6 +93,14 @@ export class WeatherAudio {
   advance(now: number, until: number, wind: number, rain: number, direction: number, snow: boolean, strike: Sky['strike'], audible: boolean) {
     const r = this.random;
     const gust = wind * (1 + .075 * Math.sin(now * 1.31) + .095 * Math.sin(now * .71));
+    // At a fixed speed the deep wind repeated every 2 / .787 seconds.
+    // Vary the grain under the filter, independently of the louder gusts.
+    // This works on a quiet night and keeps the four beds from locking.
+    this.drift.forEach(({rate,speed},i)=>{
+      const swell = Math.sin(now*(.61+i*.17)+i*2.2);
+      const eddy = Math.sin(now*(1.79-i*.13)+i);
+      rate.setTargetAtTime(speed*(1+.062*swell+.031*eddy+.025*gust),now,.31);
+    });
     this.air.gain.setTargetAtTime(audible ? gust : 0, now, .5);
     this.breeze?.pan.setTargetAtTime(direction * .42, now, .7);
     this.rush.frequency.setTargetAtTime(210 + 260 * gust, now, .37);

@@ -229,3 +229,7 @@
   #app #screen .saga-choices:has([data-id=claim]) b {font-size:17px}
   #app #screen .saga-choices:has([data-id=claim]) span {font-size:14px}
 }
+#app #screen .saga-jump.ride {background:linear-gradient(#ffdfa2,#daaf65);color:#251c0b}
+#app #screen .saga-pay:has(.ride){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#app #screen .saga-pay:has(.ride) small{grid-column:1/-1}
+#app #screen .saga-pay:has(.ride) button{align-self:stretch;text-wrap:balance;padding-inline:6px}

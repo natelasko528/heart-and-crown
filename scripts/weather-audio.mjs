@@ -47,14 +47,27 @@ export default async function weatherAudio({ page, evalJs }) {
           b += left[i] ** 2;
         }
       }
+      // Check all four layer periods in both ears. Their sample rates differ
+      // from the original buffer duration, even in clear weather.
+      let repetition=0;
+      for (const channel of [left,right]) for (const speed of [.787,.913,.845,.977]) {
+        const lag=Math.round(2*rate/speed);
+        let dot=0,first=0,second=0;
+        for(let i=rate+lag;i<channel.length;i++){
+          const x=channel[i-lag], y=channel[i];
+          dot+=x*y; first+=x*x; second+=y*y;
+        }
+        if(first*second>0)repetition=Math.max(repetition,Math.abs(dot/Math.sqrt(first*second)));
+      }
       const rms = sum => Math.sqrt(sum / (left.length - rate));
-      return { rms: rms(power), stereo: rms(side), peak, correlation: cross / Math.sqrt(a * b), calls };
+      return { repetition, rms: rms(power), stereo: rms(side), peak, correlation: cross / Math.sqrt(a * b), calls };
     };
     return Promise.all([render('clear'), render('rain'), render('storm'), render('storm', 0),
       render('storm', .75, 2.48, 1912), render('storm', .75, 3.6, 1739), render('storm', .75, 2.48, 1912, true)]);
   });
   const [clear, rain, storm, muted, near, far, snow] = levels;
   console.table(levels);
+  for(const bed of [clear,rain,storm]) assert.ok(bed.repetition<.25,'Audible weather loop');
   assert.ok(clear.rms > .001, 'Missing wind with Music off');
   assert.ok(rain.rms > clear.rms * 1.4 && storm.rms > rain.rms * 1.1, 'Weather levels should be distinct');
   assert.ok(rain.stereo > .001 && Math.abs(rain.correlation) < .25, 'Rain should move beyond one repeated noise buffer');

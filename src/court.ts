@@ -1,7 +1,7 @@
 import { view } from './world/view';
 import { app, img } from './app';
 import { ERA_NAMES, PACE, MAP_SIZES, type MapSize } from './sim/data';
-import { fmtTime, prestige, type State } from './sim/sim';
+import { fmtTime, prestige, type Layout, type State } from './sim/sim';
 import { retainResults, RECENT_REIGNS, RECORD_MAPS, bestTimes, type BestTimes, goalTitle, recordTime, roadNames, type Replay } from './challenge';
 import { ROAD_ORDER, ROADS, OPENINGS, openingOf, type Opening } from './sim/missions';
 
@@ -10,12 +10,12 @@ const limit = RECENT_REIGNS + RECORD_MAPS;
 const ranks = ['Squire', 'Knight', 'King'];
 const roads = { conquest: 'Conquest', cathedral: 'Great Cathedral', learning: 'The Flowering', prestige: 'Prestige' };
 const sizes = Object.keys(MAP_SIZES) as MapSize[];
-export type Setup = { seed: number; size: MapSize; difficulty: number; pace: keyof typeof PACE; tutorial: boolean };
+export type Setup = { layout?:Layout; seed: number; size: MapSize; difficulty: number; pace: keyof typeof PACE; tutorial: boolean };
 export type Reign = Setup & { won: boolean; score: number; time: number; road: keyof typeof roads; bestTimes?: BestTimes; opening?: Opening };
 export const escapeText = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function valid(r: Reign) {
-  return r && Number.isSafeInteger(r.seed) && r.seed > 0 && r.seed <= 999999 && sizes.includes(r.size)
+  return r && (r.layout===undefined || r.layout==='classic' || r.layout==='straits') && Number.isSafeInteger(r.seed) && r.seed > 0 && r.seed <= 999999 && sizes.includes(r.size)
     && Number.isInteger(r.difficulty) && !!ranks[r.difficulty] && typeof r.tutorial === 'boolean'
     && typeof r.pace === 'string' && Object.keys(PACE).includes(r.pace)
     && typeof r.road === 'string' && Object.keys(roads).includes(r.road)
@@ -30,7 +30,7 @@ export function recent(): Reign[] {
 }
 export function setupFor(s: State): Setup {
   const pace = (Object.keys(PACE) as (keyof typeof PACE)[]).find(p => PACE[p].limit === s.limit) ?? 'standard';
-  return { seed: s.seed, size: sizes.find(v => v === s.size) ?? 'small', difficulty: s.difficulty, pace, tutorial: !!s.tutorial };
+  return { ...(s.layout==='straits' ? { layout:s.layout } : {}), seed: s.seed, size: sizes.find(v => v === s.size) ?? 'small', difficulty: s.difficulty, pace, tutorial: !!s.tutorial };
 }
 export function resultFor(s: State): Reign {
   const o = s.over!;
@@ -50,7 +50,7 @@ export function crownsHtml(source:Reign, history:Reign[]) {
   const count=ROAD_ORDER.filter(road=>times[road]).length;
   const complete=count===ROAD_ORDER.length;
   return `<section class="crowns${complete?' complete':''}" aria-label="Victory records">
-    <div><b>${complete?'Three crowns earned':'Crowns won · '+count+'/3'}</b><span>Map #${source.seed}</span></div>
+    <div><b>${complete?'Three crowns earned':'Crowns won · '+count+'/3'}</b><span>Map #${source.seed}${source.layout==='straits'?' · Straits':''}</span></div>
     <ul>${ROAD_ORDER.map(road=>{
       const time=times[road];
       const content=`<img src="${img(ROADS[road].icon)}" alt=""><b>${roadNames[road]}</b>
@@ -76,7 +76,7 @@ export function archiveHtml(history: Reign[]) {
     const times=bestTimes(r,[]);
     const crowns=ROAD_ORDER.filter(road=>times[road]).map(road=>roadNames[road]);
     return `<button class="item" data-s="replay:${i+RECENT_REIGNS}">
-      <span class="t"><b>Map #${r.seed} · ${crowns.length}/3 crowns</b>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name}${r.tutorial?' · Guided':''}<br>${crowns.join(' · ')||'Prestige'}</span>
+      <span class="t"><b>Map #${r.seed}${r.layout==='straits'?' · Straits':''} · ${crowns.length}/3 crowns</b>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name}${r.tutorial?' · Guided':''}<br>${crowns.join(' · ')||'Prestige'}</span>
       <strong>Replay ›</strong></button>`;
   }).join('')}</div></details>` : '';
   const total = list.length, wins = list.filter(r => r.won).length;
@@ -86,7 +86,7 @@ export function archiveHtml(history: Reign[]) {
     <div class="panel parch">${list.length ? crownsHtml(list[0],list) : ''}${shelf}<div class="list">${list.map((r, i) =>
       `<button class="item" data-s="replay:${i}"><img class="ic" src="${img('diff_' + r.difficulty)}" alt="">
       <span class="t"><b>${r.won ? 'Victory' : 'Defeat'} · ${roads[r.road]}</b>
-      ${recordTime(r.time)} · ${r.score} prestige<br>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name} · #${r.seed}${openingLine(r)}</span>
+      ${recordTime(r.time)} · ${r.score} prestige<br>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name} · #${r.seed}${r.layout==='straits'?' · Straits':''}${openingLine(r)}</span>
       <strong>Replay ›</strong></button>`).join('')}</div>
     <p>Changing the rules clears the goal. This device keeps the last ${RECENT_REIGNS} reigns and up to ${RECORD_MAPS} earlier winning maps.</p></div>`;
 }
@@ -153,12 +153,14 @@ export function setupHtml(o: Setup, replay?: Replay) {
     <div class="panel parch">
     ${replay ? replayHtml(replay) : ''}
     ${group('diff', 'Rivals', o.difficulty, [
-      [0, 'diff_0', 'Squire', 'Late raids'], [1, 'diff_1', 'Knight', 'Alliances'], [2, 'diff_2', 'King', 'Counters']])}
+      [0, 'diff_0', 'Squire', 'Late raids'], [1, 'diff_1', 'Knight', 'Rivals team up'], [2, 'diff_2', 'King', 'Earlier wars']])}
     ${group('size', 'Map', o.size, sizes.map(size => {
       const { dim, rivals } = MAP_SIZES[size];
       const label = size[0].toUpperCase() + size.slice(1);
       return [size, size === 'grand' ? 'size_large' : 'size_' + size, label, `${dim}×${dim} <span>${rivals} rivals</span>`];
     }))}
+    ${group('layout', 'Waterways', o.layout ?? 'classic', [
+      ['classic', '', 'Valley', 'Corner keeps'], ['straits', '', 'Straits', 'Inland sea']])}
     ${group('pace', 'Time limit at 1× speed', o.pace, [
       ['short', 'ui_speed', 'Short', '40 min'], ['standard', 'ui_time', 'Standard', '50 min'], ['long', 'ui_pause', 'Long', '110 min']])}
     <div class="realm-options">

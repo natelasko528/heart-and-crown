@@ -17,7 +17,9 @@ See DESIGN.md for the rules and numbers.
 
 ## Playing and testing
 
-Open **Army → Fleet** to build a waterfront harbor, launch cutters and run trading barges. New maps connect the starting claims by river. Existing saves keep their terrain.
+Choose **Valley** for the original river maps or **Straits** for an inland sea with a crossing between each pair of neighboring kingdoms. Each starting claim on Straits includes two adjacent harbor sites. Existing saves keep their terrain. The Hall of Reigns keeps separate records for the two layouts, even on the same seed.
+
+Open **Army → Fleet** to build a waterfront harbor, launch cutters and trade or transport a company by barge. The [fleet guide](docs/FIELD-GUIDE.md#your-first-fleet) covers routes, cargo and landings.
 
 Read the [field guide](docs/FIELD-GUIDE.md) for camera controls, formations, combat timing and reduced motion. Tap **More** for tactical orders or the portrait for morale and cohesion.
 
@@ -30,6 +32,8 @@ on the title screen. Replay opens setup with that map and its original rules.
 Six winters after the abbey sank, a woman appears at your gate holding her own death certificate. Someone has kept collecting tolls from the dead. Kit knows the ferryman’s call. The abbey register has a page missing. Another court has the only other copy.
 
 Open **The Drowned Bell** in the briefing, from the mission page, or from **Menu**. Press **K** on the map. The realm pauses while the folio is open. Leave through **Map** to complete your pledge, then come back to report. Check the optional objective before reporting back. There are eight acts, three possible clues and six verdicts. The journal records what happened. Your diplomatic relationship and the families’ trust can change the outcome.
+
+To try a short solo errand, choose **Follow the sound** in Act 1. **Show destination** points to surveyed ground. **Send general** gives the order. You can also lead your general five tiles from the keep in first person. Report back to collect 10 gold and follow the clue into Act 2.
 
 Choose **Play solo** or **Share the story**. The Crown runs the realm and chooses a pledge. The Council chooses how to help each act. You can pass the device or use **Invite a distant ally**. Send your ally the private link, enter their one-use reply and confirm the choice. Anyone with that turn’s link can propose an answer. Renewing it revokes the previous codes. The host can return to solo or send a read-only ending. There is one RTS simulation on the host. The co-player takes story turns, with no live synchronized armies.
 

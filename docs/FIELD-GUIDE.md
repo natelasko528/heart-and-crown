@@ -39,11 +39,24 @@ Companies cross rivers at fords. The bridge deck stays under marching troops and
 
 ## Your first fleet
 
-1. Open **Army → Fleet → Build a harbor** or choose **Harbor** in Build. On a new map, look for highlighted water two tiles from your keep. The first harbor costs 50 timber and 15 stone. Select deep water next to a bank in your lands. Keep fords open.
+1. Open **Army → Fleet → Build a harbor** or choose **Harbor** in Build. Look for highlighted water inside your claim. Straits starts you with two neighboring sites. The first harbor costs 50 timber and 15 stone. Select deep water next to a bank in your lands. Keep fords open.
 2. Once the harbor is complete, launch a **River cutter** for 45 timber and 20 gold, or a **Trade barge** for 35 timber and 10 gold. Each harbor supports two vessels. Only one vessel can be under construction there at a time.
 3. Cutters patrol automatically, reveal nearby water and engage hostile ships, shore parties and harbors. Select a cutter and tap **Patrol**, then choose a highlighted endpoint on a connected, explored waterway. The cutter sails between its starting point and the endpoint. Watch for hostile archers, towers and keeps along the bank.
-4. Barges start trading automatically. To choose a route, tap **Trade** and pick highlighted water at least three river steps from the home harbor. A barge loads at the far end and pays one gold per three steps, up to six, only when it arrives home. **Return** brings a loaded barge home with its cargo. **Hold**, **Move** or a new trade route cancels the current cargo.
+4. Barges start trading automatically. Tap **Trade** and choose highlighted water at least three steps from home. A barge loads at the far end and pays on arrival at the harbor. **Return** brings the cargo home. You can change the next trade route while the barge carries its current load.
 5. Tap a vessel on the map or in **Army → Fleet**. Its portrait centers the view. **Harbor** opens the home shipyard. **Return** sends it back for repairs, which start after five seconds out of danger. If the harbor falls, crews need a free berth on a connected river or they disband.
+6. To transport a company, bring it within six tiles of an empty barge. Select the barge, check the company name and tap **Embark**. Once the company boards, tap **Land** and select a highlighted shore. An invalid tap leaves the company aboard so you can choose another landing. Trade is unavailable while transporting troops.
+
+Each three steps on the outward trip earn one gold, up to six gold. Routes of 12 to 17 steps pay one extra gold. At 18 or more steps the extra payment rises to two gold. Three charts unlock the charter. Compare the payment per trip with the time the crew will spend exposed to hostile shores.
+
+| Steps each way | Before charter | With charter |
+| --- | --- | --- |
+| 3 | 1 gold | 1 gold |
+| 6 | 2 gold | 3 gold |
+| 9 | 3 gold | 4 gold |
+| 12 | 5 gold | 6 gold and 4 stone |
+| 18 | 8 gold | 9 gold and 8 stone |
+
+If the yard is full, each four-stone lot that will not fit sells for one gold when the barge docks.
 
 Your saved realm retains its original terrain. You can build on suitable existing water. Start a new realm for the connected river system near every keep. On phones, tap a decision countdown to pause and read the full card.
 

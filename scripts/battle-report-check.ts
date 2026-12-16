@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { fieldBattles, reportFights } from '../src/battle-report';
+import { generals, strike } from '../src/sim/generals';
 import { U, type UType } from '../src/sim/data';
 import { step, useAbility, declareWar, hurtCompany, newGame, type Company, type State } from '../src/sim/sim';
 
@@ -23,6 +24,24 @@ function refresh(s: State) {
   const battles = fieldBattles(s);
   reportFights(s, battles);
   return battles;
+}
+
+// A lone general has no company id. A decisive strike can happen
+// between HUD ticks, and the resulting recap must survive a reload.
+for (const contested of [false, true]) {
+  const s = encounter(), g = generals(s)[0], foe = company(s, 1, 13);
+  Object.assign(g, { x:13, y:15 });
+  if (contested) company(s, 1, 14);
+  foe.hp = 1;
+  refresh(s);
+  strike(s, g, foe);
+  refresh(s);
+  const loaded = structuredClone(s);
+  loaded.time += 7;
+  refresh(loaded);
+  refresh(loaded);
+  const outcome = contested ? 'Battle ended' : 'Victory';
+  assert.equal(loaded.toasts.filter(t => t.text === outcome + '. You lost 0 companies. They lost 1.').length, 1);
 }
 
 // The fifth company joins and falls between HUD updates. Three losses

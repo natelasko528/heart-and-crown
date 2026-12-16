@@ -12,9 +12,9 @@ import { surveyPanel, measureTradePanels, clearShip, selectedShip, shipAt, fleet
 import { SHIPS, claimSurvey, tradeRoute, exploreRiver, queueShip, orderShip, isWater, embark, landTroops, landingWhy } from './sim/navy';
 import { marchFactor, terrainSpeed } from './sim/terrain';
 import './orders.css';
-import { glyph, skyReadout, syncHud, syncSheetControls } from './mobile';
+import { glyph, skyReadout, syncHud, syncSheetControls, turnBuildingPage } from './mobile';
 import { project, anchor, pan, active, view, density } from './world/view';
-import { replaceContents, pressed, directClick, trackPresses, trackSettledTap } from './focus';
+import { keyboardButton, replaceContents, pressed, directClick, trackPresses, trackSettledTap } from './focus';
 // HUD and bottom sheets. Everything you act with sits in the lower part of the screen.
 import { app, img, Tab, isFine, inputText, inputHtml } from './app';
 import { B, BType, BUILD_ORDER, U, UNIT_ORDER, SEL_HINT_MS, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, FORMATION, STANCE_DESC, OUTLAW } from './sim/data';
@@ -33,7 +33,7 @@ import { sfx } from './audio';
 import { sagaInvite } from './saga';
 import { missionRefresh, missionGo, goWhere, resetMissionUI, togglePeek, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
 // the late-game economy: upgrades, the market exchange, feasts, the cathedral's stages, The Flowering's works
-import { sellSurplus, buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, SELL_STEPS, tributaryRate, rushPrice, rushBuilding } from './sim/sim';
+import { sellSurplus, buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, demolitionStorage, SELL_STEPS, tributaryRate, rushPrice, rushBuilding } from './sim/sim';
 import { CIVIC, paceName, NOTICE_GAP } from './sim/data';
 import { masonKeep, UpOpt, upgradeAll, upgradeAllInfo, levyWhy, callLevy, swordsWhy, swordsType, hireSellswords } from './sim/sim';
 import { LEVY, SELLSWORDS, LABOUR, LOYALTY } from './sim/data';
@@ -52,7 +52,10 @@ const last: Record<string, string> = {};
 function set(id: string, html: string) {
   if (last[id] === html || pressed($(id))) return false;
   last[id] = html;
+  // Do not carry focus from a request straight into its destructive confirmation.
+  const requesting = id==='sheet' && document.activeElement?.id==='demolish' && !$('keepit');
   replaceContents($(id), inputHtml(html));
+  if(requesting) $('keepit')?.focus({preventScroll:true});
   return true;
 }
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -358,7 +361,7 @@ export function commandGeneral(s:State){
   refresh();
 }
 
-export function closeSheet() { generalMap.select(null); app.tab = ''; app.goal = null; for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
+export function closeSheet() { armed = null; generalMap.select(null); app.tab = ''; app.goal = null; for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
 
 export function initUI(actions: { atlas: () => void; story: () => void; quit: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
   window.addEventListener('keydown', e => {
@@ -372,7 +375,7 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
   $('app').addEventListener('keydown', e => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'Enter' && e.key !== ' ')) return;
     const el = e.target;
-    if (el instanceof HTMLElement && el.matches('#mis-line, #mis-peek')) {
+    if (keyboardButton(el) && el instanceof HTMLElement && el.matches('#mis-line, #mis-peek')) {
       e.preventDefault();
       if (!e.repeat) el.click();
     }
@@ -522,11 +525,7 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
           behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
         break;
       }
-      case 'shelf': {
-        const cards = $('cards');
-        cards.scrollBy({ left: cards.clientWidth * Number(arg), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-        break;
-      }
+      case 'shelf': turnBuildingPage(Number(arg)); break;
       case 'close': closeSheet(); break;
       case 'speed': app.speed = arg === 't' ? (app.speed ? 0 : lastSpeed) : +arg; if (app.speed) lastSpeed = app.speed; if (el.closest('#speed') && innerWidth < 600) $('speed').classList.toggle('open'); break;
       case 'hud': $('app').classList.toggle('hudoff'); break;
@@ -819,7 +818,12 @@ function command(s: State, kind: string) {
   } else if (kind === 'scout') {
     for (const c of sel) if (c.type !== 'siege') orderCompany(s, c, { kind: 'scout', tx: -1, ty: -1, k: -1 });
     const scout = sel.find(c => c.order.kind === 'scout');
-    if (scout) watchScout(scout);
+    if (scout) {
+      // An early scouting order is already a march. Leave the company
+      // selected so the next lesson can direct it to the bandit.
+      if (s.tut===TUT_MARCH) app.flags.marched=true;
+      else watchScout(scout);
+    }
     sfx.muster();
   } else if (kind === 'recall') {
     for (const c of sel) orderCompany(s, c, { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 });
@@ -1368,12 +1372,42 @@ function keepRaceChip(s: State): string {
   const name = own ? 'Your keep' : `${esc(poss(s.kingdoms[kb.owner].name))} keep`, hp = Math.round(kb.hp / kb.maxHp * 100);
   return `<button class="toast battle ${own ? 'bad' : 'warn'}" data-a="toast:${kb.x},${kb.y}" id="keeprace"><span class="bt">🏰 ${name} · ${hp}% · stormed</span><span class="why race">${own ? 'Taking it: ' : 'Keep: '}${esc(r.text)}</span></button>`;
 }
+// In a short landscape window the Build shelf can cover the entire settlement.
+// Temporarily fit the keep in the visible strip, unless the player is looking
+// elsewhere. Only return the camera if the player left it where we put it.
+let shelfView: { before: typeof app.cam; after: typeof app.cam; width: number; height: number } | undefined;
+function frameBuildShelf(k: Kingdom) {
+  const cam = app.cam;
+  const open = app.tab === 'build' && !app.place && view.height < 500 &&
+    view.width > view.height && !isWide() && !!$('cards');
+  if (shelfView && !open) {
+    const {before,after,width,height} = shelfView;
+    if (view.width === width && view.height === height && Math.hypot(cam.x-after.x,cam.y-after.y) < .01 &&
+        Math.abs(cam.z-after.z) < .001) Object.assign(cam,before);
+    shelfView=undefined;
+  }
+  if (!open || shelfView) return;
+  const x=k.hx+.5, y=k.hy+.5, [px,py]=project(x,y);
+  const f=freeWindow();
+  if (Math.abs(px-f.w/2)>density()*1.5 || Math.abs(py-view.height/2)>density()*1.5 ||
+      py<(f.top+f.bottom)/2 || f.bottom-f.top<64) return;
+  const before={...cam};
+  // Leave room for the flag above the roof and the general below the keep.
+  cam.z = Math.min(cam.z,(f.bottom-f.top)/(active() ? 197 : 161));
+  anchor(x,y,f.w/2,f.top+(f.bottom-f.top)*(active() ? .46 : .50));
+  clampCam();
+  shelfView={before,after:{...cam},width:view.width,height:view.height};
+}
+
 export function refresh() {
   const s = app.s; if (!s) return; const k = s.kingdoms[0], r = k.rates; if (app.goal && !app.place) app.goal = null;
+  // Escape, controller Back and map selection can all close the prompt
+  // without clicking its Cancel button. Never re-arm it on a later visit.
+  if (armed?.key.startsWith('demolish:') && armed.key!=='demolish:'+app.selB) armed=null;
   // resource chips
   const yard = storeCap(s, k), isFull = (x: string) => x === 'food' ? k.res.food >= r.foodCap - 1 : x === 'timber' || x === 'stone' || x === 'iron' ? k.res[x as ResKey] >= yard - 1 : x === 'gold' ? goldIdle(s, k) : false; // a full store (or idle gold) wears a gold rim
   const roomy = innerWidth >= 600;
-  const chip = (key: string, val: string, net?: number, bad = false, extra = '') => `<button class="chip${bad ? ' bad' : ''}${isFull(key) ? ' full' : ''}" aria-label="${NAME[key]} ${val}${net !== undefined ? `, ${rate(net)} per minute` : ''}${isFull(key) ? key === 'gold' ? ' (idle)' : ' (full)' : ''}" title="${key === 'loyalty' ? 'Loyalty: tap to see what pulls it down and what raises it' : NAME[key] + ': where it comes from and goes'}" data-a="chip:${key}" id="chip-${key}"><img class="stock-art" src="${img(ICON[key])}" alt=""><b>${val}</b>${extra}${net !== undefined && Math.abs(net) > 0.004 ? `<i class="${net >= 0 ? 'up' : 'dn'}">${rate(net)}</i>` : roomy ? `<small>${net === undefined ? NAME[key] : '±0'}</small>` : ''}</button>`;
+  const chip = (key: string, val: string, net?: number, bad = false, extra = '') => `<button class="chip${bad ? ' bad' : ''}${isFull(key) ? ' full' : ''}" aria-label="${NAME[key]} ${val}${net !== undefined ? `, ${rate(net)} per minute` : ''}${isFull(key) ? key === 'gold' ? ' (idle)' : ' (full)' : ''}" title="${key === 'loyalty' ? 'Loyalty: tap to see what pulls it down and what raises it' : NAME[key] + ': where it comes from and goes'}" data-a="chip:${key}" id="chip-${key}"><img class="stock-art" src="${img(ICON[key])}" alt=""><span class="stock-name" aria-hidden="true">${NAME[key]}</span><b>${val}</b>${extra}${net !== undefined && Math.abs(net) > 0.004 ? `<i class="${net >= 0 ? 'up' : 'dn'}">${rate(net)}</i>` : roomy ? `<small>${net === undefined ? NAME[key] : '±0'}</small>` : ''}</button>`;
   set('chips', RES.map(x => chip(x, num(k.res[x]), r.net[x], x === 'food' && (k.starving || (r.net.food < 0 && k.res.food < 40)))).join('') + chip('pop', `${k.pop}/${r.popCap}`, undefined, r.staff < 0.7) + chip('loyalty', `${Math.round(k.loyalty)}`, undefined, k.loyalty < LOYALTY.low || (loyaltyFalling(k) && k.loyalty < 60), loyaltyFalling(k) ? '<i class="dn">▼</i>' : r.loyTarget > k.loyalty + 2 ? '<i class="up">▲</i>' : ''));
   const t = k.researching ? TECH[k.researching] : null; const left = s.limit - s.time; const tc = k.researching ? techCost(s, k.researching) : 1;
   const am = s.amb ? AMB[s.amb.id] : null; const amHtml = am ? `<div class="amb"><img src="${img('ui_goal')}" alt=""><span>${esc(am.label(s.amb!.target))} <b>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</b></span><i>${ambReward(am)}</i></div>` : '';
@@ -1513,7 +1547,7 @@ export function refresh() {
   else { evEl.style.display = 'none'; last.event = ''; }
   { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
   const more = badQ.length + folded; const toastHtml = (x: LiveToast) => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }; /* a hint for a dead tap rides above the event pill, so it is always seen */
-  const isWarn = isWarnT; set('toasts', battleChip(s) + raidChip(s) + liveToasts.filter(isWarn).map(toastHtml).join('') + pill + liveToasts.filter(x => !isWarn(x)).map(toastHtml).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore" aria-label="Read recent news"><span>News</span>${badQ.length ? '<span class="news-alert">Alerts</span>' : ''}</button>` : ''));
+  const isWarn = isWarnT; set('toasts', raidChip(s) + battleChip(s) + liveToasts.filter(isWarn).map(toastHtml).join('') + pill + liveToasts.filter(x => !isWarn(x)).map(toastHtml).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore" aria-label="Read recent news"><span>News</span>${badQ.length ? '<span class="news-alert">Alerts</span>' : ''}</button>` : ''));
   // direct command: the bar, and the select-all / deselect buttons beside the map
   if (!app.sel.length) { addMode = false; orderPanel = ''; }
   if (!pressed($('cmd'))) {
@@ -1541,11 +1575,14 @@ export function refresh() {
   const sh = $('sheet'); const row = sh.querySelector('.cards') as HTMLElement | null; if (row && row.id) rowX[row.id] = row.scrollLeft;
   const kind = app.place ? 'place' : app.order ? 'order' : app.breakdown ? 'b:' + app.breakdown : app.selB ? 'sel' + app.selB : app.tab + (app.tab === 'army' ? app.selC : '');
   const holdSheet = kind === sheetKind && (sheetTouch || now - sheetScrollAt < 180);
+  const newConfirmation = armed?.key === 'demolish:' + app.selB && !$('keepit');
   let sheetNew = false;
   if (!holdSheet && set('sheet', sheet(s, k))) { sheetNew = true; const r2 = sh.querySelector('.cards') as HTMLElement | null; if (r2 && r2.id && rowX[r2.id]) r2.scrollLeft = rowX[r2.id]; }
   if (kind !== sheetKind) { sheetKind = kind; sh.scrollTop = 0; sheetNew = true; }
   if (sheetNew) sh.dataset.panel = kind.split(':')[0].replace(/\d+$/, '');
   if (sheetNew) { snapSheet(sh, kind); syncSheetControls(); setTimeout(() => snapSheet(sh, kind), 350); } /* again once the pictures have their size */
+  // A storage warning can push both confirmation buttons below the fold.
+  if (newConfirmation && sheetNew) $('keepit')?.scrollIntoView({block:'nearest',behavior:'instant'});
   const threat = s.companies.some(c => c.owner !== 0 && hostile(s, 0, c.owner) && !(c.owner < 0 && c.order.kind === 'hold') /* outlaws guarding their lair or a road project do not come for you */ && Math.hypot(c.x - k.hx, c.y - k.hy) < 9) || Object.keys(k.warn).some(key => key.startsWith('atk') && s.time - k.warn[key] < 20);
   if (threat || raidLog.length) scoutView = undefined;
   missionRefresh(s, k, { busy: busy || commanding || threat, mapMode, card: !cardBusy && !!(s.event || notice) }); // while you command, fight or are threatened, the tracker folds to one row
@@ -1554,8 +1591,13 @@ export function refresh() {
   // tell the CSS how tall the top bar and the steward card are, so toasts and the card never sit under them
   const tutEl = $('tut'); const lk = $('top').offsetHeight + ':' + (tutEl.classList.contains('on') ? tutEl.offsetHeight + 6 : 0) + ':' + $('bottom').offsetHeight + ':' + $('mis').offsetHeight;
   if (lk !== layoutKey) { karAt = -1e9; layoutKey = lk; const [a, b] = lk.split(':'); appEl.style.setProperty('--topH', a + 'px'); appEl.style.setProperty('--tutH', b + 'px'); appEl.style.setProperty('--botH', lk.split(':')[2] + 'px'); appEl.style.setProperty('--misH', lk.split(':')[3] + 'px'); }
-  // news keeps to the half of the screen where the fight is not
-  { const bs = currentBattles(s); let low = false; if (bs.length) { const f = freeWindow(); const [, y] = scr(bs[0]); low = y < (f.top + f.bottom) / 2; } appEl.classList.toggle('toastlow', low); }
+  frameBuildShelf(k);
+  // Keep a raid at the top from first warning through contact. If other
+  // news changes sides to clear a fight, wait for the player's press to end.
+  if (!pressed($('toasts'))) {
+    const fight = currentBattles(s)[0], f = freeWindow();
+    appEl.classList.toggle('toastlow', !raidLog.length && !!fight && scr(fight)[1] < (f.top + f.bottom) / 2);
+  }
   // A battle banner below the fight must not hide every ring and health bar above it.
   const upperToasts = !isWide() && !appEl.classList.contains('toastlow') && $('toasts').childElementCount;
   app.hudBottom = (app.place || s.ships?.length) && !isWide() ? $('bottom').getBoundingClientRect().top : Infinity;
@@ -1566,7 +1608,7 @@ export function refresh() {
   // a chosen tile must never end up under the placement bar
   const pk = app.place && app.place.x >= 0 ? app.place.x + ',' + app.place.y : ''; if (pk !== placeKey) { placeKey = pk; if (pk) keepTileVisible(app.place!.x, app.place!.y); }
 }
-export function resetUI() { clearShip();
+export function resetUI() { clearShip(); shelfView=undefined;
   pausedConstruction = newBuilding = undefined;
   targetHint = null;
   lastSpeed = app.speed || 1; volleySpeed = 0;
@@ -1679,7 +1721,10 @@ function breakdown(s: State, k: Kingdom, key: string): string {
     <p class="note">${r.staff < 1 && k.pop >= r.popCap - 2 ? 'Every building is working short-handed. Build cottages, or make some townhouses.' : r.staff < 1 && s.time < k.plagueUntil ? `Every building is working short-handed: the plague has emptied houses, and ${r.popCap - k.pop} beds stand free. Settlers fill them once it has passed.` : r.staff < 1 ? `Every building is working short-handed, but ${r.popCap - k.pop} beds stand free: settlers are on their way (one every few seconds while there is food and loyalty is above 25).` : k.starving ? 'No one settles while the people starve.' : k.loyalty < 25 ? 'No one settles in a realm in revolt.' : (r.idle ?? 0) >= LABOUR.settle ? `<b>Settlers have stopped coming:</b> ${r.idle} people already have no work. Build workplaces (farms, quarries, mines, monasteries) to give them jobs. Past ${LABOUR.settle} idle, each idle hand costs a little loyalty.` : k.pop >= r.popCap ? 'Homes are full. Build cottages, or make some townhouses, to grow.' : 'New settlers are arriving.'} People without a job are labourers: they speed every building site, upgrade and the cathedral's masons. Each company you train takes 2 people.</p>`;
   else if (key === 'loyalty') body = loyaltyBody(s, k);
   else { const net = key === 'learning' ? r.learning : r.net[key as ResKey]; const have = key === 'learning' ? '' : `<div class="kv"><span>In store</span><b>${num(k.res[key as ResKey])}${key === 'food' ? ' / ' + r.foodCap : key === 'gold' ? '' : ' / ' + storeCap(s, k)}</b></div>`;
-    body = `${have}${key === 'food' ? feastRow(s, k) : ''}${key === 'gold' ? goldUses(s, k) : ''}${TRADE_RES.includes(key as ResKey) ? tradeRows(s, k, [key as ResKey], true) : ''}${kv(r.parts[key], '')}<div class="kv tot"><span>Each minute</span><b class="${net >= 0 ? 'p' : 'n'}">${net >= 0 ? '+' : '−'}${Math.abs(net * 60).toFixed(1)}</b></div><p class="note">Output also rises and falls with loyalty (now ×${(0.7 + 0.006 * k.loyalty).toFixed(2)}).${key === 'food' && net < 0 ? ' You are eating more than you grow.' : ''}</p>`; }
+    const cap = key==='food' ? r.foodCap : key==='gold'||key==='learning' ? Infinity : storeCap(s,k);
+    const full = net>0 && k.res[key as ResKey]>=cap;
+    const overflow = full ? '<div class="kv tot"><span>Storage full</span><b>+0 stored</b></div><p class="note">Spend supplies or build a granary to make room.</p>' : '';
+    body = `${have}${overflow}${key === 'food' ? feastRow(s, k) : ''}${key === 'gold' ? goldUses(s, k) : ''}${TRADE_RES.includes(key as ResKey) ? tradeRows(s, k, [key as ResKey], true) : ''}${kv(r.parts[key], '')}<div class="kv tot"><span>${full?'Surplus per minute':'Each minute'}</span><b class="${net >= 0 ? 'p' : 'n'}">${net >= 0 ? '+' : '−'}${Math.abs(net * 60).toFixed(1)}</b></div><p class="note">Output also rises and falls with loyalty (now ×${(0.7 + 0.006 * k.loyalty).toFixed(2)}).${key === 'food' && net < 0 ? ' You are eating more than you grow.' : ''}</p>`; }
   return head(NAME[key] ?? key, ICON[key]) + body;
 }
 
@@ -1703,7 +1748,7 @@ function siteOptions(s:State, type:BType, sites:WorkSite[], chosen?:WorkSite) {
     const local=zone==='local';
     const title=local?'Local':'Frontier';
     const workers = B[type].workers - Number(local);
-    const bonus=foundingLabel(type,zone);
+    const bonus=foundingLabel(type,zone,s);
     return `<button type="button" id="${tile===best?'suggest':'suggest-'+zone}" data-a="suggest:${zone}"
       aria-pressed="${chosen===tile}" title="Preview ${title.toLowerCase()} site">
       <b><span class="zone-${zone}" aria-hidden="true">${title[0]}</span> ${title} · ${Math.round(tile.v*60)}${tile.gain?' ✦':''}</b><small>${bonus}</small>
@@ -1745,7 +1790,7 @@ function placeBar(s: State, k: Kingdom): string {
       : p.type==='quarry' ? 'Local crews deliver stone. Frontier quarries sell stone to passing traders.'
       : 'Local farms house two more settlers. Frontier farms support an extra company up to the army limit.';
     info += `<p>Only your first ${d.name} qualifies. Local sites lie within three steps of the keep and use one fewer worker. Diagonals count as two steps.</p>
-      <p>${trade} ${p.type==='farm'?'':'If stores are full, local crews sell the delivery for 5 gold.'} Bonuses start when construction finishes.</p>`;
+      <p>${trade} ${p.type==='farm'?'':'Local crews fill storage first. They sell only the excess, worth up to 5 gold.'} Bonuses start when construction finishes.</p>`;
   }
   if (p.type === 'harbor') {
     info = `<div class="yard-prices" aria-label="Ship prices">${(['cutter','barge'] as const).map(ship =>
@@ -1755,7 +1800,7 @@ function placeBar(s: State, k: Kingdom): string {
     const route = p.type === 'harbor' && selected ? tradeRoute(s, {owner:0, x:p.x, y:p.y}) : null;
     const gives = !afford ? buildForecast(s,k,c) : selected?.market && y ?
       `${Math.round(y.v*60)} base gold/min · ${selected.market.homes} homes + ${selected.market.plots} plots` : district && y ?
-      `${Math.round(y.v*60)} base ${d.out}/min · ${foundingLabel(p.type,district)}` : route ? (route.gold ? `Barge · ${route.gold} gold every ~${Math.ceil(route.seconds)}s` : 'Explore 3 river steps to trade') : site ? `near here: ${site}` : cot && y ? `${dl>=0?'+':'−'}${Math.abs(dl).toFixed(1)} loyalty vs planned homes · Site ${Math.max(-10,Math.min(12,y.v))}` : showV && y ? `Base yield · ${val(y.v)}${unit}` : '';
+      `${Math.round(y.v*60)} base ${d.out}/min · ${foundingLabel(p.type,district,s)}` : route ? (route.gold ? `Barge · ${route.gold} gold every ~${Math.ceil(route.seconds)}s` : 'Explore 3 river steps to trade') : site ? `near here: ${site}` : cot && y ? `${dl>=0?'+':'−'}${Math.abs(dl).toFixed(1)} loyalty vs planned homes · Site ${Math.max(-10,Math.min(12,y.v))}` : showV && y ? `Base yield · ${val(y.v)}${unit}` : '';
     act = `<div class="row act"><button class="btn go wide" data-a="confirm" id="confirm" ${ok ? '' : 'disabled'}>${afford ? 'Build ' + d.name + ' here' : needText(k, c, 'Not enough resources')}${gives ? `<small>${gives}</small>` : ''}</button></div>`; }
   const best = sites.reduce((v, t) => Math.max(v, t.v), -Infinity);
   const switchToStudy = study && showV && !selected?.gain &&
@@ -1786,7 +1831,7 @@ function buildingSheet(s: State, k: Kingdom, b: any): string {
   const founding = foundingBenefit(s,b);
   if (founding) {
     const local=founding==='local', ongoing=!local || b.type==='farm';
-    const offer = ongoing || !isDone(b) ? ' · '+foundingLabel(b.type,founding) : '';
+    const offer = ongoing || !isDone(b) ? ' · '+foundingLabel(b.type,founding,s,true) : '';
     body += `<p class="note">${local?'Local':'Frontier'}${offer}${isDone(b)?'':' on completion'}
       ${local?' · One fewer worker ('+siteWorkers(s,b)+' total)':''}</p>`;
   }
@@ -1801,7 +1846,17 @@ function buildingSheet(s: State, k: Kingdom, b: any): string {
       if(b.launch||s.ships?.some(v=>v.home===b.id))body+='<p class="note">Demolition cancels construction. Ships without another reachable berth will be lost.</p>';
     }
     if (b.type==='keep')body+='<button class="btn wide" data-a="general">General · First person</button><button class="btn wide" data-a="tab:fleet">River fleet</button>';
-    if (b.type !== 'keep') body += isArmed('demolish:' + b.id) ? `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="disarm" id="keepit" style="flex:2">Keep it</button><button class="btn war wide" data-a="demolish" id="demolish">Yes, pull it down</button></div>` : `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="demolish" id="demolish" ${settling(b.id) ? 'disabled' : ''}><img src="${img('ui_demolish')}" width="24" height="24" alt="">Pull it down</button></div>`;
+    if (b.type !== 'keep' && isArmed('demolish:' + b.id)) {
+      const storage = demolitionStorage(s,b);
+      if (storage) {
+        const { foodCap, yard, losses } = storage;
+        const materials = yard === undefined ? '' : ` and ${yard} each of timber, stone and iron`;
+        const warning = losses.length ? `<strong>You will lose ${losses.join(', ')}.</strong> ` : '';
+        body += `<p id="demolition-storage">${warning}Storage will fall to ${foodCap} food${materials}.</p>`;
+      }
+      const description = storage ? ' aria-describedby="demolition-storage"' : '';
+      body += `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="disarm" id="keepit" style="flex:2"${description}>Keep it</button><button class="btn war wide" data-a="demolish" id="demolish"${description}>Yes, pull it down</button></div>`;
+    } else if (b.type !== 'keep') body += `<div class="row" style="margin-top:10px"><button class="btn wide" data-a="demolish" id="demolish" ${settling(b.id) ? 'disabled' : ''}><img src="${img('ui_demolish')}" width="24" height="24" alt="">Pull it down</button></div>`;
   } else {
     const war = s.war[0][b.owner]; const n = companiesOf(s, 0).length;
     body += `<p class="note">${war ? 'You are at war.' : `You are at peace with ${o.name}. Attacking will declare war; you will be asked first.`} ${n ? `${n} ${n === 1 ? 'company' : 'companies'} ready.` : 'You have no companies yet.'}</p><div class="row">${b.type !== 'keep' ? `<button class="btn war wide" data-a="raidb:raid" ${n ? '' : 'disabled'}><img src="${img('ord_raid')}" width="26" height="26" alt="">${war ? 'Raid this' : 'Raid (declares war)…'}</button>` : ''}<button class="btn war wide" data-a="raidb:assault" ${n ? '' : 'disabled'}><img src="${img('ord_assault')}" width="26" height="26" alt="">${war ? 'Assault their keep' : 'Assault (declares war)…'}</button></div>`;
@@ -2061,7 +2116,7 @@ function buildStep(type: BType, why: string, where: string) {
 const TUT_TRAIN = 7;
 const TUT_MARCH = 9; // the step that asks for a tap on open ground
 const STEPS: Step[] = [
-  { text: 'I’m your steward. Let’s build a town and train your first company.', mood: 'advisor_happy' },
+  { text: 'A bandit scout crossed the border at dawn. Feed the town and train spearmen before he reaches the keep.', mood: 'advisor_happy' },
   { text: () => [active() ? (isFine() ? 'Drag to pan and scroll to zoom. Hold Alt while dragging to rotate and tilt.' : 'Drag to pan. Pinch to zoom. Twist or tap the compass to turn.') : isFine() ? 'Drag or use WASD to pan. Scroll to zoom.' : 'Drag to explore. Pinch to zoom.', ''], done: s => app.flags.moved > 140 || app.tab === 'build' || !!app.place || countOf(s, 0, 'farm') > 0 },
   { text: buildStep('farm', 'Your people must eat.', '<b>Tap a green tile.</b> Higher numbers give you more food each minute.'), done: s => countOf(s, 0, 'farm') > 0 },
   { text: buildStep('lumber', 'Now timber.', '<b>Tap a tile beside trees</b> for more timber.'), done: s => countOf(s, 0, 'lumber') > 0 },
@@ -2070,7 +2125,12 @@ const STEPS: Step[] = [
   { text: () => listOpen('learn') ? ['Choose your first study. Any of them will serve you.', '#sheet .item:not([disabled])'] : ['Knowledge moves you through the ages. Open <b>Learn</b>.', '#nav-learn'], done: (_s, k) => !!k.researching || k.techs.length > 0 },
   { text: () => listOpen('army') ? ['Raise a company of <b>Spearmen</b>.', '#train-militia'] : ['The land beyond is hidden. Open <b>Army</b>.', '#nav-army'], done: (s, k) => k.training.length > 0 || companiesOf(s, 0).length > 0 },
   // direct command, learnt by doing: select, march, attack a feeble bandit scout placed near the keep, then scout
-  { text: s => { const mine = companiesOf(s, 0); if (!mine.length) return ['Your spearmen are mustering. They will be ready in a few moments.', ''];
+  { text: s => { const mine = companiesOf(s, 0); if (!mine.length) {
+        const training = s.kingdoms[0];
+        if (!training.training.length) return ['Open <b>Army</b> and train a new company.', '#nav-army'];
+        if (!app.speed) return ['<span class="drill">Training paused.<button id="tut-resume" data-a="speed:t" class="btn go">Resume</button></span>', '#tut-resume'];
+        return ['Your spearmen are mustering. Ready in <b>' + Math.ceil(trainingSeconds(training)) + 's</b> of game time.', ''];
+      }
       if (tutFocus !== 0) { tutFocus = 0; closeSheet(); setTimeout(() => { const c = app.s && app.s.tut >= 0 ? companiesOf(app.s, 0)[0] : null; if (c) centreTile(Math.floor(c.x), Math.floor(c.y)); }, 350); } // centre once the sheet has closed and this card has its full height, or the men end up underneath it on a small phone
       if (app.tab || app.selB || app.breakdown || app.place) return ['Close this panel with the <b>×</b> so you can see your men.', '#sheet h2 .x'];
       return ['<b>Tap your spearmen</b> in the blue ring near the keep.', '']; }, done: s => selected(s).length > 0 },
@@ -2081,8 +2141,11 @@ const STEPS: Step[] = [
         const engaged=companiesOf(s,0).find(c=>c.tgt===b.id || (c.order.kind==='attack' && c.order.id===b.id));
         if (engaged) {
           const contact=s.time-engaged.fight<2.5 && (engaged.hp<engaged.maxHp || b.hp<b.maxHp);
-          return [contact ? '<b>In combat.</b> Watch the health bars. Your company fights until the scout breaks.' :
-            '<b>Attack ordered.</b> Your spearmen will close the distance and fight.', ''];
+          if (!contact) return ['<b>Attack ordered.</b> Let your spearmen close the distance before locking shields.', ''];
+          if (walled(s,engaged)) return ['<b>Shields locked.</b> Incoming blows do less than half damage. Your men hold their ground.', ''];
+          if (engaged.type==='militia' && !abilityWhy(s,engaged) && app.sel.length===1 && app.sel[0]===engaged.id && !app.tab)
+            return ['<b>In combat.</b> Tap <b>Wall</b> to lock shields and take less damage, or let your men fight on.', '#cmd-ability'];
+          return ['<b>In combat.</b> Watch the health bars. Your company fights until the scout breaks.', ''];
         }
       }
       if (!selected(s).length) return ['A bandit scout is skulking near your keep. First <b>tap your spearmen</b> to select them.', ''];
@@ -2093,7 +2156,9 @@ const STEPS: Step[] = [
       return orderPanel === 'more' ? ['Tap <b>Scout</b> to explore the fog.', '#cmd-scout'] : ['Well struck. Tap <b>More</b> for stances and scouting.', '#cmd-more'];
     }, done: s => companiesOf(s, 0).some(c => c.order.kind === 'scout') },
   { text: () => app.sel.length && !app.tab ? ['Tap <b>Deselect</b> to return to your mission.', '#cmd-x'] : app.tab || app.selB || app.breakdown || app.place || app.order ? ['Good. Now close this panel with the <b>×</b>.', '#sheet h2 .x'] : ['Tap the <b>mission banner</b> above to see your objectives and rivals.', '#mis-head'], done: () => mflags.opened },
-  { text: 'Choose an <b>objective</b> here. Back on the map, tap the <b>winged crown</b> to lead your general and inspire nearby troops.', glow: '#speed', mood: 'advisor_happy' },
+  { text: () => document.querySelector('#screen.on [data-s="mis-close"]')
+      ? ['Tap <b>Begin my reign</b> to finish the lesson. Then use <b>Next</b> for your first unfinished objective.', '']
+      : ['Tap <b>Begin my reign</b> to finish the lesson. Your mission tracker will guide you.', ''], mood: 'advisor_happy' },
 ];
 let glowing: Element[] = [];
 let tutSeen = -2, tutFold = false, tutGlow = ''; let selKey = ''; let tutB = false, tutFocus = -1; // the tutorial's bandit scout has been placed; the camera has been brought to the troops

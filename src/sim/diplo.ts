@@ -158,16 +158,20 @@ export function trackEtas(s: State) {
 }
 /** Estimated seconds to victory on each road, smoothed, with a range (lo-hi) that reflects how much the estimate has wobbled. */
 export function etas(s: State, k: Kingdom): Eta[] {
-  return rawEtas(s, k).map(e => { const v = s.eta?.[k.id + ':' + e.road]; const secs = v ? v[0] : e.secs, spread = Math.max(30, (v ? v[1] : e.secs * 0.15) * 1.5);
+  return rawEtas(s, k).map(e => { const v = s.eta?.[k.id + ':' + e.road]; // Do not let an older rate hide the last few ticks or a newly paid setback.
+    const imminent = e.real && e.road === 'learning' && (e.secs < 60 || (v && v[0] < 60));
+    const secs = !v || imminent ? e.secs : v[0], spread = Math.max(30, (v ? v[1] : e.secs * 0.15) * 1.5);
     return { ...e, secs, lo: Math.max(0, secs - spread), hi: secs + spread }; }).sort((a, b) => a.secs - b.secs);
 }
-/** "~4 min" or "3-7 min". */
+/** Show seconds in the last minute. Longer forecasts can vary with the next delivery. */
 export function etaRange(e: { secs: number; lo: number; hi: number; stalled?: boolean }) {
-  if (e.stalled) return 'stalled'; if (e.secs >= 5400) return '90+ min'; const lo = Math.max(1, Math.floor(e.lo / 60)), hi = Math.max(lo, Math.ceil(e.hi / 60));
+  if (e.stalled) return 'stalled';
+  if (e.secs < 60) return `~${Math.max(1, Math.ceil(e.secs - 1e-6))}s`;
+  if (e.secs >= 5400) return '90+ min'; const lo = Math.max(1, Math.floor(e.lo / 60)), hi = Math.max(lo, Math.ceil(e.hi / 60));
   return hi - lo <= 1 ? (e.secs < 90 ? '~1 min' : `~${Math.round(e.secs / 60)} min`) : `${lo}-${hi} min`;
 }
 export const fastest = (s: State, k: Kingdom) => etas(s, k)[0];
-export const mins = (secs: number) => secs >= 5400 ? 'over 90 min' : secs < 90 ? 'about a minute' : `about ${Math.round(secs / 60)} min`;
+export const mins = (secs: number) => secs >= 5400 ? 'over 90 min' : secs < 60 ? `about ${Math.max(1, Math.ceil(secs - 1e-6))}s` : secs < 90 ? 'about a minute' : `about ${Math.round(secs / 60)} min`;
 
 // ---------- how a rival feels about you, and what it is doing ----------
 export function mood(s: State, o: Kingdom): { v: number; label: string; cls: string } {

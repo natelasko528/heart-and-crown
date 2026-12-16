@@ -120,8 +120,11 @@ export function aiProjects(s: State, k: Kingdom) {
   // the nearest project still to win, or one being contested
   const target = want.filter(p => p.owner !== k.id || p.cont || (p.capBy !== undefined && p.capBy !== k.id)).sort((a, b) => Math.hypot(a.x - k.hx, a.y - k.hy) - Math.hypot(b.x - k.hx, b.y - k.hy))[0];
   if (!target || Math.hypot(target.x - k.hx, target.y - k.hy) > 22) return;
-  const busy = mine.filter(c => c.proj === target.id).length; const g = guards(s, target).length;
-  const rivalsOn = s.companies.filter(c => c.owner >= 0 && c.owner !== k.id && inZone(target, c)).length;
+  // Ownership is public. The size of a garrison only becomes known on approach.
+  const seen = (c: Company) => sight[Math.floor(c.x) + s.w * Math.floor(c.y)];
+  const busy = mine.filter(c => c.proj === target.id).length;
+  const g = guards(s, target).filter(seen).length;
+  const rivalsOn = s.companies.filter(c => c.owner >= 0 && c.owner !== k.id && inZone(target, c) && seen(c)).length;
   if (target.kind !== 'manuscript' && spare + busy <= rivalsOn) return; // no use sending a party that would be outnumbered on the hill
   const need = Math.min(spare, Math.max(2, g + 1, rivalsOn + 1)) - busy; if (need <= 0) return;
   const send = free.sort((a, b) => Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y)).slice(0, need);

@@ -312,6 +312,14 @@ for (const recall of [false, true]) {
   }
 }
 
+// Quoted income compensates for a longer time at risk, even before a charter.
+{
+  const {s}=start();
+  const quotes=[3,6,9,12,18].map(steps=>tradeFigures(s,0,steps));
+  assert.deepEqual(quotes.map(q=>q.gold),[1,2,3,5,8]);
+  assert(quotes[3].perMinute>quotes[0].perMinute);
+  assert(quotes[4].perMinute>quotes[3].perMinute);
+}
 // Chartered barges pick up stone only on long routes. The load survives
 // a redirect and reload. Storage is checked at the dock, in whole lots.
 for (const [steps,space,load,stone,sale] of [
@@ -329,7 +337,7 @@ for (const [steps,space,load,stone,sale] of [
   assert.equal(orderShip(s,barge,'trade',dock.x+steps,y),'');
   const quote=tradeRun(s,barge)!;
   assert.equal(quote.stone,load);
-  assert.equal(quote.gold,Math.floor(steps/3)+1);
+  assert.equal(quote.gold,Math.floor(steps/3)+1+(steps>=18?2:steps>=12?1:0));
   for (let i=0;i<120 && !barge.cargo;i++) sail(s,1);
   assert.equal(barge.cargo,quote.gold);
   assert.equal(barge.stoneCargo,load);

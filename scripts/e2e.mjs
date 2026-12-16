@@ -256,6 +256,10 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
   await tap('[id^="tech-"]:not([aria-disabled="true"])');
   await step(7);
   assert.ok((await state()).researching);
+  if (phone) {
+    await tap('#sheet h2 .x');
+    await speed(0);
+  }
   await tab('army', 't');
   if (await rect('#train-archers[aria-disabled="true"]')) {
     await tap('#train-archers');
@@ -263,6 +267,11 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
   }
   await tap('#train-militia');
   await step(8);
+  if (phone) {
+    assert.equal((await state()).speed, 0);
+    await tap('#tut-resume');
+    assert.equal((await state()).speed, 3);
+  }
   await until(() => window.__hc.app.s.companies.some(c => c.owner === 0));
   await wait(600); // steward recentres on the troops after the army panel closes
   await shot('army');

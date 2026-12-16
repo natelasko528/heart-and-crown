@@ -1,11 +1,13 @@
 // npx tsx scripts/opponent-check.ts
 import assert from 'node:assert/strict';
 import { beginAttack } from '../src/sim/battle';
-import { canResume } from '../src/sim/checkpoint';
+import { canResume, looksLikeSave } from '../src/sim/checkpoint';
 import { intent } from '../src/sim/diplo';
+import { aiProjects } from '../src/sim/projects';
 import { ANSWER, DT, OUTLAW, T, U, SELLSWORDS, type UType } from '../src/sim/data';
 import {
   aiHook, bribePrice, buyOut, callLevy, companiesOf, declareWar, demolish, EVENTS, getB, hurtCompany, makePeace, newGame, orderCompany,
+  hostPrice, leaguePrice, nextTribute, peacePrice, tributeDemand,
   offerEvent, placeBuilding, resolveEvent, reveal, sendGift, signPact, step, type Company, type Kingdom, type State,
 } from '../src/sim/sim';
 import '../src/sim/ai';
@@ -39,6 +41,45 @@ function company(s: State, k: Kingdom, type: UType, x = k.hx, y = k.hy) {
   s.companies.push(c);
   return c;
 }
+// Unseen camps must not influence a court. A scout can report a site and
+// return home. The report survives a reload, but cannot identify a new site.
+for(const seed of [41,43,47]) for(const range of [10,14]){
+  const s=newGame({seed,size:'small',difficulty:2,tutorial:false,personalities:['expansionist','warlord','merchant']});
+  s.terrain.fill(T.GRASS);
+  const a=s.kingdoms[1], x=a.hx+(a.hx<s.w/2?range:-range);
+  const scout=company(s,a,'militia');
+  company(s,a,'militia'); company(s,a,'militia');
+  const camp={id:s.nextId++,kind:'camp' as const,x,y:a.hy,hp:200,maxHp:200,next:600,gar:0};
+  s.camps=[camp];
+  const sight=new Uint8Array(s.w*s.h);
+  reveal(s,sight,1);
+  assert(!sight[camp.y*s.w+camp.x]);
+  const attacking=()=>companiesOf(s,1).some(c=>c.order.kind==='attack'&&c.order.id===camp.id);
+  aiHook!(s,a);
+  assert(!attacking());
+  scout.x=x+.5;
+  aiHook!(s,a);
+  assert(attacking());
+  assert.deepEqual(a.ai.knownCamps,[camp.id]);
+  scout.x=a.hx+.5;
+  aiHook!(s,a);
+  assert.deepEqual(a.ai.knownCamps,[camp.id]);
+  assert(canResume(JSON.parse(JSON.stringify(s))));
+  s.camps=[{...camp,id:s.nextId++}];
+  aiHook!(s,a);
+  assert.deepEqual(a.ai.knownCamps,[]);
+}
+// The same private pledge cannot trigger an alliance before contact.
+for(const seed of [713,2801,6679]) for(const contact of [true,false]){
+  const s=newGame({seed,size:'small',difficulty:2,tutorial:false,personalities:['expansionist','expansionist','merchant']});
+  const [h,r]=s.kingdoms;
+  s.time=750;
+  s.met=contact?[r.id]:[];
+  h.road='conquest';
+  r.ai.aim='learning';
+  aiHook!(s,r);
+  assert.equal(!!s.pact[1][2],contact);
+}
 function host(s: State, k: Kingdom) {
   for (let i = 0; i < 10; i++) company(s, k, i < 3 ? 'siege' : 'militia', k.hx + i % 3, k.hy + Math.floor(i / 3));
 }
@@ -67,6 +108,152 @@ function recruit(type: UType, visible: boolean) {
 assert.equal(recruit('militia', false), recruit('knights', false));
 assert.equal(recruit('militia', true), 'archers');
 assert.equal(recruit('knights', true), 'militia');
+
+// Both siege trains are inside the alert radius. Only the one actually
+// spotted by the defenders may hold the outgoing wave at home.
+for (const visible of [false, true]) {
+  const { s, h, a } = arena();
+  a.res.timber = a.res.stone = 0;
+  for (let i = 0; i < 5; i++) company(s, a, 'militia');
+  const x = a.hx + (a.hx < s.w / 2 ? 1 : -1) * (visible ? 4 : 6);
+  for (let i = 0; i < 2; i++) company(s, h, 'siege', x, a.hy);
+  const sight = new Uint8Array(s.explored.length);
+  reveal(s, sight, a.id);
+  assert.equal(Boolean(sight[a.hy * s.w + x]), visible);
+  for (let i = 0; i < 35; i++) { aiHook(s, a); s.time++; }
+  assert.equal(companiesOf(s, a.id).some(c => c.order.kind === 'amove'), !visible);
+}
+
+// The only potential target is a distant, unmet court. Vary its private
+// treasury and army independently, then bring the same army into sight.
+function ultimatum(seed = 41, start = 630) {
+  const s = newGame({ seed, size: 'small', difficulty: 2, tutorial: false,
+    personalities: ['expansionist', 'warlord', 'merchant'] });
+  const [h, a, b] = s.kingdoms;
+  s.time = start;
+  s.tick = Math.round(start / DT);
+  s.companies = [];
+  s.camps = [];
+  s.truce[a.id][b.id] = s.truce[b.id][a.id] = start + 1000;
+  a.ai.aim = 'conquest';
+  for (let i = 0; i < 5; i++) company(s, a, 'militia');
+  const sight = new Uint8Array(s.explored.length);
+  reveal(s, sight, a.id);
+  assert(!s.met?.includes(a.id) && !sight[h.hy * s.w + h.hx]);
+  return { s, h, a, b };
+}
+for (const seed of [41, 43, 47]) {
+  for (const gold of [60, 1000]) for (const knights of [0, 8]) {
+    const { s, h, a } = ultimatum(seed);
+    h.res.gold = gold;
+    for (let i = 0; i < knights; i++) company(s, h, 'knights');
+    aiHook(s, a);
+    assert.equal(s.event?.id, 'tribute');
+    assert.equal(s.event.data.amount, 60);
+    assert.equal(s.event.data.amount, nextTribute(s));
+    assert.equal(a.ai.reports?.[h.id], undefined);
+  }
+  const { s, h, a } = ultimatum(seed);
+  for (let i = 0; i < 8; i++) company(s, h, 'knights', a.hx + 2, a.hy);
+  aiHook(s, a);
+  assert(!s.event && !s.war[a.id][h.id], 'visible knights failed to deter a demand');
+  // One lingering company cannot keep the report of eight fresh forever.
+  for (const c of companiesOf(s, h.id).slice(1)) { c.x = h.hx + 0.5; c.y = h.hy + 0.5; }
+  const restored: State = JSON.parse(JSON.stringify(s));
+  const rival = restored.kingdoms[a.id];
+  assert(looksLikeSave(restored) && canResume(restored));
+  restored.time += 89;
+  aiHook(restored, rival);
+  assert.equal(restored.event?.id, undefined, 'the report was forgotten on reload');
+  restored.time++;
+  aiHook(restored, rival);
+  assert.equal(restored.event?.id, 'tribute');
+  assert.equal(restored.event.data.amount, 60);
+  rival.ai.reports![h.id].power = -1;
+  assert(!looksLikeSave(restored));
+}
+// With two eligible targets, the nearer kingdom is preferred until the
+// scouts actually see its army. No one knows what is hidden at either keep.
+for (const position of ['none', 'home', 'front']) {
+  const { s, h, a, b } = ultimatum();
+  s.truce[a.id][b.id] = s.truce[b.id][a.id] = 0;
+  if (position !== 'none') for (let i = 0; i < 8; i++)
+    company(s, h, 'knights', position === 'front' ? a.hx + 2 : h.hx, position === 'front' ? a.hy : h.hy);
+  aiHook(s, a);
+  assert.equal(s.event?.id, position === 'front' ? undefined : 'tribute');
+  assert.equal(s.war[a.id][b.id], Number(position === 'front'));
+}
+// A scout can report the towers at a defended keep. Towers in the fog
+// cannot deter an envoy, even if the two rulers have already met.
+for (const scout of [false, true]) {
+  const { s, h, a } = ultimatum();
+  s.met = [a.id];
+  for (let i = 0; i < 4; i++) company(s, h, 'militia', a.hx + 2, a.hy);
+  for (const dx of [-1, 0, 1]) placeBuilding(s, h, 'tower', h.hx + dx, h.hy + 1, true);
+  if (scout) Object.assign(companiesOf(s, a.id)[0], { x: h.hx + 0.5, y: h.hy + 2.5 });
+  aiHook(s, a);
+  assert.equal(s.event?.id, scout ? undefined : 'tribute');
+  assert.equal(a.warn.pause === s.time, scout);
+}
+// The reserve agrees with the actual offer, even after the price stops rising.
+{
+  const { s, h, a } = ultimatum();
+  h.era = 1;
+  for (const [paid, price] of [100, 160, 220, 280, 280].entries()) {
+    a.ai.paid = paid;
+    assert.equal(tributeDemand(s, a, h), price);
+    assert.equal(nextTribute(s), price);
+  }
+  aiHook(s, a);
+  assert.equal(s.event?.data.amount, 280);
+  assert.doesNotMatch(EVENTS.tribute.text(s, s.event!.data), /more than last time/);
+}
+// Late hosts, leagues and peace negotiations use stable terms too.
+for (const gold of [60, 4000]) {
+  const { s, h, a } = ultimatum(41, 1560);
+  h.res.gold = gold;
+  h.era = 2;
+  company(s, a, 'siege');
+  company(s, a, 'siege');
+  for (let i = 0; i < 8; i++) company(s, h, 'knights');
+  aiHook(s, a);
+  assert.equal(s.event?.id, 'lastpush');
+  assert.equal(s.event.data.amount, hostPrice(h));
+  assert.equal(s.event.data.amount, 700);
+  assert.equal(leaguePrice(s, [a], h), 220);
+  s.coalPaid = 1;
+  assert(leaguePrice(s, [a], h) > 220);
+}
+// Pressure wars still fire on King at minute 16. At minute 26, the
+// same trigger may not send a host that the visible defenders deterred.
+for (const start of [960, 1560]) {
+  const { s, h, a } = ultimatum(41, start);
+  company(s, a, 'siege');
+  company(s, a, 'siege');
+  h.res.gold = 4000;
+  for (let i = 0; i < 8; i++) company(s, h, 'knights', a.hx + 2, a.hy);
+  aiHook(s, a);
+  assert.equal(s.war[a.id][h.id], Number(start === 960));
+  assert(!s.event && !s.toasts.some(t => /treasury/.test(t.text)));
+}
+for (const visible of [false, true]) {
+  const { s, h, a } = ultimatum();
+  declareWar(s, h.id, a.id);
+  s.time += 430;
+  a.res.gold = 1000;
+  for (let i = 0; i < 8; i++) company(s, h, 'knights', visible ? a.hx + 2 : h.hx, visible ? a.hy : h.hy);
+  const price = peacePrice(s, h, a);
+  h.res.gold = 4000;
+  assert.equal(peacePrice(s, h, a), price);
+  aiHook(s, a);
+  assert.equal(s.event?.id, 'peace_offer');
+  assert.equal(s.event.data.gold, visible ? 60 : 0);
+  if (!visible) {
+    assert.equal(peacePrice(s, h, a), price);
+    s.met = [a.id];
+    assert(peacePrice(s, h, a) < price, 'after contact the public army comparison should count in peace talks');
+  }
+}
 
 // Only Wolfmark can hire outlaws here. Put the farm four tiles north of
 // the keep, outside its bowshot. Camp raiders and normal armies are absent.
@@ -471,6 +658,18 @@ for (const difficulty of [0, 1, 2]) {
   const spire = placeBuilding(s, h, 'cathedral', h.hx + 1, h.hy, true)!;
   spire.stage = 4;
   spire.prog = 0;
+  if (!difficulty) {
+    const opening = structuredClone(s);
+    opening.time = opening.graceUntil - 82;
+    const rival = opening.kingdoms[a.id];
+    aiHook(opening,rival);
+    assert(!opening.sq?.plan, 'An early cathedral must respect opening protection');
+    opening.sq = {plan:{k:rival.id,b:spire.id,at:opening.graceUntil-10}};
+    opening.time = opening.graceUntil-1;
+    aiHook(opening,rival);
+    assert.equal(opening.war[a.id][0],0);
+    assert.equal(opening.sq.plan,undefined);
+  }
   aiHook(s, a);
   assert.equal(s.event?.id, difficulty ? 'coalition' : 'tribute');
   assert.equal(s.war[a.id][h.id], 0);
@@ -604,6 +803,23 @@ for (const tie of ['none', 'pact', 'marriage']) for (const relations of [-1, 0, 
   assert.equal(s.over?.winner, a.id);
   assert.equal(s.over?.type, 'conquest');
   console.log('King assault hit at +' + Math.round(firstHit) + 's and took a defended gate at +' + Math.round(s.time - start) + 's');
+}
+// Scouts at a marble hill can report enemy numbers. Hidden reinforcements
+// must not change how many companies a ruler sends from home.
+for (const visible of [false, true]) {
+  const {s, a, h} = arena();
+  const x = a.hx + (a.hx < s.w/2 ? 10 : -10), y = a.hy;
+  const hill = { id:s.nextId++, kind:'marble' as const, name:'Marble hill', owner:h.id, x, y };
+  s.proj = [hill];
+  a.ai.aim = 'cathedral';
+  for (let i=0; i<5; i++) company(s,a,'militia');
+  for (let i=0; i<2; i++) company(s,h,'militia',x,y);
+  if (visible) company(s,a,'siege',x,y);
+  const sight = new Uint8Array(s.w*s.h);
+  reveal(s,sight,a.id);
+  assert.equal(!!sight[y*s.w+x],visible);
+  aiProjects(s,a);
+  assert.equal(companiesOf(s,a.id).filter(c=>c.proj===hill.id).length,visible ? 3 : 2);
 }
 console.log('Rival sight, counters, paid truces, hired raids, siege spending, march warnings, sabotage and Sword tactics passed.');
 

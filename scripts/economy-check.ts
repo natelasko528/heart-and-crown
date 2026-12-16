@@ -1,9 +1,57 @@
 import assert from 'node:assert/strict';
 import { trainingSeconds, foodReserve, EVENTS, cottageLoyDelta, demolish, computeRates, newGame, step, canPlace, placeBuilding, setResearch, startUpgrade, upgradeInfo, upgradeEffect, trade, tradeQuote, costOfB, ruinsInfo, rebuildRuins, trainCompany, makePeace, stageBill, stageSecs, fundCathedral } from '../src/sim/sim';
 import { objectiveStep, chooseOpening, chooseRoad, roadWait, builtText, buildingNow, baseOutput, baseYield } from '../src/sim/missions';
-import { EDICTS, TIERS, DT } from '../src/sim/data';
+import { B, EDICTS, TIERS, DT } from '../src/sim/data';
+import { demolitionStorage, missionHook, storeCap } from '../src/sim/sim';
+import { chapterInfo } from '../src/sim/missions';
 import '../src/sim/ai';
 const opts={seed:1739,difficulty:1,size:'small',tutorial:false,pace:'short'} as const;
+// Receipts must match the actual stock change even after spending and reloading.
+for (const [stock,gold,receipt] of [
+  [399,24,'+1 timber, +1 stone, +24 gold (sold 54 timber and 24 stone)'],
+  [400,24.58,'+24.58 gold (sold 55 timber and 25 stone)'],
+  [345,0,'+55 timber, +25 stone'],
+] as const) {
+  const s=newGame(opts), k=s.kingdoms[0];
+  assert(chooseOpening(s,'cathedral'));
+  assert(placeBuilding(s,k,'quarry',6,7));
+  assert(placeBuilding(s,k,'lumber',4,3));
+  k.techs.push('masonry');
+  Object.assign(k.res,{timber:stock,stone:stock});
+  const before=k.res.gold;
+  assert.equal(chapterInfo(0,s).reward,receipt.replace('sold','would sell'));
+  missionHook(s);
+  assert.equal(k.res.timber,Math.min(400,stock+55));
+  assert.equal(k.res.stone,Math.min(400,stock+25));
+  assert.equal(k.res.gold,before+gold);
+  assert.equal(s.toasts.find(t=>t.title==='Chapter 1 complete')?.reward,receipt);
+  const paid={...k.res};
+  missionHook(s);
+  assert.deepEqual(k.res,paid);
+  step(s);
+  assert.equal(k.res.timber,paid.timber);
+  assert.equal(k.res.stone,paid.stone);
+  k.res.timber=k.res.stone=0;
+  assert.equal(chapterInfo(0,JSON.parse(JSON.stringify(s))).reward,receipt);
+  console.log('Chapter 1 at',stock,receipt);
+}
+{
+  const s=newGame(opts), k=s.kingdoms[0];
+  const b=placeBuilding(s,k,'granary',4,6)!;
+  assert.equal(demolitionStorage(s,b),undefined);
+  for(let n=0;n<100&&b.prog<1;n++) step(s);
+  assert.equal(storeCap(s,k),700);
+  assert.match(B.granary.desc,/300 more each of timber, stone and iron/);
+  assert.match(buildingNow(s,k,b),/700 each/);
+  assert.deepEqual(demolitionStorage(s,b)?.losses,[]);
+  Object.assign(k.res,{stone:600,iron:660});
+  assert.deepEqual(demolitionStorage(s,b),{foodCap:250,yard:400,losses:['200 stone','260 iron']});
+  k.res.food=490;
+  assert.deepEqual(demolitionStorage(s,b)?.losses,['240 food','200 stone','260 iron']);
+  demolish(s,b);
+  step(s);
+  assert.deepEqual([k.res.food,k.res.stone,k.res.iron],[250,400,400]);
+}
 const s=newGame(opts), k=s.kingdoms[0];
 // First reach the Exchange and Merchant Charter by paying normal prices.
 assert(chooseOpening(s,'cathedral'));

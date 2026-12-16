@@ -145,8 +145,24 @@ function sitesStep(s: State) {
       k.res.gold += gold;
       k.res.food += food;
     }
-    for (const c of near(1.7)) { if (c.owner === 0) { if (human && s.tut < 0 && v.friend !== 0 && !s.event && !waiting(v, s) && offerEvent(s, 'village', { id: v.id, price: tradePrice(v, s) })) v.asked = s.time; }
-      else if (v.friend === undefined) { v.friend = c.owner; v.next = s.time + 60; if (human && v.seen && s.explored[v.y * s.w + v.x]) toast(s, 0, `${s.met?.includes(c.owner) ? s.kingdoms[c.owner].name : 'A rival'} now trades with ${v.name}.`, 'info', v.x, v.y); } }
+    for (const c of near(1.7)) {
+      if (human && c.owner === 0) {
+        if (s.tut < 0 && v.friend !== 0 && !s.event && !waiting(v, s) &&
+            offerEvent(s, 'village', { id: v.id, price: tradePrice(v, s) })) v.asked = s.time;
+        continue;
+      }
+      // Leave a live offer at its quoted price until the player answers.
+      if (v.friend !== undefined || (s.event?.id === 'village' && s.event.data?.id === v.id)) continue;
+      const buyer = s.kingdoms[c.owner], price = tradePrice(v, s);
+      if (buyer.res.gold < price) continue;
+      buyer.res.gold -= price;
+      v.friend = c.owner;
+      v.next = s.time + 60;
+      if (human && v.seen && s.explored[v.y * s.w + v.x]) {
+        const name = s.met?.includes(c.owner) ? buyer.name : 'A rival';
+        toast(s, 0, `${name} now trades with ${v.name}.`, 'info', v.x, v.y);
+      }
+    }
     // Quote the final price if a rival reached the village as the fog lifted.
     if (human) announce(s, v);
   }

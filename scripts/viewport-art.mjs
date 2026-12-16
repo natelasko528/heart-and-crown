@@ -63,6 +63,25 @@ export default async function exercise({page,tapSel,shot,wait,viewMode}){
     const cards=await media('#cards img.sp');
     if(process.env.ART_PROOFS)await shot('build-'+width);
     assert.deepEqual(cards.issues,[],'Build artwork at '+width);
+    if (width===844) {
+      const checkPage=async expected=>{
+        await page.waitForFunction(expected=>document.getElementById('shelf-page')?.textContent===expected,{timeout:5000},expected);
+        await wait(440);
+        const onScreen=await page.$eval('#cards',shelf=>{
+          const {left,right}=shelf.getBoundingClientRect();
+          return [...shelf.children].flatMap(card=>{
+            const b=card.getBoundingClientRect();
+            return b.left>=right-1||b.right<=left+1?[]:[b.left>=left-1&&b.right<=right+1];
+          });
+        });
+        assert.deepEqual(onScreen,Array(7).fill(true),'Seven complete landscape cards on '+expected);
+      };
+      await checkPage('1 / 3');
+      for (const [direction,n] of [[1,2],[1,3],[-1,2],[-1,1]]) {
+        await tap('[data-a="shelf:'+direction+'"]');
+        await checkPage(n+' / 3');
+      }
+    }
     const result=[width,hud.sizes['chip-food'],hud.sizes['nav-build'],Math.max(0,...Object.values(cards.sizes))];
     results.push(result);console.log('Viewport, food, Build and largest building (CSS px)',result);
     await tap('#sheet h2 .x');await wait(230);

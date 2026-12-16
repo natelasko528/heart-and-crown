@@ -22,7 +22,7 @@ const relationship:Record<string,[string,string]> = {
 
 function invitation(s:State) {
   const v=sagaBrief(s);
-  if(v.phase==='offer')return 'Story · Solo or with an ally';
+  if(v.phase==='offer')return 'Kit found her name on the list of the dead.';
   if(v.phase==='ending')return 'Epilogue · Read your journal';
   const goal=v.phase==='council'?'Council turn':v.phase==='choice'?'A decision awaits':v.ready?'Quest ready':v.goal||'Your quest';
   return `Act ${v.act} · ${goal}`;
@@ -76,7 +76,7 @@ function hero(v:SagaView) {
 const stat = (n:number)=>String(Math.floor(n*10)/10);
 function taskHtml(q:SagaTask, kind:'task'|'side'){
   const percent=Math.max(0,Math.min(100,100*q.now/Math.max(q.target,1)));
-  const target = q.tile ? 'Show on map' : q.tab ? 'Open ' + q.tab[0].toUpperCase() + q.tab.slice(1) : '';
+  const target = q.tile ? (q.ride ? 'Show destination' : 'Show on map') : q.tab ? 'Open ' + q.tab[0].toUpperCase() + q.tab.slice(1) : '';
   return `<section class="saga-task ${q.ready?'complete':''}" id="saga-${kind}">
     <div class="saga-tasktitle">
       <span class="saga-overline">${kind==='task'?'Main quest':q.required?'Also required':'Side quest'}</span>
@@ -87,6 +87,7 @@ function taskHtml(q:SagaTask, kind:'task'|'side'){
     <p>${esc(q.hint)}</p>
     <div class="saga-pay">
       ${q.reward?`<small>Reward · ${esc(q.reward)}</small>`:''}
+      ${q.ride?`<button class="saga-jump ride" data-s="saga-ride:${kind}">Send general ›</button>`:''}
       ${!q.ready&&target?`<button class="saga-jump" data-s="saga-go:${kind}">${target} ›</button>`:''}
     </div>
   </section>`;

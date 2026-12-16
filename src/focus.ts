@@ -30,11 +30,20 @@ let press: {id:number; control:Element} | undefined;
 const deliberate = new WeakSet<Event>();
 export const pressed = (root:Element) => !!press && root.contains(press.control);
 export const directClick = (event:MouseEvent) => !event.detail || deliberate.has(event);
+// Activating a key can itself flip :focus-visible to true on a button that
+// was clicked. Remember how the player arrived there, even if a HUD refresh
+// has replaced that node, without removing focus or disrupting the tab order.
+let usingTab = true;
+export function keyboardButton(el:EventTarget|null) {
+  return usingTab && el instanceof Element && el.matches('button,[role="button"]');
+}
 export function trackPresses() {
+  window.addEventListener('keydown', e => { if (e.key === 'Tab') usingTab = true; }, true);
   const control = (e:Event) => (e.target as Element)?.closest?.('[data-a], [data-s], button');
   const clear = () => { press = undefined; };
   window.addEventListener('pointerdown', e => {
     if (!e.isPrimary) return;
+    usingTab = false;
     const el = control(e);
     press = el && !e.button ? {id:e.pointerId, control:el} : undefined;
   }, true);

@@ -78,8 +78,13 @@ export function looksLikeSave(s: State): boolean {
 
   const ks = s.kingdoms;
   const owns = (owner: number) => Number.isInteger(owner) && !!ks[owner];
+  const campsValid = (k: Kingdom) => k.ai.knownCamps === undefined || (Array.isArray(k.ai.knownCamps) &&
+    k.ai.knownCamps.every(id => Number.isSafeInteger(id) && id>0 && id<s.nextId));
+  const reportsValid = (k: Kingdom) => k.ai.reports === undefined || (record(k.ai.reports) &&
+    Object.entries(k.ai.reports).every(([id, r]) => owns(+id) && String(+id) === id && +id !== k.id &&
+      r && Number.isFinite(r.at) && r.at >= 0 && r.at <= s.time && Number.isFinite(r.power) && r.power >= 0));
   if (!Array.isArray(ks) || ks.length !== MAP_SIZES[s.size].rivals + 1 || !ks.every((k, i) =>
-    k?.id === i && kingdom(k) && tile({x:k.hx, y:k.hy}) && Number.isSafeInteger(k.keepId)
+    k?.id === i && kingdom(k) && reportsValid(k) && campsValid(k) && tile({x:k.hx, y:k.hy}) && Number.isSafeInteger(k.keepId)
     && (k.ruins === undefined || (Array.isArray(k.ruins) && k.ruins.every(r => tile(r) && known(B, r.type)))))) return false;
   if (s.generals !== undefined && (!Array.isArray(s.generals) || s.generals.length !== ks.length ||
       !s.generals.every((g, owner) => onMap(g) && g.owner === owner &&
@@ -115,12 +120,13 @@ export function looksLikeSave(s: State): boolean {
   if (s.camps !== undefined && (!Array.isArray(s.camps) || !s.camps.every(c => place(c) && (c.kind === 'camp' || c.kind === 'ruin')
     && [c.hp, c.maxHp, c.next, c.gar].every(Number.isFinite)))) return false;
   if (s.fights !== undefined && (!Array.isArray(s.fights) || !s.fights.every(f =>
-      f && [f.x,f.y,f.seen].every(Number.isFinite) && f.seen <= s.time &&
+      f && [f.x,f.y,f.seen].every(Number.isFinite) && f.seen <= s.time && (f.general === undefined || f.general === true) &&
       [f.mine,f.foes].every(ids => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id > 0 && id < s.nextId)) &&
       Number.isSafeInteger(f.lost) && f.lost >= 0 && f.lost <= f.mine.length &&
       Number.isSafeInteger(f.defeated) && f.defeated >= 0 && f.defeated <= f.foes.length))) return false;
   if (s.cev !== undefined && (!Array.isArray(s.cev) || !s.cev.every(e => e && [e.t, e.x, e.y].every(Number.isFinite) &&
-      (e.source === undefined || (Number.isSafeInteger(e.source) && e.source > 0 && e.source < s.nextId))))) return false;
+      (e.byGeneral === undefined || e.byGeneral === true) && (e.source === undefined || (Number.isSafeInteger(e.source) && e.source > 0 && e.source < s.nextId))))) return false;
+  if (s.layout !== undefined && s.layout !== 'classic' && s.layout !== 'straits') return false;
   if (s.saga !== undefined && !validSaga(s)) return false;
   if (s.mis !== undefined && (!s.mis || !numbers(s.mis.base) || !numbers(s.mis.since) ||
     !Number.isSafeInteger(s.mis.ch) || s.mis.ch < 0 || (s.mis.road !== '' && !roads.includes(s.mis.road)) ||

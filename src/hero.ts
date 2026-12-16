@@ -1,5 +1,6 @@
 import { buttonLabel, getConfig, suspendPad, type PadFrame } from './pad-state';
 import { app } from './app';
+import { keyboardButton } from './focus';
 import { haptic } from './platform';
 import { beginDuel, duel, shield } from './sim/duel';
 import { sfx } from './audio';
@@ -501,7 +502,10 @@ addEventListener('keydown',e=>{
   const code=e.key.toLowerCase();
   if(code==='escape'){e.preventDefault();if(!e.repeat)leaveGeneral();return}
   if(!pov.realm)return;
-  if(code===' ' && (e.target as HTMLElement)?.closest?.('button'))return;
+  if((code===' '||code==='enter') && e.target instanceof HTMLButtonElement){
+    if(!keyboardButton(e.target) || e.repeat)e.preventDefault();
+    if(keyboardButton(e.target) || code==='enter')return;
+  }
   const id:Record<string,string>={' ':'strike',g:'guard',r:'rally',p:'pause',j:'map',f:'shield'};
   if(code in id){
     e.preventDefault();

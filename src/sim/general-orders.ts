@@ -38,7 +38,7 @@ export function fieldLabel(g: General): string {
 }
 
 // Use the same live sight as the map. A previously explored tile cannot identify a unit.
-function visibleUnits(s: State, g: General) {
+export function visibleUnits(s: State, g: General) {
   const sight = new Uint8Array(s.w * s.h);
   reveal(s, sight, g.owner);
   return [...generals(s), ...s.companies].filter(u => u.owner !== g.owner && u.hp > 0 &&

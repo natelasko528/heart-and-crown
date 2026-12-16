@@ -21,7 +21,7 @@ import './panels.css';
 import './artwork.css';
 import { archiveHtml, crownsHtml, recent, resultFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
 import { challengeHtml, recordTime, replayFor, pickRace, sameSetup, type Replay } from './challenge';
-import { replaceContents, coverHud } from './focus';
+import { replaceContents, coverHud, keyboardButton } from './focus';
 import { app, img, inputHtml } from './app';
 import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf, hostile } from './sim/sim';
 import './sim/ai';
@@ -341,7 +341,7 @@ function frameRealm(s:State,snapshot?:Save['resume']) {
   }
 }
 function prepareRealm() {
-  pending = newGame({ pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial });
+  pending = newGame({ layout:opts.layout, pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial });
   if (replay?.picked && sameSetup(opts, replay.source)) pending.challenge = replay.picked;
   chooseOpening(pending, pending.challenge?.kind === 'road' || pending.challenge?.kind === 'time' ? pending.challenge.road ?? 'hearth' : 'hearth');
   briefing(pending, true);
@@ -443,7 +443,7 @@ screen.addEventListener('click', async ev => {
       if(!replay.picked)return;
     }
     if(a==='crown'&&!pickRace(replay,arg))return;
-    opts.seed = r.seed; opts.size = r.size; opts.difficulty = r.difficulty;
+    opts.seed = r.seed; opts.layout = r.layout ?? 'classic'; opts.size = r.size; opts.difficulty = r.difficulty;
     opts.pace = r.pace; opts.tutorial = r.tutorial;
     app.s = null; newScreen();
   }
@@ -503,6 +503,7 @@ screen.addEventListener('click', async ev => {
   else if (a === 'privacy') privacyPage();
   else if (a === 'privacy-close') aboutPage();
   else if (a === 'music') { const st = app.settings as typeof app.settings & { musicWas?: number }; if (st.music > 0) { st.musicWas = st.music; st.music = 0; } else st.music = st.musicWas || 0.75; /* switching back on restores the volume chosen in the menu */ saveSettings(); title(); }
+  else if (a === 'layout' && (arg==='classic' || arg==='straits')) { readSeed(); opts.layout=arg; newScreen(); }
   else if (a === 'diff') { readSeed(); opts.difficulty = +arg; newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as Setup['size']; newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; newScreen(); }
   else if (a === 'reseed') { opts.seed = Math.floor(Math.random() * 99999) + 1; newScreen(); }
   else if (a === 'start') {
@@ -558,6 +559,24 @@ screen.addEventListener('click', async ev => {
       void save();
     }
     story('story', why);
+  }
+  else if (a === 'saga-ride' && app.s) {
+    const s=app.s, v=sagaView(s);
+    const q=arg==='side' ? v.side : v.task;
+    if (!q?.ride || !q.tile || q.ready) { story(); return; }
+    backToRealm();
+    selectGeneral(s);
+    if (generalMap.realm===s) {
+      fieldTarget(s,...q.tile);
+      const h=generals(s)[0], [x,y]=q.tile;
+      if (h.field) {
+        // Frame both ends of a short errand. Keep a distant destination
+        // in view when the general is already far from home.
+        if (Math.hypot(h.x-x-.5,h.y-y-.5)<7) centreTile((x+h.x-.5)/2,(y+h.y-.5)/2);
+        else centreTile(x,y);
+        if (!app.speed) say('Order given. Resume to ride out.');
+      }
+    }
   }
   else if (a === 'saga-go' && app.s) {
     const v = sagaView(app.s);
@@ -749,8 +768,14 @@ addEventListener('keydown', e => {
     e.preventDefault(); return;
   }
   // A keyboard-focused button owns its activation keys. Space elsewhere still pauses.
-  if ((key === ' ' || key === 'enter') && e.target instanceof Element && e.target.matches('button:focus-visible,[role="button"]:focus-visible')) return;
-  const tabs: Record<string, string> = { b: 'build', t: 'army', l: 'learn', r: 'realm', m: 'menu' }; if (e.shiftKey && key === 'a') { press('#nav-army'); e.preventDefault(); return; }
+  if (key === ' ' || key === 'enter') {
+    if (keyboardButton(e.target)) {
+      if (e.repeat) e.preventDefault();
+      return;
+    }
+    if (e.target instanceof Element && e.target.matches('button,[role="button"]')) e.preventDefault();
+  }
+  const tabs: Record<string, string> = { b: 'build', t: 'army', l: 'learn', r: 'realm', m: 'menu' }; if (e.shiftKey && key === 'a') { if (!e.repeat) press('#nav-army'); e.preventDefault(); return; }
   if (key === ' ' || key === 'spacebar') { e.preventDefault(); if (!e.repeat) press('#clock'); }
   else if (key === '1' || key === '2' || key === '3') { if (!e.repeat) press(`[data-a="speed:${key}"]`); }
   else if (tabs[key] && !e.repeat) { press('#nav-' + tabs[key]); e.preventDefault(); }
@@ -907,6 +932,11 @@ function androidBack(): boolean {
     sfx.tap(); return true;
   }
   if (!s) return false;
+  if (app.boxNext || app.lasso) {
+    app.boxNext=false;
+    if (app.lasso) { app.lasso=null; lasso=false; ptr.clear(); clearTimeout(lpT); }
+    app.ui++; refresh(); sfx.tap(); return true;
+  }
   if (app.place || app.order || app.selB || app.breakdown || app.tab || app.sel.length || app.ship || app.selE || app.ask) {
     if(app.sail)app.sail='';
     else if(app.ship)app.ship=0;

@@ -19,12 +19,17 @@ const other = { ...record, time: 12, road: 'learning' } as const;
 const { goals } = replayFor(record, [
   loss, { ...record, time: 1459.79999999997, road: 'conquest' },
   { ...other, seed: 123 }, { ...other, size: 'grand' }, { ...other, difficulty: 2 },
-  { ...other, tutorial: true }, { ...other, pace: 'long' },
+  { ...other, layout:'straits' }, { ...other, tutorial: true }, { ...other, pace: 'long' },
 ]);
 assert.deepEqual(goals, [
   { kind: 'road', road: 'learning' }, { kind: 'time', before: 14598 },
   { kind: 'road', road: 'conquest' },
 ]);
+const straits = newGame({...record,layout:'straits'});
+assert(canResume(straits));
+assert(!canResume({...straits,layout:'unknown'} as unknown as State));
+assert.deepEqual(replayFor({...record,layout:'straits'},[other]).goals[1],{kind:'time',before:14600});
+assert.deepEqual(replayFor({...record,layout:'classic'},[other]).goals[1],{kind:'time',before:120});
 const conquest = { ...record, road: 'conquest' } as const;
 assert.deepEqual(replayFor(conquest, []).goals, [
   { kind: 'road', road: 'cathedral' }, { kind: 'time', before: 14600 },

@@ -2,13 +2,38 @@
 // --full also plays nine seeded, non-headless reigns. Seat zero uses the AI
 // planners, makes a road commitment and answers the actual decision cards.
 import assert from 'node:assert/strict';
-import { aiEconomy, aiHook, canAfford, computeRates, declareWar, EVENTS, fmtTime, getB, newGame, offerEvent, orderCompany, placeBuilding, prestige, queueStudy, researchRate, resolveEvent, setResearch, signPact, State, step, techCost, victoryInfo } from '../src/sim/sim';
+import { stallProject, aiEconomy, aiHook, canAfford, computeRates, declareWar, EVENTS, fmtTime, getB, newGame, offerEvent, orderCompany, placeBuilding, prestige, queueStudy, researchRate, resolveEvent, setResearch, signPact, State, step, techCost, victoryInfo } from '../src/sim/sim';
 import { CADENCE, CATHEDRAL_STAGES, DT, RES, T, U } from '../src/sim/data';
 import { baseOutput, chapterObjectives, chooseRoad, endReport, missionState, race, ROAD_ORDER, roadOpen, skipObjective } from '../src/sim/missions';
 import { aiProjects } from '../src/sim/projects';
 import { leagueStatus } from '../src/sim/diplo';
 import '../src/sim/ai';
 import { canResume, looksLikeSave } from '../src/sim/checkpoint';
+
+// A pact partner within seconds of finishing the Book. An old forecast must
+// not hide the deadline or send us to a disabled button after intervention.
+{
+  const s = newGame({seed:1739, size:'small', difficulty:1, tutorial:false});
+  const [me,, rival] = s.kingdoms;
+  s.time = 1920; s.tick = Math.round(s.time / DT);
+  me.res.gold = 1500;
+  signPact(s, me.id, rival.id);
+  rival.era = 3;
+  rival.ai.aim = 'learning';
+  rival.techs = ['masonry','forestry','crop_rotation','feudalism','scriptoria','guilds','herbalism','castle_age','universities','scholasticism','fortification','renaissance','printing_press'];
+  setResearch(s,rival,'the_flowering');
+  rival.works = [1,1,1];
+  rival.rates = computeRates(s,rival);
+  rival.rprog = techCost(s,'the_flowering') - researchRate(s,rival) * 4;
+  s.eta = { '2:learning': [71,20] };
+  assert.match(race(s).headline, /~4s/);
+  assert.equal(race(s).alert?.where.sel,'#stall-2');
+  assert.match(stallProject(s,me,rival),/scholars lose/);
+  s.tick += 10; s.time += 2;
+  assert.equal(race(s).alert?.where.sel,'#rival-2');
+  assert.match(race(s).alert!.why,/118s/);
+  assert.doesNotMatch(race(s).alert!.goal,/pay saboteurs/i);
+}
 
 function verifyState(s: State) {
   for (const k of s.kingdoms) {

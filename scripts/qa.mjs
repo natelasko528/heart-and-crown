@@ -10,7 +10,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const viewMode = process.env.VIEW || '2d';
 if (!['2d', '3d', 'fallback'].includes(viewMode)) throw new Error('Set VIEW to 2d, 3d, or fallback');
-const graphics = viewMode === '3d' || (viewMode === '2d' && process.env.HERO_GL === '1') ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] : ['--disable-gpu', '--disable-webgl'];
+const webgl = viewMode === '3d' || (viewMode === '2d' && process.env.HERO_GL === '1');
+const graphics = webgl ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] : ['--disable-gpu', '--disable-webgl'];
 const MOUSE = process.env.INPUT === 'mouse'; // INPUT=mouse: a desktop browser (no touch, real mouse and keyboard)
 const PORT = +(process.env.PORT || 4173), VW = +(process.env.VW || 390), VH = +(process.env.VH || 844), DPR = +(process.env.DPR || 2), OUT = process.env.OUT || '/tmp/qa/out';
 fs.mkdirSync(OUT, { recursive: true });
@@ -26,7 +27,7 @@ await page.setViewport({ width: VW, height: VH, deviceScaleFactor: DPR, hasTouch
 if (process.env.THROTTLE) { const c = await page.createCDPSession(); await c.send('Emulation.setCPUThrottlingRate', { rate: +process.env.THROTTLE }); }
 const errors = []; page.on('pageerror', e => errors.push('PAGEERR ' + e.message)); page.on('console', m => { if (m.type() === 'error') errors.push('CONSOLE ' + m.text()); });
 page.on('requestfailed', r => errors.push('REQFAIL ' + r.url())); page.on('response', r => { if (r.status() >= 400) errors.push('HTTP ' + r.status() + ' ' + r.url()); });
-await page.goto(`http://localhost:${PORT}/?view=${viewMode === '2d' ? '2d' : '3d'}`, { waitUntil: mod.waitUntil || 'networkidle0' });
+await page.goto(`http://localhost:${PORT}/?view=${viewMode === '2d' ? '2d' : '3d'}`, { waitUntil: mod.waitUntil || 'networkidle0', timeout: webgl ? 90000 : 30000 });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // The game projects to the local map. Pointer events use viewport coordinates.
 const tilePoint = (tx, ty) => page.evaluate((tx, ty) => {

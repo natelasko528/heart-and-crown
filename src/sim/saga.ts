@@ -1,6 +1,7 @@
 // An optional story threaded through one live reign. Only the host advances the
 // simulation. The other seat has a narrow set of story actions, never RTS orders.
-import { T, TECH, type Cost } from './data';
+import { TECH, type Cost } from './data';
+import { errandTile, onBank } from './errand';
 import { generalName } from './generals';
 import { armyRoster, chronicle, countOf, isDone, noteRel, storeCap, toast, type State } from './sim';
 import { SAGA_ACTS, SAGA_INTRO, SAGA_TITLE, sagaAid, sagaEnding, sagaGuestOption, sagaScene } from './saga-story';
@@ -29,7 +30,7 @@ export interface SagaAction {
 }
 export interface SagaTask {
   label: string; hint: string; now: number; target: number; reward: string;
-  tab?: 'build' | 'army' | 'learn' | 'realm'; tile?: [number, number]; ready: boolean; required?: boolean;
+  tab?: 'build' | 'army' | 'learn' | 'realm'; tile?: [number, number]; ready: boolean; required?: boolean; ride?: boolean;
 }
 export interface SagaView {
   title: string; intro: string; act: number; total: number;
@@ -160,13 +161,6 @@ function targetFor(s: State, g: Saga, o: SagaOption) {
 function startPledge(s: State, g: Saga, o: SagaOption): Pledge {
   return { id:o.id, goal:o.goal, start:s.time, base:metric(s,g,o.goal), target:targetFor(s,g,o),
     built:o.goal === 'build' ? completed(s) : undefined };
-}
-function onBank(s: State, x: number, y: number) {
-  const i = Math.floor(y) * s.w + Math.floor(x);
-  return s.terrain[i] === T.FORD || (s.terrain[i] !== T.WATER && (
-    (i % s.w !== 0 && s.terrain[i - 1] === T.WATER) ||
-    (i % s.w !== s.w - 1 && s.terrain[i + 1] === T.WATER) ||
-    s.terrain[i + s.w] === T.WATER || s.terrain[i - s.w] === T.WATER));
 }
 function progress(s: State, g: Saga, p: Pledge, goal: Goal): number {
   const k = s.kingdoms[0], h = s.generals?.[0];
@@ -425,6 +419,21 @@ export function sagaView(s: State): SagaView {
   v.body = o.detail + (pledge ? '\nCouncil pledge · ' + pledge.label : '');
   v.task = {...q,...d,reward:benefits(missionReward(o,p.decision))};
   v.side = sideQuest(s,g,p);
+  // Resolve waypoints only in the open folio. The per-tick tracker uses the
+  // cheap progress summary and never runs a route search.
+  const waypoint = (task: SagaTask, goal: 'travel'|'shore') => {
+    if (task.ready) return;
+    const tile = errandTile(s,goal,task.target);
+    if (!tile) {
+      if (s.generals?.[0]?.hp === 0) task.hint += ' Your general is recovering.';
+      else task.hint += goal==='shore' ? ' Scout a riverbank first.' : ' Scout farther from home first.';
+      return;
+    }
+    task.tile=tile;
+    task.ride=true;
+  };
+  if (o.goal==='travel') waypoint(v.task,'travel');
+  if (v.act===2 && v.side) waypoint(v.side,'shore');
   const pending = v.side?.required && !v.side.ready;
   const deliver = o.goal === 'donate';
   v.actions = [
@@ -517,10 +526,14 @@ export function tickSaga(s: State) {
   const p = g.pledge;
   if (!p) return;
   if (p.goal === 'travel' && !p.done && progress(s,g,p,'travel') >= p.target) p.done = true;
-  if (g.choices.length === 1 && !p.extra && progress(s,g,p,'shore')) p.extra = true;
+  const lantern = g.choices.length === 1 && p.id !== vigil.id && !p.extra && progress(s,g,p,'shore');
+  if (lantern) {
+    p.extra = true;
+    toast(s,0,'Kit lights the ferry lantern. A second light answers from the reeds.','good',undefined,undefined,undefined,undefined,{a:'saga',label:'Story'});
+  }
   if (s.tick % 5 === 0 && !p.notified && sagaBrief(s).ready) {
     p.notified = true;
-    toast(s,0,SAGA_TITLE + ' · Your errand is ready. Open Story to report back.','good');
+    if (!lantern) toast(s,0,SAGA_TITLE + ' · Your errand is ready.','good',undefined,undefined,undefined,undefined,{a:'saga',label:'Report'});
   }
 }
 

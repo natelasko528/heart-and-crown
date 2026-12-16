@@ -123,6 +123,20 @@ for(const [type,x,y,res] of [['lumber',4,3,'timber'],['quarry',6,7,'stone']] as 
   assert.ok(full.toasts.some(t=>t.text.includes('Sold for 5 gold')));
 }
 
+// Full, partial and exact fits use the same forecast as construction.
+for(const space of [0,1,10,19,20,21]){
+  const state=fresh(), k=state.kingdoms[0];
+  k.res.stone=storeCap(state,k)-space;
+  const preview=foundingLabel('quarry','local',state);
+  if(space===10)assert.equal(preview,'+10 stone · +2.5 gold once');
+  const b=placeBuilding(state,k,'quarry',6,7)!;
+  const gold=k.res.gold-rushPrice(b);
+  assert.equal(rushBuilding(state,k,b),'');
+  close(k.res.stone,storeCap(state,k)-Math.max(0,space-20));
+  close(k.res.gold,gold+Math.max(0,20-space)/4);
+  assert(!state.toasts.some(t=>t.text.includes('Full stores')));
+  assert.ok(rushBuilding(state,k,b),'No duplicate sale');
+}
 const map=fresh(), kingdom=map.kingdoms[0];
 for(const [type,x,y] of [['quarry',7,7],['farm',3,7],['lumber',3,3]] as const) {
   const b=placeBuilding(map,kingdom,type,x,y)!;

@@ -183,6 +183,12 @@ function openSegment(s:State,owner:number,x:number,y:number,a:number,b:number){
 type Foe = General | Company;
 export function inReach(s: State, g: General, foe: Foe) {
   if(foe.hp<=0 || !hostile(s,g.owner,foe.owner) || distance(g,foe)>GENERAL.strikeRange)return false;
+  return meleeLane(s,g,foe);
+}
+
+/** A short diagonal cannot bypass an impassable corner. Apply the same
+ * terrain test to a general and a company, including at the instant of contact. */
+export function meleeLane(s:State,g:Pick<General,'owner'|'x'|'y'>,foe:{x:number;y:number}) {
   const x=Math.floor(g.x),y=Math.floor(g.y),a=Math.floor(foe.x),b=Math.floor(foe.y);
   if(Math.abs(x-a)<=1&&Math.abs(y-b)<=1)return openSegment(s,g.owner,x,y,a,b);
   // Opposite edges of a single intervening cell can still be within
@@ -200,7 +206,7 @@ export function strike(s: State, g: General, foe: Foe, power=1) {
   }
   const k = s.kingdoms[foe.owner];
   const damage = GENERAL.strikeDamage * power * armsMail(k ?? null) * (walled(s, foe) ? TACT.wallTaken : 1);
-  hurtCompany(s, foe, damage, g.owner);
+  hurtCompany(s, foe, damage, g.owner, 'general');
   foe.hitAt=s.time;
   if (k) k.alarm = { x: g.x, y: g.y, t: s.time };
 }

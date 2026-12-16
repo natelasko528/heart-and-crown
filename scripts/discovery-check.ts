@@ -92,6 +92,36 @@ for (const study of [null, 'crop_rotation']) {
   assert.match(s.toasts[0].text, /Pay 60 gold/);
   assert.ok(!s.toasts[0].text.includes(s.kingdoms[1].name), 'unknown court remains anonymous');
 }
+// A ruler in any automated seat pays once, then waits a full minute for the cart.
+for (const owner of [0, 1, 2]) {
+  const s = realm(), k = s.kingdoms[owner], v = s.sites!.find(p => p.sk === 'village')!;
+  s.headless = owner === 0;
+  k.res.gold = 19;
+  visit(s, v, owner);
+  assert.equal(v.friend, undefined);
+  assert.equal(k.res.gold, 19);
+  k.res.gold = 20;
+  visit(s, v, owner);
+  assert.equal(v.friend, owner);
+  assert.equal(k.res.gold, 0);
+  s.time += 59;
+  siteHook(s);
+  assert.equal(k.res.gold, 0);
+  s.time++;
+  siteHook(s);
+  assert.equal(k.res.gold, 15);
+}
+{
+  const s = realm(), v = s.sites!.find(p => p.sk === 'village')!;
+  visit(s, v);
+  const rival = s.kingdoms[1], gold = rival.res.gold;
+  visit(s, v, 1);
+  assert.equal(s.event?.data.price, 20);
+  assert.equal(v.friend, undefined);
+  assert.equal(rival.res.gold, gold);
+  resolveEvent(s, 0);
+  assert.equal(v.friend, 0);
+}
 for (const rival of [undefined, 1]) {
   const s = realm(), k = s.kingdoms[0], v = s.sites!.find(p => p.sk === 'village')!;
   v.friend = rival;
