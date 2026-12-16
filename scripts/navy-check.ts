@@ -205,12 +205,12 @@ for (const type of ['cutter', 'barge'] as const) {
   scout.owner = k.id;
   k.res.timber = SHIPS.barge.cost.timber!;
   const v = launch(s, b, 'barge');
-  assert.equal(v.order.tx, 13);
+  assert.equal(v.order.tx, 12);
   scout.x = 4.5;
   assert.equal(tradeRoute(s, b).steps, 3);
   assert.equal(tradeForecast(s, v), 2);
   const copy: State = JSON.parse(JSON.stringify(s));
-  const roundTrip = 2 * Math.ceil(7 / (SHIPS.barge.speed * DT));
+  const roundTrip = 2 * Math.ceil(6 / (SHIPS.barge.speed * DT));
   tick(copy, 2 * roundTrip - 1);
   assert.equal(copy.ships![0].earned, 4);
   assert.equal(copy.kingdoms[1].res.gold, k.res.gold + 4);

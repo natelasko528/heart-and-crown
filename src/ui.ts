@@ -518,6 +518,10 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
         break;
       }
       case 'general': commandGeneral(s);return;
+      case 'buymaps':
+        if (M.deliverMaps(s,true)) { app.ui++; refresh(); sfx.good(); }
+        else sfx.deny();
+        return;
       case 'study-explore': {
         const h = generals(s)[0];
         selectGeneral(s);
@@ -745,6 +749,7 @@ export function bannerKey(s:State,i:number,save:boolean) {
     else {
       closeSheet(); setSel(cs.map(c=>c.id)); app.boxNext=addMode=false;
       refresh(); focusRiver(cs[0].x,cs[0].y); sfx.muster();
+      say(`${name} recalled · ${cs.length} selected · ${standards(k).shape}`,'receipt');
     }
   }
   app.ui++; refresh();
@@ -1515,10 +1520,11 @@ function keepRaceChip(s: State): string {
 // Temporarily fit the keep in the visible strip, unless the player is looking
 // elsewhere. Only return the camera if the player left it where we put it.
 let shelfView: { before: typeof app.cam; after: typeof app.cam; width: number; height: number } | undefined;
-function frameBuildShelf(k: Kingdom) {
+function frameCommandShelf(k: Kingdom) {
   const cam = app.cam;
-  const open = app.tab === 'build' && !app.place && view.height < 500 &&
-    view.width > view.height && !isWide() && !!$('cards');
+  const shelf = app.tab === 'build' ? $('cards') : app.tab === 'army' ? $('traincards') : null;
+  const open = !!shelf && !app.place && view.height < 500 &&
+    view.width > view.height && !isWide();
   if (shelfView && !open) {
     const {before,after,width,height} = shelfView;
     if (view.width === width && view.height === height && Math.hypot(cam.x-after.x,cam.y-after.y) < .01 &&
@@ -1532,8 +1538,8 @@ function frameBuildShelf(k: Kingdom) {
       py<(f.top+f.bottom)/2 || f.bottom-f.top<64) return;
   const before={...cam};
   // Leave room for the flag above the roof and the general below the keep.
-  cam.z = Math.min(cam.z,(f.bottom-f.top)/(active() ? 197 : 161));
-  anchor(x,y,f.w/2,f.top+(f.bottom-f.top)*(active() ? .46 : .50));
+  cam.z = Math.min(cam.z,(f.bottom-f.top)/(active() ? 205 : 202));
+  anchor(x,y,f.w/2,f.top+(f.bottom-f.top)*.43);
   clampCam();
   shelfView={before,after:{...cam},width:view.width,height:view.height};
 }
@@ -1730,7 +1736,7 @@ export function refresh() {
   // tell the CSS how tall the top bar and the steward card are, so toasts and the card never sit under them
   const tutEl = $('tut'); const lk = $('top').offsetHeight + ':' + (tutEl.classList.contains('on') ? tutEl.offsetHeight + 6 : 0) + ':' + $('bottom').offsetHeight + ':' + $('mis').offsetHeight;
   if (lk !== layoutKey) { karAt = -1e9; layoutKey = lk; const [a, b] = lk.split(':'); appEl.style.setProperty('--topH', a + 'px'); appEl.style.setProperty('--tutH', b + 'px'); appEl.style.setProperty('--botH', lk.split(':')[2] + 'px'); appEl.style.setProperty('--misH', lk.split(':')[3] + 'px'); }
-  frameBuildShelf(k);
+  frameCommandShelf(k);
   // Keep a raid at the top from first warning through contact. If other
   // news changes sides to clear a fight, wait for the player's press to end.
   if (!pressed($('toasts'))) {
@@ -1911,7 +1917,8 @@ function placeBar(s: State, k: Kingdom): string {
     ? selected.loss === selected.gain ? 'Masonry slows until this quarry opens.' : 'Fills a hill. Removes your Masonry bonus.'
     : selected?.gain ? `✦ Study ${TECH[selected.gain].name} ${pct} faster once built.`
     : study && !chosen && !goal && showV ? `✦ Study ${TECH[study].name} ${pct} faster. Base ${d.out}/min.` : '';
-  const hint = p.type==='market' && pc.list.length ? 'Numbers count nearby cottages and open plots.' : options && !selected?.loss
+  const guildSite = p.type==='market' && M.openingOf(s)==='cathedral' && (s.mis?.ch ?? 0)<3;
+  const hint = p.type==='market' && pc.list.length ? (guildSite ? 'Guild quarter needs 3 cottages. Choose a 3+ site.' : 'Numbers count nearby cottages and open plots.') : options && !selected?.loss
     ? `Base ${d.out}/min${study && (!chosen || selected?.gain)?'<br>✦ Study '+TECH[study].name+' '+pct+' faster':''}`
     : benefit && !outside ? benefit : p.type==='harbor' ? !pc.list.length?'Claim a riverbank by building within two tiles of deep water.':chosen?'The pier faces the bank. Leave fords open.':'Tap highlighted water beside a bank.'
     : !pc.list.length ? (p.type === 'quarry' || p.type === 'mine' ? 'No free hill inside your lands. Build toward the hills to claim them.' : p.type === 'lumber' ? 'No free tile beside a forest in your lands. Build toward the woods.' : 'No free tile in your lands. Buildings claim the land two tiles around them.')
@@ -1938,7 +1945,9 @@ function placeBar(s: State, k: Kingdom): string {
   }
   if (chosen) { const ok = afford && !canPlace(s, k, p.type, p.x, p.y); const dl = cot ? cottageLoyDelta(s, k, p.x, p.y) : 0; const site = p.type === 'cathedral' ? (() => { const fake = { owner: 0, x: p.x, y: p.y } as Building; return ([['cottage:3:3', 'cottages'], ['market:1:3', 'market'], ['monastery:1:4', 'monastery']] as [string, string][]).map(([n, l]) => { const t = siteTask(s, fake, n)!; return `${l} ${Math.min(t[0], t[1])}/${t[1]}${t[0] >= t[1] ? ' ✓' : ''}`; }).join(' · '); })() : '';
     const route = p.type === 'harbor' && selected ? tradeRoute(s, {owner:0, x:p.x, y:p.y}) : null;
-    const gives = !afford ? buildForecast(s,k,c) : selected?.market && y ?
+    const shortSite = guildSite && selected?.market && selected.market.homes + selected.market.plots < 3;
+    const gives = !afford ? buildForecast(s,k,c) : shortSite ?
+      `Only ${selected.v}/3 known cottage spaces · Try Best site` : selected?.market && y ?
       `${Math.round(y.v*60)} base gold/min · ${selected.market.homes} homes + ${selected.market.plots} plots` : district && y ?
       `${Math.round(y.v*60)} base ${d.out}/min · ${foundingLabel(p.type,district,s)}` : route ? (route.gold ? `Barge · ${route.gold} gold every ~${Math.ceil(route.seconds)}s` : 'Explore 3 river steps to trade') : site ? `near here: ${site}` : cot && y ? `${dl>=0?'+':'−'}${Math.abs(dl).toFixed(1)} loyalty vs planned homes · Site ${Math.max(-10,Math.min(12,y.v))}` : showV && y ? `Base yield · ${val(y.v)}${unit}` : '';
     act = `<div class="row act"><button class="btn go wide" data-a="confirm" id="confirm" ${ok ? '' : 'disabled'}>${afford ? 'Build ' + d.name + ' here' : needText(k, c, 'Not enough resources')}${gives ? `<small>${gives}</small>` : ''}</button></div>`; }
@@ -2115,15 +2124,17 @@ function armySheet(s: State, k: Kingdom): string {
   const train = UNIT_ORDER.map(t => { const d = U[t], un = unlockedU(k, t), c = costOfU(k, t); const needB = d.barracks && countOf(s, 0, 'barracks', true) === 0; const lock = !un || needB;
     return `<button class="card${lock ? ' lock' : ''}${!lock && !canAfford(k, c) ? ' poor' : ''}" data-a="train:${t}" id="train-${t}" ${lock ? 'aria-disabled="true"' : ''}><img class="sp" src="${img(t)}" alt=""><b>${d.name}</b>${lock ? (un ? '<small>Needs a barracks</small>' : `<small>Needs ${TECH[d.tech!].name}</small>`) : costHtml(k, c)}</button>`; }).join('');
   const why = paths.length ? `<div class="unitwhy" id="unitwhy">${paths.map(({ t, w }) => `<button class="uw" id="why-${t}" data-a="unitgo:${t}"><span>${esc(w.text)}</span><b id="go-${t}">${w.btn} ›</b></button>`).join('')}</div>` : '';
-  const q = k.training.length ? `<p class="note">Training ${U[k.training[0].type].name}: ${+trainingSeconds(k).toFixed(1)}s${k.training.length > 1 ? ` (+${k.training.length - 1} waiting)` : ''}</p>` : '';
+  const q = k.training.length ? `<strong id="recruit-status">${U[k.training[0].type].name} · ${app.speed?'Training':'Paused'} · ${Math.ceil(trainingSeconds(k))}s left${k.training.length > 1 ? ` · ${k.training.length-1} waiting` : ''}</strong><br>` : '';
   const sts = ['', ' · defensive', ' · holding fire'];
   const rows = mine.map(c => `<button class="item${app.sel.includes(c.id) ? ' sel' : ''}" data-a="selc:${c.id}" id="co-${c.id}"><img class="ic" src="${img(c.type)}" alt=""><span class="t"><b>${U[c.type].name}</b>${ORDER_NOW[c.order.kind] ?? ''}${sts[c.stance ?? 0]}${s.time - c.fight < 2 ? ' · <b style="display:inline;color:#b3312a">fighting</b>' : ''}<div class="bar ${c.hp / c.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${c.hp / c.maxHp * 100}%"></u></div></span></button>`).join('');
   const aboard = (s.ships??[]).filter(v=>!v.owner&&v.passenger).map(vesselRow).join('');
-  const orders = mine.length ? `<p class="note" style="margin-top:0">${sel ? 'Selected. Close this sheet and tap the map: ground to march, a foe to attack, your own building to guard it. Tap the portrait for group orders.' : 'Tap a company here or on the map to select it; tap more to add them. Then tap the map to command them.'}</p>` : aboard ? '' : '<p class="note" style="margin-top:0">You have no soldiers. Spearmen can be raised without a barracks.</p>';
+  const orders = mine.length ? `<p class="note" style="margin-top:0">${sel ? 'Selected. Close this sheet and tap the map: ground to march, a foe to attack, your own building to guard it. Tap the portrait for group orders.' : 'Tap a company here or on the map to select it; tap more to add them. Then tap the map to command them.'}</p>` : aboard || q ? '' : '<p class="note" style="margin-top:0">You have no soldiers. Spearmen can be raised without a barracks.</p>';
   // what the army costs to keep, said plainly (soldiers are paid whether they fight or not)
   let uf = 0, ug = 0; for (const c of roster) { uf += U[c.type].food; ug += U[c.type].gold; }
-  const ai = armyInfo(s, k); const blocked = ai.full ? `Training is blocked: ${ai.raised + ai.training} of ${ai.cap} places are taken${ai.training ? ` (${ai.training} still in training)` : ''}. ${ai.fix}` : k.pop < 5 ? 'Training is blocked: too few people (a company takes 2 and the realm needs at least 5).' : '';
-  const capBox = `<div class="capbox${ai.full ? ' full' : ''}" id="capbox">${blocked ? `<span class="why">${esc(blocked)}</span>` : `<span class="ok">${ai.free} ${ai.free === 1 ? 'place' : 'places'} free. <span class="capacity-fix">${ai.fix}</span></span>`}</div>`;
+  const ai = armyInfo(s, k);
+  const blocked = ai.full ? `All ${ai.cap} places reserved. ${ai.fix}`
+    : k.pop < 5 ? `${q?'Next company':'Recruitment'} needs 5 people. You have ${k.pop}.${k.rates.popCap<5?' Build a cottage.':s.time<k.plagueUntil?' Await the end of the plague.':k.loyalty<25?' Raise loyalty to 25.':k.res.food<=15?' Store more than 15 food.':` Keep food above 15. Settlers arrive about every ${k.loyalty>70?4:6}s.`}` : '';
+  const capBox = `<div class="capbox${ai.full ? ' full' : ''}" id="capbox">${q}${blocked ? `<span class="why">${esc(blocked)}</span>` : `<span class="ok">${ai.free} ${ai.free === 1 ? 'place' : 'places'} free. <span class="capacity-fix">${ai.fix}</span></span>`}</div>`;
   const capacity = `<p class="note"><b>Company limit ${ai.cap}</b> · ${ai.sum}. Companies in training reserve a place.</p>`;
   const upkeep = (roster.length ? `<p class="note" style="margin:0 0 4px">Your army costs <b>${(ug * 60).toFixed(1)} gold</b> and <b>${(uf * 60).toFixed(1)} food</b> a minute, paid whether it fights or not.</p>` : '');
   // the armoury: realm-wide upgrades bought with gold, iron, timber or stone
@@ -2134,7 +2145,7 @@ function armySheet(s: State, k: Kingdom): string {
   const idleButton = idle ? `<button data-a="nextidle" id="army-nextidle" aria-keyshortcuts="I" title="Find the next idle company (I)">${idle === 1 ? 'Find idle company' : `Next idle · ${idle}`}${isFine() ? ' (I)' : ''}</button>` : '';
   const selection = allButton || idleButton ? `<div class="tabs">${allButton}${idleButton}</div>` : '';
   const info = '<button data-a="general" id="general-open" aria-keyshortcuts="J" title="Command your general (J)">General</button><button class="fleet-open" id="fleet-open" data-a="tab:fleet">Fleet</button><button class="army-info" data-a="armyinfo" aria-controls="sheet"><span>Details ↓</span><span>Train ↑</span></button>';
-  return head(`Army ${ai.raised + ai.training}/${cap}`, 'ui_army', info, true) + `${capBox}<div class="cards fit" id="traincards">${train}</div>${selection}<button data-a="tab:banners" id="army-banners"><img src="${img('banner_0')}" alt="">Banners · Groups &amp; formations</button>${q}${aboard}${why}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div><label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div>${capacity}<p class="note">Braced spearmen counter knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Tap <b>More</b> to choose a stance. <b>Brace</b> stops spearmen on dry ground. After ${FORMATION.brace}s they resist charges if cohesion is at least ${FORMATION.braceMin}. Keep allies within ${FORMATION.support} tiles to restore cohesion. Moving interrupts an attack in progress.</p>`;
+  return head(`Army ${ai.raised + ai.training}/${cap}`, 'ui_army', info, true) + `${capBox}<div class="cards fit" id="traincards">${train}</div>${selection}<button data-a="tab:banners" id="army-banners"><img src="${img('banner_0')}" alt="">Banners · Groups &amp; formations</button>${aboard}${why}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div><label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div>${capacity}<p class="note">Braced spearmen counter knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Tap <b>More</b> to choose a stance. <b>Brace</b> stops spearmen on dry ground. After ${FORMATION.brace}s they resist charges if cohesion is at least ${FORMATION.braceMin}. Keep allies within ${FORMATION.support} tiles to restore cohesion. Moving interrupts an attack in progress.</p>`;
 }
 
 function learnSheet(s: State, k: Kingdom): string {
@@ -2162,10 +2173,15 @@ function learnSheet(s: State, k: Kingdom): string {
   const canQ = (id: string) => !!k.researching && id !== k.researching && !TECH[id].advance && !(TECH[id].excl && coming.has(TECH[id].excl!)) && (av.includes(id) || (!!TECH[id].req && TECH[id].req!.every(r => k.techs.includes(r) || coming.has(r))));
   const row = (id: string, state: string) => { const i = q.indexOf(id); const qb = i >= 0 || canQ(id) ? `<button class="qbtn${i >= 0 ? ' on' : ''}" data-a="rq:${id}" id="rq-${id}" aria-label="${i >= 0 ? 'Unqueue' : 'Queue'} ${esc(TECH[id].name)}" aria-pressed="${i >= 0}">${i >= 0 ? `#${i + 1}<small>queued</small>` : `+<small>queue</small>`}</button>` : ''; return qb ? `<div class="orow">${item(id, state)}${qb}</div>` : item(id, state); };
   const qLine = q.length ? `<p class="note" style="margin:0 0 6px">${q.map((id, i) => `${i + 1}. ${TECH[id].name} (${duration(id)})`).join(' · ')}<br>Tap a queue number to remove that study.</p>` : k.researching ? `<p class="note" style="margin:0 0 6px">Tap <b>+ queue</b> to plan up to ${RQ_MAX} more studies.</p>` : '';
-  const expedition = q.length && s.tut < 0 && generals(s)[0].hp > 0 ?
-    '<button class="item" id="study-expedition" data-a="study-explore"><span class="t"><b>Scout while you study</b>Find an abbey to finish a study. Select your general and tap Explore.</span><span aria-hidden="true">›</span></button>' : '';
+  const work=M.districtWork(s);
+  const service=work ? `<p class="note">${work.site} · ${work.seconds}/${work.goal}s ${work.ready?'in service':'· construction needed'}. Cut remaining research by 20%.</p>` : '';
+  const field=M.fieldStudy(s);
+  const offer=field && field.target>field.found ? `<p class="note">${field.hint} ${field.found}/${field.target} charted.</p>
+    <button class="item" id="buy-maps" data-a="buymaps" ${k.res.gold<20?'disabled':''}><span class="t"><b>Buy maps · 20 gold</b>Skip scouting and save ${field.percent}% of the time left.</span></button>` : '';
+  const expedition = (field || q.length) && s.tut < 0 && generals(s)[0].hp > 0 ?
+    '<button class="item" id="study-expedition" data-a="study-explore"><span class="t"><b>Scout while you study</b>Select your general and tap Explore. Companies can also Scout under More.</span><span aria-hidden="true">›</span></button>' : '';
   const auto = k.autoStudy && k.autoStudy === k.researching ? `<p class="note" style="margin:0 0 6px;color:#7a4a00">Your scholars chose ${TECH[k.autoStudy].name} themselves while you were busy. Pick another freely: nothing is lost.</p>` : '';
-  return head('Learn', 'ui_learn', `<small class="study-era">${ERA_NAMES[k.era]}</small>`, true) + worksBlock(s, k) + `<p class="note">${(lr * 60).toFixed(1)} learning per minute.${drag}${pay} ${auto ? '' : k.researching ? 'Switching resets progress.' : av.length ? 'Some studies rule out others.' : 'No studies available.'}</p>${auto}${qLine}${expedition}<div class="list">${sorted.map(id => row(id, '')).join('')}${locked.map(id => row(id, 'lock')).join('')}</div><p class="note" style="margin-top:8px">Mastered: ${k.techs.map(t => TECH[t].name).join(', ') || 'nothing yet'}.</p>`;
+  return head('Learn', 'ui_learn', `<small class="study-era">${ERA_NAMES[k.era]}</small>`, true) + worksBlock(s, k) + `<p class="note">${(lr * 60).toFixed(1)} learning per minute.${drag}${pay} ${auto ? '' : k.researching ? 'Switching resets progress.' : av.length ? 'Some studies rule out others.' : 'No studies available.'}</p>${auto}${offer}${expedition}${service}${qLine}<div class="list">${sorted.map(id => row(id, '')).join('')}${locked.map(id => row(id, 'lock')).join('')}</div><p class="note" style="margin-top:8px">Mastered: ${k.techs.map(t => TECH[t].name).join(', ') || 'nothing yet'}.</p>`;
 }
 /** An honest comparison of two armies: what each would do to the other's actual mix (counters, studies, edicts, armoury), in the field and at each keep. */
 function armyCompare(s: State, o: Kingdom): string {

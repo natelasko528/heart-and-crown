@@ -3,11 +3,12 @@
 import assert from 'node:assert/strict';
 import type { BType } from '../src/sim/data';
 import { canAfford, costOfB, canPlace, companiesOf, missionHook, newGame, orderCompany, placeBuilding, setResearch, step, trainCompany, type State } from '../src/sim/sim';
-import { chapterInfo, activeObjectives, objectiveStep, chapterObjectives, chapterProgress, chooseOpening, chooseRoad, openingOf, skipObjective, ROAD_ORDER, roadOpen } from '../src/sim/missions';
+import { fieldStudy, deliverMaps, chapterInfo, activeObjectives, objectiveStep, chapterObjectives, chapterProgress, chooseOpening, chooseRoad, openingOf, skipObjective, ROAD_ORDER, roadOpen } from '../src/sim/missions';
 import { marketNeighbors } from '../src/sim/district';
 import { N8 } from '../src/sim/terrain';
 import { canResume } from '../src/sim/checkpoint';
 import '../src/sim/ai';
+import { issueFieldOrder } from '../src/sim/general-orders';
 
 const opts = {seed:1739, size:'small', difficulty:1, tutorial:false} as const;
 function build(s: State, type: BType, near?: {x:number;y:number}) {
@@ -114,6 +115,10 @@ for(const plan of ROAD_ORDER) {
     build(s,'cottage',market);
     build(s,'cottage',market);
     build(s,'farm');
+    for(let i=0;i<10;i++) step(s);
+    assert.equal(s.mis!.ch,1);
+    assert.deepEqual(objectiveStep(s,'square')?.where.tile,[market.x,market.y]);
+    assert.ok(!s.mis!.chDone.includes(1));
   } else if(plan==='learning'){
     build(s,'cottage');
     build(s,'farm');
@@ -143,6 +148,41 @@ for(const plan of ROAD_ORDER) {
   function study(id:string) {
     if(me.techs.includes(id))return;
     assert.ok(setResearch(s,me,id),'cannot start '+id);
+    if(fieldStudy(s)){
+      const free=structuredClone(s);
+      const funded=structuredClone(s);
+      const treasury=funded.kingdoms[0].res;
+      const before=treasury.gold;
+      assert.ok(deliverMaps(funded,true));
+      assert.equal(treasury.gold,before-20);
+      assert(funded.kingdoms[0].rprog>me.rprog);
+      assert(!deliverMaps(JSON.parse(JSON.stringify(funded)),true));
+      const poor=structuredClone(s);
+      poor.kingdoms[0].res.gold=19;
+      assert(!deliverMaps(poor,true));
+      assert.equal(poor.kingdoms[0].res.gold,19);
+      chooseRoad(free,plan);
+      assert(!deliverMaps(free,false));
+      assert.equal(issueFieldOrder(free,0,'explore',-1,-1),'');
+      const start=free.time;
+      for(const u of companiesOf(free,0)) orderCompany(free,u,{kind:'scout',tx:me.hx,ty:me.hy,k:-1});
+      for(let i=0;i<400 && !free.mis!.base.fieldPaid;i++) step(free);
+      console.log(plan, 'survey duration',Math.round(free.time-start),'s');
+      assert.equal(free.mis!.base.fieldPaid,50);
+      const sustained=JSON.parse(JSON.stringify(s));
+      for(let n=0;n<225 && !sustained.mis.base.servicePaid;n++) step(sustained);
+      assert.equal(sustained.mis.base.servicePaid,1);
+      assert.equal(sustained.mis.base.serviceSeconds,45);
+      const once=sustained.kingdoms[0].rprog;
+      missionHook(sustained);
+      assert.equal(sustained.kingdoms[0].rprog,once);
+      console.log(plan,'district served 45 seconds and reduced remaining study by 20% at',Math.round(sustained.time));
+      for(let n=0;n<1800 && !free.kingdoms[0].techs.includes(id);n++) step(free);
+      assert.ok(free.kingdoms[0].techs.includes(id));
+      console.log(plan,id,'scouting path finished at',Math.round(free.time),'s');
+      assert(!deliverMaps(free,false));
+      console.log(plan,'study maps',id, 'funded +35%, pledge survey +50%, repeats rejected');
+    }
     for(let i=0;i<1800 && !me.techs.includes(id) && !s.over;i++) step(s);
     assert.ok(me.techs.includes(id),'cannot complete '+id);
   }
@@ -159,6 +199,20 @@ for(const plan of ROAD_ORDER) {
     study('masonry');
     build(s,'tower');
   }
+  // Same treasury, same sites, same tick. Only the early pledge differs.
+  assert.equal(s.mis!.base.patronGold,undefined);
+  const pledged=structuredClone(s);
+  chooseRoad(pledged,plan);
+  for(let n=0;n<500 && !s.mis!.base.patronGold;n++){step(s);step(pledged);}
+  assert.equal(s.mis!.base.patronGold,20,plan);
+  assert.equal(pledged.mis!.base.patronGold,30);
+  const restored=JSON.parse(JSON.stringify(s));
+  assert(canResume(restored));
+  const paid=restored.kingdoms[0].res.gold;
+  missionHook(restored);
+  assert.equal(restored.kingdoms[0].res.gold,paid);
+  assert.equal(s.mis!.ch,2);
+  console.log(plan,'construction paid 20 gold at',Math.round(s.time),'seconds, pledged 30, reload paid nothing');
   for(const tech of ['forestry','crop_rotation','masonry']) {
     if(me.techs.length>=3)break;
     study(tech);

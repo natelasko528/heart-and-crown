@@ -155,9 +155,10 @@ function pressure(s: State, k: Kingdom, mins: number, seen: Sight): boolean {
   if (s.kingdoms.some(o => o.alive && o.id !== 0 && s.war[o.id][0] && warlike(o))) return false; // a war with a peaceable merchant is no pressure
   const ok = (o: Kingdom) => o.alive && !o.human && warlike(o) && !s.pact[o.id][0] && s.time > s.truce[o.id][0] && !(o.ai.wed && s.rel[o.id][0] >= 0) && h.tributary !== o.id && companiesOf(s, o.id).length >= 3;
   const best = s.kingdoms.filter(ok).sort((a, b) => strength(s, b.id) - strength(s, a.id))[0]; if (!best || best.id !== k.id) return false;
-  // A late host that stayed home because of the defenders cannot bypass
-  // that decision by immediately declaring an ordinary pressure war.
-  if (mins >= ANSWER.push[s.difficulty] && hostDeterred(s, k, h, seen)) return false;
+  // A visibly superior force can deter the first invasion too. Reassess
+  // each decision so withdrawing the screen can reopen the frontier.
+  const screened = companiesOf(s,h.id).some(c => seen(c));
+  if ((screened || mins >= ANSWER.push[s.difficulty]) && hostDeterred(s,k,h,seen)) return false;
   const why = threat(s, h) > 0.4 ? 'Your realm has grown too great to be left in peace.' : 'Their ruler means to settle the valley by the sword.';
   declareWar(s, k.id, 0, why);
   if (!s.war[k.id][0]) return false;
@@ -655,10 +656,15 @@ function squire(s: State, k: Kingdom, seen: Sight): boolean {
       toast(s, 0, `${k.name} will honour your agreement. Its riders have stood down.`, 'good');
       return true;
     }
+    const riders = companiesOf(s,k.id).filter(c=>c.type!=='siege' && c.hp>0).slice(0,3);
+    if (!riders.length) {
+      toast(s, 0, `${k.name} has no riders left. The raid is off.`, 'good');
+      return true;
+    }
     if (!s.war[k.id][0]) declareWar(s, k.id, 0, `Their riders come for your ${b ? B[b.type].name.toLowerCase() : 'outskirts'}, as your scouts warned.`);
     if (!s.war[k.id][0]) return true;
     k.ai.target = 0;
-    for (const c of companiesOf(s, k.id).filter(c => c.type !== 'siege').slice(0, 3)) {
+    for (const c of riders) {
       if (b) orderCompany(s, c, { kind: 'raid', tx: b.x, ty: b.y, k: 0, id: b.id });
       else approach(s, k, h, c);
     }

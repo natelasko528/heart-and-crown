@@ -56,6 +56,7 @@ export default async function town(api) {
   await tap('#mission-next');
   await show('next');
   assert.equal((await realm()).place?.type,'market');
+  assert.match(await api.page.$eval('#sheet',e=>e.textContent),/Guild quarter needs 3 cottages/);
   const before=await realm();
   await tap('#suggest');
   await show('market-site');

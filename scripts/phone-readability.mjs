@@ -34,6 +34,10 @@ export default async function exercise({page,wait,state,tapSel,viewMode,shot}){
     await tap('#nav-build');
     await page.waitForSelector('#card-lumber',{visible:true});
     await shot(viewMode+'-build-'+width);
+    if(width===844){
+      const playable=await page.evaluate(()=>document.querySelector('#sheet').getBoundingClientRect().top-document.querySelector('#top').getBoundingClientRect().bottom);
+      assert.ok(playable>=154,'Landscape map leaves '+playable+'px above Build');
+    }
     const issues=await page.evaluate(()=>{
       const errors=[];
       for(const [sel,min] of [['#chips .stock-name',12],['#nav button',14],['#cards .card b',14],['#cards .cost',13]]){

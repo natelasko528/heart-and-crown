@@ -327,8 +327,10 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
   const beforeLoot=await goods();
   await tap(mouse?'#tut [data-a="tuttimber"]':'#tut [data-a="tutnext"]');
   const afterLoot=await goods();
-  assert.equal(afterLoot.stone-beforeLoot.stone,mouse?0:15);
-  assert.equal(afterLoot.timber-beforeLoot.timber,mouse?20:0);
+  // Match the credited balance directly. Subtracting two fractional
+  // stocks can make an exact 20-timber grant read as 20.000000000000014.
+  assert.equal(afterLoot.stone,beforeLoot.stone+(mouse?0:15));
+  assert.equal(afterLoot.timber,beforeLoot.timber+(mouse?20:0));
   await step(-1);
   await tap(screen('mis-close'));
   await checkPhoneHud(page, 'After tutorial', '#clock', '#nav-menu', '#nav-realm');

@@ -149,7 +149,9 @@ export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
   // a short screen has one row: it keeps the road's next step, and the most pressing alert rides in the header in red
   const phone = innerWidth < 600;
   // During the guided tutorial the whole banner must still open the mission.
-  const quick = phone && mode !== 'line' && s.tut < 0;
+  const planning = (app.tab==='army' || app.tab==='learn' || app.tab==='build') &&
+    !app.place && !app.order && !s.over && s.kingdoms[0].alive;
+  const quick = phone && (mode !== 'line' || planning) && s.tut < 0;
   const short = !phone && mode === 'full' && rows === 1, note = short ? M.headerNote(s) : null;
   const objs = M.activeObjectives(s, quick ? rows + 1 : mode === 'full' ? rows : 1, short).map(item=>{
     if(item.id!=='prep')return item;
@@ -339,7 +341,8 @@ export function missionPageHtml(s: State): string {
   const opening = next?.urgent || r.verdict === 'danger' ? undefined : firstMove(s);
   const jump = opening ? `<button class="btn sm go" data-s="mgo:personal" id="mission-next" style="flex:1;margin-right:8px">Show · ${opening.label} ›</button>` : next ? `<button class="btn sm go" data-s="mgo:${next.id}" id="mission-next" style="flex:1;min-width:0;margin-right:8px">
     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${next.urgent ? '⚠' : 'Next ·'} ${esc(next.label)}</span> ›</button>` : '';
-  const roads = `<section class="mission-roads"><label class="f">Your road to victory${wait ? ' · Pledged for ' + fmtTime(wait) : ''}${ms.road ? '' : canChoose ? ' <span class="pill war">CHOOSE ONE</span>' : ''}</label><div class="list">${M.ROAD_ORDER.map(rd => { const R = M.ROADS[rd], on = ms.road === rd;
+  const offer = M.patronOffer(s);
+  const roads = `<section class="mission-roads"><label class="f">Your road to victory${wait ? ' · Pledged for ' + fmtTime(wait) : ''}${ms.road ? '' : canChoose ? ' <span class="pill war">CHOOSE ONE</span>' : ''}</label>${offer ? `<p class="note">${esc(offer)}</p>` : ''}<div class="list">${M.ROAD_ORDER.map(rd => { const R = M.ROADS[rd], on = ms.road === rd;
     return `<button class="item${on ? ' sel' : ''}" data-s="road:${rd}" id="road-${rd}" ${canChoose && !wait && !on ? '' : 'disabled'}><img class="ic" src="${img(R.icon)}" alt=""><span class="t"><b>${R.name}${on ? ' <span class="pill pact">YOUR ROAD</span>' : ''}</b>${R.win} ${R.needs}${canChoose && !wait && !on ? (roadAsk.r === rd && performance.now() - roadAsk.at < 6000 ? `<i class="go" style="color:#b3312a">${ms.road ? `Tap again to switch. Loyalty target −${ROAD_PERK.switchLoy}, recovering 3 per minute.` : 'Tap again to pledge for one minute.'} ›</i>` : `<i class="go">${ms.road ? `Switch road · −${ROAD_PERK.switchLoy} loyalty target ›` : 'Choose this road ›'}</i>`) : ''}</span></button>`; }).join('')}</div>${canChoose ? (ms.road ? '<p class="note" style="margin:6px 0 0">Each choice lasts at least one minute. Switching replaces the perk and temporarily lowers the loyalty target.</p>' : '') : '<p class="note" style="margin:6px 0 0">Choose a road in chapter 3 or after four minutes, whichever comes first. Your opening leaves all three roads open.</p>'}<p class="mission-tie note">If time runs out, prestige decides.</p></section>`;
   const am = s.amb ? AMB[s.amb.id] : null;
   const side = am ? `<label class="f">Side goal from your court</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t"><b>${esc(am.label(s.amb!.target))} <em>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</em></b>Optional. Reward: ${ambReward(am) || 'prestige'}. It lapses in ${fmtTime(Math.max(0, (s.amb!.until ?? s.time) - s.time))}.</span></div>` : '';

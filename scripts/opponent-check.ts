@@ -224,8 +224,8 @@ for (const gold of [60, 4000]) {
   s.coalPaid = 1;
   assert(leaguePrice(s, [a], h) > 220);
 }
-// Pressure wars still fire on King at minute 16. At minute 26, the
-// same trigger may not send a host that the visible defenders deterred.
+// Visible defenders can deter both invasions. Hidden companies may
+// not affect the early declaration when the courts have yet to meet.
 for (const start of [960, 1560]) {
   const { s, h, a } = ultimatum(41, start);
   company(s, a, 'siege');
@@ -233,7 +233,14 @@ for (const start of [960, 1560]) {
   h.res.gold = 4000;
   for (let i = 0; i < 8; i++) company(s, h, 'knights', a.hx + 2, a.hy);
   aiHook(s, a);
-  assert.equal(s.war[a.id][h.id], Number(start === 960));
+  assert.equal(s.war[a.id][h.id], 0);
+  if (start === 960) {
+    for (const c of s.companies) if (c.owner===0) { c.x=h.hx+.5; c.y=h.hy+.5; }
+    s.time+=10;
+    aiHook(s,a);
+    assert.equal(s.war[a.id][h.id],1);
+    console.log('King invasion deterred by visible knights at minute 16, resumed after withdrawal');
+  }
   assert(!s.event && !s.toasts.some(t => /treasury/.test(t.text)));
 }
 for (const visible of [false, true]) {
@@ -707,6 +714,14 @@ for (const difficulty of [0, 1, 2]) {
     ignored.time = raid - 1;
     aiHook(ignored, rival);
     assert.equal(ignored.war[a.id][h.id], 0);
+    const depleted=structuredClone(ignored);
+    depleted.time=raid;
+    depleted.companies=depleted.companies.filter(c=>c.owner!==a.id);
+    company(depleted,depleted.kingdoms[a.id],'siege');
+    aiHook(depleted,depleted.kingdoms[a.id]);
+    assert.equal(depleted.war[a.id][0],0);
+    assert.equal(depleted.sq?.plan,undefined);
+    assert(depleted.toasts.some(t=>t.text.includes('raid is off')));
     ignored.time = raid;
     aiHook(ignored, rival);
     assert.equal(ignored.war[a.id][h.id], 1);

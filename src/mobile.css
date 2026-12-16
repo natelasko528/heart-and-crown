@@ -323,7 +323,7 @@
   #toasts:has(.more) .raid-row:first-child {padding-right:60px}
 }
 
-@media(max-width:369px) and (min-height:540px){
+@media(max-width:410px) and (min-height:540px){
   #app #traincards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
   #app #traincards .card {
     display:grid;grid-template-columns:38px minmax(0,1fr);grid-template-rows:auto auto;

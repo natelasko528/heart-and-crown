@@ -32,7 +32,26 @@ export const exploredPct = (s: State) => { let n = 0; for (const v of s.explored
 const eraStudies = (k: Kingdom) => k.techs.filter(x => TECH[x].era === k.era && !TECH[x].advance).length;
 const advanceOf = (era: number) => Object.keys(TECH).find(x => TECH[x].advance && TECH[x].era === era)!;
 const base = (c: Ctx, key: string, v: () => number) => { if (c.ms.base[key] === undefined) c.ms.base[key] = v(); return c.ms.base[key]; };
-function bestMarketRing(s: State) { let m = 0; for (const b of s.buildings) if (b.owner === 0 && b.type === 'market') { let n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nb = bAtXY(s, b.x + dx, b.y + dy); if (nb && nb.owner === 0 && nb.type === 'cottage') n++; } m = Math.max(m, n); } return m; }
+function marketDistrict(s: State, finished = false) {
+  let market: Building | undefined, homes = 0;
+  for (const b of s.buildings) {
+    if (b.owner !== 0 || b.type !== 'market' || (finished && !isDone(b))) continue;
+    let n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nb = bAtXY(s, b.x + dx, b.y + dy);
+      if (nb?.owner === 0 && nb.type === 'cottage' && (!finished || isDone(nb))) n++;
+    }
+    if (!market || n > homes) { homes = n; market = b; }
+  }
+  return { market, homes };
+}
+function districtStep(c: Ctx, target: number): Step {
+  const {market, homes} = marketDistrict(c.s);
+  if (!market) return buildStep(c, 'market');
+  if (homes >= target) return {where:{tile:[market.x,market.y]}, hint:'The sites are ready. Finish construction to earn the district bonus.'};
+  const r = buildStep(c, 'cottage');
+  return {where:r.where, hint:`Place cottages touching the same market. Diagonals count. ${r.hint}`};
+}
 /** Neutral raiders, if the game has them. Written tolerantly: see /tmp/qa/missions/notes-for-rts.md for what counts. */
 export function banditSpot(s: State): [number, number] | null {
   // A known target takes priority over a nearer one still in the fog.
@@ -147,7 +166,7 @@ const findCourt: ObjDef = { id: 'scout', label: 'Find a rival court', why: 'Unti
         return { where: scoutWhere(x.s), hint: `Rival ${rivalDir(x.s)}. All army → More → Scout.` }; } };
 
 const earlyRoad: ObjDef = { id: 'road_early', opt: true, label: 'Bonus: choose your road now', why: 'Sword, spire or book: the road\'s perk starts at once (the Sword\'s cheaper companies before you build your army), and chapter 4 lists its milestones.', cur: x => x.ms.road ? 1 : 0, target: 1, step: () => ({ where: { panel: true }, hint: 'Open your mission and choose a road: tap it twice.' }) };
-const marketRing: ObjDef = { id: 'ring', label: 'Ring a market with 3 cottages', why: 'Each cottage touching a market adds gold, and cottages beside a market are happier.', cur: c => bestMarketRing(c.s), target: 3, step: c => { const m = c.s.buildings.find(b => b.owner === 0 && b.type === 'market'); if (!m) return buildStep(c, 'market'); const r = buildStep(c, 'cottage'); return { where: r.where, hint: `Place cottages on the tiles touching your market. ${r.hint}` }; } };
+const marketRing: ObjDef = { id: 'ring', label: 'Ring a market with 3 cottages', why: 'Each cottage touching a market adds gold, and cottages beside a market are happier.', cur: c => marketDistrict(c.s, true).homes, target: 3, step: c => districtStep(c, 3) };
 const feudal: ObjDef = age('feudal', 1, 'A new age unlocks iron and better troops. Master three studies, then Swear the Oaths.');
 const CHAPTERS: ChapterDef[] = [
   { title: 'Settle the valley', intro: 'A wooden hall and a handful of huts. Feed them, house them and set your scribes to work.', reward: { timber: 60, food: 40 }, objs: () => [
@@ -255,6 +274,94 @@ const frontier: ObjDef = {
 const mill = () => build('lumber','lumber',1,'Place a lumber camp','Timber pays for the next wave of construction.');
 const food = () => build('farm','farm',1,'Place a farm','Feed the troops and leave a surplus for new settlers.');
 const home = () => build('firstHome','cottage',1,'Place a cottage','Make room for people to work in your new buildings.');
+// The local patrons pay as soon as a district is working, independently
+// of the research that finishes the chapter. A player can still pivot.
+const patrons: Record<Road,{site:string; ready:(s:State)=>boolean}> = {
+  conquest:{site:'Watchtower', ready:s=>countOf(s,0,'tower',true)>0},
+  cathedral:{site:'Market with three cottages', ready:s=>marketDistrict(s,true).homes>=3},
+  learning:{site:'Second monastery', ready:s=>countOf(s,0,'monastery',true)>=2},
+};
+export function patronOffer(s: State) {
+  const ms=s.mis, plan=openingOf(s);
+  if (!ms || ms.ch!==2 || plan==='hearth' || ms.passed?.includes(2)) return '';
+  const site=patrons[plan].site;
+  const road=ROADS[plan].name, study=TECH[fieldStudies[plan]].name;
+  const reward=ms.base.patronGold ? `${site} earned ${ms.base.patronGold} gold.` :
+    `${site} pays 20 gold, or 30 if pledged to the ${road} first.`;
+  return reward+(ms.base.fieldPaid || s.kingdoms[0].techs.includes(fieldStudies[plan]) ? '' :
+    ` Maps cut remaining ${study} work by 35%, or 50% on the ${road}.`);
+}
+function payPatrons({s,k,ms}:Ctx) {
+  if (ms.ch!==2 || ms.base.patronGold || ms.passed?.includes(2)) return;
+  const plan=openingOf(s);
+  if (plan==='hearth' || !patrons[plan].ready(s)) return;
+  const reward=ms.road===plan ? 30 : 20;
+  ms.base.patronGold=reward;
+  k.res.gold+=reward;
+  const msg=`${patrons[plan].site} complete. Local patrons paid ${reward} gold.`;
+  toast(s,0,msg,'receipt');
+  chronicle(s,msg,'note');
+}
+// During the last specialist study the court can send out surveyors
+// or buy the same maps. Progress belongs to this study and is never banked.
+const fieldStudies = {conquest:'fletching',cathedral:'guilds',learning:'scriptoria'};
+// A working district can contribute once to its specialist study.
+// Track seconds of actual service, including across save and reload.
+const serviceSeconds=45;
+export function districtWork(s:State) {
+  const ms=s.mis, plan=openingOf(s);
+  if (!ms || ms.ch!==2 || plan==='hearth' || ms.base.servicePaid || ms.passed?.includes(2) ||
+      s.kingdoms[0].researching!==fieldStudies[plan]) return;
+  const site=patrons[plan];
+  return {site:site.site, ready:site.ready(s), seconds:ms.base.serviceSeconds??0, goal:serviceSeconds};
+}
+function creditDistrict({s,k,ms}:Ctx) {
+  const work=districtWork(s);
+  if (!work?.ready || ms.base.serviceTick===s.tick) return;
+  ms.base.serviceTick=s.tick;
+  ms.base.serviceSeconds=work.seconds+1;
+  if (ms.base.serviceSeconds<serviceSeconds) return;
+  const id=k.researching!;
+  ms.base.servicePaid=1;
+  k.rprog+=Math.max(0,techCost(s,id)-k.rprog)*.2;
+  const msg=`${work.site} supplied ${TECH[id].name} for ${serviceSeconds}s. The scholars cut remaining work by 20%.`;
+  toast(s,0,msg,'receipt');
+  chronicle(s,msg,'note');
+}
+export function fieldStudy(s:State) {
+  const ms=s.mis, k=s.kingdoms[0];
+  if (!ms || ms.ch!==2 || s.over || !k.alive || ms.base.fieldPaid || ms.passed?.includes(2)) return;
+  const plan=openingOf(s);
+  if (plan==='hearth' || k.researching!==fieldStudies[plan]) return;
+  const id=fieldStudies[plan], known=s.explored.filter(Boolean).length;
+  const start=ms.base.fieldStart ?? known, target=Math.min(30,s.explored.length-start);
+  const found=Math.max(0,Math.min(target,known-start));
+  const percent=ms.road===plan ? 50 : 35;
+  const hint=`Chart ${target} new tiles or buy maps in Learn. Cut ${percent}% off the time left on ${TECH[id].name}.`;
+  return {id,start,target,found,percent,hint};
+}
+export function deliverMaps(s:State, buy:boolean) {
+  const task=fieldStudy(s);
+  if (!task) return false;
+  const ms=s.mis!, k=s.kingdoms[0];
+  if (ms.base.fieldStart===undefined) ms.base.fieldStart=task.start;
+  if (task.found<task.target) {
+    if (!buy || k.res.gold<20) return false;
+    k.res.gold-=20;
+  }
+  ms.base.fieldPaid=task.percent;
+  k.rprog+=Math.max(0,techCost(s,task.id)-k.rprog)*task.percent/100;
+  const msg=`${task.found===task.target ? 'Survey complete' : 'Maps bought for 20 gold'}. ${TECH[task.id].name} has ${task.percent}% less work left.`;
+  toast(s,0,msg,'receipt');
+  chronicle(s,msg,'note');
+  return true;
+}
+function surveyPin(s:State):Pin|null {
+  const t=fieldStudy(s);
+  if (!t || !t.target || t.found===t.target) return null;
+  return {id:'fieldStudy',label:`Scout for ${TECH[t.id].name}`,txt:`${t.found}/${t.target}`,frac:t.found/t.target,
+    why:t.hint, hint:t.hint+' Send your general to Explore or order troops to Scout.',where:{tab:'learn',sel:'#study-expedition,#buy-maps'}};
+}
 const PLANS: Record<Road, [ChapterDef, ChapterDef, ChapterDef]> = {
   conquest: [
     { title:'The vanguard', intro:'Muster spearmen, chart 24 new tiles and build a farm to supply them.',
@@ -264,7 +371,7 @@ const PLANS: Record<Road, [ChapterDef, ChapterDef, ChapterDef]> = {
         findCourt, serving('formation',2),
         study('drill','militia_drill','Militia Drill strengthens your spearmen.'),
       ] },
-    { title:'Border watch', intro:'Raise a watchtower and field three companies. Study Fletching in the Feudal Age.',
+    { title:'Border watch', intro:'Earn 20 gold for a finished watchtower, or 30 with a Sword pledge. Field three companies and master Fletching.',
       reward:{food:70,gold:90}, objs:()=>[
         build('wardTower','tower',1,'Raise a watchtower','Build near a pass to spot raiders while your scouts explore.'),
         feudal,study('rangers','fletching','Fletching unlocks archers to support your spearmen.'),
@@ -279,12 +386,12 @@ const PLANS: Record<Road, [ChapterDef, ChapterDef, ChapterDef]> = {
       ] },
     { title:'Market square', intro:'Group two cottages around one market and feed the new district.',
       reward:{timber:50,gold:50}, objs:()=>[
-        build('squareMarket','market',1,'Build a market','Leave space around the market for cottages and a future Cathedral.'),
-        { id:'square',label:'House the merchants',why:'Place two cottages touching the same market. Diagonals count.',
-          target:2,cur:c=>bestMarketRing(c.s),step:c=>buildStep(c,countOf(c.s,0,'market')?'cottage':'market') },
+        build('squareMarket','market',1,'Build a market','Pick a site rated 3 or higher. You need two cottages now and a third for the Guild quarter.'),
+        { id:'square',label:'House the merchants',why:'Finish two cottages touching one completed market. Diagonals count.',
+          target:2,cur:c=>marketDistrict(c.s, true).homes,step:c=>districtStep(c,2) },
         food(),
       ] },
-    { title:'Guild quarter', intro:'Add a third cottage to the market, reach the Feudal Age and master Guilds.',
+    { title:'Guild quarter', intro:'Finish a third market cottage for 20 gold, or 30 with a Spire pledge. Reach Feudal and master Guilds.',
       reward:{stone:65,gold:90}, objs:()=>[marketRing,feudal,
         study('wardGuilds','guilds','Guilds increase market income by 20% to pay your masons.'),earlyRoad] },
   ],
@@ -297,7 +404,7 @@ const PLANS: Record<Road, [ChapterDef, ChapterDef, ChapterDef]> = {
       ] },
     { title:'A college town', intro:'Support the scribes with food and housing while you master three studies.',
       reward:{food:35,gold:60}, objs:()=>[food(),home(),studiesDone('curriculum',3)] },
-    { title:'House of letters', intro:'Reach the Feudal Age, build a second monastery and master Scriptoria.',
+    { title:'House of letters', intro:'Finish a second monastery for 20 gold, or 30 with a Book pledge. Reach Feudal and master Scriptoria.',
       reward:{timber:55,gold:110}, objs:()=>[feudal,
         build('cloisters','monastery',2,'Run two monasteries','Keep the second monastery away from noisy industry.'),
         study('copyists','scriptoria','Your monasteries will produce 30% more learning.'),earlyRoad] },
@@ -364,6 +471,7 @@ const lbl = (d: ObjDef, c: Ctx) => typeof d.label === 'function' ? d.label(c) : 
 function advance(c: Ctx, silent: boolean) {
   const { s, k, ms } = c;
   for (let guard = 0; guard < CHAPTERS.length && ms.ch < CHAPTERS.length; guard++) {
+    if (!silent) { payPatrons(c); deliverMaps(s,false); creditDistrict(c); }
     const ch = chapter(ms.ch,s); let all = true, shown = 0;
     for (const d of ch.objs(c)) {
       if (ms.done.includes(d.id) || ms.skipped.includes(d.id)) continue;
@@ -506,11 +614,11 @@ export function activeObjectives(s: State, max: number, noRace = false): ObjView
   // round 7: a cathedral stage waiting on a city task, then the steward (full homes, or stores that fill and nothing to use them)
   // the steward leads only once the stall has lasted STEWARD_AFTER s; before that it rides behind the chapter's own next objective
   let stew: ObjView | null = null; { const rp = roadPin(s); if (rp) out.push(pinView(rp)); const gp = gatePin(s); if (gp) out.push(pinView(gp)); if (bn && !out.some(x => x.id === 'short')) out.push(pinView(bn)); const sp = stewardPin(s); if (sp) { ms.since['~steward'] ??= s.time; stew = pinView(sp); if (s.time - ms.since['~steward'] > STEWARD_AFTER) { out.push(stew); stew = null; } } else delete ms.since['~steward']; }
-  const prepSite = earlySite(s);
+  const prepSite = earlySite(s) ?? surveyPin(s);
   if (prepSite && !out.length) out.push(pinView(prepSite));
   /* a short screen (noRace): the chapter or road objective leads; the race, a calamity and the project ride in the header (headerNote) */
   if (noRace && !out.some(x => x.urgent)) { const qp = questPin(s); if (qp && qp.where.act === 'quest') out.unshift(pinView(qp)); } /* round 13: a harvest fair that one tap can answer leads even on a one-row screen */
-  if (noRace && out[0]?.id==='earlySite') return out;
+  if (noRace && (out[0]?.id==='earlySite' || out[0]?.id==='fieldStudy')) return out;
   if (noRace) { const first = chapterObjectives(s).find(o => !o.done && !o.skipped && !o.opt) ?? chapterObjectives(s).find(o => !o.done && !o.skipped); if (first && !out.some(x => x.id === 'quest' || x.id === 'road' || x.id === 'gate' || x.id === 'steward' || x.id === 'homes' || x.id === 'idle' || x.id === 'short')) out.unshift(first); else if (stew && !out.length) out.push(stew); if (idle) out.push(idle); if (projRow && out.length < 2) out.push(projRow); return out.slice(0, Math.max(max, 1)); }
   { const cap = Math.max(max, r.alert || r.danger ? 2 : 1), pend = chapterObjectives(s).filter(o => !o.done && !o.skipped), first = pend.filter(o => !o.opt).slice(0, 1);
     for (const o of first) if (out.length < cap) out.push(o);
@@ -753,6 +861,7 @@ function stepQuests(s: State, k: Kingdom) {
 const pinView = (p: Pin): ObjView => ({ go: p.go, id: p.id, label: p.label, why: p.why, cur: 0, target: 1, frac: p.frac, txt: p.txt, done: false, skipped: false, urgent: p.urgent, canSkip: false });
 export function objectiveStep(s: State, id: string): { label: string; why: string; hint: string; where: Where } | null {
   const ms = ensure(s), c = { s, k: s.kingdoms[0], ms };
+  if (id === 'fieldStudy') return surveyPin(s);
   if (id === 'earlySite') return earlySite(s);
   if (id === 'idle') { const next = chapterObjectives(s).find(o => !o.done && !o.skipped); const want = next ? chapter(ms.ch,s).objs(c).find(d => d.id === next.id) : undefined; const st = want ? want.step(c) : null; const useful = st && st.where.tab === 'learn' && st.where.sel ? st : null;
     return { label: 'Choose a new study', why: IDLE_WHY, hint: useful ? useful.hint : 'Open Learn and choose a study.', where: useful ? useful.where : { tab: 'learn', sel: '#sheet .item:not([disabled])' } }; }

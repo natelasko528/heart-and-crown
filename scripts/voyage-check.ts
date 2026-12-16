@@ -422,3 +422,19 @@ for (const variant of ['near','far','overflow','legacy'] as const) {
   assert.equal(s.riverCharts?.length,1);
 }
 console.log('Voyages passed for fog, routes, rewards, charter earnings, reloads, cancellation and edge tiles.');
+
+// Launch and quote must agree even if the last tile adds no value.
+for (const depth of [3,4,5,6,7]) {
+  const {s,dock}=start();
+  for(let i=0;i<s.explored.length;i++)s.explored[i]=Number(i%s.w<=dock.x+depth);
+  for(let x=dock.x+depth+1;x<s.w;x++)s.terrain[y*s.w+x]=T.GRASS;
+  const quote=tradeRoute(s,dock);
+  assert.equal(quote.steps,depth>=6?6:3);
+  assert.equal(quote.gold,tradeFigures(s,0,depth).gold);
+  assert.equal(queueShip(s,dock,'barge'),'');
+  sail(s,SHIPS.barge.time/DT);
+  const barge=s.ships![1];
+  assert.deepEqual(tradeRun(s,barge),quote);
+  sail(s,Math.round(quote.seconds/DT)+1);
+  assert.equal(barge.earned,quote.gold);
+}

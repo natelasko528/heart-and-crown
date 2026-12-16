@@ -198,9 +198,22 @@ export function tradeFigures(s: State, owner: number, steps: number) {
   return {steps, gold, stone, seconds, perMinute, bonus};
 }
 
+// A default run is capped at seven tiles. Stop at the nearest tile
+// paying the full fare, including any charter bonus. Cutters still patrol
+// the full channel, and an explicit destination always wins.
+function openingRoute(s:State,dock:Position) {
+  const path=chart(s,dock);
+  if(!path || path.length<TRADE_MIN)return path;
+  const fare=tradeFigures(s,dock.owner,path.length).gold;
+  for(let n=TRADE_MIN;n<path.length;n++){
+    if(tradeFigures(s,dock.owner,n).gold===fare)return path.slice(0,n);
+  }
+  return path;
+}
+
 /** Forecast the same automatic run that a new barge receives at launch. */
 export function tradeRoute(s: State, dock: Position) {
-  return tradeFigures(s, dock.owner, chart(s, dock)?.length ?? 0);
+  return tradeFigures(s, dock.owner, openingRoute(s, dock)?.length ?? 0);
 }
 
 /** Estimate the repeating run independently of any cargo already aboard. */
@@ -582,7 +595,7 @@ export function tickNavy(s: State) {
 function commission(s: State, dock: Building, type: ShipType) {
   const def = SHIPS[type], x = dock.x, y = dock.y;
   // Chart before the new hull adds its own sight to the fleet.
-  const run = chart(s, dock);
+  const run = type==='barge' ? openingRoute(s,dock) : chart(s,dock);
   const v: Ship = {id: s.nextId++, owner: dock.owner, type, x: x + .5, y: y + .5, hp: def.hp, maxHp: def.hp,
     home: dock.id, heading: 0, path: [], order: {kind: 'hold', tx: x, ty: y}, cargo: 0};
   (s.ships ??= []).push(v);
