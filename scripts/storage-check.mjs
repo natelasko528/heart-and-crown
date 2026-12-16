@@ -476,6 +476,7 @@ try {
   }
   console.log('PASS  End of reign clears the right save across Title and interrupted reload');
   const damage = [
+    ['online state', s => { s.multiplayer = true; }],
     ...['camps', 'sites', 'proj', 'cev', 'fights'].map(field => [field, s => { (s[field] ??= [])[0] = null; }]),
     ['missing loyalty', s => { delete s.kingdoms[0].loyalty; }],
     ['rival population', s => { s.kingdoms[1].pop = '6'; }],

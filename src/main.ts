@@ -171,6 +171,9 @@ async function save(exiting = false, departure?: symbol) {
     let next = s.over ? null : snapshot(s);
     if (exiting && next !== target.raw && localStorage.getItem(slot) === target.raw) {
       try {
+        // The page may close before the lock is granted. Stamp the journal
+        // against any writes already visible from other tabs.
+        if (next !== null) next=sequenceSnapshot(next);
         const payload = JSON.stringify(next === null
           ? {slot, base:target.raw, next:snapshot(s), finished:true}
           : {slot, base:target.raw, next, replacing:target.replacing});

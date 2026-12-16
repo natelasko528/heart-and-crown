@@ -285,7 +285,7 @@ export function keepArrow(s: State, hide: boolean) {
   const el = $('keepar'), home = $('home'), k = s.kingdoms[0], now = performance.now(); if (now - karAt > 250) { karAt = now; karWin = freeWindow(); }
   const z = app.cam.z, [sx,sy]=project(k.hx+.5,k.hy+.5), f = karWin, m = 26;
   const off = sx < -TS * z * 0.5 || sx > f.w + TS * z * 0.5 || sy < f.top - TS * z * 0.5 || sy > f.bottom + TS * z * 0.5;
-  home.classList.toggle('lost', off && !hide); if (!off || hide || !k.alive) { if (!el.hidden) el.hidden = true; return; }
+  home.classList.toggle('lost', off && !hide); if (!off || hide || !k.alive || app.place) { if (!el.hidden) el.hidden = true; return; }
   const cx = f.w / 2, cy = (f.top + f.bottom) / 2, dx = sx - cx, dy = sy - cy, hw = f.w / 2 - m - 32, hh = (f.bottom - f.top) / 2 - m - 8, kk = Math.min(hw / Math.max(1, Math.abs(dx)), hh / Math.max(1, Math.abs(dy)));
   let ax = cx + dx * kk, ay = cy + dy * kk; if (isWide() && ax < 410) { const col = Math.max($('mis').getBoundingClientRect().bottom, $('toasts').getBoundingClientRect().bottom) - $('app').getBoundingClientRect().top + 40; if (ay < col) ay = Math.min(f.bottom - m - 28, col); } /* the mission and news column stands at the top left of a wide screen */
   if (innerWidth < 600) home.style.setProperty('--direction', Math.round(Math.atan2(dy, dx) * 180 / Math.PI + 90) + 'deg');

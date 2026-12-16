@@ -58,11 +58,11 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     const node = hud.querySelector(`[data-stat="${key}"]`);
     if (node && node.textContent !== String(value)) node.textContent = String(value);
   };
-  function notice(message: string) {
+  function notice(message: string, duration=3400) {
     clearTimeout(timer);
     toast.textContent = inputText(message);
     toast.hidden = !message;
-    timer = window.setTimeout(() => { toast.hidden = true; }, 3400);
+    timer = window.setTimeout(() => { toast.hidden = true; }, duration);
   }
   function reset() {
     app.sel = [];
@@ -161,6 +161,16 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       }
     }
     refresh();
+    if(panel==='result'){
+      const scroller=find('.mh-scroll');
+      const line=find('.mh-legend');
+      const hint=document.createElement('span');
+      hint.textContent='Scroll ↓';
+      line.insertBefore(hint,line.lastElementChild);
+      const cue=()=>{hint.hidden=scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-2};
+      scroller.addEventListener('scroll',cue,{passive:true});
+      cue();
+    }
     find('.mh-heading .mh-close').focus({preventScroll:true});
   }
   // Update counters and costs in place so a tick never replaces a pressed button.

@@ -172,7 +172,7 @@ export function openOnline(exit:()=>void,code=''){
         for(const p of players)if(!p.ready && p.wire.connected){p.wire.close();lost(p)}
         if(s.over)return;
       }
-      if(players.some(p=>p.wire.connected && (!p.ready||p.wire.stalled))){last=now;return}
+      if(players.some(p=>s.kingdoms[p.seat]?.alive && p.wire.connected && (!p.ready||p.wire.stalled))){last=now;return}
       elapsed+=Math.min(.8,(now-last)/1000);last=now;
       if(elapsed<DT)return;
       while(elapsed>=DT && !s.over){tickMatch(s);elapsed-=DT}
@@ -251,6 +251,7 @@ export function openOnline(exit:()=>void,code=''){
     try{await navigator.clipboard.writeText(value);note(link?'Link copied. Share privately.':'Invitation copied.')}
     catch{(byId('invite') as HTMLInputElement)?.select();note('Copy the selected code and share it privately.')}
   }
+  let removeReady=0;
   root.addEventListener('click',event=>{
     const action=(event.target as Element).closest<HTMLButtonElement>('[data-room]')?.dataset.room;
     if(!action)return;
@@ -272,6 +273,9 @@ export function openOnline(exit:()=>void,code=''){
     if(action==='code'||action==='copy')void copy(action==='copy');
     if(action==='start')start();
     if(action.startsWith('drop:')){
+      // Removing a row moves the next guest under the same finger.
+      if(performance.now()<removeReady)return;
+      removeReady=performance.now()+500;
       const player=players[Number(action.split(':')[1])-1];
       if(player){player.wire.close();lost(player)}
     }
@@ -289,8 +293,8 @@ export function openOnline(exit:()=>void,code=''){
       });
       root.dataset.link=players.filter(p=>p.wire.connected).map(p=>wireName(p.wire)).join(',');
       if(state&&!state.over){
-        if(players.some(p=>p.wire.connected&&p.wire.stalled))hud?.notice('Reconnecting to match…');
-        else if(host&&players.some(p=>p.wire.connected&&!p.ready))hud?.notice('Waiting for players to load…');
+        if(players.some(p=>(!host||state?.kingdoms[p.seat]?.alive)&&p.wire.connected&&p.wire.stalled))hud?.notice('Reconnecting to match…',750);
+        else if(host&&players.some(p=>p.wire.connected&&!p.ready))hud?.notice('Waiting for players to load…',750);
       }
     },
     back(){if(hud)hud.back();else if(phase==='home'||phase==='closed')leave();else home()}
