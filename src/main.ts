@@ -137,7 +137,9 @@ async function recoverExit() {
                 const old=JSON.parse(base);
                 if (s.seed!==old.seed || s.tick<old.tick || s.time<old.time || s.w!==old.w || s.h!==old.h) return;
               }
-              localStorage.setItem(slot,sequenceSnapshot(next));
+              // Recovery replays an earlier write. Keep its original position
+              // relative to sibling slots saved after this tab was closed.
+              localStorage.setItem(slot,next);
             }
             else if (finished === true && s.over && typeof base === 'string') {
               // Retire only the completed match whose checkpoint we read.
@@ -161,6 +163,9 @@ async function save(exiting = false, departure?: symbol) {
   if (!s || s.multiplayer) return true;
   if (!selected) return false;
   const target = selected, slot = target.key;
+  // A replacement only owns the old checkpoint after the first write
+  // succeeds. A failed new reign must never retire its predecessor.
+  if(s.over && target.replacing)return true;
   let staged: string | null = null;
   try {
     let next = s.over ? null : snapshot(s);

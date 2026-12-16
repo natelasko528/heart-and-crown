@@ -113,6 +113,9 @@ const rowX: Record<string, number> = {}; // scroll position of each card row
 export const isWide = () => document.documentElement.classList.contains('wide'); // 900 px and wider: sheets are a side panel on the right (index.html)
 function freeWindow() { const a = $('app').getBoundingClientRect(), tut = $('tut'); let top = $('top').getBoundingClientRect().bottom;
   if (isWide()) { const col = $('bottom').getBoundingClientRect().left - a.left, open = $('sheet').childElementCount > 0 || $('cmd').childElementCount > 0 || $('event').style.display !== 'none'; return { top: top - a.top + 6, bottom: a.height - 6, w: open ? col : a.width }; } // the map beside the panel
+  // In short landscape the mission and clock flank an open strip of map.
+  // Frame the suggested plot in the centre gap between those controls.
+  if (app.place && a.height < 360 && a.width > a.height) top = $('chips').getBoundingClientRect().bottom;
   if (tut.classList.contains('on')) top = Math.max(top, tut.getBoundingClientRect().bottom); const bot = $('bottom').getBoundingClientRect().top; return { top: top - a.top + 6, bottom: Math.max(top - a.top + 66, bot - a.top - 6), w: a.width }; }
 function camTo(wx: number, wy: number) { const f = freeWindow(); anchor(wx / TS, wy / TS, f.w / 2, (f.top + f.bottom) / 2); clampCam(); }
 export function centreTile(tx: number, ty: number) { camTo((tx + 0.5) * TS, (ty + 0.5) * TS); }
@@ -1751,7 +1754,12 @@ export function refresh() {
   if (app.place && !isWide()) app.hudTop = Math.max(app.hudTop, $('mis').getBoundingClientRect().bottom, document.getElementById('clock')?.getBoundingClientRect().bottom ?? 0);
   if (app.sail==='trade' || (app.ship && selectedShip(s)?.order.kind==='trade')) measureTradePanels();
   // a chosen tile must never end up under the placement bar
-  const pk = app.place && app.place.x >= 0 ? app.place.x + ',' + app.place.y : ''; if (pk !== placeKey) { placeKey = pk; if (pk) keepTileVisible(app.place!.x, app.place!.y); }
+  const pk = app.place && app.place.x >= 0
+    ? [app.place.x, app.place.y, Math.round(app.hudBottom), innerWidth, innerHeight].join(',') : '';
+  if (pk !== placeKey) {
+    placeKey = pk;
+    if (pk) keepTileVisible(app.place!.x, app.place!.y);
+  }
 }
 export function resetUI() { clearShip(); shelfView=undefined;
   pausedConstruction = newBuilding = undefined;

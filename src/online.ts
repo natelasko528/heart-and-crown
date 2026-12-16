@@ -21,7 +21,7 @@ const rosterOK=(v:unknown):v is string[]=>Array.isArray(v)&&v.length>=2&&v.lengt
 export function openOnline(exit:()=>void,code=''){
   const root=document.createElement('div');
   root.id='online';
-  root.style.setProperty('--hall','url('+img('screen_title')+')');
+  root.style.setProperty('--hall','url('+new URL(img('screen_title'),document.baseURI).href+')');
   const game=document.getElementById('app')!;
   game.append(root); game.classList.add('online');
   let closed=false,host=false,name='',state:ReturnType<typeof createMatch>|undefined;
@@ -30,7 +30,12 @@ export function openOnline(exit:()=>void,code=''){
   let phase:'home'|'host'|'guest'|'match'|'closed'='home';
   const byId=(id:string)=>root.querySelector<HTMLElement>('#'+id);
   const input=(id:string)=>root.querySelector<HTMLInputElement>('#'+id)?.value.trim()??'';
-  function note(value:string){const el=byId('room-note');if(el)el.textContent=value}
+  function note(value:string){
+    const el=byId('room-note');
+    if(!el)return;
+    el.textContent=value;
+    if(value && phase==='home')el.scrollIntoView({block:'nearest',behavior:'instant'});
+  }
   function page(title:string,body:string){
     root.innerHTML='<div class="lodging"><section class="room-card"><header><img src="'+img('diff_2')+'" alt=""><div><small>Hearth &amp; Crown</small><h1>'+title+'</h1></div></header>'+body+
     '<div id="room-note" role="status"></div></section></div>';
@@ -125,7 +130,7 @@ export function openOnline(exit:()=>void,code=''){
     seat.wire=new SeatLink(false,key,{
       ready:()=>{seat.wire.send({t:'hello',name});},
       message:data=>receive(seat,data),
-      failed:why=>{if(phase==='guest')home(why+' Ask the host for a fresh code.');else finish('The host disconnected. Start a new match to play again.')}
+      failed:why=>{if(phase==='guest')home((why==='The other player left.'?'This seat closed.':why)+' Ask the host for a fresh code.');else finish('The host disconnected. Start a new match to play again.')}
     });
   }
   function lost(p:Seat){

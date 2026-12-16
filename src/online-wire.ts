@@ -196,7 +196,7 @@ export class SeatLink {
     this.draining=true;
     this.hooks={ready(){},failed(){},message(){}};
     this.due=0;
-    this.deadline=window.setTimeout(this.finalize,8000);
+    this.deadline=window.setTimeout(this.finalize,24000);
     window.addEventListener('pagehide',this.finalize,{once:true});
     this.pump();
   }
@@ -207,7 +207,8 @@ export class SeatLink {
       clearTimeout(this.deadline);
       window.removeEventListener('pagehide',this.finalize);
     }
-    if(announce && this.key){
+    // A cancelled duplicate invite has no claim on the guest mailbox.
+    if(announce && this.key && (this.host||this.bound)){
       this.transmit(true);
       void this.exchange(true).catch(()=>{});
     }

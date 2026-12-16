@@ -31,9 +31,9 @@
 #online #room-list li img{width:28px;height:32px;object-fit:contain}
 #online #room-list li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 #online #room-list li button{color:#fac390;font-size:14px;background:transparent;min-height:44px}
-#online #room-note:not(:empty){position:sticky;bottom:0;z-index:2;
+#online #room-note:not(:empty){position:static;overflow-wrap:anywhere;
   background:#152720;border:1px solid #b19961;border-radius:9px;
-  padding:9px 12px;box-shadow:0 2px 10px #0008;pointer-events:none;color:#ffdb96;font:600 14px/1.4 system-ui}
+  padding:9px 12px;box-shadow:0 2px 10px #0008;color:#ffdb96;font:600 14px/1.4 system-ui}
 @media(max-height:500px) and (min-width:550px){
   #online .lodging{padding-block:6px}
   #online .room-home{
@@ -88,4 +88,10 @@
   #online .room-card header img{width:42px;height:42px}
   #online .room-card header{margin-bottom:7px}
   #online .room-card .room-fine{font-size:13px}
+}
+@media(max-width:365px) and (max-height:620px){
+  #online .lodging:has(.room-home){padding-block:calc(5px + var(--sat,0px)) calc(5px + var(--sab,0px))}
+  #online .room-home{padding:10px 12px;font-size:15px;line-height:1.28}
+  #online .room-home label,#online .room-home p{margin:6px 0}
+  #online .room-home input,#online .room-home .btn{margin:3px 0}
 }
