@@ -33,7 +33,13 @@ try {
     }, selector);
     await page.touchscreen.tap(x, y);
   };
-  const action = s => tap('[data-s="' + s + '"]');
+  const action = async s => {
+    const sel='[data-s="' + s + '"]';
+    if(s==='realm-erase'||s==='replace-yes'){
+      await visible(sel+':enabled');
+    }
+    await tap(sel);
+  };
   const speed = () => run(() => window.__hc.app.speed);
   const snapshot = () => run(() => JSON.parse(localStorage.getItem('hc_save_v1')));
   const map = () => page.waitForFunction(() => window.__hc.app.s && !document.querySelector('#screen.on'));
@@ -149,20 +155,143 @@ try {
   assert.deepEqual(uncached, []);
   console.log('PASS  Offline relaunch, restored view and exact paused tick, rotation, background pause and resume');
 
-  await begin();
   const prior = await snapshot();
+  const secondSlot = () => run(() => JSON.parse(localStorage.getItem('hc_save_v1_2')));
+  await begin();
+  await action('brief-back');
+  const secondSeed = prior.seed % 999999 + 1;
+  await run(seed => { document.querySelector('#seed').value = String(seed); }, secondSeed);
+  await action('start');
+  await action('brief-go');
+  await map();
+  await page.waitForFunction(() => !!localStorage.hc_save_v1_2);
+  assert.equal((await secondSlot()).seed, secondSeed);
+  assert.deepEqual(await snapshot(), prior);
+  await holdCheckpoint();
+  const liveSecond = await run(() => {
+    const {app, step} = window.__hc;
+    app.speed = 0;
+    for (let i = 0; i < 8; i++) step(app.s);
+    return app.s.tick;
+  });
+  await page.reload();
+  await title();
+  assert.equal((await secondSlot()).tick, liveSecond);
+  await action('continue');
+  await map();
+  assert.equal(await run(() => window.__hc.app.s.seed), secondSeed);
+  assert.equal(await run(() => window.__hc.app.s.tick), liveSecond);
+  await quit();
+  await title();
+  assert.deepEqual(await snapshot(), prior);
+  const secondBefore = await secondSlot();
+  await action('realms');
+  await action('realm-resume:1');
+  await map();
+  assert.equal(await run(() => window.__hc.app.s.seed), prior.seed);
+  await quit();
+  await title();
+  assert.deepEqual(await secondSlot(), secondBefore);
+  console.log('PASS  Independent offline realms, interrupted exit, most recent Continue and explicit resume');
+
+  // Open two different slots before writing either of them. A single global
+  // revision would make the second write fail even though its slot is unchanged.
+  const independent = await browser.newPage();
+  await independent.goto(url);
+  await independent.waitForSelector('[data-s="realms"]');
+  // Refresh a tab already on the title screen when a sibling save overtakes it.
+  await independent.evaluate(() => {
+    const second=JSON.parse(localStorage.hc_save_v1_2);
+    second.resume.sequence=second.resume.savedAt=Date.now();
+    localStorage.hc_save_v1_2=JSON.stringify(second);
+  });
+  await page.waitForFunction(seed => document.querySelector('[data-s="continue"]')?.innerText.includes('#'+seed),{},secondSeed);
+  console.log('PASS  Continue on an idle title follows the newest sibling slot');
+  const players = [page, independent];
+  const ticks = await Promise.all(players.map(async (tab, index) => {
+    await tab.evaluate(id => {
+      document.querySelector('[data-s="realms"]').click();
+      document.querySelector('[data-s="realm-resume:' + id + '"]').click();
+    }, index + 1);
+    await tab.waitForFunction(() => !!window.__hc.app.s, {polling:50});
+    return tab.evaluate(() => {
+      const {app, step} = window.__hc;
+      app.speed = 0;
+      for (let i = 0; i < 5; i++) step(app.s);
+      document.querySelector('#nav-menu').click();
+      return app.s.tick;
+    });
+  }));
+  for (const tab of players) {
+    await tab.evaluate(() => document.querySelector('[data-a="quit"]').click());
+    await tab.waitForSelector('[data-s="new"]');
+  }
+  await independent.close();
+  await page.bringToFront();
+  await page.waitForFunction(tick => JSON.parse(localStorage.hc_save_v1_2).tick === tick, {}, ticks[1]);
+  assert.equal((await snapshot()).tick, ticks[0]);
+  const otherSave = await secondSlot();
+  assert.equal(otherSave.seed, secondSeed);
+  console.log('PASS  Separate tabs can independently advance separate save slots');
+
+  await action('realms');
+  await action('realm-delete:2');
+  await page.keyboard.press('Escape');
+  await action('realm-delete:2');
+  await action('realm-cancel');
+  assert.deepEqual(await secondSlot(), otherSave);
+  await action('realm-delete:2');
+  const changed = {...otherSave, tick:otherSave.tick + 1};
+  await run(s => { localStorage.hc_save_v1_2 = JSON.stringify(s); }, changed);
+  await action('realm-erase');
+  await page.waitForFunction(() => document.body.innerText.includes('Nothing was deleted'));
+  assert.deepEqual(await secondSlot(), changed);
+  await action('realm-delete:2');
+  await action('realm-erase');
+  await visible('[data-s="history-close"]');
+  assert.equal(await secondSlot(), null);
+  assert.equal((await snapshot()).seed, prior.seed);
+  await action('history-close');
+  console.log('PASS  Per-slot delete requires confirmation and rejects a changed target');
+
+  // Keep three additional occupied slots while reviewing a full list. Even
+  // unknown versions count as occupied and cannot be overwritten implicitly.
+  const beforeFull = await snapshot();
+  const filler = [JSON.stringify(changed), JSON.stringify({...changed,seed:40002}), '{"v":2}'];
+  const others = () => run(() => [localStorage.hc_save_v1_2,localStorage.hc_save_v1_3,localStorage.hc_save_v1_4]);
+  await run(values => values.forEach((v, i) => localStorage.setItem('hc_save_v1_' + (i + 2), v)), filler);
+  await begin();
+  await action('realm-replace:1');
   await action('replace-cancel');
   await action('start');
+  await action('realm-replace:1');
   await action('replace-yes');
   await action('brief-back');
-  const seed = await run(() => Number(document.querySelector('#seed').value));
-  assert.deepEqual(await snapshot(), prior);
+  assert.deepEqual(await snapshot(), beforeFull);
   await action('start');
+  await action('realm-replace:2');
   await action('replace-yes');
-  assert.deepEqual(await snapshot(), prior);
+  await run(s => { localStorage.hc_save_v1_2 = JSON.stringify(s); }, otherSave);
+  await action('brief-go');
+  await title();
+  await visible('#save-note');
+  assert.deepEqual(await secondSlot(), otherSave);
+  assert.deepEqual(await snapshot(), beforeFull);
+  console.log('PASS  Replacement permission does not carry over to a changed slot');
+  await run(v => { localStorage.hc_save_v1_2 = v; }, filler[0]);
+  await begin();
+  await action('realm-replace:1');
+  await action('replace-cancel');
+  const seed = await run(() => Number(document.querySelector('#seed').value));
+  await action('start');
+  await action('realm-replace:1');
+  await action('replace-yes');
+  assert.deepEqual(await snapshot(), beforeFull);
   await action('brief-go');
   await map();
   await page.waitForFunction(seed => JSON.parse(localStorage.hc_save_v1)?.seed === seed, {}, seed);
+  assert.deepEqual(await others(), filler);
+  await run(() => [2,3,4].forEach(i => localStorage.removeItem('hc_save_v1_' + i)));
   const next = await snapshot();
   assert.equal(next.seed, await run(() => window.__hc.app.s.seed));
   // Simulate quota failure from the browser after a valid checkpoint was saved.
@@ -482,7 +611,12 @@ try {
   await map();
   await quit();
   await title();
-  await run(() => localStorage.setItem('hc_reigns_v1', '[]'));
+  await run(() => {
+    localStorage.setItem('hc_reigns_v1', '[]');
+    localStorage.hc_save_v1_2 = localStorage.hc_save_v1;
+  });
+  await page.reload();
+  await title();
   await tap('#title-settings');
   await tap('#del-ask');
   await tap('#del-no');
@@ -490,10 +624,10 @@ try {
   await tap('#del-ask');
   await wait(400);
   const updated = JSON.stringify(saved);
-  await run(raw => localStorage.setItem('hc_save_v1', raw), updated);
+  await run(raw => localStorage.setItem('hc_save_v1_2', raw), updated);
   await tap('#del-yes');
   await page.waitForFunction(() => document.body.innerText.includes('Nothing was deleted'));
-  assert.equal(await run(() => localStorage.hc_save_v1), updated);
+  assert.equal(await run(() => localStorage.hc_save_v1_2), updated);
   await action('set-close');
   await title();
   await visible('[data-s="continue"]');

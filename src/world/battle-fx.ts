@@ -24,7 +24,7 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
   const scale=clamp(unit/79,.68,2.5);
   const top=app.hudTop;
   const known=(x:number,z:number)=>x>=0 && z>=0 && x<s.w && z<s.h && visible(s,Math.floor(x),Math.floor(z));
-  const side=(id:number)=>id===0?bronze:hostile(s,0,id)?red:steel;
+  const side=(id:number)=>id===app.onlineSeat?bronze:hostile(s,app.onlineSeat,id)?red:steel;
   function point(x:number,z:number,h=0):Point {
     if(elevation)return project(x,z,elevation(s,x,z)+h);
     const p=project(x,z);
@@ -160,12 +160,12 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
   }
 
   function action(c:Company|Building,x:number,z:number) {
-    if(c.owner!==0 && !known(x,z))return;
+    if(c.owner!==app.onlineSeat && !known(x,z))return;
     const rendered='fight' in c && centre?.(c);
     const p=rendered?point(...rendered):point(x,z), [cx,cy]=p;
     if(!near(p,unit*7))return;
     const phase=battleState(s,c,now),target=phase.target;
-    const aim=target && (target.owner===0 || known(target.x,target.y))
+    const aim=target && (target.owner===app.onlineSeat || known(target.x,target.y))
       ?target.kind==='ship'?shipPoint(target.id,target.x,target.y):point(target.x,target.y):null;
     if('fight' in c && c.abT)volley(c,p);
     if(phase.phase==='windup' && target && aim && !('fight' in c && c.abT)) {
@@ -173,7 +173,7 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
       windup(c,p,aim,to,phase.progress);
     }
     if(!('fight' in c) || !near(p))return;
-    const sel=c.owner===0?app.sel.includes(c.id):app.selE===c.id;
+    const sel=c.owner===app.onlineSeat?app.sel.includes(c.id):app.selE===c.id;
     if(c.route!==undefined){pennant([cx-.35*unit,cy-.24*rise],false);return}
     const wall=walled(s,c);
     if(wall || (phase.braced && (sel || s.time-c.fight<3 || unit>60))) {
@@ -219,7 +219,7 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
   for(let i=hits.length-1;i>=0 && budget>0;i--) {
     const h=hits[i],heavy=h.type==='siege'||h.result==='kill';
     const age=now-h.t,duration=heavy?.55:.35;
-    if(age<0 || age>duration || (h.targetOwner!==0 && !known(h.tx,h.ty)))continue;
+    if(age<0 || age>duration || (h.targetOwner!==app.onlineSeat && !known(h.tx,h.ty)))continue;
     const at=h.kind==='ship'?shipPoint(h.target,h.tx,h.ty,.29):point(h.tx,h.ty,h.kind==='company'?.27:.38);
     if(!near(at))continue;
     budget--;
@@ -249,7 +249,7 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
   for(let i=events.length-1;i>=0;i--){
     const e=events[i],age=now-e.t;
     if(age>1.35)break;
-    if(age<0 || (e.k!=='rally' && e.k!=='route' && e.k!=='shock') || (e.o!==0 && !known(e.x,e.y)))continue;
+    if(age<0 || (e.k!=='rally' && e.k!=='route' && e.k!=='shock') || (e.o!==app.onlineSeat && !known(e.x,e.y)))continue;
     const p=point(e.x,e.y);
     if(!near(p))continue;
     const shock=e.k==='shock',rally=e.k==='rally',t=age/(shock?.47:1.35);

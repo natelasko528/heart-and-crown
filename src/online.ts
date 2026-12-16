@@ -1,0 +1,293 @@
+import { app, img } from './app';
+import { escapeText as esc } from './court';
+import { createMatch, tickMatch, applyOrder, matchDigest, type Order } from './online-match';
+import { matchHud } from './online-hud';
+import { SeatLink, inviteKey, parseKey } from './online-wire';
+import { resetVisuals } from './render';
+import { setAngles } from './world/view';
+import { DT } from './sim/data';
+import { sfx } from './audio';
+import { isNative } from './platform';
+import './online.css';
+
+type Seat={wire:SeatLink;name:string;seat:number;ready:boolean;allow:number;reset:number;warned?:number};
+const validName=(v:unknown):v is string=>typeof v==='string' && /^[\p{L}\p{N} .'-]{1,20}$/u.test(v) && !!v.trim();
+const displayCode=(key:string)=>key.match(/.{4}/g)!.join('-');
+const button=(id:string,label:string,go=false)=>'<button class="btn'+(go?' go':'')+'" data-room="'+id+'">'+label+'</button>';
+const clean=(key:string)=>'<input id="seat-code" maxlength="500" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="Paste a code or invite link" value="'+esc(key).replace(/"/g,'&quot;')+'">';
+const wireName=(wire:SeatLink)=>wire.stalled?'Reconnecting…':wire.direct?'Direct':'Relay';
+const rosterOK=(v:unknown):v is string[]=>Array.isArray(v)&&v.length>=2&&v.length<=4&&v.every(validName);
+
+export function openOnline(exit:()=>void,code=''){
+  const root=document.createElement('div');
+  root.id='online';
+  root.style.setProperty('--hall','url('+img('screen_title')+')');
+  const game=document.getElementById('app')!;
+  game.append(root); game.classList.add('online');
+  let closed=false,host=false,name='',state:ReturnType<typeof createMatch>|undefined;
+  let hud:ReturnType<typeof matchHud>|undefined, invite:SeatLink|undefined;
+  let players:Seat[]=[], names:string[]=[], tickTimer=0;
+  let phase:'home'|'host'|'guest'|'match'|'closed'='home';
+  const byId=(id:string)=>root.querySelector<HTMLElement>('#'+id);
+  const input=(id:string)=>root.querySelector<HTMLInputElement>('#'+id)?.value.trim()??'';
+  function note(value:string){const el=byId('room-note');if(el)el.textContent=value}
+  function page(title:string,body:string){
+    root.innerHTML='<div class="lodging"><section class="room-card"><header><img src="'+img('diff_2')+'" alt=""><div><small>Hearth &amp; Crown</small><h1>'+title+'</h1></div></header>'+body+
+    '<div id="room-note" role="status"></div></section></div>';
+    root.querySelector('.lodging')!.scrollTop=0;
+  }
+  function reset(){
+    clearInterval(tickTimer);invite?.close();invite=undefined;
+    for(const p of players){
+      if(host && state?.over)p.wire.flush();
+      else p.wire.close();
+    }
+    players=[];names=[];hud?.destroy();hud=undefined;
+    root.removeAttribute('data-link');
+    state=undefined;app.s=null;app.onlineSeat=0;app.speed=1;
+  }
+  function home(info=''){
+    reset();phase='home';
+    if(isNative() || !/^https?:$/.test(location.protocol)){
+      page('Private skirmishes','<p>Open <b>heart-and-crown.vercel.app</b> in a browser to host or join a live match. Your offline campaigns stay here.</p>'+button('exit','Back to title'));
+      return;
+    }
+    page('Multiplayer','<p><b>Private skirmish · 2–4 players</b><br>Rule separate kingdoms on one open map. Capture the other keeps or lead in prestige after 15 minutes.</p>'+
+      '<label>Commander name<input id="seat-name" maxlength="20" autocomplete="off" placeholder="Optional" value="'+esc(name)+'"></label>'+
+      (code?'':'<div class="room-actions">'+button('host','Host a match',true)+'</div>')+
+      '<label>Invitation'+clean(code)+'</label>'+button('join','Join match',!!code)+
+      (code?button('clear','Host a different match'):'')+
+      '<p class="room-fine">Live matches have no save slots. The host must stay in the game. WebRTC can share your network address with players. Only play with people you trust.</p>'+
+      button('exit','Back to title'));
+    root.querySelector('.room-card')!.classList.add('room-home');
+    note(info);
+  }
+  function finish(why:string,desync=false){
+    if(closed||phase==='closed'||(state?.over&&!desync))return;
+    reset();phase='closed';
+    page('Match closed','<p>'+esc(why)+'</p><p>Your saved realms are unchanged.</p>'+button('clear','Multiplayer',true)+button('exit','Back to title'));
+  }
+  function leave(){
+    if(closed)return;
+    closed=true;reset();root.remove();game.classList.remove('online');
+    window.removeEventListener('pagehide',onHide);exit();
+  }
+  function onHide(){
+    if(closed)return;
+    if(state?.over){
+      for(const p of players)p.wire.close();
+    }else finish('This window left the match.');
+  }
+  window.addEventListener('pagehide',onHide);
+  function roster(){
+    const list=byId('room-list');if(!list)return;
+    const labels=host?[name,...players.map(p=>p.name)]:names;
+    list.innerHTML=labels.map((n,i)=>'<li><img alt="" src="'+img('banner_'+i)+'"><b>'+esc(n)+'</b><small>'+
+      (i===0?'Host':host?'<span data-peer="'+(i-1)+'">'+wireName(players[i-1].wire)+'</span>':'Ready')+
+      '</small>'+(host&&i?'<button aria-label="Remove '+esc(n)+'" data-room="drop:'+i+'">Remove</button>':'')+'</li>').join('');
+    const start=root.querySelector<HTMLButtonElement>('[data-room="start"]');
+    if(start)start.disabled=!players.length;
+    if(host)for(const p of players)p.wire.send({t:'roster',names:labels});
+  }
+  function offer(){
+    invite?.close();invite=undefined;
+    const entry=byId('room-invite');if(!entry)return;
+    if(players.length>=3){entry.textContent='All four seats are filled.';return}
+    const key=inviteKey();
+    entry.innerHTML='<label>Single-seat invitation<input id="invite" readonly value="'+displayCode(key)+'"></label>'+
+      '<div class="room-actions">'+button('copy','Copy link')+button('code','Copy code')+button('rotate','Renew')+'</div>'+
+      '<p class="room-fine">Expires in 5 minutes. Send a new code to each player. A fresh one appears after each join.</p>';
+    const seat:Seat={wire:null!,seat:-1,name:'',ready:false,allow:0,reset:0};
+    const wire=invite=seat.wire=new SeatLink(true,key,{
+      ready:()=>{},
+      message:data=>receive(seat,data),
+      failed:why=>{
+        if(invite===wire){invite=undefined;entry.innerHTML=button('rotate','Create new invite');note(why)}
+        else lost(seat);
+      }
+    });
+  }
+  function hostRoom(){
+    host=true;phase='host';
+    page('War council','<ol id="room-list"></ol><div id="room-invite"></div><p>Start when everyone has joined. Keep this window open.</p>'+
+      '<div class="room-actions">'+button('cancel','Leave')+'<button class="btn go" data-room="start" disabled>Start match</button></div>');
+    const actions=root.querySelector('.room-card > .room-actions')!;
+    const footer=document.createElement('footer');
+    actions.replaceWith(footer);
+    footer.append(byId('room-note')!,actions);
+    roster();offer();
+  }
+  function join(key:string){
+    host=false;phase='guest';
+    page('War council','<ol id="room-list"></ol><p id="waiting">Connecting to the host…</p>'+button('cancel','Leave room'));
+    const seat:Seat={wire:null!,seat:0,name:'',ready:false,allow:0,reset:0};
+    players.push(seat);
+    seat.wire=new SeatLink(false,key,{
+      ready:()=>{seat.wire.send({t:'hello',name});},
+      message:data=>receive(seat,data),
+      failed:why=>{if(phase==='guest')home(why+' Ask the host for a fresh code.');else finish('The host disconnected. Start a new match to play again.')}
+    });
+  }
+  function lost(p:Seat){
+    if(!players.includes(p))return;
+    if(phase==='host'){
+      players=players.filter(v=>v!==p);roster();if(!invite)offer();
+      note(p.name+' left the council.');
+    } else if(state && !state.over) {
+      commit(p.seat,{kind:'surrender'});
+      hud?.notice(p.name+' disconnected.');
+    }
+  }
+  function start(){
+    if(!players.length||players.some(p=>p.wire.stalled))return note('Wait for players to reconnect or remove them.');
+    invite?.close();invite=undefined;
+    const seed=crypto.getRandomValues(new Uint32Array(1))[0]||1;
+    names=[name,...players.map(p=>p.name)];
+    players.forEach((p,i)=>{p.seat=i+1;p.wire.send({t:'start',seat:p.seat,seed,names})});
+    begin(seed,0);
+  }
+  function begin(seed:number,seat:number){
+    // Allow time for first-time shader compilation before the shared clock starts.
+    for(const player of players)player.wire.loading(true);
+    state=createMatch({seed,players:names.length});phase='match';
+    app.onlineSeat=seat;app.s=state;app.speed=1;
+    setAngles();resetVisuals();root.replaceChildren();
+    hud=matchHud(root,state,seat,order=>{
+      if(host)commit(0,order);
+      else if(players[0].wire.stalled)hud?.notice('Reconnecting. Try again shortly.');
+      else {players[0].wire.send({t:'order',order});if(!players[0].wire.direct)hud?.notice('Order sent…')}
+    },leave,names);
+    if(!host){players[0].wire.send({t:'ready'});return}
+    const starting=performance.now();
+    let last=starting,elapsed=0;
+    tickTimer=window.setInterval(()=>{
+      const now=performance.now(),s=state;
+      if(!s||s.over)return;
+      if(now-starting>60000){
+        for(const p of players)if(!p.ready && p.wire.connected){p.wire.close();lost(p)}
+        if(s.over)return;
+      }
+      if(players.some(p=>p.wire.connected && (!p.ready||p.wire.stalled))){last=now;return}
+      elapsed+=Math.min(.8,(now-last)/1000);last=now;
+      if(elapsed<DT)return;
+      while(elapsed>=DT && !s.over){tickMatch(s);elapsed-=DT}
+      broadcast({t:'tick',tick:s.tick,digest:s.tick%25===0||s.over?matchDigest(s):undefined});
+    },50);
+  }
+  function broadcast(data:unknown){
+    for(const p of players){
+      p.wire.send(data);
+      if(state?.over)p.wire.flush();
+    }
+  }
+  function commit(seat:number,order:unknown){
+    if(!state||state.over)return;
+    const why=applyOrder(state,seat,order);
+    if(why){
+      if(!seat)hud?.notice(why);
+      else players[seat-1]?.wire.send({t:'denied',why});
+      return;
+    }
+    broadcast({t:'accepted',tick:state.tick,seat,order,digest:state.over?matchDigest(state):undefined});
+    if(!seat)sfx.tap();
+  }
+  function receive(p:Seat,data:unknown){
+    if(closed||!data||typeof data!=='object')return;
+    const m=data as Record<string,unknown>;
+    if(host){
+      if(phase==='host'&&invite===p.wire&&m.t==='hello'&&validName(m.name)){
+        p.name=m.name;p.seat=players.length+1;players.push(p);invite=undefined;
+        roster();offer();note(p.name+' joined.');return;
+      }
+      if(!state||!players.includes(p))return;
+      if(m.t==='ready'){p.ready=true;p.wire.loading(false);return}
+      if(m.t==='order'&&p.ready){
+        // A reconnect can deliver a full batch of previously spaced taps.
+        // Permit that burst, cap sustained work, and always process forfeits.
+        const now=performance.now();
+        p.allow=p.reset?Math.min(60,p.allow+(now-p.reset)*.016):60;
+        p.reset=now;
+        if((m.order as Partial<Order>|null)?.kind==='surrender')commit(p.seat,m.order);
+        else if(p.allow>=1){p.allow--;commit(p.seat,m.order)}
+        else if(!p.warned||now-p.warned>1000){
+          p.warned=now;
+          p.wire.send({t:'denied',why:'Too many orders at once. Wait a moment and try again.'});
+        }
+      }
+      return;
+    }
+    if(m.t==='roster'&&phase==='guest'&&rosterOK(m.names)){
+      names=m.names;roster();byId('waiting')!.textContent='Joined. Waiting for the host to start.';return
+    }
+    if(m.t==='start'&&phase==='guest'&&rosterOK(m.names)&&typeof m.seat==='number'&&Number.isInteger(m.seat)&&
+      m.seat>=1&&m.seat<m.names.length&&typeof m.seed==='number'&&Number.isInteger(m.seed)&&m.seed>0&&m.seed<=0xffffffff){
+      names=m.names;begin(m.seed,m.seat);return
+    }
+    if(!state||state.over)return;
+    if(m.t==='denied' && typeof m.why==='string'){hud?.notice(m.why.slice(0,120));return}
+    // Compare the ending even if the local replay has already picked a winner.
+    // A surrender can end a game without advancing the clock.
+    const consistent=()=>m.digest===undefined?!state!.over:m.digest===matchDigest(state!);
+    if(m.t==='tick'&&typeof m.tick==='number'&&Number.isInteger(m.tick)&&m.tick>=state.tick&&m.tick<=state.tick+20){
+      p.wire.loading(false);
+      while(state.tick<m.tick&&!state.over)tickMatch(state);
+      if(state.tick===m.tick&&consistent())return;
+    }
+    if(m.t==='accepted'&&m.tick===state.tick&&typeof m.seat==='number'&&!applyOrder(state,m.seat,m.order)&&consistent()){
+      if(m.seat===app.onlineSeat){hud?.notice('Order accepted');sfx.tap()}
+      return;
+    }
+    finish('The two maps fell out of sync. Start a new room to play again.',true);
+  }
+  async function copy(link:boolean){
+    if(!invite)return;
+    const url=new URL(location.pathname,location.origin);url.hash='join='+invite.code;
+    const value=link?url.href:displayCode(invite.code);
+    try{await navigator.clipboard.writeText(value);note(link?'Link copied. Share privately.':'Invitation copied.')}
+    catch{(byId('invite') as HTMLInputElement)?.select();note('Copy the selected code and share it privately.')}
+  }
+  root.addEventListener('click',event=>{
+    const action=(event.target as Element).closest<HTMLButtonElement>('[data-room]')?.dataset.room;
+    if(!action)return;
+    if(action==='exit'){leave();return}
+    if(action==='clear'||action==='cancel'){code='';home();return}
+    if(phase==='home'&&(action==='host'||action==='join')){
+      const typed=input('seat-name');
+      if(typed&&!validName(typed))return note('Use up to 20 letters, numbers, spaces, periods, apostrophes or hyphens.');
+      if(!isSecureContext||!crypto.subtle)return note('Multiplayer requires HTTPS.');
+      if(!navigator.onLine)return note('You are offline. Connect to play a live match.');
+      name=typed||('Ruler '+inviteKey().slice(0,4));
+      if(action==='host'){hostRoom();return}
+      const key=parseKey(input('seat-code'));
+      if(!key)return note('Use the full 24-character invitation from your host.');
+      code=displayCode(key);join(key);return;
+    }
+    if(phase!=='host')return;
+    if(action==='rotate')offer();
+    if(action==='code'||action==='copy')void copy(action==='copy');
+    if(action==='start')start();
+    if(action.startsWith('drop:')){
+      const player=players[Number(action.split(':')[1])-1];
+      if(player){player.wire.close();lost(player)}
+    }
+  });
+  home();
+  let refreshed=0;
+  return {
+    frame(){
+      hud?.update();
+      if(performance.now()-refreshed<500)return;
+      refreshed=performance.now();
+      players.forEach((p,i)=>{
+        const span=root.querySelector('[data-peer="'+i+'"]');
+        if(span)span.textContent=wireName(p.wire);
+      });
+      root.dataset.link=players.filter(p=>p.wire.connected).map(p=>wireName(p.wire)).join(',');
+      if(state&&!state.over){
+        if(players.some(p=>p.wire.connected&&p.wire.stalled))hud?.notice('Reconnecting to match…');
+        else if(host&&players.some(p=>p.wire.connected&&!p.ready))hud?.notice('Waiting for players to load…');
+      }
+    },
+    back(){if(hud)hud.back();else if(phase==='home'||phase==='closed')leave();else home()}
+  };
+}

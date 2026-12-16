@@ -2,6 +2,14 @@ import { defineConfig, type Plugin } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import room from './api/room.js';
+
+// Use the same endpoint during local multiplayer tests and Vite previews.
+const rendezvous: Plugin = {
+  name:'hc-room',
+  configureServer(server){ server.middlewares.use('/api/room',room); },
+  configurePreviewServer(server){ server.middlewares.use('/api/room',room); }
+};
 
 // ---- art versioning --------------------------------------------------------------------------------------------
 // Assets and miniature sheets keep their plain names, but every reference carries ?v=<content hash>:
@@ -65,4 +73,4 @@ function serviceWorker(): Plugin {
 }
 // Hashed build output goes to /static (cached for ever, see vercel.json).
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-export default defineConfig({ base: './', define: { __HC_APP_VERSION__: JSON.stringify(pkg.version) }, build: { target: 'es2020', assetsInlineLimit: 0, assetsDir: 'static' }, plugins: [artVersions(), serviceWorker()] });
+export default defineConfig({ base: './', define: { __HC_APP_VERSION__: JSON.stringify(pkg.version) }, build: { target: 'es2020', assetsInlineLimit: 0, assetsDir: 'static' }, plugins: [artVersions(), serviceWorker(), rendezvous] });

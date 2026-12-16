@@ -509,4 +509,4 @@ W1 (in progress)
 Waves 3 and 4 can be built at the same time by different engineers (town files against combat files). So can 7 and 8, and 10 and 11.
 
 ## What was deliberately left out of the backlog
-See GDD section 11: online multiplayer, accounts and cloud saves, native store builds and payments, naval play, a map editor, two further houses, landscape and tablet layouts, localisation, voice acting, replays. Each has its reason and its unlock condition there.
+See GDD section 11: public matchmaking, accounts and cloud saves, native store builds and payments, naval play, a map editor, two further houses, landscape and tablet layouts, localisation, voice acting, replays. Each has its reason and its unlock condition there.

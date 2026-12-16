@@ -27,7 +27,7 @@ export function overlay(ctx:DrawContext) {
   const {width,height}=view;
   const unit=density(), squash=Math.sin(view.pitch), lift=unit*Math.cos(view.pitch);
   const reduced=motion?.matches, t=reduced?0:battleTime(s), clock=performance.now();
-  const winter=s.time<s.kingdoms[0].famineUntil;
+  const winter=s.time<s.kingdoms[app.onlineSeat].famineUntil;
   atmosphere(g,skyAt(battleTime(s),s.seed,app.settings,winter),t,winter,width<480);
   drawGenerals(s,g,visible,true);
   const compact=width<600 || unit<54;
@@ -38,12 +38,12 @@ export function overlay(ctx:DrawContext) {
   const ground=(x:number,z:number)=>project(x,z,altitude(s,x,z));
   const centre=(c:Company)=>view.world?.companyCentre?.(c.id);
   const company=(c:Company)=>ground(...(centre(c)??[c.x,c.y] as Point));
-  const seen=(c:Company)=>c.owner===0 || visible(s,Math.floor(c.x),Math.floor(c.y));
+  const seen=(c:Company)=>c.owner===app.onlineSeat || visible(s,Math.floor(c.x),Math.floor(c.y));
   const onscreen=([x,y]:Point,r=unit)=>x>=-r && x<=width+r && y>=top-r && y<=height+r;
   const owner=(id:number)=>s.kingdoms[id]?.color??'#291e1b';
   const reserved:[number,number,number,number][]=[];
   // Leave the selected hull and its flag legible even beside a ruin.
-  const hull=app.ship && s.ships?.find(v=>v.id===app.ship && v.owner===0);
+  const hull=app.ship && s.ships?.find(v=>v.id===app.ship && v.owner===app.onlineSeat);
   if(hull){
     const pose=shipPose(s,hull);
     const [x,y]=project(pose.x,pose.y,-.067);
@@ -146,7 +146,7 @@ export function overlay(ctx:DrawContext) {
     if(!known(b.x,b.y))continue;
     const pos=tile(b.x,b.y),[x,y]=pos;
     if(!onscreen(pos,unit*1.4))continue;
-    const keep=b.type==='keep',sel=b.id===app.selB, our=b.owner===0;
+    const keep=b.type==='keep',sel=b.id===app.selB, our=b.owner===app.onlineSeat;
     const progress=b.type==='cathedral'?(b.stage+Math.max(0,b.prog))/CATHEDRAL_STAGES:b.prog;
     const foot=y+unit*.39*squash, above=y-lift*(keep||b.type==='cathedral'?1.21:.73)-10;
     if(sel)square(pos,gold,'#ffe08d11',2.6);
@@ -172,7 +172,7 @@ export function overlay(ctx:DrawContext) {
   function drawOrder(c:Company) {
     const o=c.order;
     if(o.tx<0 || o.kind==='hold' && Math.hypot(c.x-o.tx-.5,c.y-o.ty-.5)<.45)return;
-    const home=s.kingdoms[0];
+    const home=s.kingdoms[app.onlineSeat];
     const target=o.kind==='attack' && o.tt==='c'?s.companies.find(d=>d.id===o.id):null;
     if(target && !seen(target))return;
     if(target && c.swing?.target.id===target.id)return;
@@ -191,14 +191,14 @@ export function overlay(ctx:DrawContext) {
     ring(to,11,col,false,2);
     if(end)ring(end,11,col,false,2);
   }
-  if(!place)for(const c of s.companies)if(c.owner===0&&app.sel.includes(c.id))drawOrder(c);
+  if(!place)for(const c of s.companies)if(c.owner===app.onlineSeat&&app.sel.includes(c.id))drawOrder(c);
   if(order?.kind==='patrol' && order.x!==undefined && order.y!==undefined)ring(tile(order.x,order.y),11,gold);
-  const rally=s.kingdoms[0].rally;
-  if(!place && rally && s.kingdoms[0].alive){
+  const rally=s.kingdoms[app.onlineSeat].rally;
+  if(!place && rally && s.kingdoms[app.onlineSeat].alive){
     const [x,y]=tile(rally.x,rally.y);
     g.beginPath();g.moveTo(x,y);g.lineTo(x,y-30);stroke(parchment,1);
     g.beginPath();g.moveTo(x,y-30);g.lineTo(x+18,y-24);g.lineTo(x,y-17);g.closePath();
-    g.fillStyle=owner(0);g.fill();stroke(parchment,1);
+    g.fillStyle=owner(app.onlineSeat);g.fill();stroke(parchment,1);
   }
   // Keep insignia on the ground. Sparks and projectiles pass over the rings
   // while company and group health bars remain unobstructed above them.
@@ -206,8 +206,8 @@ export function overlay(ctx:DrawContext) {
   for(const c of s.companies) {
     if(!seen(c))continue;
     const pos=company(c),[x,y]=pos;
-    const ours=c.owner===0,sel=ours?app.sel.includes(c.id):app.selE===c.id;
-    const enemy=hostile(s,0,c.owner);
+    const ours=c.owner===app.onlineSeat,sel=ours?app.sel.includes(c.id):app.selE===c.id;
+    const enemy=hostile(s,app.onlineSeat,c.owner);
     if(sel && order?.kind==='volley' && c.type==='archers' && (c.ab??0)<=s.time)
       ring(pos,unit*(VOLLEY.reach+(onHillRanged(s,c)?TACT.hillRange:0)),gold,true);
     if(!onscreen(pos))continue;
@@ -237,7 +237,7 @@ export function overlay(ctx:DrawContext) {
     return {...u,y0:row,shown,nerve};
   });
   for(const {c,x,y0,sel,shown,nerve} of lines){
-    const ours=c.owner===0,fighting=s.time-c.fight<3;
+    const ours=c.owner===app.onlineSeat,fighting=s.time-c.fight<3;
     if(!ours && (!compact || sel || !fighting))crest(x+clamp(.36*unit,19,37),y0,c.owner,compact?5:6);
     if(shown) {
       hp(x,y0,c.hp/c.maxHp,ours);
@@ -254,7 +254,7 @@ export function overlay(ctx:DrawContext) {
   }
   if(!place)for(const battle of currentBattles(s)){
     const participants=companies.filter(({c})=>battle.mine.includes(c) || battle.foes.includes(c));
-    if(!participants.some(({c})=>c.owner===0) || (!battle.fortFire && !participants.some(({c})=>c.owner!==0)))continue;
+    if(!participants.some(({c})=>c.owner===app.onlineSeat) || (!battle.fortFire && !participants.some(({c})=>c.owner!==app.onlineSeat)))continue;
     const health=battle.health;
     const x=participants.reduce((total,u)=>total+u.x,0)/participants.length;
     const row=Math.min(...participants.map(u=>u.y))-.94*lift-37;

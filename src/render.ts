@@ -2,7 +2,7 @@ import { drawGenerals } from './general-markers';
 import { previewStudy, type StudyPreview } from './sim/studies';
 import { marketNeighbors } from './sim/district';
 import { baseYield } from './sim/missions';
-import { view, active, unproject, anchor, centre, fail3D, updateCamera } from './world/view';
+import { view, active, homeZoom, unproject, anchor, centre, fail3D, updateCamera } from './world/view';
 import { miniature } from './world/sprites';
 import { castShadow, lightTerrain, terrainLayer, warmLandscape } from './world/flat-land';
 import { battleTime, launchFraction } from './world/time';
@@ -103,8 +103,10 @@ function resize() {
   // A change to the backing resolution alone must never move the camera.
   const anchor = app.s && W > 0 && H > 0 && (W !== r.width || H !== r.height)
     ? screenToTile(W / 2, H / 2) : null;
+  const fitOpening = anchor && active() && !view.field && app.cam.z === homeZoom() && r.height < H;
   const bw = Math.round(r.width * d), bh = Math.round(r.height * d); view.width=W = r.width; view.height=H = r.height; dpr = d;
   if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+  if (fitOpening) app.cam.z = Math.min(app.cam.z, homeZoom());
   if (anchor) centerOn(anchor[0] - 0.5, anchor[1] - 0.5, 0.5);
   else clampCam();
 }
@@ -185,7 +187,7 @@ export function buildingSprite(s: State, b: { type: BType; owner: number; stage?
   // buildings with upgrade tiers wear the art of their tier, not of the age: tier 2 the late art, tier 3 the Renaissance art
   if (TIERS[b.type] && b.type !== 'cottage') { id = tier >= 3 ? b.type + '_e3' : tier === 2 ? b.type + '_late' : FOUR.has(b.type) && era >= 1 ? b.type + '_e1' : b.type; return frames[id] ? id : b.type; }
   if (b.type === 'cottage') { id = `cottage_${tier >= 3 ? 3 : tier === 2 ? 2 : Math.min(1, era)}`; return frames[id] ? id : 'cottage_0'; }
-  if (b.type === 'keep') { const st = STYLES.findIndex(x => x.color === k.color); id = st > 0 && !k.human ? `keepr${st}_${era < 2 ? 'a' : 'b'}` : `keep_${era}`; if (!frames[id]) id = `keep_${era}`; }
+  if (b.type === 'keep') { const st = STYLES.findIndex(x => x.color === k.color); id = st > 0 && (!k.human || s.multiplayer) ? `keepr${st}_${era < 2 ? 'a' : 'b'}` : `keep_${era}`; if (!frames[id]) id = `keep_${era}`; }
   else if (FOUR.has(b.type)) id = era === 0 ? b.type : era === 1 ? b.type + '_e1' : era === 2 ? b.type + '_late' : b.type + '_e3';
   else if (THREE.has(b.type)) id = era <= 1 ? b.type : era === 2 ? b.type + '_late' : b.type + '_e3';
   else if (b.type === 'university') id = era >= 3 ? 'university_e3' : 'university';
@@ -601,14 +603,14 @@ export const isVisible = (s: State, x: number, y: number) => vis[y * s.w + x] ==
 // Keep the HUD suggestions and the highlighted map markers on the same
 // plots. Break production ties with research bonuses, then proximity to home.
 export function bestSite(s: State, sites: PlaceTile[]) {
-  const k = s.kingdoms[0];
+  const k = s.kingdoms[app.onlineSeat];
   const distance = (t: PlaceTile) => Math.hypot(t.x - k.hx, t.y - k.hy);
   return sites.length ? sites.reduce((a, b) => b.v > a.v || (b.v === a.v && (b.gain && !a.gain || b.gain === a.gain && distance(b) < distance(a))) ? b : a) : undefined;
 }
 
 export function placeTiles(s: State, type: BType) {
-  const k = s.kingdoms[0];
-  const key = [type, s.buildings.length, k.techs.length, Math.floor(s.time / 2)].join(':');
+  const k = s.kingdoms[app.onlineSeat];
+  const key = [k.id, type, s.buildings.length, k.techs.length, Math.floor(s.time / 2)].join(':');
   if (placeCache.key === key) return placeCache;
   const list: PlaceTile[] = [], study = previewStudy(s, k, type);
   let best = 0;
@@ -617,7 +619,7 @@ export function placeTiles(s: State, type: BType) {
     const market = type==='market' ? marketNeighbors(s,k,x,y) : undefined;
     // Market tags rank nearby homes and usable plots. The actual current
     // income stays visible on the confirmation before a site is paid for.
-    const v = market ? market.homes + market.plots : baseYield(s,k,{owner:0,type,x,y}).v;
+    const v = market ? market.homes + market.plots : baseYield(s,k,{owner:k.id,type,x,y}).v;
     best = Math.max(best, v);
     list.push({ x, y, v, ok: true, market, district: foundingSite(s,type,x,y), ...study(x, y) });
   }
@@ -722,7 +724,7 @@ export function draw(dt: number, now: number) {
   const inView = (unit: Company | Ship) => {
     const tx = Math.floor(unit.x), ty = Math.floor(unit.y);
     return ty >= y0 && ty <= y1 && tx >= x0 - 1 && tx <= x1 + 1 && tx >= 0 && tx < s.w
-      && (unit.owner === 0 || isVisible(s, tx, ty));
+      && (unit.owner === app.onlineSeat || isVisible(s, tx, ty));
   };
   for (const c of s.companies) if (inView(c)) {
     const actor = prepareCompany(s, c, time, elapsed, detail);
@@ -804,7 +806,7 @@ export function draw(dt: number, now: number) {
     ctx.globalAlpha=coverOpacity(actors,b.x,b.y,SIZE.keep??1.3);
     // At small scales the name plate is almost a full tile wide. Leave a
     // gap above it for the crest, including on a rival's keep.
-    keepShield((b.x+.14)*TS,(b.y+(nameKeep(k.human) ? .42 : .86))*TS,k.color);
+    keepShield((b.x+.14)*TS,(b.y+(nameKeep(b.owner === app.onlineSeat) ? .42 : .86))*TS,k.color);
     ctx.globalAlpha=1;
   }
   if (!app.place) {
@@ -917,6 +919,7 @@ function drawDecor(s: State, x: number, y: number, t: number, r: number, now: nu
 // at most three marks, on the upgrades that would matter most and that you can pay for now (one per kind of building, the best placed first); worked out every few seconds
 let upTick = -1; let upSet = new Set<number>();
 function upMark(s: State, b: Building) {
+  if (s.multiplayer) return false;
   if (Math.abs(s.tick - upTick) >= 25) { upTick = s.tick; const k = s.kingdoms[0], r = k.rates, spare = k.pop - r.need; const homesFull = k.pop >= r.popCap - 2 && (r.idle ?? 0) < 5; const best = new Map<string, [number, number]>();
     for (const o of s.buildings) { if (o.owner !== 0 || !TIERS[o.type] || (o.tier ?? 1) > 1 || o.up !== undefined || o.prog < 1) continue; if (o.type === 'cottage' && !homesFull) continue;
       const u = upgradeInfo(s, k, o); if (!u.opts.some(x => x.ok && (x.def.workers - u.cur!.workers <= spare || o.type === 'cottage'))) continue;
@@ -935,12 +938,12 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
   }
   if (done && !v.done) {
     v.done = true;
-    if (b.owner === 0) sfx.built();
+    if (b.owner === app.onlineSeat) sfx.built();
     for (let i = -2; i <= 2; i++) emit('fx_dust', cx + i * 10, by - 8, { vy: -8, vx: i * 6, max: .85, size: 9, grow: 15, a: .45 });
   }
   if (b.hp < v.hp - .01) {
     v.hit = .25;
-    if (b.type === 'keep' && b.owner === 0) addShake(2.4);
+    if (b.type === 'keep' && b.owner === app.onlineSeat) addShake(2.4);
   }
   v.hp = b.hp;
   v.hit = Math.max(0, v.hit - dt);
@@ -1001,11 +1004,11 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
     if (!close) spr('site', cx, by + 2, TS * .9, { alpha: .75 });
     bar(cx, by + 4, TS * .8, b.up, '#6ab8ff');
   }
-  else if (b.owner === 0 && done && TIERS[b.type] && !app.place && !app.order && !app.sel.length && upMark(s, b)) { const ux = cx + w * 0.3, uy = by - w * 0.78 - Math.abs(Math.sin(now * 2.4 + b.id)) * 3, z = Math.max(1, 0.8 / Math.max(0.5, app.cam.z));
+  else if (b.owner === app.onlineSeat && done && TIERS[b.type] && !app.place && !app.order && !app.sel.length && upMark(s, b)) { const ux = cx + w * 0.3, uy = by - w * 0.78 - Math.abs(Math.sin(now * 2.4 + b.id)) * 3, z = Math.max(1, 0.8 / Math.max(0.5, app.cam.z));
     ctx.fillStyle = '#f3c95a'; ctx.strokeStyle = '#5b3d12'; ctx.lineWidth = 2 * z; ctx.beginPath(); ctx.arc(ux, uy, 9 * z, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#3b2708'; ctx.beginPath(); ctx.moveTo(ux, uy - 6 * z); ctx.lineTo(ux + 5 * z, uy); ctx.lineTo(ux + 2 * z, uy); ctx.lineTo(ux + 2 * z, uy + 5 * z); ctx.lineTo(ux - 2 * z, uy + 5 * z); ctx.lineTo(ux - 2 * z, uy); ctx.lineTo(ux - 5 * z, uy); ctx.closePath(); ctx.fill(); }
-  if (b.type !== 'keep' && (!k.human || app.cam.z < .9 || app.selB === b.id)) { ctx.fillStyle = k.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx - TS * 0.36, by - TS * 0.12, 4.5, 0, 7); ctx.fill(); ctx.stroke(); }
-  if (b.type === 'keep' && nameKeep(k.human)) label(k.human ? 'Your keep' : k.name, cx, by + 14, k.color);
+  if (b.type !== 'keep' && (b.owner !== app.onlineSeat || app.cam.z < .9 || app.selB === b.id)) { ctx.fillStyle = k.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx - TS * 0.36, by - TS * 0.12, 4.5, 0, 7); ctx.fill(); ctx.stroke(); }
+  if (b.type === 'keep' && nameKeep(b.owner === app.onlineSeat)) label(b.owner === app.onlineSeat ? 'Your keep' : k.name, cx, by + 14, k.color);
 }
 function nameKeep(human: boolean) { return !human || (!app.place && app.cam.z < .6); }
 function keepShield(x: number, y: number, color: string) {
@@ -1095,7 +1098,7 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
   const out = c.owner < 0, k = out ? null : s.kingdoms[c.owner];
   const ranged = c.type === 'archers' || c.type === 'brigands';
   const size = TS * (siege ? 1.1 : mounted ? 1.08 : .98);
-  const foeOfMine = c.owner !== 0 && hostile(s, 0, c.owner);
+  const foeOfMine = c.owner !== app.onlineSeat && hostile(s, app.onlineSeat, c.owner);
   const sprite = c.type === 'bandits' ? 'militia' : c.type === 'brigands' ? 'archers' : c.type;
   let lx = 0, ly = 0, rot = 0, bob = 0, sqy = 1;
   const stride = Math.sin(v.walk) * v.moving;
@@ -1129,16 +1132,16 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
     lx = ax / d * offset;
     ly = ay / d * offset;
   }
-  const sel = c.owner === 0 && app.sel.includes(c.id), eyed = app.selE === c.id, pz = 1 / Math.max(0.55, app.cam.z);
-  // the ring says whose they are and what they are to you: yours (blue; white and pulsing when selected), hostile (red), at peace (pale, dashed)
+  const sel = c.owner === app.onlineSeat && app.sel.includes(c.id), eyed = app.selE === c.id, pz = 1 / Math.max(0.55, app.cam.z);
+  // the ring says whose they are and what they are to you: yours (in house colours, white and pulsing when selected), hostile (red), at peace (pale, dashed)
   const rx = size * (sel ? 0.52 + Math.sin(now * 5) * 0.03 : 0.42), ry = size * (sel ? 0.25 : 0.2);
   if (sel && def0(c).range > 1.5) { const rg = rangeOf(s, c); ctx.strokeStyle = '#ffffff40'; ctx.lineWidth = 1.5 * pz; ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rg * TS, rg * TS * 0.86, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); } // bowshot, faintly
   ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx, ry, 0, 0, 7);
-  if (c.owner === 0) { ctx.fillStyle = k!.color + (sel ? 'ee' : '99'); ctx.fill(); ctx.strokeStyle = sel ? '#fff' : '#0006'; ctx.lineWidth = sel ? 3.5 * pz : 1.5; ctx.stroke(); if (sel) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 4 * pz, ry + 3 * pz, 0, 0, 7); ctx.stroke(); } }
+  if (c.owner === app.onlineSeat) { ctx.fillStyle = k!.color + (sel ? 'ee' : '99'); ctx.fill(); ctx.strokeStyle = sel ? '#fff' : '#0006'; ctx.lineWidth = sel ? 3.5 * pz : 1.5; ctx.stroke(); if (sel) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 4 * pz, ry + 3 * pz, 0, 0, 7); ctx.stroke(); } }
   else if (foeOfMine) { ctx.fillStyle = out ? '#1a1414cc' : k!.color + 'aa'; ctx.fill(); ctx.strokeStyle = '#ff3b2e'; ctx.lineWidth = 3 * pz; ctx.stroke(); }
   else { ctx.fillStyle = k!.color + '55'; ctx.fill(); ctx.strokeStyle = '#f4f0e6'; ctx.lineWidth = 2 * pz; ctx.setLineDash([5 * pz, 4 * pz]); ctx.stroke(); ctx.setLineDash([]); }
   if (eyed) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([6, 5]); ctx.lineDashOffset = now * 18; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 7 * pz, ry + 5 * pz, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
-  if (hurt) { ctx.strokeStyle = c.owner === 0 ? '#ff5a4a' : '#fff2c0'; ctx.lineWidth = 4 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 3 * pz, ry + 2 * pz, 0, 0, 7); ctx.stroke(); lx -= v.face * 2.8 * (1 - smooth((time - v.hurt!) / .18)); }
+  if (hurt) { ctx.strokeStyle = c.owner === app.onlineSeat ? '#ff5a4a' : '#fff2c0'; ctx.lineWidth = 4 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 3 * pz, ry + 2 * pz, 0, 0, 7); ctx.stroke(); lx -= v.face * 2.8 * (1 - smooth((time - v.hurt!) / .18)); }
   if (reduced) { lx = ly = rot = bob = 0; sqy = 1; }
   if (detail && !lowFx) shadow(ctx, v.x + lx + 2, v.y + ly + 5, size * .9, size * .37, .45);
   if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx)) {
@@ -1152,13 +1155,13 @@ function drawBadge(s: State, badge: Badge, now: number) {
   const pz = 1 / Math.max(.55, app.cam.z), out = c.owner < 0;
   const compact = W < 600 || app.cam.z < .78;
   // pennant over foreign troops: red = at war with you, white = at peace, black = outlaws
-  if (c.owner !== 0) { const px = v.x + size * 0.3, py = v.y - size * .62, h = (compact ? 13 : 18) * Math.max(1, pz * .8), w = h * .74, fl = Math.sin(now * 6 + c.id) * 2;
+  if (c.owner !== app.onlineSeat) { const px = v.x + size * 0.3, py = v.y - size * .62, h = (compact ? 13 : 18) * Math.max(1, pz * .8), w = h * .74, fl = Math.sin(now * 6 + c.id) * 2;
     ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, py + h * 0.55); ctx.lineTo(px, py - h * 0.6); ctx.stroke();
     ctx.fillStyle = out ? '#141010' : foeOfMine ? '#e2352a' : '#fbf8ee'; ctx.strokeStyle = out ? '#e8e0d0' : '#2a1c12'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py - h * 0.6); ctx.lineTo(px + w, py - h * 0.35 + fl); ctx.lineTo(px, py - h * 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();
     if (out) { ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.arc(px + w * 0.33, py - h * 0.35 + fl * 0.3, 2.2, 0, 7); ctx.fill(); } }
   // health: on every company in a fight (or hurt, or selected), thick enough to read on a phone; yours green to red, theirs gold to red
   const hf = c.hp / c.maxHp; if (hf < 0.999 || sel || s.time - c.fight < 4) { const bw = size * (compact ? .59 : .72), bh = (compact ? 4.2 : 5.6) * pz, bx = v.x - bw / 2, byy = v.y - size * .84;
-    ctx.fillStyle = '#000c'; ctx.fillRect(bx - 1.5, byy - 1.5, bw + 3, bh + 3); ctx.fillStyle = c.owner === 0 ? (hf > 0.5 ? '#5fbf4f' : hf > 0.25 ? '#e0a92e' : '#e2352a') : (hf > 0.5 ? '#e0c04a' : '#e2352a'); ctx.fillRect(bx, byy, bw * Math.max(0, Math.min(1, hf)), bh);
+    ctx.fillStyle = '#000c'; ctx.fillRect(bx - 1.5, byy - 1.5, bw + 3, bh + 3); ctx.fillStyle = c.owner === app.onlineSeat ? (hf > 0.5 ? '#5fbf4f' : hf > 0.25 ? '#e0a92e' : '#e2352a') : (hf > 0.5 ? '#e0c04a' : '#e2352a'); ctx.fillRect(bx, byy, bw * Math.max(0, Math.min(1, hf)), bh);
     if (hurt) { ctx.fillStyle = '#fff8'; ctx.fillRect(bx + bw * hf, byy, Math.min(bw * (1 - hf), 6), bh); }
     // nerve: a thin pale bar under the health bar while it is shaken
     if (c.mor !== undefined && c.mor < (compact && !sel ? 55 : 99)) { const mh = 3 * Math.max(1, pz * 0.9); ctx.fillStyle = '#000b'; ctx.fillRect(bx - 1, byy + bh + 1, bw + 2, mh + 2); ctx.fillStyle = c.mor < 40 ? '#ff9a4a' : '#bfe3ff'; ctx.fillRect(bx, byy + bh + 2, bw * c.mor / 100, mh); } }
@@ -1195,7 +1198,7 @@ function combatFx(s: State) {
     if (!isVisible(s, Math.floor(e.x), Math.floor(e.y))) continue;
     if (Math.abs((e.x * TS - app.cam.x) * app.cam.z - W / 2) > W / 2 + TS ||
         Math.abs((e.y * TS - app.cam.y) * app.cam.z - H / 2) > H / 2 + TS) continue;
-    if (e.k === 'shock') addShake(e.o === 0 ? 4 : 2);
+    if (e.k === 'shock') addShake(e.o === app.onlineSeat ? 4 : 2);
   }
   cevSeen = s.cev[s.cev.length - 1].t;
 }
@@ -1205,7 +1208,7 @@ let battles: Battle[] = [], battleT = -1;
 export function currentBattles(s: State): Battle[] {
   if (battleT !== s.tick) {
     battleT = s.tick;
-    battles = fieldBattles(s);
+    battles = fieldBattles(s, app.onlineSeat);
   }
   return battles;
 }
@@ -1224,7 +1227,7 @@ function noteHurt(c: Company, v: NonNullable<ReturnType<typeof cvis.get>>, now: 
   const inspecting = app.sel.includes(c.id) || app.selE === c.id;
   const compact = W < 600 || app.cam.z < .7;
   if (v.acc && v.acc >= 1 && dmgF.length < (compact ? 3 : 10) && (!compact || inspecting)) {
-    dmgF.push({ x: v.x, y: v.y - TS * 1.1, life: 0, text: '-' + Math.round(v.acc), col: c.owner === 0 ? '#ff9888' : '#ffe08a' });
+    dmgF.push({ x: v.x, y: v.y - TS * 1.1, life: 0, text: '-' + Math.round(v.acc), col: c.owner === app.onlineSeat ? '#ff9888' : '#ffe08a' });
   }
   v.acc = 0; v.accT = undefined;
 }
@@ -1253,11 +1256,11 @@ function drawBattleFx(s: State, dt: number, now: number) {
       ctx.fillStyle = '#352d26'; for (const [x, y] of bars) ctx.fillRect(x - w / 2, y, w, h); ctx.fillStyle = '#4f8fff'; for (const [x, y, f] of bars) ctx.fillRect(x - w / 2, y, w * f, h); ctx.fillStyle = '#fff'; for (const [x, y, f] of bars) ctx.fillRect(x - w / 2 + w * f - pz, y - 2 * pz, 2 * pz, h + 4 * pz);
       if (!compact) for (const [x, y, f, t] of bars) drawTxt('⚔ ' + t, x, y - 8 * pz, 12, f > 0.5 ? '#fff3d3' : '#ffb0a6', pz); } }
   // aiming a volley: the reach of each ready archer company, so the spot can be chosen
-  if (app.order && app.order.kind === 'volley') for (const c of s.companies) if (c.owner === 0 && app.sel.includes(c.id) && c.type === 'archers' && (c.ab ?? 0) <= s.time) { const v = cvis.get(c.id); if (!v) continue; const r = (VOLLEY.reach + (onHillRanged(s, c) ? TACT.hillRange : 0)) * TS;
+  if (app.order && app.order.kind === 'volley') for (const c of s.companies) if (c.owner === app.onlineSeat && app.sel.includes(c.id) && c.type === 'archers' && (c.ab ?? 0) <= s.time) { const v = cvis.get(c.id); if (!v) continue; const r = (VOLLEY.reach + (onHillRanged(s, c) ? TACT.hillRange : 0)) * TS;
     ctx.fillStyle = 'rgba(255,210,74,0.07)'; ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 3 * pz; ctx.setLineDash([10 * pz, 7 * pz]); ctx.lineDashOffset = -now * 30; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, r, r * 0.86, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); }
   // your assault waiting for its trebuchets says so, and how many are in place
-  const waiting = s.companies.filter(c => c.owner === 0 && c.form !== undefined && s.time - c.form < 1);
-  if (waiting.length) { const k0 = waiting[0].order.k, tk = s.kingdoms[k0], keep = tk ? getB(s, tk.keepId) : undefined; const eng = s.companies.filter(c => c.owner === 0 && c.type === 'siege' && c.order.kind === 'assault' && c.order.k === k0);
+  const waiting = s.companies.filter(c => c.owner === app.onlineSeat && c.form !== undefined && s.time - c.form < 1);
+  if (waiting.length) { const k0 = waiting[0].order.k, tk = s.kingdoms[k0], keep = tk ? getB(s, tk.keepId) : undefined; const eng = s.companies.filter(c => c.owner === app.onlineSeat && c.type === 'siege' && c.order.kind === 'assault' && c.order.k === k0);
     const inPlace = keep ? eng.filter(e => Math.hypot(keep.x + 0.5 - e.x, keep.y + 0.5 - e.y) <= COMBAT.formUp + 1.5).length : 0; let top = 1e9, sx = 0; for (const c of waiting) { const v = cvis.get(c.id); sx += v ? v.x : c.x * TS; top = Math.min(top, v ? v.y : c.y * TS); }
     if (on(sx / waiting.length, top)) drawTxt(W < 600 ? `Forming up ${inPlace}/${eng.length}` : `Forming up · trebuchets ${inPlace}/${eng.length}`, sx / waiting.length, top - TS * 1.15 - Math.abs(Math.sin(now * 2)) * 3, 13, '#fff', pz); }
 }
@@ -1456,11 +1459,11 @@ function drawPlacement(s: State, now: number, labels = false) {
     ctx.fillStyle = p.type === 'quarry' ? '#102c30' : '#12252bd6'; ctx.fill();
     ctx.strokeStyle = '#29190c'; ctx.lineWidth = 5 / z; ctx.stroke();
     ctx.strokeStyle = '#ffdb56'; ctx.lineWidth = 2.6 / z; ctx.stroke();
-    if (p.type === 'harbor') drawHarbor(ctx, s, { x: p.x, y: p.y, owner: 0, prog: 1, id: 0 }, true);
+    if (p.type === 'harbor') drawHarbor(ctx, s, { x: p.x, y: p.y, owner: app.onlineSeat, prog: 1, id: 0 }, true);
     // Keep the quarry on its high-contrast plinth and preview the same
     // era and site variant as the completed building.
-    else if (p.type === 'quarry') spr(buildingSprite(s,{type:p.type,owner:0,stage:1}),cx,by-TS*.10,TS*.86);
-    else spr(buildingSprite(s, { type: p.type, owner: 0, stage: 1 }), cx, by - Math.abs(Math.sin(now * 3)) * 4, TS * (SIZE[p.type] ?? 1.12), { alpha: 1 });
+    else if (p.type === 'quarry') spr(buildingSprite(s,{type:p.type,owner:app.onlineSeat,stage:1}),cx,by-TS*.10,TS*.86);
+    else spr(buildingSprite(s, { type: p.type, owner: app.onlineSeat, stage: 1 }), cx, by - Math.abs(Math.sin(now * 3)) * 4, TS * (SIZE[p.type] ?? 1.12), { alpha: 1 });
   }
   const unit = TS * z;
   const badge = labels && showV ? placementLabels(ctx, p.type, pc.list, unit, unit, !!g) : null;
@@ -1509,10 +1512,10 @@ function destMark(x: number, y: number, col: string, now: number, cross: boolean
 function drawOverlays(s: State, now: number) {
   const pz = 1 / Math.max(0.55, app.cam.z);
   // where each selected company is going, and what it is going to do there
-  for (const c of s.companies) if (c.owner === 0 && app.sel.includes(c.id)) { const v = cvis.get(c.id), o = c.order; if (!v || o.tx < 0) continue;
+  for (const c of s.companies) if (c.owner === app.onlineSeat && app.sel.includes(c.id)) { const v = cvis.get(c.id), o = c.order; if (!v || o.tx < 0) continue;
     let gx = (o.tx + 0.5) * TS, gy = (o.ty + 0.5) * TS; const red = o.kind === 'raid' || o.kind === 'assault' || o.kind === 'attack' || o.kind === 'amove', blue = o.kind === 'guard' || o.kind === 'recall';
     if (o.kind === 'attack' && o.tt === 'c') { const e = s.companies.find(e => e.id === o.id), ev = e && cvis.get(e.id); if (ev) { gx = ev.x; gy = ev.y + 6; } }
-    if (o.kind === 'recall') { gx = (s.kingdoms[0].hx + 0.5) * TS; gy = (s.kingdoms[0].hy + 1.5) * TS; }
+    if (o.kind === 'recall') { gx = (s.kingdoms[app.onlineSeat].hx + 0.5) * TS; gy = (s.kingdoms[app.onlineSeat].hy + 1.5) * TS; }
     const col = red ? '#ff4a3a' : blue ? '#6ab8ff' : o.kind === 'patrol' ? '#ffe27a' : '#7dff6a'; const far = Math.hypot(gx - v.x, gy - v.y) > TS * 0.45;
     if (o.kind === 'hold' && !far) continue;
     if (far) { ctx.setLineDash([8 * pz, 7 * pz]); ctx.lineDashOffset = -now * 30; ctx.strokeStyle = '#0008'; ctx.lineWidth = 5 * pz; ctx.beginPath(); ctx.moveTo(v.x, v.y + 6);
@@ -1524,7 +1527,7 @@ function drawOverlays(s: State, now: number) {
   // the first end of a patrol beat, while the second is being chosen
   if (app.order && app.order.kind === 'patrol' && app.order.x !== undefined) destMark((app.order.x + 0.5) * TS, (app.order.y! + 0.5) * TS, '#ffe27a', now, false, pz);
   // rally banner
-  { const r = s.kingdoms[0].rally; if (r && s.kingdoms[0].alive) { const x = (r.x + 0.5) * TS, y = (r.y + 0.7) * TS, fl = Math.sin(now * 5) * 2; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 34); ctx.stroke(); ctx.fillStyle = s.kingdoms[0].color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, y - 34); ctx.lineTo(x + 20, y - 27 + fl); ctx.lineTo(x, y - 19); ctx.closePath(); ctx.fill(); ctx.stroke(); } }
+  { const home = s.kingdoms[app.onlineSeat], r = home.rally; if (r && home.alive) { const x = (r.x + 0.5) * TS, y = (r.y + 0.7) * TS, fl = Math.sin(now * 5) * 2; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 34); ctx.stroke(); ctx.fillStyle = home.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, y - 34); ctx.lineTo(x + 20, y - 27 + fl); ctx.lineTo(x, y - 19); ctx.closePath(); ctx.fill(); ctx.stroke(); } }
   // order pings
   for (let i = marks.length - 1; i >= 0; i--) { const m = marks[i], a = (performance.now() - m.t) / 650; if (a >= 1) { marks.splice(i, 1); continue; } ctx.globalAlpha = 1 - a; ctx.strokeStyle = MARK_COL[m.kind]; ctx.lineWidth = 4 * pz; ctx.beginPath(); ctx.ellipse(m.x, m.y, (8 + a * 34) * pz, (5 + a * 22) * pz, 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
   // drag-box

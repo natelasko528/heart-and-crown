@@ -1,0 +1,9 @@
+#screen .shade:has(.realm-list) {justify-content:center;background:linear-gradient(#150d0880,#150d08e8)}
+#screen .realm-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));column-gap:12px}
+#screen .realm-list section {display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+#screen .realm-info {display:flex;align-items:center;gap:12px;font:15px/1.35 Georgia,serif;overflow-wrap:anywhere}
+#screen .realm-info :is(b,span,time) {display:block}
+#screen .realm-info img {width:clamp(44px,13vw,66px)}
+#screen .realm-info b {font-size:18px}
+#screen .realm-info time {font-size:14px;color:#604427}
+#screen .realm-list .btn {min-height:46px}

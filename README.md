@@ -5,7 +5,7 @@ In this medieval strategy game for phones, tablets and desktops, build a town wh
 ```
 npm install
 npm run dev        # play locally
-npm run build      # static build in dist/, deploys to Vercel as is
+npm run build      # web assets in dist/, deploy with api/room.js on Vercel
 npm run balance    # AI-vs-AI balance run: npm run balance -- 30 1
 OPENAI_API_KEY=... npm run art   # regenerate missing art from art/manifest.json
 ```
@@ -14,6 +14,8 @@ The installed web game caches its files for offline play. See the [mobile checkl
 See DESIGN.md for the rules and numbers.
 
 ## Playing and testing
+
+[Keep up to four independent solo realms](docs/FIELD-GUIDE.md#keeping-your-progress) or [invite 2–4 people to a private web skirmish](docs/FIELD-GUIDE.md#private-multiplayer). Multiplayer requires HTTPS or localhost. Run `npm run build && npm run test:online` with Chromium to check simulation, transport and independent browser profiles. Local Vite serves the room endpoint in one process. Production uses the Vercel Functions runtime cache in a single function region. Deploy the function with the client. A static export alone supports offline solo play.
 
 Open **Army → Banners** to [save a group, set its formation and assign recruits](docs/FIELD-GUIDE.md#banners-and-reinforcements). A camp victory unlocks a choice of Rally bonuses in **Army → General**. Read about the [design references and playtest questions](docs/RTS-GAP-STUDY.md#four-ideas-in-the-field).
 

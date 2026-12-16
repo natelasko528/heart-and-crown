@@ -44,11 +44,24 @@ After your first credited camp victory, open **Army → General**. Pick **Courag
 
 ## Keeping your progress
 
-Choose **Menu → Save and leave**, then **Continue your reign** on the title screen to return. The game also saves about every five seconds. A save belongs to the current browser and device. The 2D and 3D views share it.
+Choose **Menu → Save and leave**, then **Continue your reign** to open your most recently saved map. **Saved realms** lets you resume any occupied slot. Match the map number, age and time played to find the one you want.
+
+**New realm** uses an empty slot. Four solo maps can live side by side. If all four slots are occupied, choose one and confirm before replacing it, or go back to keep all four. To erase just one map, use **Saved realms → Delete…** and confirm its slot number. Completing a reign frees its slot.
+
+The game saves about every five seconds. The 2D and 3D views share the same saves within a browser on one device. Clearing site data erases them.
 
 If **Saving your realm** stays on screen, another tab may be busy. **Keep playing** cancels the pending exit and returns to the map. If saving fails, the same button lets you continue playing. Free up space or restore site storage permissions and choose **Try saving again** when offered. **Leave without saving** discards progress since the last successful save.
 
 If another tab changed the save, keep playing in the tab with the latest realm. The older tab cannot replace it. To load the shared save there, leave without saving and use **Continue your reign**. Close extra tabs before deleting or replacing a realm. If **Delete all** changes to **Waiting…**, tap **Cancel** to stop the request before it runs.
+
+## Private multiplayer
+
+1. Open **Multiplayer** on the web title screen. Pick a commander name and choose **Host a match**.
+2. Send **Copy link** privately to one friend. They can open the link and press **Join match**, or paste the code into Multiplayer. Each invitation holds one seat and expires after five minutes. Send the next invitation to the next guest.
+3. Check the names in the war council. The host can remove a player or renew a code. Press **Start match** once two to four players have joined.
+4. Build, recruit, study and command your general or army. Tap **Rivals** to find another keep and your own banner to return. The map is visible to all players. Hold the last surviving keep or lead in prestige after 15 minutes. A tie goes to a seeded draw.
+
+Keep the host window active. The menu leaves the clock running. A brief interruption may pause the match while the players reconnect. A guest who disconnects for too long forfeits. If the host leaves, the room closes. Online games have no resume, late entry or solo save slots. Play with trusted friends. The host coordinates orders, and WebRTC can share your network address.
 
 ## Marching through cover
 

@@ -685,7 +685,7 @@ The existing Steward tutorial **[NOW]** and mission chain **[W1]** stay as the s
 | Multi-hour matches | Sessions are 5-25 minutes | Quick pace, 30 s autosave, instant resume, hard match clock, campaign missions of 10-20 minutes |
 | Eight-player maps, huge maps | Performance, and nothing can be found | Up to four realms on at most 42x42 |
 | Naval layer | A second unit set, pathing and art for a map that is 28-42 tiles wide | Rivers, fords, toll bridges and the Stone Bridge wonder carry the "water matters" role |
-| Online multiplayer, leaderboards | Needs servers and accounts (section 11) | Strong AI houses, daily seed, exportable saves |
+| Ranked multiplayer, leaderboards | Needs identity and moderation (section 11) | Private 2–4 player skirmishes |
 | Morale and flanking simulation | Unreadable at company-sprite size | Counters, formations, Brace/Charge, Marshal aura, ambush from forest |
 | Real-time notifications, wait timers | Free-to-play habits the research shows players resent | Nothing advances while the page is hidden |
 
@@ -748,7 +748,7 @@ The rivals pay the same prices as the player **[NOW]** and difficulty changes ho
 
 | Not now | Why | What would unlock it |
 |---|---|---|
-| Online multiplayer (live or asynchronous), accounts, cloud saves, leaderboards | Needs servers, identity, anti-cheat, matchmaking and ongoing cost; the sim is deterministic and serialisable, so the door is open, but nothing in this plan depends on it | A decision to run a backend. Lockstep over the existing fixed-step sim is the natural design. |
+| Public matchmaking, accounts, cloud saves, leaderboards | Needs servers, identity, anti-cheat, matchmaking and ongoing cost; the sim is deterministic and serialisable, so the door is open, but nothing in this plan depends on it | Dedicated authoritative servers beyond the private player-hosted mode. |
 | Native store builds, payments, in-app purchases, ads | Needs store accounts, signing, review, billing integration and a pricing decision. The game is designed as one complete premium game with no purchases; nothing is held back to sell | A PWA wrapper (Capacitor or a Trusted Web Activity) once the game is "sale-ready"; one price, no IAP |
 | Hot-seat or same-device multiplayer | Fog of war and a shared phone do not mix | - |
 | Map and scenario editor, mods | A second product's worth of UI on a phone | Campaign maps are plain data files, so an editor could be a desktop web page later |

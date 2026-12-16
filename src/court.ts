@@ -91,7 +91,7 @@ export function archiveHtml(history: Reign[]) {
     <p>Changing the rules clears the goal. This device keeps the last ${RECENT_REIGNS} reigns and up to ${RECORD_MAPS} earlier winning maps.</p></div>`;
 }
 
-export function titleHtml(sv: State | null, note: string, speed: number) {
+export function titleHtml(sv: State | null, note: string, speed: number, occupied = 0) {
   const k = sv?.kingdoms[0];
   const paused = (sv as (State & { resume?: { paused?: boolean } }) | null)?.resume?.paused;
   const st = app.settings;
@@ -100,8 +100,10 @@ export function titleHtml(sv: State | null, note: string, speed: number) {
     <h1>Hearth <span>&amp;</span> Crown<small>Raise a hamlet into a kingdom.</small></h1>
     ${note ? `<div class="panel parch" id="save-note" role="alert"><p style="margin:0">${escapeText(note)}</p></div>` : ''}
     <div class="stack">
-      ${sv && k ? `<button class="btn go resume" data-s="continue">Continue your reign<small>${ERA_NAMES[k.era] ?? 'Realm'} · ${fmtTime(sv.time)} · ${k.techs.length} ${k.techs.length === 1 ? 'study' : 'studies'}${paused ? ' · Paused' : speed > 1 ? ' · ' + speed + '×' : ''}</small></button>` : ''}
+      ${sv && k ? `<button class="btn go resume" data-s="continue">Continue your reign<small>#${sv.seed} · ${ERA_NAMES[k.era] ?? 'Realm'} · ${fmtTime(sv.time)} · ${k.techs.length} ${k.techs.length === 1 ? 'study' : 'studies'}${paused ? ' · Paused' : speed > 1 ? ' · ' + speed + '×' : ''}</small></button>` : ''}
       <button class="btn ${sv ? '' : 'go'}" data-s="new">New realm</button>
+      ${occupied ? `<button class="btn" data-s="realms">Saved realms · ${occupied}</button>` : ''}
+      <button class="btn" data-s="online" id="multiplayer">Multiplayer</button>
       ${recent().length ? '<button class="btn" data-s="history">Hall of Reigns</button>' : ''}
       <div class="row sound-row">
         ${view.failed ? '<button class="grow" disabled title="3D requires WebGL 2">2D view</button>' : '<button class="grow" id="view-toggle" data-s="view" aria-pressed="'+st.three+'">'+(st.three?'3D':'2D')+' view</button>'}

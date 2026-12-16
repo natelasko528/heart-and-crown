@@ -545,18 +545,18 @@ export class World {
       // rasterization. Any change of framing or placement redraws at once.
       const key=[view.width,view.height,x,z,density(),view.yaw,view.pitch,this.lastSignature,leaders[0]?.officer?.id,leaders[0]?.rallyUntil,
         app.settings.weather,app.settings.light,s.buildings.length,s.companies.length,s.ships?.length,app.place?.type,app.place?.x,app.place?.y,app.speed,reduce.matches].join('/');
-      const busy=leaders.some(g=>g.hp>0&&(g.owner===0||ctx.visible(s,Math.floor(g.x),Math.floor(g.y)))&&
+      const busy=leaders.some(g=>g.hp>0&&(g.owner===app.onlineSeat||ctx.visible(s,Math.floor(g.x),Math.floor(g.y)))&&
           (g.field || g.order!=='hold' || g.rallyUntil>now || g.strikeAt>now || now-g.hurtAt<.5))||
-        s.companies.some(c=>c.owner===0||ctx.visible(s,Math.floor(c.x),Math.floor(c.y)))||
-        s.ships?.some(c=>c.owner===0||ctx.visible(s,Math.floor(c.x),Math.floor(c.y)))||
-        s.buildings.some(b=>b.owner===0&&b.prog<1);
+        s.companies.some(c=>c.owner===app.onlineSeat||ctx.visible(s,Math.floor(c.x),Math.floor(c.y)))||
+        s.ships?.some(c=>c.owner===app.onlineSeat||ctx.visible(s,Math.floor(c.x),Math.floor(c.y)))||
+        s.buildings.some(b=>b.owner===app.onlineSeat&&b.prog<1);
       if(this.lastGeometry===key && ((!app.speed&&this.lastTick===this.drawnTick)||
           (reduce.matches&&this.lastTick===this.drawnTick)||(this.cpu && time-this.updatedAt < (busy ? .12 : .86)))){
         overlay(ctx);return;
       }
       this.updatedAt=time;this.lastGeometry=key;this.drawnTick=this.lastTick;
     } else this.lastGeometry='';
-    this.illuminate(skyAt(now,s.seed,app.settings,s.time<s.kingdoms[0].famineUntil));
+    this.illuminate(skyAt(now,s.seed,app.settings,s.time<s.kingdoms[app.onlineSeat].famineUntil));
     this.tracked.clear();
     const {w,h}=field
       ?this.position(x,z,Math.max(view.width,view.height)/13,0,1.25,false)
@@ -566,7 +566,7 @@ export class World {
     const seen=(x:number,z:number)=>s.explored[x+z*s.w]&&show(x+.5,z+.5);
     const mode=field?'field':'map',scale=this.cameraPose.scale;
     const units=s.companies.filter(c=>{
-      if(c.hp<=0||c.owner!==0&&!ctx.visible(s,Math.floor(c.x),Math.floor(c.y)))return false;
+      if(c.hp<=0||c.owner!==app.onlineSeat&&!ctx.visible(s,Math.floor(c.x),Math.floor(c.y)))return false;
       // A pan can temporarily move a known formation out of view without
       // advancing the simulation. Keep that exact stride until the tick ends.
       if(this.positions.get(c.id)?.tick===s.time)this.tracked.add(c.id);
@@ -599,7 +599,7 @@ export class World {
       this.sight.watch(item.x,item.z,y,c.type==='knights'?.42:.32,.57);
     }
     for(const ship of s.ships??[]){
-      if(ship.owner!==0&&!ctx.visible(s,Math.floor(ship.x),Math.floor(ship.y)))continue;
+      if(ship.owner!==app.onlineSeat&&!ctx.visible(s,Math.floor(ship.x),Math.floor(ship.y)))continue;
       const bank=ship.id===app.ship&&ship.landing;
       if(bank&&show(bank.x+.5,bank.y+.5))this.sight.watch(bank.x+.5,bank.y+.5,0,.35,.4);
       const {x,y}=shipPose(s,ship,now);
@@ -608,7 +608,7 @@ export class World {
     }
     if(!field) for(const h of leaders){
       if(h.hp<=0||!s.kingdoms[h.owner]?.alive||!show(h.x,h.y))continue;
-      if(h.owner!==0&&!ctx.visible(s,Math.floor(h.x),Math.floor(h.y)))continue;
+      if(h.owner!==app.onlineSeat&&!ctx.visible(s,Math.floor(h.x),Math.floor(h.y)))continue;
       this.sight.watch(h.x,h.y,this.footHeight(h.x,h.y),.2,.54);
     }
     this.scenery(ctx);
@@ -619,7 +619,7 @@ export class World {
       const building=b.type!=='cathedral'&&b.prog<1;
       const lit=ctx.visible(s,b.x,b.y)?1:.418;
       const record=this.sites.get(b.id);
-      if(record&&record.prog<1&&!building&&b.type!=='cathedral'&&b.owner===0)sfx.built();
+      if(record&&record.prog<1&&!building&&b.type!=='cathedral'&&b.owner===app.onlineSeat)sfx.built();
       const from=record?(record.tick===s.tick?record.from:record.prog):b.prog;
       const progress=reduce.matches?b.prog:from+(b.prog-from)*Math.min(1,(now-s.time)/DT);
       const level=building?.17+.83*Math.max(0,progress):1;
@@ -659,7 +659,7 @@ export class World {
     for(const r of s.rubble)if(s.time-r.t<90&&!s.bAt[r.y*s.w+r.x])prop('rubble',r.x,r.y);
     if(app.place&&app.place.type!=='harbor'&&app.place.x>=0){
       const p=app.place;
-      this.place(ctx.sprite(s,{...s.buildings[0],type:p.type,owner:0,tier:1,stage:1}),variant(s.seed,p.x,p.y),p.x+.5,p.y+.5,altitude(s,p.x,p.y),.83,0,1.5);
+      this.place(ctx.sprite(s,{...s.buildings[0],type:p.type,owner:app.onlineSeat,tier:1,stage:1}),variant(s.seed,p.x,p.y),p.x+.5,p.y+.5,altitude(s,p.x,p.y),.83,0,1.5);
     }
     for(const {c,item,motion,y,id,formation} of formations){
       const reach=id==='knights'?.076:id==='militia'?.035:id==='siege'?-.028:0;

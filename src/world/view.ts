@@ -12,7 +12,11 @@ export const view = {
 const unit=64;
 const minPitch=.59, maxPitch=1.2, homeYaw=.5, homePitch=.835;
 const reduceMotion=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;
-export function homeZoom() {return view.width>=900?2.22:view.width<500?1.21:1.56}
+export function homeZoom() {
+  const preferred=view.width>=900?2.22:view.width<500?1.21:1.56;
+  // Keep the first companies above the command bar on short landscapes.
+  return Math.min(preferred,Math.max(1,(view.height-110)/200));
+}
 export function setAngles(yaw?:number,tilt?:number) {
   view.target=view.yaw=typeof yaw==='number'&&Number.isFinite(yaw)?yaw%(2*Math.PI):homeYaw;
   view.tilt=view.pitch=typeof tilt==='number'&&tilt>=minPitch&&tilt<=maxPitch?tilt:homePitch;

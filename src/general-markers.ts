@@ -30,7 +30,7 @@ const poses = new WeakMap<General,Pose>();
  * returning scout never traces a path out of unseen terrain. */
 export function generalPose(s:State,h:General,owner:number,visible:Visible,projectOnly=false){
   if(!s.kingdoms[owner]?.alive || h.downUntil>s.time || h.hp<=0 ||
-      (owner!==0 && !visible(s,Math.floor(h.x),Math.floor(h.y)))){
+      (owner!==app.onlineSeat && !visible(s,Math.floor(h.x),Math.floor(h.y)))){
     poses.delete(h);
     return;
   }
@@ -299,7 +299,7 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
     if(owner===povOwner)continue;
     const h=leaders[owner],p=generalPose(s,h,owner,visible,depth);
     if(!p)continue;
-    const selected=owner===0 && generalMap.realm===s;
+    const selected=owner===app.onlineSeat && generalMap.realm===s;
     if(selected)drawCommand(g,s,h,p,depth);
     const {x,ground,size,scale:badge,badgeY,radius:r,squash,named}=anchor(p,depth,unit);
     if(x<-unit-48||x>view.width+unit+48||ground<-unit||ground>view.height+unit+48)continue;
@@ -312,7 +312,7 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
     g.lineWidth=selected?3:1.65;g.strokeStyle=selected?'#9cffe4':rally?light:gilt;g.stroke();
     if(rally){
       // In the opening second, show exactly how far this command reaches.
-      if(owner===0 && p.signal>0 && p.signal<1.3){
+      if(owner===app.onlineSeat && p.signal>0 && p.signal<1.3){
         const t=p.signal/1.3;
         const limit=unit*GENERAL.rallyRadius;
         const reach=r+(limit-r)*Math.sin(t*Math.PI*.5);
@@ -343,7 +343,7 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
       const w=Math.max(23,badge*36),f=clamp(h.hp/h.maxHp);
       const row=named?-34:-12*badge-6;
       g.fillStyle=ink;g.fillRect(-w/2-1,row-1,w+2,5);
-      g.fillStyle=f<.33?'#ff745e':owner===0?'#aceda0':gilt;
+      g.fillStyle=f<.33?'#ff745e':owner===app.onlineSeat?'#aceda0':gilt;
       g.fillRect(-w/2,row,w*f,3);
     }
     g.restore();

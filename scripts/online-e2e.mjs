@@ -1,0 +1,121 @@
+// Exercise the public invitation and map controls in independent browser profiles.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { setTimeout as wait } from 'node:timers/promises';
+import puppeteer from 'puppeteer-core';
+import { preview } from 'vite';
+
+const port=+(process.env.PORT||6938),out=process.env.OUT||'/tmp/skirmish';
+const server=process.env.LIVE?null:await preview({preview:{port,strictPort:true},logLevel:'error'});
+const url=(process.env.LIVE||'http://localhost:'+port+'/')+'?view='+(process.env.VIEW||'2d');
+fs.mkdirSync(out,{recursive:true});
+const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/chromium',
+  args:['--no-sandbox','--no-proxy-server','--mute-audio','--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows',
+    ...(process.env.VIEW==='3d'?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:['--disable-gpu'])]});
+const pages=[],errors=[];
+const room=x=>'[data-room="'+x+'"]',act=x=>'[data-match="'+x+'"]';
+async function shot(p,file){await p.screenshot({path:out+'/'+file+'.png'})}
+async function tap(p,sel){
+  await p.waitForSelector(sel,{visible:true,timeout:18000});
+  const point=await p.$eval(sel,el=>{
+    el.scrollIntoView({block:'center',behavior:'instant'});
+    const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+    return {x,y,hit:el.contains(document.elementFromPoint(x,y))};
+  });
+  assert(point.hit,'covered '+sel);
+  await p.touchscreen.tap(point.x,point.y);await wait(180);
+}
+async function player(name,invite){
+  const profile=await browser.createBrowserContext(),p=await profile.newPage();
+  const i=pages.push(p)-1;
+  p.setDefaultTimeout(35000);
+  p.on('pageerror',e=>errors.push(e.message));
+  p.on('response',r=>{if(r.status()>=400)errors.push([r.status(),new URL(r.url()).pathname])});
+  if(process.env.RELAY)await p.evaluateOnNewDocument(()=>{window.RTCPeerConnection=undefined});
+  const [width,height]=i===0?[844,390]:i===1?[390,844]:[768,850];
+  await p.setViewport({width,height,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+  await p.goto(url+(invite?'#join='+invite:''),{waitUntil:'load',timeout:90000});
+  if(!invite)await p.waitForSelector('#multiplayer');
+  console.log(name,await p.$eval('script[type="module"]',e=>e.src));
+  if(!invite){await shot(p,'title');await tap(p,'#multiplayer')}
+  await p.waitForSelector('#seat-name',{visible:true});
+  // Keep a real preexisting campaign in the guest's browser throughout play.
+  if(i===1)await p.evaluate(()=>{
+    const solo=__hc.newGame({seed:7331,difficulty:1,layout:'classic',pace:'standard',size:'small',tutorial:false});
+    sessionStorage.setItem('before',JSON.stringify(solo));
+    localStorage.setItem('hc_save_v1_2',JSON.stringify(solo));
+  });
+  await p.type('#seat-name',name);
+  await shot(p,'lobby-'+i);
+  await tap(p,room(i?'join':'host'));
+  return p;
+}
+async function state(p){
+  return p.evaluate(()=>{const s=__hc.app.s;
+    return {link:document.querySelector('#online')?.dataset.link,seat:__hc.app.onlineSeat,tick:s?.tick,
+      buildings:s?.buildings.map(b=>[b.type,b.owner]),tech:s?.kingdoms.map(k=>k.researching),
+      orders:s?.companies.map(c=>[c.owner,c.order.kind]),winner:s?.over?.winner,
+      saves:Object.keys(localStorage).filter(k=>k.startsWith('hc_save'))}});
+}
+try{
+  const h=await player('Host');
+  const count=Number(process.env.PLAYERS||2);
+  for(let i=1;i<count;i++){
+    await h.waitForSelector('#invite',{visible:true});
+    const code=await h.$eval('#invite',el=>el.value.replace(/-/g,''));
+    const g=await player('Guest '+i,code);
+    await g.waitForFunction(()=>document.querySelector('#waiting')?.textContent.includes('Joined'));
+    await h.waitForFunction(n=>document.querySelectorAll('#room-list li').length===n,{},i+1);
+    console.log('Joined seat',i);
+  }
+  await shot(h,'ready');await tap(h,room('start'));
+  await Promise.all(pages.map(p=>p.waitForFunction(()=>window.__hc.app.s?.tick>=3)));
+  for(const [i,p] of pages.entries()){assert.equal((await state(p)).seat,i);await shot(p,'seat-'+i)}
+  const g=pages[1];
+  await tap(g,act('build'));await tap(g,act('place:farm'));await shot(g,'placement');await tap(g,act('confirm'));
+  await tap(h,act('study'));await tap(h,act('research:masonry'));
+  await Promise.all(pages.map(p=>p.waitForFunction(()=>{const s=__hc.app.s;return s?.buildings.some(b=>b.owner===1&&b.type==='farm')&&s.kingdoms[0].researching==='masonry'})));
+  await tap(g,act('army'));await tap(g,act('hold'));
+  await tap(h,act('recruit'));await tap(h,act('train:militia'));
+  await Promise.all(pages.map(p=>p.waitForFunction(()=>__hc.app.s?.kingdoms[0].training.length===1)));
+  await Promise.all(pages.map(p=>p.waitForFunction(()=>__hc.app.s?.tick>52)));
+  for(const p of pages){
+    const snapshot=await state(p);console.log(snapshot);
+    assert.equal(snapshot.buildings.filter(([b,k])=>b==='farm'&&k===1).length,1);
+    assert.equal(snapshot.tech[1],null);
+    if(process.env.RELAY)assert(snapshot.link.includes('Relay'));
+    if(process.env.DIRECT)assert(snapshot.link.includes('Direct'));
+    assert.deepEqual(snapshot.saves,p===g?['hc_save_v1_2']:[]);
+  }
+  for(const p of pages.slice(1).reverse()){
+    await tap(p,act('menu'));
+    const next=await p.waitForSelector(act('exit'),{visible:true});
+    await next.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    const {x,y}=await next.clickablePoint();
+    await p.touchscreen.tap(x,y);
+    await p.touchscreen.tap(x,y);
+    if(!await p.$(act('surrender'))){
+      assert(await p.$eval('.mh',()=>__hc.app.s.kingdoms[__hc.app.onlineSeat].alive));
+      if(!await p.$(act('exit')))await tap(p,act('menu'));
+      await tap(p,act('exit'));
+    }
+    await p.waitForSelector('[data-match="surrender"]:enabled');
+    await tap(p,act('surrender'));
+  }
+  await Promise.all(pages.map(p=>p.waitForFunction(()=>__hc.app.s?.over?.winner===0)));
+  await shot(h,'winner');await shot(g,'defeat');
+  for(const p of pages)assert.deepEqual((await state(p)).saves,p===g?['hc_save_v1_2']:[]);
+  assert(await g.evaluate(()=>sessionStorage.getItem('before')===localStorage.getItem('hc_save_v1_2')));
+  assert.deepEqual(errors,[]);
+  console.log('Private skirmish passed, matching winner across',pages.length,'profiles, no solo writes or page errors');
+}catch(e){
+  console.log(errors.slice(0,6));
+  for(const [i,p] of pages.entries()){
+    console.log(i,await state(p),await p.evaluate(()=>document.querySelector('#online')?.innerText.replace(/[A-Z2-9-]{20,}/g,'[invite]').slice(0,390)));
+    await shot(p,'failed-'+i);
+  }
+  throw e;
+}finally{
+  await browser.close();await server?.close();
+}

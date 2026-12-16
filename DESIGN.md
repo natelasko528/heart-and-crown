@@ -172,7 +172,9 @@ completed during the economy phase is credited before combat on that tick. Kingd
 breaks ties within that phase. Losing the player's keep ends the match immediately.
 Unanswered decisions expire when the reign ends. The Hall of Reigns retains the 12 most
 recent results locally. Replay copies the setup, including map seed, rather than storing
-or playing back a player's moves. Starting another map requires confirmation if a save exists.
+or playing back a player's moves. A new realm takes a free local slot. With four occupied slots, a player must explicitly select and confirm a replacement. The original v1 save remains in slot one.
+
+Private web skirmishes use the fixed-step simulation with a host clock, per-seat order checks and replay checksums. Players use a fresh single-seat invitation for each peer. The URL fragment contains 120 bits of randomness. Separate SHA-256 labels derive a mailbox address and an AES-GCM key. The HTTPS rendezvous stores only expiring ciphertext and opaque routing metadata. An ordered WebRTC data channel carries commands directly when both peers confirm receipt. Sequence numbers and acknowledgements cover retries and transport changes. This is a trusted-friends mode with a player host. It offers an open land map, separate economies and generals, keep elimination and a 15-minute prestige finish. Solo campaigns, fleets and first-person combat remain separate.
 
 The survey pauses the clock. It shows explored terrain, discovered sites and buildings,
 friendly companies and foreign companies currently in sight. A destination moves the camera

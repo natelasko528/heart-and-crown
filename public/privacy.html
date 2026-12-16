@@ -26,16 +26,16 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <h2>What the game stores, and where</h2>
 <p>The game keeps a few small items in your device's local storage for this app (in a browser: the site's local storage). Your operating system may include this data in backups or transfer it to a new device, depending on your settings.</p>
 <ul>
-  <li><code>hc_save_v1</code>: the realm you are playing (map, buildings, armies, resources, the game clock, speed, pause state, map view, story progress and any active Council invitation), so you can continue later. It is deleted when the reign ends.</li>
+  <li><code>hc_save_v1</code>, <code>hc_save_v1_2</code>, <code>hc_save_v1_3</code> and <code>hc_save_v1_4</code> hold up to four solo realms. Each save includes the map, buildings, armies, resources, game clock, speed, pause state, map view, story progress, any active Council invitation and the time of the last save. Ending a reign clears its own slot.</li>
   <li><code>hc_reigns_v1</code> holds results and map settings from your last 12 finished games and records for up to 48 older winning maps.</li>
   <li><code>hc_settings</code>: your settings (sound on or off, music and effects volume, vibration, screen shake).</li>
   <li><code>hc_controller_v1</code> holds button assignments, stick settings and label preferences. The browser reads the paired controller’s inputs locally.</li>
-  <li><code>hc_speed</code>: the game speed you last chose, so a continued realm runs at the same speed.</li>
+  <li><code>hc_speed</code> remembers the speed for older saves in slot 1.</li>
   <li><code>hc_selhint</code>: that you have seen the tip on selecting several companies.</li>
   <li><code>hc_tut_done</code> records that you entered a new realm, so future games can skip the tutorial by default.</li>
-  <li>To prevent one tab from overwriting another tab’s progress, the game keeps a revision number in the IndexedDB store <code>hc_coordination</code> under <code>gate</code>. This number resets when the save is erased.</li>
-  <li><code>hc_exit_*</code> temporarily holds the previous and outgoing checkpoints so a reload or closed tab can finish saving. This entry is cleared after saving or checking the next launch.</li>
-  <li><code>hc_save_v1_unreadable</code> keeps the first unreadable save, if space permits. When that slot is occupied or storage is full, a different unreadable save stays in its original slot until you replace or delete it. Saves from newer game versions also stay in place.</li>
+  <li>To prevent one tab from overwriting another tab’s progress, the game keeps a revision number for each saved realm in the IndexedDB store <code>hc_coordination</code> under <code>gate</code>. This number resets when the save is erased.</li>
+  <li><code>hc_exit_*</code> temporarily holds the slot identifier and previous and outgoing checkpoints so a reload or closed tab can finish saving. This entry is cleared after saving or checking the next launch.</li>
+  <li>Each slot can keep one unreadable save for recovery, if space permits. The storage key ends in <code>_unreadable</code>, such as <code>hc_save_v1_unreadable</code> for slot 1. If a recovery copy already exists or storage is full, a different unreadable save stays in its original slot until you replace or delete it. Saves from newer game versions also stay in place.</li>
 </ul>
 <p>The web version also keeps a copy of the game's own files (code, pictures) in the browser's cache so it can be played offline. You can check offline availability under About and privacy.</p>
 
@@ -43,6 +43,9 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <p><b>App Store and Google Play versions:</b> the game files are bundled for offline play. External links, sharing, store services and operating system backups may use the network.</p>
 <p><b>Web version</b> (heart-and-crown.vercel.app): your browser downloads the game's files from our hosting provider, Vercel. Like any web server, it receives the technical details every web request carries (such as your IP address, browser type and the time) and may keep them briefly in server logs to deliver and protect the site. We do not use these logs to identify you, and the game adds nothing to them. See <a href="https://vercel.com/legal/privacy-policy" rel="noopener" target="_blank">Vercel's privacy policy</a>.</p>
 
+<h2>Optional live multiplayer</h2>
+<p>Host or join a private skirmish to exchange a commander name, orders, simulation timing and connection information with the other players. The invitation is a private key. Anyone with it can attempt to take that seat. Invite only people you trust. Opening an invite lets you confirm before connecting. The key is in the link fragment and is never sent to the hosting service.</p>
+<p>WebRTC can disclose network addresses to peers. The game uses a Google STUN server for connection discovery and Vercel for signaling and encrypted fallback traffic. These services can receive IP addresses. The relay uses encrypted packets in an expiring cache with a 45-second lifetime per update. Players receive the match data and the host controls the match clock and validates orders. Matches do not transmit solo saves or create new local checkpoints.</p>
 <h2>Optional Council letters</h2>
 <p>Sharing the story is optional. You choose whether to copy and send a link. It contains the current chapter, pledge and public story outcomes, plus one-use reply codes for an invitation. Anyone with an invitation can propose a choice. The host confirms it and can renew the invitation. An ending link is read-only.</p>
 <p>The game stores these details after the hash mark in the link. Browsers omit that part when requesting the page from the web server. Whoever receives the link and any service you use to send it can read it. The letter excludes your full game save, player-entered names and map seed.</p>
@@ -57,7 +60,8 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <p>We do not ask children to create profiles or provide contact details to play.</p>
 
 <h2>Deleting your data</h2>
-<p>Open <b>Settings</b> (on the title screen, or Menu › Settings in a game) and choose <b>Delete all save data</b>. This clears local game progress and preferences in this installation or browser profile. Copies in device backups, shared letters and other installations are separate. Check the backup settings on your device to manage those copies. Uninstalling the game may leave backups that can be restored later.</p>
+<p>To delete a single solo save, open <b>Saved realms</b> on the title screen, select <b>Delete…</b> for the slot and confirm. Other realms, recovery copies and the Hall of Reigns remain on the device.</p>
+<p>Open <b>Settings</b> (on the title screen, or Menu › Settings in a game) and choose <b>Delete all save data</b>. This clears all local saves, recovery copies, records and preferences in this installation or browser profile. Copies in device backups, shared letters and other installations are separate. Check the backup settings on your device to manage those copies. Uninstalling the game may leave backups that can be restored later.</p>
 
 <h2>Changes</h2>
 <p>If the game ever starts collecting or sending data, this policy will be updated before that version is released, and the date above will change.</p>

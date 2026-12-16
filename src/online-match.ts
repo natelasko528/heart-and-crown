@@ -1,0 +1,163 @@
+// A room replays accepted orders in host sequence, before the next fixed tick.
+// Seat identity belongs to the connection. Orders cannot supply a player or state.
+import { BUILD_ORDER, CALAMITY, UNIT_ORDER, type BType, type UType } from './sim/data';
+import { issueFieldOrder } from './sim/general-orders';
+import { commandOrder } from './sim/generals';
+import { bAtXY, canPlace, canReach, chronicle, computeRates, hostile, newGame,
+  orderCompany, orderGroup, placeBuilding, setResearch, spawnCompany, step, surrender,
+  trainCompany, unlockedB, type Kingdom, type Order as CompanyOrder, type State } from './sim/sim';
+import { walkable } from './sim/terrain';
+
+export type MatchConfig = { seed: number; players: number };
+export type Order =
+  | { kind: 'build'; type: BType; x: number; y: number }
+  | { kind: 'train'; type: UType }
+  | { kind: 'research'; id: string }
+  | { kind: 'troops'; ids: number[]; mode: 'move' | 'attack' | 'scout' | 'hold' | 'recall'; x: number; y: number }
+  | { kind: 'general'; mode: 'move' | 'attack' | 'hold' | 'recall'; x: number; y: number }
+  | { kind: 'surrender' };
+
+export const MATCH_SECONDS = 15 * 60;
+export const SKIRMISH_BUILDINGS: BType[] = BUILD_ORDER.filter(t => t !== 'harbor' && t !== 'cathedral');
+
+export function createMatch({ seed, players }: MatchConfig): State {
+  if (!Number.isInteger(players) || players < 2 || players > 4 ||
+      !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid match settings');
+  const s = newGame({ seed, players, size: players === 4 ? 'medium' : 'small',
+    pace: 'short', difficulty: 1, tutorial: false,
+    personalities: ['expansionist', 'warlord', 'expansionist', 'merchant'] });
+  s.multiplayer = true;
+  s.limit = MATCH_SECONDS;
+  s.graceUntil = 0;
+  s.explored.fill(1);
+  s.log.length = 0;
+  s.kingdoms[0].name = 'Hearthvale';
+  s.kingdoms[0].ruler = 'Rowan Vale';
+  for (const k of s.kingdoms) {
+    k.human = true;
+    k.nextCalamity = MATCH_SECONDS + CALAMITY.warn;
+    s.war[k.id] = s.kingdoms.map(other => Number(k.id !== other.id));
+    // The usual recruit jitter would give the opening companies different starts.
+    const first = spawnCompany(s, k, 'militia');
+    first.x = first.order.tx + .5;
+    first.y = first.order.ty + .5;
+    k.rates = computeRates(s, k);
+  }
+  chronicle(s, 'The crowns are at war. The last keep standing wins.', 'start');
+  return s;
+}
+
+export function tickMatch(s: State): void {
+  step(s);
+}
+
+const invalid = 'Invalid order';
+const onMap = (s: State, x: number, y: number) =>
+  Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < s.w && y < s.h;
+
+export function applyOrder(s: State, seat: number, input: unknown): string {
+  if (!s.multiplayer || !Number.isInteger(seat) || seat < 0 || seat >= s.kingdoms.length) return 'Invalid seat';
+  const k = s.kingdoms[seat];
+  if (s.over || !k.alive || !k.human) return 'This realm can no longer give orders';
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return invalid;
+
+  // Only accept the exact wire fields. Forwarding extra properties would let
+  // a guest smuggle unverified data into every other player's replay.
+  const keys = Object.keys(input);
+  const fields = (...names: string[]) => keys.length === names.length + 1 &&
+    keys.includes('kind') && names.every(name => keys.includes(name));
+  const o = input as Order;
+  switch (o.kind) {
+    case 'build': {
+      if (!fields('type', 'x', 'y') || !SKIRMISH_BUILDINGS.includes(o.type) || !onMap(s, o.x, o.y)) return invalid;
+      if (!unlockedB(k, o.type)) return 'Not yet discovered';
+      const why = canPlace(s, k, o.type, o.x, o.y);
+      if (why) return why;
+      return placeBuilding(s, k, o.type, o.x, o.y) ? '' : 'Not enough resources';
+    }
+    case 'train':
+      if (!fields('type') || !UNIT_ORDER.includes(o.type)) return invalid;
+      return trainCompany(s, k, o.type);
+    case 'research':
+      if (!fields('id') || typeof o.id !== 'string' || o.id === 'the_flowering') return invalid;
+      return setResearch(s, k, o.id) ? '' : 'That study is unavailable';
+    case 'general': {
+      if (!fields('mode', 'x', 'y') || !onMap(s, o.x, o.y)) return invalid;
+      if (o.mode === 'move' || o.mode === 'attack') return issueFieldOrder(s, seat, o.mode, o.x, o.y);
+      if (o.mode !== 'hold' && o.mode !== 'recall') return invalid;
+      return commandOrder(s, seat, o.mode);
+    }
+    case 'troops':
+      if (!fields('mode', 'x', 'y', 'ids') || !onMap(s, o.x, o.y)) return invalid;
+      return troops(s, k, o);
+    case 'surrender':
+      if (!fields()) return invalid;
+      surrender(s, k);
+      return '';
+    default:
+      return invalid;
+  }
+}
+
+function troops(s: State, k: Kingdom, { ids, mode, x, y }: Extract<Order, {kind: 'troops'}>): string {
+  if (!Array.isArray(ids) || !ids.length || ids.length > s.companies.length ||
+      !ids.every(Number.isSafeInteger) || new Set(ids).size !== ids.length) return invalid;
+  const cs = s.companies.filter(c => c.owner === k.id && c.hp > 0 && ids.includes(c.id));
+  if (cs.length !== ids.length) return 'Choose only your own companies';
+  if (cs.some(c => c.route !== undefined)) return 'Routing companies must regroup first';
+  if (mode === 'hold' || mode === 'recall') {
+    for (const c of cs) orderCompany(s, c, { kind: mode, k: -1,
+      tx: mode === 'hold' ? Math.floor(c.x) : k.hx, ty: mode === 'hold' ? Math.floor(c.y) : k.hy + 1 });
+    return '';
+  }
+  if (mode !== 'attack' && mode !== 'move' && mode !== 'scout') return invalid;
+  if (!walkable(s, x, y) || !cs.every(c => canReach(s, c, x, y))) return 'Choose reachable land or a ford';
+  const target = mode === 'attack' ? attackTarget(s, k.id, x, y) : undefined;
+  if (target || mode === 'scout') {
+    // Each order is mutable as a target moves or a scout turns away.
+    for (const c of cs) orderCompany(s, c, target ? { ...target } : { kind: 'scout', tx: x, ty: y, k: -1 });
+  } else {
+    const kind = mode === 'move' ? 'move' : 'amove';
+    const previous = cs.map(c => c.order);
+    orderGroup(s, cs, kind, x, y);
+    // In a dense town the formation planner can run out of empty slots.
+    cs.forEach((c, i) => {
+      if (c.order === previous[i]) orderCompany(s, c, { kind, tx: x, ty: y, k: -1 });
+    });
+  }
+  return '';
+}
+
+function attackTarget(s: State, seat: number, tx: number, ty: number): CompanyOrder | undefined {
+  const b = bAtXY(s, tx, ty);
+  if (b && hostile(s, seat, b.owner))
+    return { kind: b.type === 'keep' ? 'assault' : 'raid', id: b.id, k: b.owner, tx, ty };
+  const camp = s.camps?.find(cp => cp.x === tx && cp.y === ty);
+  if (camp) return { kind: 'attack', tt: 'camp', id: camp.id, k: -1, tx, ty };
+  const foe = s.companies.find(c => c.hp > 0 && hostile(s, seat, c.owner) &&
+    Math.floor(c.x) === tx && Math.floor(c.y) === ty);
+  if (foe) return { kind: 'attack', tt: 'c', id: foe.id, k: foe.owner, tx, ty };
+}
+
+// A quick replay checksum, independent of camera frame rate, local labels,
+// toasts, combat effects and the order a client enumerates object properties.
+export function matchDigest(s: State): string {
+  const state = [
+    s.seed, s.tick, s.rng, s.nextId, s.terrain, s.war, s.over?.winner, s.over?.type,
+    s.kingdoms.map(k => [k.alive, k.res, k.pop, k.popAcc, k.loyalty, k.era, k.techs,
+      k.researching, k.rprog, k.training, k.stats, k.weariness, k.alarm, k.levied,
+      k.rates.net, k.rates.learning, k.rates.capCompanies]),
+    s.buildings.map(({ shot, ...b }) => b),
+    s.companies, s.camps, s.campAt,
+    s.generals?.map(({ yaw, ...g }) => g),
+  ];
+  const wire = JSON.stringify(state, (_, v) => {
+    if (typeof v === 'number') return Math.round(v * 1000);
+    if (v && typeof v === 'object' && !Array.isArray(v))
+      return Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]]));
+    return v;
+  });
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < wire.length; i++) hash = Math.imul(hash ^ wire.charCodeAt(i), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}

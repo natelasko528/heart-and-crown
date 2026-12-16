@@ -348,3 +348,9 @@
   border-color:#ee9566;color:#fff3da;
 }
 #app #toasts :is(.toast.bad,.toast.raid,.toast.danger) :is(b,.bt,.toast-title){color:#ffdaa1}
+
+/* A rotation can switch to phone styles before the next 3D frame installs
+   the speed picker. The paused clock already provides Resume in this layout. */
+@media (max-width:599px) {
+  #app:not(.guiding):has(#clock.paused) #speed [data-a="speed:t"] {display:none}
+}

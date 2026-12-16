@@ -8,7 +8,7 @@ import { offlineStatus } from './platform';
 declare const __HC_APP_VERSION__: string | undefined;
 export const APP_VERSION = typeof __HC_APP_VERSION__ !== 'undefined' ? __HC_APP_VERSION__ : 'dev';
 
-export const KEYS = { save: 'hc_save_v1', unreadable: 'hc_save_v1_unreadable', settings: 'hc_settings', tutorial: 'hc_tut_done' };
+export const KEYS = { save: 'hc_save_v1', settings: 'hc_settings', tutorial: 'hc_tut_done' };
 const LIGHT = { cycle: 'Day cycle', dawn: 'Dawn', day: 'Day', dusk: 'Dusk', night: 'Night' };
 const WEATHER = { auto: 'Automatic', clear: 'Clear', cloudy: 'Cloudy', mist: 'Mist', rain: 'Rain', storm: 'Storm' };
 export type LightSetting = keyof typeof LIGHT;
@@ -64,9 +64,11 @@ export function saveSettings() { try { localStorage.setItem(KEYS.settings, JSON.
 /** Clear local game data. The enclosing transaction also clears the save revision. */
 export function deleteAllData() {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('hc_')) localStorage.removeItem(k); } catch { return false; }
+  return true;
+}
+export function resetPreferences() {
   const st = app.settings as typeof app.settings & { musicWas?: number }; delete st.musicWas; Object.assign(st, DEFAULTS());
   clearPadConfig();
-  return true;
 }
 
 const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -113,9 +115,9 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
       <section class="pref-data">
         <h2>Saved data</h2>
         ${o.confirming
-          ? `<p><b>Delete everything?</b> ${o.inGame ? 'The realm you are playing, ' : 'Your saved realm, '}your Hall of Reigns, settings and tutorial progress will be erased from this device. This cannot be undone.</p>
+          ? `<p><b>Delete everything?</b> All saved realms, ${o.inGame ? 'including the realm you are playing, ' : ''}your Hall of Reigns, settings and tutorial progress will be erased from this device. This cannot be undone.</p>
              <div class="row"><button class="btn grow" data-s="del-no" id="del-no">Cancel</button><button class="btn grow" data-s="del-yes" id="del-yes">Delete all</button></div>`
-          : `<p>Your realm, Hall of Reigns and settings are saved locally. Device backups may include them.</p>
+          : `<p>Your realms, Hall of Reigns and settings are saved locally. Device backups may include them.</p>
              <button data-s="del-ask" id="del-ask">Delete all save data</button>`}
       </section>
       <div class="pref-links">
@@ -130,7 +132,7 @@ export function aboutHtml(inGame: boolean) {
     <div class="panel parch">
       <p style="margin-top:0">A medieval strategy game: raise a hamlet into a kingdom, and outbuild, outthink or outfight the rival courts of the valley.</p>
       <label class="f">Privacy</label>
-      <p style="margin:0 0 8px">No account, no ads, no analytics, no tracking. Your realm, Hall of Reigns and settings are saved locally. Device backups may include them.</p>
+      <p style="margin:0 0 8px">No account, no ads, no analytics, no tracking. Your realms, Hall of Reigns and settings are saved locally. Device backups may include them.</p>
       <p id="offline-status" role="status" style="margin:0 0 8px"><b>${esc(offlineStatus())}</b></p>
       <button class="btn" data-s="privacy" id="about-privacy" style="width:100%">Read the privacy policy</button>
       <label class="f">Credits</label>

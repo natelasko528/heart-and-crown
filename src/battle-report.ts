@@ -13,8 +13,8 @@ export interface Battle extends Point {
 }
 
 /** Local companies and the health of the survivors, shared by both maps and the banner. */
-export function fieldBattles(s: State): Battle[] {
-  const ours = companiesOf(s, 0);
+export function fieldBattles(s: State, seat = 0): Battle[] {
+  const ours = companiesOf(s, seat);
   const groups: Battle[] = [];
   for (const c of ours) {
     if (s.time - c.fight >= 3) continue;
@@ -33,7 +33,7 @@ export function fieldBattles(s: State): Battle[] {
     nearest(groups, c, 3.5)?.mine.push(c);
   }
   for (const b of groups) {
-    b.foes = s.companies.filter(e => hostile(s, 0, e.owner) && distance(e, b) < 5);
+    b.foes = s.companies.filter(e => hostile(s, seat, e.owner) && distance(e, b) < 5);
     b.fortFire = b.mine.some(c => c.fortHit !== undefined && s.time - c.fortHit < 3);
     const hp = b.mine.reduce((sum, c) => sum + c.hp, 0);
     const capacity = b.mine.reduce((sum, c) => sum + c.maxHp, 0);

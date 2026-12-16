@@ -9,7 +9,7 @@ import { tickSaga, sagaDiplomacy } from './saga';
 import { tickNavy, CUTTER_SIGHT, type Ship, type Launch } from './navy';
 import { GENERAL, generals, meleeLane, setOrder, tickGenerals, type General } from './generals';
 import { harborSite } from './waterways';
-import { genMap } from './mapgen';
+import { genMap, mulberry } from './mapgen';
 import { practicalStudy, PRACTICE_BONUS } from './studies';
 import { N8, advanceLand, canStep, landPath, walkable } from './terrain';
 export { marchFactor, terrainSpeed } from './terrain';
@@ -69,6 +69,7 @@ export interface Project { id: number; kind: 'manuscript' | 'marble' | 'hold'; x
 export interface GameEvent { id: string; until: number; data: any; }
 export type Layout = 'classic' | 'straits';
 export interface State {
+  multiplayer?: boolean; // All kingdoms are human, with shared vision and no solo campaign hooks.
   layout?: Layout;
   ships?: Ship[];
   generals?: General[];
@@ -109,7 +110,7 @@ export const fmtTime = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor
 /** Are these two owners enemies? Outlaws (owner -1) are hostile to every realm; realms only when at war. */
 export const hostile = (s: State, a: number, b: number) => a !== b && (a < 0 || b < 0 || !!s.war[a][b]);
 export function toast(s: State, k: number, text: string, kind = 'info', x?: number, y?: number, pic?: string, title?: string, go?: { a: string; label: string }, reward?: string) {
-  if (s.headless || k !== 0) return;
+  if (s.multiplayer || s.headless || k !== 0) return;
   s.toasts.push({ n: ++s.toastN, t: s.time, text, kind, x, y, pic, title, go, reward }); if (s.toasts.length > 40) s.toasts.shift();
 }
 export function chronicle(s: State, text: string, kind = 'note') { s.log.push({ t: s.time, text, kind }); if (s.log.length > 400) s.log.splice(1, 1); }
@@ -1098,7 +1099,7 @@ export function researchRate(s: State, k: Kingdom, techId = k.researching) {
   return k.rates.learning * local * (unpaid ? 0.5 : 1) * lateMul(s) * difficulty * (warSlowed(s, k) ? 1 - WAR_DRAG : 1);
 }
 function econ(s: State, k: Kingdom) {
-  if ((s.tick + k.id) % 5 === 0) k.rates = computeRates(s, k);
+  if ((s.tick + (s.multiplayer ? 0 : k.id)) % 5 === 0) k.rates = computeRates(s, k);
   const r = k.rates;
   for (const key of RES) k.res[key] = Math.max(0, k.res[key] + r.net[key] * DT);
   // a full larder: food above the cap is lost, so say so once, and let it draw settlers faster (or be eaten at a feast, or sold)
@@ -1230,7 +1231,7 @@ export function trainCompany(s: State, k: Kingdom, type: UType): string {
   k.rates=computeRates(s,k);
   return '';
 }
-function spawnCompany(s: State, k: Kingdom, type: UType) {
+export function spawnCompany(s: State, k: Kingdom, type: UType) {
   const hp = U[type].hp * (type === 'militia' && has(k, 'militia_drill') ? 1.25 : 1);
   const c: Company = { id: s.nextId++, owner: k.id, type, x: k.hx + 0.5 + (rnd(s) - 0.5), y: k.hy + 1.4 + rnd(s) * 0.4, hp, maxHp: hp, order: { kind: 'hold', tx: k.hx, ty: k.hy + 1, k: -1 }, path: [], repath: 0, fight: 0 };
   s.companies.push(c);
@@ -1522,15 +1523,34 @@ export function hurtBuilding(s: State, b: Building, dmg: number, by: number) {
   removeBuilding(s, b);
 }
 function eliminate(s: State, k: Kingdom, by: Kingdom, share?: Map<number, number>) {
-  k.stats.towersAtFall = countOf(s, k.id, 'tower', true);
-  generals(s)[k.id].hp = 0;
-  k.alive = false; chronicle(s, `${by.name} stormed the keep of ${k.name}. The realm is no more.`, 'war');
+  markDefeated(s, k);
+  chronicle(s, `${by.name} stormed the keep of ${k.name}. The realm is no more.`, 'war');
   // the victor carries off the treasury: conquest pays for the next war
   by.stats.keeps = (by.stats.keeps ?? 0) + 1; if ((!by.human || s.headless) && SNOW.rest[s.difficulty] > 0) { by.ai.rest = s.time + SNOW.rest[s.difficulty]; for (const o of s.kingdoms) if (o.alive && (!o.human || s.headless) && o.id !== k.id && o.id !== by.id && s.war[by.id][o.id]) makePeace(s, by.id, o.id, SNOW.rest[s.difficulty]); /* the victor's host is spent: it sues for a truce with the other courts */ }
   // the treasury is split by each besieger's share of the damage (the taker's share at least half)
   if (share && share.size > 1) for (const [o, f] of share) { const ko = s.kingdoms[o]; if (!ko || o === by.id || o === k.id || !ko.alive) continue; const g = Math.round((120 + 0.6 * k.res.gold) * f * 0.8); ko.res.gold += g; toast(s, o, `Your share of the plunder of ${k.name}'s keep: +${g} gold.`, 'good', k.hx, k.hy); }
   { const f = share && share.size > 1 ? Math.max(0.5, share.get(by.id) ?? 0.5) : 1; const loot = Math.round((120 + 0.6 * k.res.gold) * f); by.res.gold += loot; by.res.iron += Math.round(0.5 * k.res.iron * f); by.res.stone += Math.round(0.5 * k.res.stone * f); by.weariness = Math.max(0, by.weariness - 6); toast(s, by.id, `The treasury of ${k.name} is yours: +${loot} gold, and their stores of iron and stone.`, 'good', k.hx, k.hy); }
   toast(s, 0, k.human ? 'Your keep has fallen.' : `${k.name} has fallen to ${by.human ? 'your banners' : by.name}.`, k.human ? 'bad' : 'warn', k.hx, k.hy);
+  removeRealm(s, k);
+  if (k.human && !s.headless && !s.multiplayer) endReign(s, by, 'conquest', `${by.name} broke your walls and took your keep.`);
+  else if (!s.kingdoms.some(o => o.alive && o.id !== by.id)) endReign(s, by, 'conquest', `${by.name} stands alone. Every rival keep has fallen.`);
+}
+
+// A surrendered realm leaves the map without gifting its treasury to another seat.
+export function surrender(s: State, k: Kingdom) {
+  if (!s.multiplayer || s.over || !k.alive) return;
+  markDefeated(s, k);
+  removeRealm(s, k);
+  chronicle(s, `${k.name} surrendered.`, 'war');
+  checkVictory(s);
+}
+
+function markDefeated(s: State, k: Kingdom) {
+  k.stats.towersAtFall = countOf(s, k.id, 'tower', true);
+  generals(s)[k.id].hp = 0;
+  k.alive = false;
+}
+function removeRealm(s: State, k: Kingdom) {
   for (const b of s.buildings.filter(b => b.owner === k.id)) removeBuilding(s, b);
   s.companies = s.companies.filter(c => c.owner !== k.id);
   if (s.ships) s.ships = s.ships.filter(v => v.owner !== k.id);
@@ -1538,8 +1558,6 @@ function eliminate(s: State, k: Kingdom, by: Kingdom, share?: Map<number, number
   // Random town events also carry a peer id. Withdraw only this court's cards.
   if (s.event?.data?.from === k.id && ['wedding', 'heir', 'tribute', 'lastpush', 'pact_offer', 'peace_offer'].includes(s.event.id)) s.event = null;
   if (s.sq?.plan?.k === k.id) s.sq.plan = undefined;
-  if (k.human && !s.headless) endReign(s, by, 'conquest', `${by.name} broke your walls and took your keep.`);
-  else if (!s.kingdoms.some(o => o.alive && o.id !== by.id)) endReign(s, by, 'conquest', `${by.name} stands alone. Every rival keep has fallen.`);
 }
 function moveToward(s: State, c: Company, tx: number, ty: number, cap = 99) {
   // A ground order can disengage or skirt a line, but cannot pass through it.
@@ -2193,7 +2211,7 @@ function outlaws(s: State) {
   }
   if (s.campAt && s.time >= s.campAt) { s.campAt = 0; const size = s.size; const want = OUTLAW.camps[size] ?? 2; if (camps.filter(c => c.kind === 'camp').length < want) { const at = freeSpot(s, 80); if (at) camps.push({ id: s.nextId++, kind: 'camp', x: at[0], y: at[1], hp: OUTLAW.campHp, maxHp: OUTLAW.campHp, next: s.time + OUTLAW.raidEvery[1], gar: 0 });
     if (camps.filter(c => c.kind === 'camp').length < want) s.campAt = s.time + OUTLAW.respawn + rnd(s) * OUTLAW.respawnRand; } } // two camps burned close together are both replaced, one after the other
-  if (!s.headless && s.kingdoms[0].alive && s.kingdoms[0].human && s.tut < 0) { probes(s); bounties(s); }
+  if (!s.multiplayer && !s.headless && s.kingdoms[0].alive && s.kingdoms[0].human && s.tut < 0) { probes(s); bounties(s); }
 }
 /** A hired band answers to its sponsor's treaties, even after it has set out. */
 function canSponsor(s: State, by: Kingdom) {
@@ -2631,7 +2649,7 @@ function eventWeight(id: string, s: State, k: Kingdom): number {
 export function eventTakeable(s: State, k: Kingdom, id: string, data: any = {}): boolean {
   const d = EVENTS[id]; return !!d && d.choices.some(c => { const cost = c.costFn ? c.costFn(data) : c.cost; return !(c.why && c.why(s, k, data)) && (!cost || canAfford(k, cost)); });
 }
-export function offerEvent(s: State, id: string, data: any = {}) { if (s.over || s.headless || s.event || !eventTakeable(s, s.kingdoms[0], id, data)) return false; s.event = { id, until: s.time + 45, data }; return true; }
+export function offerEvent(s: State, id: string, data: any = {}) { if (s.multiplayer || s.over || s.headless || s.event || !eventTakeable(s, s.kingdoms[0], id, data)) return false; s.event = { id, until: s.time + 45, data }; return true; }
 /** A menu can extend the envoy's clock between the rival's turns. Remember
  * the displayed deadline on a reload and when answering the card early. */
 export function syncHostDeadline(s: State, e: GameEvent) {
@@ -2775,7 +2793,7 @@ export function step(s: State) {
   checkVictory(s, completedCathedral);
   if (s.over) return;
   const human = s.kingdoms[0];
-  if (human.alive && human.human && !s.headless) studyQueue(s, human);
+  if (!s.multiplayer && human.alive && human.human && !s.headless) studyQueue(s, human);
   // Disband paid raiders before movement or impact, including blows in old
   // saves. Independent camp and site raiders have no sponsor to call them off.
   for (let i = s.companies.length - 1; i >= 0; i--) {
@@ -2831,8 +2849,8 @@ export function step(s: State) {
   }
   }
   if (s.tick % 5 === 0) outlaws(s);
-  if (s.tick % 5 === 1) siteHook(s);
-  if (s.tick % 5 === 3) projectHook(s);
+  if (!s.multiplayer && s.tick % 5 === 1) siteHook(s);
+  if (!s.multiplayer && s.tick % 5 === 3) projectHook(s);
   // keeps and towers shoot
   for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && isDone(b)) {
     expireAttack(s, b);
@@ -2842,15 +2860,24 @@ export function step(s: State) {
   }
   tickNavy(s);
   if (s.tick % 5 === 0) {
-    if (!s.headless) { reveal(s);
+    if (!s.multiplayer && !s.headless) { reveal(s);
       warnApproach(s);
     }
     for (const k of s.kingdoms) for (const o of s.kingdoms) if (k.id !== o.id && s.pact[k.id][o.id]) s.rel[k.id][o.id] = Math.min(100, s.rel[k.id][o.id] + 0.05); else if (k.id !== o.id && !s.war[k.id][o.id] && s.rel[k.id][o.id] < 0) s.rel[k.id][o.id] += 0.03;
   }
   if (s.time >= s.limit) {
-    const best = s.kingdoms.filter(k => k.alive).sort((a, b) => prestige(s, b) - prestige(s, a))[0];
+    const ranked = s.kingdoms.filter(k => k.alive).sort((a, b) => prestige(s, b) - prestige(s, a));
+    let best = ranked[0];
+    if (s.multiplayer) {
+      const tied = ranked.filter(k => prestige(s, k) === prestige(s, best));
+      if (tied.length > 1) {
+        best = tied[Math.floor(mulberry(s.seed ^ 0x43524f57)() * tied.length)];
+        return endReign(s, best, 'prestige', `The leaders tied on prestige. ${best.name} won the draw for the crown.`);
+      }
+    }
     return endReign(s, best, 'prestige', `When the chroniclers closed their books, ${best.name} was judged the greatest realm.`);
   }
+  if (s.multiplayer) return;
   for (const k of s.kingdoms) if (k.alive && (!k.human || s.headless) && s.time >= k.ai.next) aiHook(s, k);
   // decisions for the human ruler
   if (!s.headless) {
@@ -2872,6 +2899,7 @@ export function step(s: State) {
 }
 const COMPANY_SIGHT = 4;
 export function reveal(s: State, target: number[] | Uint8Array = s.explored, owner = 0) {
+  if (s.multiplayer) { target.fill(1); return; }
   const mark = (cx: number, cy: number, r: number) => { for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(s.h - 1, cy + r); y++) for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(s.w - 1, cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) target[y * s.w + x] = 1; };
   for (const b of s.buildings) if (b.owner === owner) mark(b.x, b.y, b.type === 'tower' ? 6 : b.type === 'keep' ? 5 : 3);
   for (const v of s.ships ?? []) if (v.owner === owner) mark(Math.floor(v.x), Math.floor(v.y), v.type === 'cutter' ? CUTTER_SIGHT : 3);
@@ -2882,7 +2910,7 @@ export function reveal(s: State, target: number[] | Uint8Array = s.explored, own
 function endReign(s: State, k: Kingdom, type: string, why: string) {
   s.over = { winner: k.id, type, time: s.time, why };
   s.event = null;
-  if (!s.headless) missionHook(s);
+  if (!s.multiplayer && !s.headless) missionHook(s);
   chronicle(s, why, 'end');
 }
 function checkVictory(s: State, completedCathedral?: number) {
@@ -2897,9 +2925,9 @@ function checkVictory(s: State, completedCathedral?: number) {
 }
 
 // ---------- new game ----------
-export interface GameOpts { layout?: Layout; pace?: 'short' | 'standard' | 'long'; seed: number; size: MapSize; difficulty: number; tutorial: boolean; headless?: boolean; personalities?: Personality[]; }
+export interface GameOpts { players?: number; layout?: Layout; pace?: 'short' | 'standard' | 'long'; seed: number; size: MapSize; difficulty: number; tutorial: boolean; headless?: boolean; personalities?: Personality[]; }
 export function newGame(o: GameOpts): State {
-  const { dim, rivals } = MAP_SIZES[o.size], nK = rivals + 1;
+  const { dim, rivals } = MAP_SIZES[o.size], nK = o.players ?? rivals + 1;
   const { terrain, starts } = genMap(o.seed, dim, dim, nK, o.layout);
   const s: State = {
     v: 1, layout: o.layout ?? 'classic', seed: o.seed, rng: (o.seed * 2654435761) >>> 0, tick: 0, time: 0, w: dim, h: dim, size: o.size, terrain, bAt: new Array(dim * dim).fill(0),

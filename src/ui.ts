@@ -371,7 +371,7 @@ export function closeSheet() { armed = null; generalMap.select(null); app.tab = 
 export function initUI(actions: { atlas: () => void; story: () => void; quit: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
   window.addEventListener('keydown', e => {
     const s = app.s;
-    if (e.key.toLowerCase() !== 'i' || e.repeat || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (s?.multiplayer || e.key.toLowerCase() !== 'i' || e.repeat || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
     if (!s || s.over || $('screen').classList.contains('on') || $('rotate').offsetHeight || cardForced || app.lasso) return;
     if (e.target instanceof HTMLElement && (e.target.matches('input,textarea,select') || e.target.isContentEditable)) return;
     e.preventDefault();
