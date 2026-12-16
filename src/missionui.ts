@@ -311,7 +311,7 @@ export function briefingHtml(s: State, fresh: boolean): string {
     <div class="stack"><button class="btn go" data-s="brief-go">${fresh ? 'Begin · ' + esc(M.chapterInfo(0,s).title) : 'Back to the realm'}</button></div>`;
 }
 function raceHtml(s: State, r: M.Race) {
-  const row = (x: M.RoadRace) => `<div class="rrow"><img src="${img(M.ROADS[x.road].icon)}" alt=""><div class="grow"><div class="rl"><span>You</span><b>${esc(x.meTxt)}</b></div><div class="bar"><u style="width:${pct(x.me)}%"></u></div>${x.rivalId >= 0 ? `<div class="rl"><span>${esc(s.kingdoms[x.rivalId].name)}</span><b>${esc(x.rivalTxt)}</b></div><div class="bar r"><u style="width:${pct(x.rival)}%"></u></div>` : ''}</div></div>`;
+  const row = (x: M.RoadRace) => `<div class="rrow"><img src="${img(M.ROADS[x.road].icon)}" alt=""><div class="grow"><b>${M.ROADS[x.road].name}</b><div class="rl"><span>You</span><b>${esc(x.meTxt)}</b></div><div class="bar"><u style="width:${pct(x.me)}%"></u></div>${x.rivalId >= 0 ? `<div class="rl"><span>${esc(s.kingdoms[x.rivalId].name)}</span><b>${esc(x.rivalTxt)}</b></div><div class="bar r"><u style="width:${pct(x.rival)}%"></u></div>` : ''}</div></div>`;
   const eta = (t: M.Threat) => M.etaText(t);
   // who could win first: every realm far enough along to win, soonest first, and you
   const list = r.threats.slice(0, 3).map(t => ({ ...t, me: false })).concat(r.mine ? [{ ...r.mine, me: true }] : []).sort((a, b) => a.secs - b.secs);

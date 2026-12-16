@@ -1,3 +1,4 @@
+import { validBanners } from './banners';
 import { validThreats } from './duel';
 import { validSaga } from './saga';
 import { validOfficer } from './officers';
@@ -61,6 +62,7 @@ export function looksLikeSave(s: State): boolean {
       ![s.seed, s.time, s.pace, s.limit, s.nextEventAt, s.graceUntil, s.ambAt].every(Number.isFinite) ||
       s.time < 0 || s.pace <= 0 || s.limit <= 0 || ![0, 1, 2].includes(s.difficulty) ||
       typeof s.tutorial !== 'boolean' || typeof s.headless !== 'boolean') return false;
+  if (!Array.isArray(s.kingdoms) || !s.kingdoms.every(k=>k && validBanners(k.banners,s.nextId))) return false;
   const cells = s.w * s.h;
   const ids = new Set<number>();
   function register(id: number) {
@@ -89,6 +91,8 @@ export function looksLikeSave(s: State): boolean {
   if (s.generals !== undefined && (!Array.isArray(s.generals) || s.generals.length !== ks.length ||
       !s.generals.every((g, owner) => onMap(g) && g.owner === owner &&
         (g.officer === undefined || owner===0 && validOfficer(g.officer)) &&
+        (g.rallyTraining === undefined || owner === 0 && Number.isSafeInteger(ks[0].stats.camps) &&
+          (ks[0].stats.camps ?? 0) > 0 && (g.rallyTraining === 'courage' || g.rallyTraining === 'discipline')) &&
         (g.field === undefined || g.order==='hold' && validFieldOrder(s,g.field)) &&
         s.terrain[Math.floor(g.y) * s.w + Math.floor(g.x)] !== T.WATER &&
         (g.shieldReady === undefined || Number.isFinite(g.shieldReady)) &&

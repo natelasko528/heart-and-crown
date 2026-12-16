@@ -115,7 +115,7 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
         ${o.confirming
           ? `<p><b>Delete everything?</b> ${o.inGame ? 'The realm you are playing, ' : 'Your saved realm, '}your Hall of Reigns, settings and tutorial progress will be erased from this device. This cannot be undone.</p>
              <div class="row"><button class="btn grow" data-s="del-no" id="del-no">Cancel</button><button class="btn grow" data-s="del-yes" id="del-yes">Delete all</button></div>`
-          : `<p>Your realm, Hall of Reigns and settings are kept only on this device.</p>
+          : `<p>Your realm, Hall of Reigns and settings are saved locally. Device backups may include them.</p>
              <button data-s="del-ask" id="del-ask">Delete all save data</button>`}
       </section>
       <div class="pref-links">
@@ -130,7 +130,7 @@ export function aboutHtml(inGame: boolean) {
     <div class="panel parch">
       <p style="margin-top:0">A medieval strategy game: raise a hamlet into a kingdom, and outbuild, outthink or outfight the rival courts of the valley.</p>
       <label class="f">Privacy</label>
-      <p style="margin:0 0 8px">No account, no ads, no analytics, no tracking. Your realm, Hall of Reigns and settings are stored only on this device.</p>
+      <p style="margin:0 0 8px">No account, no ads, no analytics, no tracking. Your realm, Hall of Reigns and settings are saved locally. Device backups may include them.</p>
       <p id="offline-status" role="status" style="margin:0 0 8px"><b>${esc(offlineStatus())}</b></p>
       <button class="btn" data-s="privacy" id="about-privacy" style="width:100%">Read the privacy policy</button>
       <label class="f">Credits</label>

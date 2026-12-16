@@ -20,6 +20,7 @@ export function errandTile(s: State, goal: 'travel'|'shore', distance: number): 
   // An ordinary tap on a visible hostile is an attack. A quest must never
   // pick that tile for the player or reveal the position of unseen troops.
   const occupied=new Set(visibleUnits(s,h).map(u=>Math.floor(u.y)*s.w+Math.floor(u.x)));
+  for (const c of s.camps ?? []) occupied.add(c.y*s.w+c.x);
   const open=(i:number)=>s.explored[i] && !occupied.has(i) && s.terrain[i]!==T.WATER && !blocked(s,0,s.bAt[i]);
   const seen=new Uint8Array(s.explored.length);
   const start=Math.floor(h.y)*s.w+Math.floor(h.x);

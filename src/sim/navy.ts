@@ -40,6 +40,13 @@ export interface Ship {
   receipt?: { gold: number; stone: number; time: number };
 }
 
+// Short-lived presentation state. A discovery can take the message slot on the same tick.
+const landings = new WeakMap<Ship,{name:string;time:number}>();
+export function landedCompany(s:State,v:Ship) {
+  const last=landings.get(v);
+  return last && s.time-last.time<12 && v.order.kind==='hold' && !v.passenger && !v.pickup ? last.name : '';
+}
+
 interface ShipDef { name: string; desc: string; cost: Cost; time: number; hp: number; speed: number; range: number }
 export const SHIPS: Record<ShipType, ShipDef> = {
   cutter: { name: 'River cutter', desc: 'Patrols and scouts the river. Engages enemy ships, troops and harbors within range.',
@@ -436,9 +443,10 @@ function meetCompany(s: State, v: Ship) {
   c.swing = undefined;
   c.braceAt = c.rest = c.abOn = c.pathTo = undefined;
   c.supported = false;
+  landings.delete(v);
   v.passenger = c;
   c.x = v.x; c.y = v.y;
-  toast(s, v.owner, U[c.type].name + ' aboard. Choose Land and tap an open shore.', 'good', m.x, m.y);
+  toast(s, v.owner, U[c.type].name + ' aboard. Choose Land and tap an open shore.', 'receipt', m.x, m.y);
 }
 
 function landing(s: State, v: Ship, x: number, y: number): Berth | string {
@@ -478,7 +486,8 @@ function disembark(s: State, v: Ship) {
   c.x = x + .5; c.y = y + .5;
   orderCompany(s, c, {kind:'hold', tx:x, ty:y, k:-1});
   s.companies.push(c);
-  toast(s, v.owner, U[c.type].name + ' ashore.', 'good', x, y);
+  landings.set(v,{name:U[c.type].name,time:s.time});
+  toast(s, v.owner, U[c.type].name + ' ashore.', 'receipt', x, y);
 }
 
 function stop(s: State, v: Ship) {
@@ -683,7 +692,7 @@ function arrive(s: State, v: Ship, dock: Building) {
     k.res.stone += stone;
     v.receipt = {gold, stone, time: s.time};
     const next = o.kind === 'trade' ? 'The route will repeat.' : 'Moored at home.';
-    if (!v.earned) toast(s, v.owner, `Trade barge delivered ${gold} gold${stone ? ' and ' + stone + ' stone' : ''}. ${next}`, 'good', dock.x, dock.y);
+    if (!v.earned) toast(s, v.owner, `Trade barge delivered ${gold} gold${stone ? ' and ' + stone + ' stone' : ''}. ${next}`, 'receipt', dock.x, dock.y);
     v.earned = (v.earned ?? 0) + gold;
     v.stoneEarned = (v.stoneEarned ?? 0) + stone;
     v.cargo = 0;

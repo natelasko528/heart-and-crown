@@ -125,6 +125,30 @@ function fixture(difficulty = 1) {
   for (const k of s.kingdoms) k.ai.next = 1e9;
   return s;
 }
+// Credit a completed chapter during the attack lesson exactly once.
+{
+  const s=fixture(), ms=missionState(s), k=s.kingdoms[0];
+  s.tut=10;
+  ms.done.push('farm','lumber','homes','study1','pop12');
+  for(let i=0;i<5;i++)step(s);
+  assert.equal(ms.ch,1);
+  assert.deepEqual(ms.receipts?.[0],{food:40,timber:60});
+  const paid=k.res.timber;
+  s.tut=-1;
+  for(let i=0;i<5;i++)step(s);
+  assert.deepEqual(ms.chDone,[0]);
+  assert(k.res.timber-paid<1);
+}
+// With identical diplomacy and timing, only a sighted market can attract a merchant.
+for (const visible of [false,true]) {
+  const s=newGame({seed:832,size:'small',difficulty:2,tutorial:false,personalities:['expansionist','merchant','warlord']});
+  const [home,merchant]=s.kingdoms,site=visible?merchant:home;
+  s.time=500; s.tick=2500; s.terrain.fill(T.GRASS); s.camps=[]; s.companies=[]; s.met=[1];
+  merchant.techs=['guilds']; merchant.ai.aim='learning'; merchant.era=1;
+  placeBuilding(s,home,'market',site.hx+1,site.hy,true);
+  for(let i=0;i<50 && !s.event;i++) {aiHook(s,merchant);s.time+=3;}
+  assert.equal(s.event?.id==='pact_offer',visible);
+}
 function finalChapter(s: State, road: typeof ROAD_ORDER[number]) {
   const ms = missionState(s);
   ms.ch = 4;
@@ -258,8 +282,12 @@ for (const difficulty of [0, 1, 2]) {
   for (let i = 0; i < 5; i++) step(s);
   assert(!ms.done.includes('fight') && !ms.done.includes('tower'));
   k.stats.camps = 1;
-  placeBuilding(s, k, 'tower', k.hx + 1, k.hy, true);
-  for (let i = 0; i < 5; i++) step(s);
+  const near=placeBuilding(s, k, 'tower', k.hx + 1, k.hy, true)!;
+  near.prog=0;
+  for (let i=0;i<5;i++) step(s);
+  assert(ms.done.includes('fight') && !ms.done.includes('tower'));
+  near.prog=1;
+  for (let i=0;i<5;i++) step(s);
   assert(ms.done.includes('fight') && ms.done.includes('tower'));
 }
 {

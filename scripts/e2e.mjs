@@ -321,9 +321,14 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
   await checkPhoneHud(page, 'Mission banner', '#mis-head');
   await tap('#mis-head');
   await step(13);
-  await checkPhoneHud(page, 'Mission tutorial', '#tut [data-a="tutnext"]');
+  await checkPhoneHud(page, 'Mission tutorial', '#tut [data-a="tutnext"]', '#tut [data-a="tuttimber"]');
   await shot('mission');
-  await tap('#tut [data-a="tutnext"]');
+  const goods=()=>page.evaluate(()=>window.__hc.app.s.kingdoms[0].res);
+  const beforeLoot=await goods();
+  await tap(mouse?'#tut [data-a="tuttimber"]':'#tut [data-a="tutnext"]');
+  const afterLoot=await goods();
+  assert.equal(afterLoot.stone-beforeLoot.stone,mouse?0:15);
+  assert.equal(afterLoot.timber-beforeLoot.timber,mouse?20:0);
   await step(-1);
   await tap(screen('mis-close'));
   await checkPhoneHud(page, 'After tutorial', '#clock', '#nav-menu', '#nav-realm');

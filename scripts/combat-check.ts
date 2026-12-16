@@ -460,6 +460,8 @@ for (const kind of ['move','amove','patrol','guard','hold'] as const) {
   s.tutorial = true; s.tut = 0;
   const foe = spawnTutorialBandit(s)!;
   const recruit = company(s, 0, 'militia', k.hx, k.hy + 1);
+  for(let i=0;i<60;i++) step(s);
+  assert(s.companies.includes(foe) && foe.hp===foe.maxHp,'Passive combat must not skip the attack lesson');
   attack(s, recruit, foe);
   tick(s, 125);
   assert(!s.companies.includes(foe) && recruit.hp > 0, 'the tutorial scout should remain beatable');

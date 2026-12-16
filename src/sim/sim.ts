@@ -1,3 +1,4 @@
+import { arrange, joinBanner, type Banners } from './banners';
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
 import { attackDue, beginAttack, braced, cancelWindup, disrupt, formations, recordHit, expireAttack, posted, strengthFactor, type Attack } from './battle';
 export { battleState, battleEvents, type BattleHit, type BattleState, type BattleTarget } from './battle';
@@ -6,7 +7,7 @@ import { CIVIC_FX, CATH_START, FULL_GO, EVENT_RULES, GATE, ECON16, LATE, RIVAL_L
 import { MAP_SIZES, type MapSize, B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
 import { tickSaga, sagaDiplomacy } from './saga';
 import { tickNavy, CUTTER_SIGHT, type Ship, type Launch } from './navy';
-import { GENERAL, generals, meleeLane, tickGenerals, type General } from './generals';
+import { GENERAL, generals, meleeLane, setOrder, tickGenerals, type General } from './generals';
 import { harborSite } from './waterways';
 import { genMap } from './mapgen';
 import { practicalStudy, PRACTICE_BONUS } from './studies';
@@ -25,7 +26,7 @@ export interface Camp { id: number; kind: 'camp' | 'ruin'; x: number; y: number;
 export interface Company { id: number; owner: number; type: UType; x: number; y: number; hp: number; maxHp: number; order: Order; path: number[]; repath: number; fight: number;
   swing?: Attack; cohesion?: number; supported?: boolean; braceAt?: number;
   // all optional, so older saves load: stance (0 aggressive, 1 defensive, 2 hold fire), current target, the order to resume after healing, who struck last and when, outlaw bookkeeping
-  stance?: number; tgt?: number; resume?: Order; hitBy?: number; hitAt?: number; stuck?: number; camp?: number; pill?: number; tut?: boolean;
+  stance?: number; tgt?: number; resume?: Order; hitBy?: number; hitAt?: number; stuck?: number; camp?: number; pill?: number; tut?: boolean; awaitingOrder?: boolean;
   // a group order marches at its slowest member's pace; an assault that waits for its trebuchets marks when it last waited; a probe band names who paid it
   pace?: number; form?: number; paid?: number; rest?: number /* battered, healing at a field rally before resuming its order */;
   // tactics (see the section of that name): nerve 0..100, when it broke and ran, when it was last flanked and by whom it was struck before; its ability: ready at, active until, a volley in the air, the charge that already struck
@@ -33,6 +34,7 @@ export interface Company { id: number; owner: number; type: UType; x: number; y:
   proj?: number /* sent to a mid-game project (src/sim/projects.ts): the rulers' own orders leave it be */; }
 export interface Rates { net: Record<ResKey, number>; learning: number; popCap: number; need: number; staff: number; loyTarget: number; foodCap: number; capCompanies: number; frontierFarm?: boolean; parts: Record<string, [string, number][]>; idle?: number; labour?: number; endow?: number; }
 export interface Kingdom {
+  banners?: Banners;
   id: number; name: string; ruler: string; color: string; personality: Personality; human: boolean; alive: boolean;
   res: Record<ResKey, number>; pop: number; popAcc: number; loyalty: number; tax: number; era: number;
   techs: string[]; researching: string | null; rprog: number; keepId: number; hx: number; hy: number;
@@ -1162,7 +1164,7 @@ function econ(s: State, k: Kingdom) {
   }
   if ((!k.human || s.headless) && (s.tick + k.id * 7) % 25 === 0) aiEconomy(s, k); // rivals feast, trade, upgrade and choose works by the same rules
   // training
-  if (k.training.length) { const q = k.training[0]; q.t -= trainingStep(k); if (q.t <= 1e-8) { k.training.shift(); spawnCompany(s, k, q.type); } }
+  if (k.training.length) { const q = k.training[0]; q.t -= trainingStep(k); if (q.t <= 1e-8) { k.training.shift(); joinBanner(s,k,spawnCompany(s, k, q.type)); } }
 }
 
 export function availableTechs(k: Kingdom): string[] {
@@ -1236,11 +1238,22 @@ function spawnCompany(s: State, k: Kingdom, type: UType) {
   if (!walkable(s, c.x, c.y)) { c.x = sx + .5; c.y = sy + .5; }
   c.order = { kind: 'hold', tx: sx, ty: sy, k: -1 };
   toast(s, k.id, `${U[type].name} are ready for orders.`, 'good', k.hx, k.hy);
-  if (k.rally) { const [rx, ry] = formationSlots(s, k.rally.x, k.rally.y, 1 + companiesOf(s, k.id).filter(o => o !== c && o.order.kind === 'hold' && Math.hypot(o.order.tx - k.rally!.x, o.order.ty - k.rally!.y) < 3).length).pop()!; c.order = { kind: 'move', tx: rx, ty: ry, k: -1 }; }
+  if (k.rally) {
+    const others=companiesOf(s,k.id).filter(o=>o!==c && (o.order.kind==='hold'||o.order.kind==='move'));
+    const reachable=formationAccess(s,[c]);
+    const spots=formationCandidates(s,k.rally.x,k.rally.y).filter(([x,y])=>reachable(c,x,y));
+    const dest=spots.find(([x,y])=>others.every(o=>o.order.tx!==x||o.order.ty!==y))??spots[0];
+    if(dest) c.order={kind:'move',tx:dest[0],ty:dest[1],k:-1};
+    else toast(s,k.id,'Rally point cut off. New troops are waiting at the keep.','warn',k.hx,k.hy);
+  }
   return c;
 }
 export function orderCompany(s: State, c: Company, o: Order) {
   if ((o.kind === 'raid' || o.kind === 'assault' || o.kind === 'attack') && o.k >= 0 && c.owner >= 0 && !s.war[c.owner][o.k]) declareWar(s, c.owner, o.k);
+  if (c.owner===0 && o.kind==='attack' && o.tt==='c' && s.tut>=0) {
+    const scout=s.companies.find(e=>e.id===o.id && e.tut);
+    if (scout) scout.awaitingOrder=false;
+  }
   const old = c.order;
   // A repeated order on the same target keeps its windup. A fresh order can
   // disengage immediately, but cannot reset recovery to gain an extra hit.
@@ -1319,7 +1332,11 @@ export function orderGroup(s: State, cs: Company[], kind: 'move' | 'amove' | 'ho
   const dy = cs.reduce((v,c)=>v+ty+.5-c.y,0);
   const form = (kind==='amove'||kind==='move'||kind==='guard') &&
     Math.hypot(dx,dy) > cs.length && cs.some(c=>rank(c)!==rank(cs[0]));
-  if (form) {
+  const shape = cs.length>1 && (kind==='move'||kind==='amove') && cs.every(c=>c.owner===cs[0].owner)
+    ? s.kingdoms[cs[0].owner]?.banners?.shape : undefined;
+  if (shape && shape!=='Ranks') {
+    arrange(shape,slots,cs.length,tx,ty,dx,dy);
+  } else if (form) {
     // Compare radial distance without the map's horizontal sorting bias.
     // On ties prefer the axis of travel, including north and south.
     const along = ([x,y]:number[])=>(x-tx)*dx+(y-ty)*dy;
@@ -1401,7 +1418,10 @@ export function hurtCompany(s: State, c: Company, dmg: number, by: number, attac
     if (!k) {
       if (by === 0 && i >= 0 && s.saga?.pledge?.goal === 'battle') s.saga.outlaws++;
       if (by === 0) toast(s, 0, `Your men cut down the ${U[c.type].name.toLowerCase()}.`, 'good', Math.floor(c.x), Math.floor(c.y));
-      if (i >= 0) finishOutlawRaid(s, c.order);
+      if (i >= 0) {
+        delayGarrison(s,c);
+        finishOutlawRaid(s, c.order);
+      }
       return;
     }
     k.stats.losses++; if (k.human) { const l = (k.lossT ??= []); l.push(s.time); while (l.length && s.time - l[0] > 120) l.shift(); const left = armyRoster(s, k.id).length; if (l.length >= 3 && left <= l.length) k.armyLostAt = s.time; } /* three or more fallen in two minutes, and fewer left than fell: the army is broken */
@@ -1414,17 +1434,52 @@ function shares(rec: Record<number, number> | undefined, last: number): { share:
   if (!tot) { share.set(last, 1); return { share, best: last }; } let best = last, bv = -1; for (const [o, v] of share) { share.set(o, v / tot); if (v > bv) { bv = v; best = o; } } return { share, best };
 }
 const addDmg = (x: { dmgBy?: Record<number, number> }, by: number, dmg: number) => { if (by < 0) return; const r = x.dmgBy ??= {}; r[by] = (r[by] ?? 0) + dmg; };
-function hurtCamp(s: State, cp: Camp, dmg: number, by: number) {
-  addDmg(cp, by, dmg); cp.hp -= dmg; if (cp.hp > 0 || !s.camps) return; const i = s.camps.indexOf(cp); if (i < 0) return; s.camps.splice(i, 1); s.campAt = s.time + OUTLAW.respawn + rnd(s) * OUTLAW.respawnRand;
+/** All camp hits, including the general's, settle the same hoard exactly once. */
+export function hurtCamp(s: State, cp: Camp, dmg: number, by: number) {
+  if (cp.kind !== 'camp' || cp.hp <= 0 || !s.camps || !s.kingdoms[by] ||
+      !Number.isFinite(dmg) || dmg <= 0) return;
+  const i = s.camps.indexOf(cp);
+  if (i < 0) return;
+  addDmg(cp, by, Math.min(cp.hp, dmg));
+  cp.hp = Math.max(0, cp.hp - dmg);
+  if (cp.hp > 0) return;
+  s.camps.splice(i, 1);
+  s.campAt = s.time + OUTLAW.respawn + rnd(s) * OUTLAW.respawnRand;
+  for (const g of s.generals ?? []) {
+    if (g.field?.target?.type === 'camp' && g.field.target.id === cp.id) setOrder(g, 'hold');
+  }
+  // Only this camp's bands scatter. Keep the original home tile for the
+  // retreat, even if the camp was destroyed mid-raid or during a windup.
+  for (const c of s.companies) {
+    const o = c.order;
+    if (c.owner < 0 && c.camp === cp.id) {
+      c.swing = undefined;
+      c.tgt = undefined;
+      c.path = [];
+      c.order = { kind: 'recall', tx: cp.x, ty: cp.y, k: -1 };
+      finishOutlawRaid(s, o);
+    } else if (o.kind === 'attack' && o.tt === 'camp' && o.id === cp.id) {
+      holdHere(c);
+    }
+  }
   s.rubble.push({ x: cp.x, y: cp.y, t: s.time }); if (s.rubble.length > 30) s.rubble.shift();
   // the hoard is split by the damage each realm did; the camp (and any bounty) goes to whoever did the most
   const { share, best } = shares(cp.dmgBy, by); const finisher = by; by = best;
   const k = s.kingdoms[by]; if (!k) return; for (const [o, f] of share) { const ko = s.kingdoms[o]; if (ko) for (const r of RES) ko.res[r] += Math.round((OUTLAW.campLoot[r] ?? 0) * f); } k.stats.razed++;
   if (cp.kind === 'camp') k.stats.camps = (k.stats.camps ?? 0) + 1;
   if (finisher !== by && (finisher === 0 || by === 0)) toast(s, 0, by === 0 ? `${s.kingdoms[finisher].name} struck the last blow, but the camp is yours: your men did ${Math.round((share.get(0) ?? 0) * 100)}% of the work.` : `${s.kingdoms[by].name} did most of the work on that camp, so the camp and any bounty are theirs; you get ${Math.round((share.get(0) ?? 0) * 100)}% of the hoard.`, 'info', cp.x, cp.y);
-  if (s.bounty && s.bounty.camp === cp.id) { if (by === 0 && s.time <= s.bounty.until) { k.res.gold += s.bounty.gold; toast(s, 0, `The bounty is yours: +${s.bounty.gold} gold from the crown's sheriffs.`, 'good', cp.x, cp.y); } s.bounty = null; }
+  let bounty = 0;
+  if (s.bounty?.camp === cp.id) {
+    if (by === 0 && s.time <= s.bounty.until) {
+      bounty=s.bounty.gold;
+      k.res.gold+=bounty;
+    }
+    s.bounty=null;
+  }
   chronicle(s, `${k.human ? 'You' : k.name} burned out a bandit camp.`, 'war');
-  toast(s, by, `The bandit camp burns. ${(share.get(by) ?? 1) > 0.99 ? `Their hoard is yours: ${lootText(OUTLAW.campLoot)}` : `Your share of the hoard: ${Math.round((share.get(by) ?? 1) * 100)}%`}.`, 'good', cp.x, cp.y); if (by !== 0 && s.explored[cp.y * s.w + cp.x]) toast(s, 0, `${k.name} burned out a bandit camp.`, 'info', cp.x, cp.y);
+  const loot=(share.get(by)??1)>.99 ? lootText(OUTLAW.campLoot) : Math.round((share.get(by)??0)*100)+'% of the hoard';
+  toast(s, by, `Camp destroyed · ${loot}${bounty?' · +'+bounty+' gold bounty':''}${cp.kind==='camp' && k.stats.camps===1?' · Rally training unlocked in Army → General':''}`, 'receipt', cp.x, cp.y);
+  if (by!==0 && s.explored[cp.y*s.w+cp.x]) toast(s,0,`${k.name} burned out a bandit camp.`,'info',cp.x,cp.y);
 }
 const lootText = (c: Cost) => RES.filter(r => c[r]).map(r => `+${c[r]} ${r}`).join(', ');
 function gateReady(s: State, b: Building) {
@@ -1635,6 +1690,7 @@ function rout(s: State, c: Company) {
   cancelWindup(c); c.braceAt = undefined;
   c.route = s.time; c.tgt = undefined; c.abOn = undefined; c.abT = undefined; cev(s, 'route', c); const k = c.owner >= 0 ? s.kingdoms[c.owner] : null;
   if (!k) {
+    delayGarrison(s,c);
     const cp = s.camps?.find(x => x.id === c.camp), old = c.order;
     c.order = { kind: 'recall', tx: cp ? cp.x : (old.px ?? old.tx), ty: cp ? cp.y : (old.py ?? old.ty), k: -1 };
     c.path = [];
@@ -1832,7 +1888,7 @@ function acquire(s: State, c: Company, R: number, ax: number, ay: number, L: num
   const fixedReach = walled(s, c) || standsGround(c) ? rangeOf(s, c) : undefined;
   let best: Company | null = null, bs = 1e9;
   for (const e of s.companies) {
-    if (!hostile(s, c.owner, e.owner)) continue;
+    if ((e.tut && e.awaitingOrder && s.tut>=0) || !hostile(s, c.owner, e.owner)) continue;
     const d = Math.hypot(e.x - c.x, e.y - c.y);
     if (d > (fixedReach ?? R + (e.id === c.tgt ? 1.5 : 0))) continue;
     if (fixedReach !== undefined && fixedReach<=1.5 && !meleeLane(s,c,e)) continue;
@@ -1867,6 +1923,7 @@ function finishOutlawRaid(s: State, order: Order, stoodDown = false) {
 }
 // outlaws: camp guards hold their lair, raiders pillage one building and ride home, everyone fights whoever comes close
 function tickOutlaw(s: State, c: Company) {
+  if (c.tut && c.awaitingOrder && s.tut>=0) return;
   const def = U[c.type], o = c.order; const cp = s.camps ? s.camps.find(x => x.id === c.camp) : undefined; const hx = cp ? cp.x + 0.5 : (o.px ?? o.tx) + 0.5, hy = cp ? cp.y + 0.5 : (o.py ?? o.ty) + 0.5; // a band without a lair rides back where it came from
   if (o.kind === 'raid' && c.hp < c.maxHp * OUTLAW.flee) {
     c.order = { kind: 'recall', tx: Math.floor(hx), ty: Math.floor(hy), k: -1 };
@@ -2104,7 +2161,14 @@ export function spawnTutorialBandit(s: State): Company | null {
       (difficult ? .95 : 0) + (edge ? .28 : 0) + (s.explored[i] ? 0 : .8);
     if (d < bd && findPath(s, 0, k.hx, k.hy + 1, x, y).length) { bd = d; at = [x,y]; }
   }
-  if (!at) return null; const c = spawnOutlaw(s, 'bandits', at[0], at[1], { kind: 'hold', tx: at[0], ty: at[1], k: -1 }, 0); c.x = at[0] + 0.5; c.y = at[1] + 0.5; c.hp = c.maxHp = OUTLAW.tutorial.hp; c.tut = true; return c;
+  if (!at) return null; const c = spawnOutlaw(s, 'bandits', at[0], at[1], { kind: 'hold', tx: at[0], ty: at[1], k: -1 }, 0); c.x = at[0] + 0.5; c.y = at[1] + 0.5; c.hp = c.maxHp = OUTLAW.tutorial.hp; c.tut = true; c.awaitingOrder=true; return c;
+}
+// Count from the loss of a guard. Otherwise an established camp with an
+// expired timer can replace the defender in the very same simulation tick.
+function delayGarrison(s:State,c:Company) {
+  if(c.order.kind!=='hold' || !c.camp) return;
+  const camp=s.camps?.find(q=>q.id===c.camp && q.kind==='camp');
+  if(camp) camp.gar=s.time+OUTLAW.garrisonEvery;
 }
 function outlaws(s: State) {
   if (!s.camps) genCamps(s); // a save from before there were outlaws
@@ -2773,7 +2837,7 @@ export function step(s: State) {
   for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && isDone(b)) {
     expireAttack(s, b);
     if (b.swing) { resolveAttack(s, b); continue; }
-    let foe: Company | null = null, fd = b.type === 'keep' ? 3.3 : 3.6; for (const c of s.companies) if (hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < fd) { fd = d; foe = c; } }
+    let foe: Company | null = null, fd = b.type === 'keep' ? 3.3 : 3.6; for (const c of s.companies) if (!(c.tut && c.awaitingOrder && s.tut>=0) && hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < fd) { fd = d; foe = c; } }
     if (foe) beginAttack(s, b, foe);
   }
   tickNavy(s);

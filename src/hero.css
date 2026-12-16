@@ -47,6 +47,15 @@
 #hero-card article button[aria-pressed=true],#hero-card #hero-rally-order{background:var(--surface);color:#ffdf96}
 #hero-card #hero-rally-order:disabled{background:#d8c295;color:#554024}
 #hero-card #hero-rally-order,#hero-card .hero-enter{width:100%}
+#hero-layer:has(#hero-training){touch-action:pan-y}
+#hero-training{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:6px;
+  margin-bottom:5px;border-top:1px solid #ad834f80
+}
+#hero-training p{grid-column:1/-1}
+#hero-training small{display:block;font:600 12px/1.35 system-ui,sans-serif}
+#hero-training button[aria-pressed=true]::before{content:'✓ '}
+#hero-training button:disabled{opacity:.78}
 #hero-card .hero-enter{
   display:flex;align-items:center;justify-content:space-between;min-height:54px;margin-top:12px;padding:0 14px;
   background:linear-gradient(#ffd978,#e3ae42);color:#311d0d;border:1px solid #a56c24;box-shadow:0 2px 0 #986422;

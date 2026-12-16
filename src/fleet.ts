@@ -2,7 +2,7 @@ import './fleet.css';
 import { tradeChoices } from './trade';
 import { app, img } from './app';
 import { type State, type Building, type Kingdom, costOfB, isDone } from './sim/sim';
-import { type Ship, type ShipType, paymentText, SHIPS, CUTTER_SIGHT, CHART_TARGET, chartCount, LONG_RUN, SURVEY_GRANT, launchWhy, shipCount, tradeRoute, tradeRun, surveyOffers, tradeForecast, nearestPassenger } from './sim/navy';
+import { type Ship, type ShipType, landedCompany, paymentText, SHIPS, CUTTER_SIGHT, CHART_TARGET, chartCount, LONG_RUN, SURVEY_GRANT, launchWhy, shipCount, tradeRoute, tradeRun, surveyOffers, tradeForecast, nearestPassenger } from './sim/navy';
 import { U, type Cost } from './sim/data';
 import { battleTime } from './world/time';
 import { shipPose } from './world/river-motion';
@@ -132,6 +132,11 @@ function transportAction(s:State, v:Ship) {
     const freight = tradeRun(s,v);
     hint = freight?.stone ? `Ends ${tradeLoad(freight)} per trip` : gold ? `Ends trade · ~${gold} gold per trip` : v.order.kind === 'trade' ? 'Ends this trade run.' : 'Meet on the nearest bank.';
   }
+  const landed=landedCompany(s,v);
+  if (landed && !app.sail) {
+    title=landed+' ashore';
+    hint=company?'Next aboard · '+name:'Tap the troops to command.';
+  }
   return `<div class="transport">
     <img src="${img(v.cargo||command==='trade'?'barge':company?.type ?? 'ui_army')}" alt="">
     <span id="transport-info"><b>${title}</b><small>${hint}</small></span>
@@ -222,8 +227,9 @@ function tradeMenu(s: State,v: Ship) {
     const id=large?'bulk':'best';
     const label=large?'Largest load':'Best rate';
     return `<button id="ship-${id}" data-a="best-run:${id}" data-route="${route.x},${route.y},${route.gold}"
-      aria-label="${label}. Set ${route.steps}-step route · ${tradeLoad(route)} every ${route.seconds} seconds · ${rate(route)}">
+      aria-label="${label}. ${route.danger?'In enemy range. ':''}Set ${route.steps}-step route · ${tradeLoad(route)} every ${route.seconds} seconds · ${rate(route)}">
       <b>${label}</b>
+      ${route.danger?'<span class="exposure danger">In enemy range</span>':''}
       <span>${route.steps} steps · ${route.gold} gold</span>
       <strong>${rate(route)}</strong>
       <small>${route.seconds}s${bulk?.stone ? ` · <span class="cargo-extra">${route.stone?'+'+route.stone+' stone/trip':'Gold only'}</span>` : ' per trip'}</small></button>`;

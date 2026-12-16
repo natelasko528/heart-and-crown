@@ -3,17 +3,19 @@ import { duel, endDuel, expireThreats, incoming, type Contact, type ThreatCheckp
 import { tickFieldOrder, type FieldOrder } from './general-orders';
 import { officerBonus, type OfficerState } from './officers';
 import { COMBAT, DT, T, TACT, U } from './data';
-import { armsMail, canReach, getB, fireMul, formationSlots, hostile, hurtCompany, isDone, orderCompany, rangeOf,
-  toast, walled, type Company, type Kingdom, type State } from './sim';
+import { armsMail, canReach, getB, fireMul, formationSlots, hostile, hurtCamp, hurtCompany, isDone, orderCompany, rangeOf,
+  toast, walled, type Camp, type Company, type Kingdom, type State } from './sim';
 import { advanceLand, canStep, landPath, walkable } from './terrain';
 
 export const GENERAL = {
   speed: 1.8, sight: 4, recovery: 24,
-  rallyRadius: 4, rallyDuration: 10, rallyCooldown: 45,
-  strikeRange: 1.25, strikeCooldown: 1.2, strikeDamage: 4,
+  rallyRadius: 4, rallyDuration: 10, rallyCooldown: 45, rallyBonus: 10,
+  strikeRange: 1.25, strikeCooldown: 1.2, strikeDamage: 4, campDamage: 12,
 } as const;
 export interface General {
   field?: FieldOrder;
+  // Training belongs to the realm's command post through changes of officer.
+  rallyTraining?: 'courage' | 'discipline';
   shieldReady?: number;
   incoming?: ThreatCheckpoint;
   officer?: OfficerState;
@@ -148,6 +150,22 @@ function inspire(s: State, g: General, morale: number, cohesion: number, radius:
     if (c.cohesion !== undefined) c.cohesion = Math.min(100, c.cohesion + cohesion);
   }
 }
+export function rallyTrainingEarned(s: State): boolean {
+  const camps = s.kingdoms[0].stats.camps ?? 0;
+  return Number.isSafeInteger(camps) && camps > 0;
+}
+
+export function trainRally(s: State, choice: string): string {
+  const why = unavailable(s, 0);
+  if (why) return why;
+  if (!rallyTrainingEarned(s)) return 'Clear a bandit camp to earn Rally training.';
+  if (choice !== 'courage' && choice !== 'discipline') return 'Choose Courage or Discipline.';
+  const g = generals(s)[0];
+  if (Math.max(g.readyAt, g.rallyUntil) > s.time + EPS) return 'Change training when Rally is ready.';
+  g.rallyTraining = choice;
+  return '';
+}
+
 export function rallyGeneral(s: State, owner: number): string {
   const why = unavailable(s, owner);
   if (why) return why;
@@ -155,7 +173,9 @@ export function rallyGeneral(s: State, owner: number): string {
   if (g.readyAt > s.time + EPS) return `Rally ready in ${Math.ceil(g.readyAt - s.time)}s`;
   g.rallyUntil = s.time + GENERAL.rallyDuration;
   g.readyAt = s.time + GENERAL.rallyCooldown;
-  inspire(s, g, 30, 20);
+  const training = owner === 0 && rallyTrainingEarned(s) ? g.rallyTraining : undefined;
+  inspire(s, g, 30 + (training === 'courage' ? GENERAL.rallyBonus : 0),
+    20 + (training === 'discipline' ? GENERAL.rallyBonus : 0));
   return '';
 }
 
@@ -181,8 +201,17 @@ function openSegment(s:State,owner:number,x:number,y:number,a:number,b:number){
     !blocked(s,owner,s.bAt[y*s.w+a]) || !blocked(s,owner,s.bAt[b*s.w+x]));
 }
 type Foe = General | Company;
-export function inReach(s: State, g: General, foe: Foe) {
-  if(foe.hp<=0 || !hostile(s,g.owner,foe.owner) || distance(g,foe)>GENERAL.strikeRange)return false;
+// A camp stores a tile, while movement, reach, aiming and effects use world positions.
+export const campTarget = (camp: Camp) => ({x: camp.x + .5, y: camp.y + .5, camp});
+export type StrikeTarget = Foe | ReturnType<typeof campTarget>;
+export function inReach(s: State, g: General, foe: StrikeTarget) {
+  if ('owner' in foe) {
+    if (foe.hp <= 0 || !hostile(s, g.owner, foe.owner)) return false;
+  } else {
+    const {camp} = foe;
+    if (camp.kind !== 'camp' || camp.hp <= 0 || !s.camps?.includes(camp) || blocked(s, g.owner, s.bAt[tile(s, foe)])) return false;
+  }
+  if (distance(g, foe) > GENERAL.strikeRange) return false;
   return meleeLane(s,g,foe);
 }
 
@@ -196,8 +225,12 @@ export function meleeLane(s:State,g:Pick<General,'owner'|'x'|'y'>,foe:{x:number;
   const m=Math.floor((g.x+foe.x)/2),n=Math.floor((g.y+foe.y)/2);
   return !blocked(s,g.owner,s.bAt[n*s.w+m]) && openSegment(s,g.owner,x,y,m,n) && openSegment(s,g.owner,m,n,a,b);
 }
-export function strike(s: State, g: General, foe: Foe, power=1) {
+export function strike(s: State, g: General, foe: StrikeTarget, power=1) {
   g.strikeAt = s.time + GENERAL.strikeCooldown;
+  if (!('owner' in foe)) {
+    hurtCamp(s, foe.camp, GENERAL.campDamage * power, g.owner);
+    return;
+  }
   if ('downUntil' in foe) {
     const d=duel(s), damage=GENERAL.strikeDamage*1.5*power;
     const taken=d?.hero===foe?d.receive(s.time,g,damage):damage;
@@ -212,16 +245,21 @@ export function strike(s: State, g: General, foe: Foe, power=1) {
 }
 
 /** The first-person readiness cue and the action share the same forward arc. */
-export function strikeTarget(s: State, g: General): Foe | undefined {
-  let target: Foe | undefined, best = Infinity;
-  for (const foe of [...s.companies, ...generals(s)]) {
-    if (!inReach(s, g, foe) || (foe.owner >= 0 && !s.kingdoms[foe.owner].alive)) continue;
+export function strikeTarget(s: State, g: General): StrikeTarget | undefined {
+  let target: StrikeTarget | undefined, best = Infinity;
+  const consider = (foe: StrikeTarget) => {
+    if (!inReach(s, g, foe)) return;
     const d = distance(g, foe);
     const aim = (foe.x - g.x) * Math.sin(g.yaw) - (foe.y - g.y) * Math.cos(g.yaw);
-    if (aim + EPS < .5 * d) continue;
+    if (aim + EPS < .5 * d) return;
     const score = d + .6 * (d - aim);
     if (score < best) { best = score; target = foe; }
+  };
+  // A guard in the forward arc takes priority over the camp underneath it.
+  for (const foe of [...s.companies, ...generals(s)]) {
+    if (foe.owner < 0 || s.kingdoms[foe.owner].alive) consider(foe);
   }
+  if (!target) for (const camp of s.camps ?? []) consider(campTarget(camp));
   return target;
 }
 
@@ -231,9 +269,12 @@ export function directContact(s:State,g:General,power:number):Contact|undefined 
   if (!isGeneralControlled(g) || unavailable(s,g.owner)) return;
   const foe=strikeTarget(s,g);
   if(!foe)return;
-  const {x,y,hp}=foe,blocked= !('downUntil' in foe) && walled(s,foe);
+  const {x,y}=foe;
+  const victim='owner' in foe ? foe : foe.camp;
+  const hp=victim.hp,blocked='id' in foe && walled(s,foe);
   strike(s,g,foe,power);
-  return {x,y,company:'id' in foe?foe.id:undefined,damage:hp-Math.max(0,foe.hp),blocked,down:foe.hp<=0};
+  return {x,y,company:'id' in foe?foe.id:undefined,camp:'owner' in foe?undefined:foe.camp.id,
+    damage:hp-Math.max(0,victim.hp),blocked,down:victim.hp<=0};
 }
 
 /** Empty swings cost nothing, and peace is never broken by a swing. */
@@ -373,7 +414,7 @@ function pressure(s: State, g: General) {
   const session=incoming(s), threats=session?.hero===g?session:undefined;
   const cover = s.terrain[tile(s, g)] === T.FOREST;
   for (const c of s.companies) {
-    if (!hostile(s, g.owner, c.owner) || c.route !== undefined || c.hp <= 0 ||
+    if ((c.tut && c.awaitingOrder && s.tut>=0) || !hostile(s, g.owner, c.owner) || c.route !== undefined || c.hp <= 0 ||
         (c.owner >= 0 && c.stance === 2 && c.order.kind !== 'attack')) continue;
     if (Math.abs(c.x - g.x) > 6 || Math.abs(c.y - g.y) > 6) continue;
     const ranged = U[c.type].range > 1.5;

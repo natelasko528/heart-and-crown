@@ -597,7 +597,8 @@ function diplomacy(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
   }
   // merchants court trade (with the human only once you have met)
   if (k.personality === 'merchant' && has(k, 'guilds') && rnd(s) < 0.15) {
-    const o = others.find(o => !s.pact[k.id][o.id] && !s.war[k.id][o.id] && s.rel[k.id][o.id] > -30 && countOf(s, o.id, 'market', true) > 0 && (!o.human || met(s, k.id)));
+    const o = others.find(o => !s.pact[k.id][o.id] && !s.war[k.id][o.id] && s.rel[k.id][o.id] > -30 && (!o.human || met(s, k.id)) &&
+      s.buildings.some(b=>b.owner===o.id && b.type==='market' && isDone(b) && seen(b)));
     if (o) { if (o.human && !s.headless) { if (s.time - k.ai.lastPeaceAsk > 150) { k.ai.lastPeaceAsk = s.time; offerEvent(s, 'pact_offer', { from: k.id }); } } else if (o.personality !== 'warlord') signPact(s, k.id, o.id); }
   }
 }

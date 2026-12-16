@@ -275,6 +275,9 @@ export class HeroCamera {
       const p=this.target===c.id&&this.member?this.member:c;
       badge(p.x,p.y,c.type==='knights'?.57:.48,c.hp/c.maxHp,c.owner,'',d?.warning(c,now));
     }
+    for(const cp of s.camps??[])if(cp.kind==='camp' && cp.hp>0){
+      badge(cp.x+.5,cp.y+.5,.68,cp.hp/cp.maxHp,-1,'Bandit camp');
+    }
     for(const h of generals(s)){
       if(!h.owner||!s.kingdoms[h.owner].alive||h.downUntil>s.time)continue;
       badge(h.x,h.y,.59,h.hp/h.maxHp,h.owner,generalName(s,h.owner),d?.warning(h,now));
@@ -347,6 +350,7 @@ export class HeroCamera {
     };
     for(const c of s.companies)contact(c.x,c.y,c.owner);
     for(const h of generals(s))if(h.owner&&h.hp>0)contact(h.x,h.y,h.owner);
+    for(const cp of s.camps??[])if(cp.kind==='camp' && cp.hp>0)contact(cp.x+.5,cp.y+.5,-1);
     g.restore();
     const hit=1-Math.min(1,Math.max(0,s.time-hero.hurtAt)/.84);
     if(hit>0&&!still){

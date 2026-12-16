@@ -91,6 +91,7 @@ export default async function transport({ page, evalJs, state, tapSel, tapXY, dr
   assert.equal(loaded.ground.length,0);
   assert.equal(loaded.ship,barge.id);
   await page.waitForSelector('#ship-land',{visible:true,timeout});
+  await until(()=>[...document.querySelectorAll('#toasts .receipt')].some(el=>el.getBoundingClientRect().height && el.textContent.includes('aboard')));
   await checkPhoneHud(page,'Aboard','#ship-land','#ship-home','#ship-stop');
   await tap('#ship-trade');
   assert.equal((await passage()).sail,'','Cannot trade with troops aboard');
@@ -115,11 +116,20 @@ export default async function transport({ page, evalJs, state, tapSel, tapXY, dr
   assert.ok(sailing.barge.y>loaded.barge.y,'Barge sails along the river');
   assert.equal(sailing.barge.passenger?.id,company.id);
   await shot('sailing');
+  await tile(sailing.barge.x-.5,sailing.barge.y-.5);
+  const reselected=await passage();
+  assert.deepEqual(reselected.barge.landing, sailing.barge.landing, 'Selecting the hull must preserve the landing');
+  assert.equal(reselected.barge.passenger?.id, company.id);
+  assert.deepEqual(reselected.barge.path,sailing.barge.path);
+  assert.equal(reselected.barge.cargo,sailing.barge.cargo);
   await ff(7);
   const landed = await passage();
   assert.equal(landed.barge.passenger,undefined);
   assert.equal(landed.barge.landing,undefined);
   assert.equal(landed.ground.length,1);
+  await until(()=>[...document.querySelectorAll('#toasts .receipt')].some(el=>el.getBoundingClientRect().height && el.textContent.includes('ashore')));
+  assert.match(await page.$eval('#transport-info',el=>el.innerText),/ashore/);
+  await shot('ashore');
   const [unit] = landed.ground;
   assert.deepEqual([unit.id,Math.floor(unit.x),Math.floor(unit.y)],[company.id,6,9]);
   await tile(6,9);

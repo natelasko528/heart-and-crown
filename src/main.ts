@@ -30,7 +30,7 @@ import { canResume, looksLikeSave } from './sim/checkpoint';
 import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
+import { bannerKey, campAtPointer, campTap, commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway, buildingAudio } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, goWhere, setMissionPage, roadAsk } from './missionui';
@@ -699,6 +699,10 @@ function targetLeader(s:State,px:number,py:number) {
 }
 function tap(px: number, py: number, add = false) {
   const s = app.s!;
+  if(!add && !app.place && !app.order && !app.ship && !app.boxNext && !app.ask && s.tut!==0) {
+    const cp=campAtPointer(s,px,py);
+    if(cp && (generalMap.attack || !hitGeneral(s,px,py))) {sfx.tap();campTap(s,cp);return}
+  }
   if(!add && generalMap.realm===s && targetLeader(s,px,py)){sfx.tap();return}
   if(!add&&!app.place&&!app.order&&!app.ship&&!app.boxNext&&!app.ask&&hitGeneral(s,px,py)){
     sfx.tap();if(generalMap.realm!==s)selectGeneral(s);return;
@@ -728,6 +732,8 @@ function tap(px: number, py: number, add = false) {
 /** Right click: cancels a placement or a waiting order; with companies selected it orders them where you clicked (march, attack, guard, go home). */
 function rightClick(px: number, py: number) {
   const s = app.s!; if (app.place || app.order) { app.place = null; app.order = null; app.ui++; refresh(); sfx.tap(); return; }
+  const cp=(generalMap.realm===s||app.sel.length) && !app.ship && campAtPointer(s,px,py);
+  if(cp && !generalMap.attack){campTap(s,cp);return}
   if(generalMap.realm===s){
     if(generalMap.attack){generalMap.attack=false;app.ui++;refresh();return}
     if(targetLeader(s,px,py))return;
@@ -755,6 +761,11 @@ addEventListener('keydown', e => {
     return;
   }
   if (!app.s || app.s.over || pageOn || rotateBlocked || e.defaultPrevented) return;
+  if(/^Digit[456]$/.test(e.code) && !firstPerson(app.s) && !cardNow() && !document.querySelector('dialog[open]')){
+    e.preventDefault();
+    if(!e.repeat) bannerKey(app.s, Number(e.code.slice(-1))-4, e.shiftKey);
+    return;
+  }
   if(key==='k'){
     if(!e.repeat) story();
     e.preventDefault();return;

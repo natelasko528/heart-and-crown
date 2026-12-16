@@ -1,0 +1,23 @@
+#sheet #banners {
+  display:grid;gap:6px;color:#30241a;
+  font:500 clamp(13px,1.4vw,15px)/1.35 system-ui,sans-serif;
+}
+#banners p {margin:0 0 5px;color:#463425}
+#banners b {font:700 17px Georgia,serif;color:#533817}
+#banners .banner-head {display:flex;align-items:center;justify-content:space-between;gap:4px}
+#banners .banner-row, #banners .banner-shapes {display:grid;grid-template-columns:1.2fr 1fr 1.22fr;gap:4px}
+#banners .banner-shapes {grid-template-columns:repeat(4,1fr)}
+#sheet #banners button, #sheet #army-banners {
+  display:flex;justify-content:center;align-items:center;gap:2px;min-height:44px;min-width:0;
+  border-radius:8px;border:1px solid #ac915f88;
+  background:linear-gradient(#36463e,#192924);color:#fff3d6;
+  font:650 clamp(12px,1.4vw,15px)/1.2 system-ui,sans-serif;padding:5px 3px;
+}
+#sheet #banners .banner-head button {padding-inline:12px}
+#sheet #army-banners {width:100%;margin:6px auto;gap:7px}
+#sheet #banners button:is([data-a^="bannerpick"],[data-a^="shape"]) {flex-direction:column}
+#sheet #banners small {color:inherit;font:500 .91em system-ui}
+#sheet #banners button:disabled {opacity:.66}
+#sheet #banners button[aria-pressed="true"] {color:#211708;background:linear-gradient(#f8e1a2,#d8ac5d)}
+#sheet #banners img,#sheet #army-banners img {width:clamp(20px,5vw,28px);height:auto}
+#banners svg {height:clamp(22px,4dvh,29px);fill:currentColor}

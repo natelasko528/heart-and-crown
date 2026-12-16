@@ -9,13 +9,13 @@ npm run build      # static build in dist/, deploys to Vercel as is
 npm run balance    # AI-vs-AI balance run: npm run balance -- 30 1
 OPENAI_API_KEY=... npm run art   # regenerate missing art from art/manifest.json
 ```
-Plays offline once loaded (service worker, `src/sw.js`), and ships to the App Store and Google Play as a Capacitor 9
-app (`capacitor.config.ts`; needs Node 24+): see docs/STORE.md for the submission checklist and native build steps.
-Privacy policy: `public/privacy.html`.
+The installed web game caches its files for offline play. See the [mobile checklist](docs/STORE.md) for the Capacitor shells and the [desktop guide](docs/DESKTOP-STORE.md) for the Windows and Mac packaging project. Native builds still need testing and store review. See the [playtest results](docs/SPRINT-RESULTS.md) and [sprint plan](docs/SPRINT.md) for evidence, remaining work and acceptance checks.
 
 See DESIGN.md for the rules and numbers.
 
 ## Playing and testing
+
+Open **Army → Banners** to [save a group, set its formation and assign recruits](docs/FIELD-GUIDE.md#banners-and-reinforcements). A camp victory unlocks a choice of Rally bonuses in **Army → General**. Read about the [design references and playtest questions](docs/RTS-GAP-STUDY.md#four-ideas-in-the-field).
 
 Choose **Valley** for the original river maps or **Straits** for an inland sea with a crossing between each pair of neighboring kingdoms. Each starting claim on Straits includes two adjacent harbor sites. Existing saves keep their terrain. The Hall of Reigns keeps separate records for the two layouts, even on the same seed.
 

@@ -14,6 +14,34 @@ On phones, swipe through **Build** or use the arrows beside the page count. A di
 
 **Army → Details** reveals more of the roster, training requirements and armoury. Tap **Train** to return. When a company is selected, **More** opens stances and tactical orders. Tap the company portrait to see morale, cohesion, recent contacts and group selection tools.
 
+## The scout’s supplies
+
+At the end of the guided opening, choose **15 stone** toward a watchtower or **20 timber** toward a company. Excess goods convert to gold when storage is full. The starting chapter pays when the last objective is credited, even during the tutorial. Later, the tower beside your keep must finish construction to count.
+
+## Banners and reinforcements
+
+1. Select a company, drag a box around several, or use **Army → Banners → Select all**. With troops selected you can also open **More → Banners**.
+2. Choose **Save** beside Wolf, Stag or Hawk. **Replace** writes the current selection over that banner. A company may belong to several banners.
+3. Choose the banner name to select the companies on land and center on one of them. Their current orders continue. Companies aboard a barge return to the selection pool after landing.
+4. Choose **Recruits** on one banner to include newly trained companies automatically. Press again to stop. Set a **rally point** on reachable ground to send new companies there. You can use either option independently.
+
+On a keyboard, **Shift + 4**, **Shift + 5** and **Shift + 6** save Wolf, Stag and Hawk. **4**, **5** and **6** select them. **1–3** still control time. The save includes group membership, recruit assignment and formation.
+
+Pick a formation for the next group move or **Advance**. This preference applies to all your groups until you change it. Troops find individual paths and take their positions at the destination. Banks, buildings and narrow crossings can change the footprint.
+
+| Formation | Where it helps |
+| --- | --- |
+| Ranks | Place melee units ahead of the ranged and siege companies on a march. |
+| Line | Cover a wide approach perpendicular to travel. |
+| Column | Assemble behind the lead company on a narrow bank. |
+| Wedge | Put one company at the tip with two wings behind it. |
+
+## Camp victories and Rally
+
+During a raid, **Camp** points to a discovered source. A hired raid has no camp. Select a visible camp and send the general or companies. In first person, approach the tent and strike it. Finishing the raiders alone leaves their camp standing. The realm that did the most damage gets credit and the hoard is divided by damage. An active bounty pays once if you earn credit in time.
+
+After your first credited camp victory, open **Army → General**. Pick **Courage** for 10 extra morale or **Discipline** for 10 extra cohesion on Rally. Rally reaches nearby companies within four tiles. Switch bonuses whenever Rally is ready again, after its 45-second cooldown. The recruit rally point is a separate order.
+
 ## Keeping your progress
 
 Choose **Menu → Save and leave**, then **Continue your reign** on the title screen to return. The game also saves about every five seconds. A save belongs to the current browser and device. The 2D and 3D views share it.
@@ -59,6 +87,8 @@ Each three steps on the outward trip earn one gold, up to six gold. Routes of 12
 If the yard is full, each four-stone lot that will not fit sells for one gold when the barge docks.
 
 Your saved realm retains its original terrain. You can build on suitable existing water. Start a new realm for the connected river system near every keep. On phones, tap a decision countdown to pause and read the full card.
+
+Route suggestions flag visible hostile forts within range. Compare exposed routes with safer alternatives. A route can become dangerous as new threats appear. A successful landing returns the company to land and preserves its saved banners.
 
 ## Fighting a battle
 

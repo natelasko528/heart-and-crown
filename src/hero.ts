@@ -8,7 +8,8 @@ import { pov, generalMap } from './hero-view';
 import { showRoster } from './officer-ui';
 import { officerBonus } from './sim/officers';
 import { fieldLabel } from './sim/general-orders';
-import { GENERAL, inspiredBy, callGuard, commandOrder, generalName, generals, rallyGeneral, setGeneralControl, directContact, strikeTarget } from './sim/generals';
+import { GENERAL, inspiredBy, callGuard, campTarget, commandOrder, generalName, generals, rallyGeneral, rallyTrainingEarned,
+  trainRally, setGeneralControl, directContact, strikeTarget } from './sim/generals';
 import { toast, hostile, reveal, type State } from './sim/sim';
 import { battleTime } from './world/time';
 import { prepare3D, view } from './world/view';
@@ -61,7 +62,12 @@ function council(s:State) {
     <button data-hero="roster" id="hero-roster">Officers <span>Rename · Hire · Dismiss ›</span></button>
     ${down?'':`<div class="hero-commands">${command('hold','Hold')}${command('follow','Follow army')}${command('recall','Recall')}</div>
     <button id="hero-rally-order" data-hero="rally" ${cool?'disabled':''}>${cool?'Rally ready in '+cool+'s':'Rally nearby companies'}</button>
-    <p>Restore morale and cohesion within ${GENERAL.rallyRadius} tiles for ${GENERAL.rallyDuration} seconds. Rally recharges in ${GENERAL.rallyCooldown} seconds.</p>`}
+    <p>Restore morale and cohesion within ${GENERAL.rallyRadius} tiles for ${GENERAL.rallyDuration} seconds. Rally recharges in ${GENERAL.rallyCooldown} seconds.</p>
+    ${rallyTrainingEarned(s)?`<div id="hero-training" role="group" aria-label="Rally training">
+      <p><b>Rally training</b> · ${cool?'Change training when Rally is ready.':'Your first camp victory earned a bonus. Choose one for each Rally.'}</p>
+      <button id="hero-courage" data-hero="courage" aria-pressed="${h.rallyTraining==='courage'}" ${cool?'disabled':''}>Courage<small>+${GENERAL.rallyBonus} morale</small></button>
+      <button id="hero-discipline" data-hero="discipline" aria-pressed="${h.rallyTraining==='discipline'}" ${cool?'disabled':''}>Discipline<small>+${GENERAL.rallyBonus} cohesion</small></button>
+    </div>`:''}`}
     ${down?'':'<button data-hero="select" id="hero-select">Command on the map</button>'}
     <div id="hero-hint" role="status">${down?'Return to the map and resume time to recover.':view.failed?'First person requires WebGL 2. Map orders are available.':''}</div>
     ${down||view.failed?'<button class="hero-enter" data-hero="map">Back to map</button>':`<button class="hero-enter" id="hero-enter" data-hero="enter" autofocus>Take control <span>First person · 1×</span></button>
@@ -209,12 +215,17 @@ function action(id:string){
     return;
   }
   let why='';
-  if(id==='rally'){
+  if(!field && (id==='courage'||id==='discipline')){
+    why=trainRally(s,id);
+    if(!why)for(const option of el('training').querySelectorAll('button')){
+      option.setAttribute('aria-pressed',String(option.dataset.hero===h.rallyTraining));
+    }
+  }else if(id==='rally'){
     why=rallyGeneral(s,0);
     if(!why){
       pov.signal=battleTime(s);
       sfx.horn();
-      if(field)hint('Rally · Morale rising within 4 tiles');
+      if(field)hint(h.rallyTraining?'Rally · +'+GENERAL.rallyBonus+' extra '+(h.rallyTraining==='courage'?'morale':'cohesion'):'Rally · Morale rising within 4 tiles');
       else {toast(s,0,'Rally active for 10 seconds within 4 tiles.','good',h.x,h.y);leaveGeneral()}
     }
   }else if(field&&id==='strike'){
@@ -245,7 +256,7 @@ function swing(s:State){
   const d=duel(s);
   if(d?.start(battleTime(s))){
     sfx.heroAttack(d.index);
-    hint('');
+    if(!d.hit?.camp || !d.hit.down)hint('');
   }
 }
 // Resolve after the simulation has advanced and before drawing that exact
@@ -265,13 +276,19 @@ export function heroFrame(s:State){
       if(d.perfect){sfx.heroDefend(true);hint('Timed block · Counter now',1000);haptic(14)}
       else sfx.heroContact(0,true);
     }
+    const gold=s.kingdoms[0].res.gold, camps=s.kingdoms[0].stats.camps??0;
     const contact=d.resolve(now,power=>directContact(s,g,power));
     if(contact){
       if(d.hit){
         sfx.heroContact(d.index,d.hit.blocked);
         haptic(d.index===2?18:9);
-        const label=d.hit.down?'Defeated':d.hit.blocked?'Guarded':d.counter?'Counter':d.index===2?'Finisher':'Hit';
+        const label=d.hit.camp?'Camp':d.hit.down?'Defeated':d.hit.blocked?'Guarded':d.counter?'Counter':d.index===2?'Finisher':'Hit';
         text('impact',label+'  −'+Number(d.hit.damage.toFixed(1)));
+        if(d.hit.camp && d.hit.down){
+          const earned=Math.round(s.kingdoms[0].res.gold-gold);
+          const training=!camps&&rallyTrainingEarned(s)?' · Rally training unlocked in Army → General':'';
+          hint('Bandit camp destroyed'+(earned>0?' · +'+earned+' gold':'')+training,training?4500:2350);
+        }
       }else if(!padStrike && strikeFinger<0 && !held.has(' ')) hint(strikeHint(s),1200);
     }
     if(!contact&&!d.attacking(now)&&(d.queued||strikeFinger>=0||padStrike||held.has(' ')))swing(s);
@@ -283,8 +300,9 @@ function strikeHint(s:State) {
   const h=generals(s)[0],sight=new Uint8Array(s.w*s.h);
   reveal(s,sight,0);
   let distance=GENERAL.sight+0.001, angle=0, seen=false;
-  for(const u of [...s.companies,...generals(s)]){
-    if(u.hp<=0||!hostile(s,0,u.owner)||(u.owner>0&&!s.kingdoms[u.owner].alive))continue;
+  const camps=(s.camps??[]).filter(cp=>cp.kind==='camp' && cp.hp>0).map(campTarget);
+  for(const u of [...s.companies,...generals(s),...camps]){
+    if('owner' in u && (u.hp<=0||!hostile(s,0,u.owner)||(u.owner>0&&!s.kingdoms[u.owner].alive)))continue;
     if(!sight[Math.floor(u.y)*s.w+Math.floor(u.x)])continue;
     const d=Math.hypot(u.x-h.x,u.y-h.y);
     if(d>=distance)continue;

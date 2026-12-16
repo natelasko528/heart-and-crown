@@ -35,11 +35,11 @@ const base = (c: Ctx, key: string, v: () => number) => { if (c.ms.base[key] === 
 function bestMarketRing(s: State) { let m = 0; for (const b of s.buildings) if (b.owner === 0 && b.type === 'market') { let n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nb = bAtXY(s, b.x + dx, b.y + dy); if (nb && nb.owner === 0 && nb.type === 'cottage') n++; } m = Math.max(m, n); } return m; }
 /** Neutral raiders, if the game has them. Written tolerantly: see /tmp/qa/missions/notes-for-rts.md for what counts. */
 export function banditSpot(s: State): [number, number] | null {
-  const a = s as any;
-  if (Array.isArray(a.camps) && a.camps.length) { const me = s.kingdoms[0]; const c = a.camps.filter((x: any) => x && !x.dead && typeof x.x === 'number' && x.kind !== 'ruin').sort((p: any, q: any) => Math.hypot(p.x - me.hx, p.y - me.hy) - Math.hypot(q.x - me.hx, q.y - me.hy))[0]; if (c) return [Math.floor(c.x), Math.floor(c.y)]; }
-  const owners = new Set<number>(); for (const o of s.kingdoms) { const x = o as any; if (o.id !== 0 && o.alive !== false && (x.bandit || x.neutral || x.personality === 'bandit' || /bandit|outlaw|brigand/i.test(o.name))) owners.add(o.id); }
-  for (const b of s.buildings) if (b.owner !== 0 && ((b.type as string) === 'camp' || /bandit/.test(b.type) || owners.has(b.owner))) return [b.x, b.y];
-  for (const co of s.companies) if (owners.has(co.owner)) return [Math.floor(co.x), Math.floor(co.y)];
+  // A known target takes priority over a nearer one still in the fog.
+  const me=s.kingdoms[0], dist=(c:{x:number;y:number})=>Math.hypot(c.x-me.hx,c.y-me.hy);
+  const targets=(s.camps??[]).filter(c=>c.kind==='camp' && c.hp>0);
+  const camp=targets.sort((a,b)=>Number(!!s.explored[b.y*s.w+b.x])-Number(!!s.explored[a.y*s.w+a.x]) || dist(a)-dist(b))[0];
+  if (camp) return [camp.x,camp.y];
   return null;
 }
 function nearest(s: State, k: Kingdom, pred: (b: Building) => boolean): Building | null { let best: Building | null = null, bd = 1e9; for (const b of s.buildings) if (pred(b) && s.explored[b.y * s.w + b.x]) { const d = Math.hypot(b.x - k.hx, b.y - k.hy); if (d < bd) { bd = d; best = b; } } return best; }
@@ -165,10 +165,14 @@ const CHAPTERS: ChapterDef[] = [
       findCourt,
     ];
     list.push({ ...build('tower', 'tower', 1, 'Build a watchtower beside your keep', 'A watchtower sees six tiles and shoots raiders within three: beside the keep it guards while your army is away.'),
-      cur: x => x.s.buildings.some(b => b.owner === 0 && b.type === 'tower' && Math.hypot(b.x - x.k.hx, b.y - x.k.hy) <= TOWER_NEAR) ? 1 : 0 });
+      cur: x => x.s.buildings.some(b => b.owner === 0 && b.type === 'tower' && isDone(b) && Math.hypot(b.x - x.k.hx, b.y - x.k.hy) <= TOWER_NEAR) ? 1 : 0,
+      step: x => {
+        const tower=x.s.buildings.find(b=>b.owner===0 && b.type==='tower' && Math.hypot(b.x-x.k.hx,b.y-x.k.hy)<=TOWER_NEAR);
+        return tower ? {where:{tile:[tower.x,tower.y]},hint:'The watchtower counts when construction finishes.'} : buildStep(x,'tower');
+      } });
     if (c.ms.base.camps !== undefined || banditSpot(c.s)) { base(c, 'camps', () => c.k.stats.camps ?? 0);
-      list.push({ id: 'fight', opt: true, label: 'Bonus: burn out a bandit camp', why: 'Bandits raid undefended lands. Burning their camp stops the raids, pays their hoard, and is practice for the wars to come.', cur: x => (x.k.stats.camps ?? 0) - (x.ms.base.camps ?? 0), target: 1,
-        step: x => { const p = banditSpot(x.s); return { where: p && x.s.explored[p[1] * x.s.w + p[0]] ? { tile: p } : scoutWhere(x.s), hint: p && x.s.explored[p[1] * x.s.w + p[0]] ? 'Here is their camp. Tap it, then Attack with all. Two companies are safer than one; build a second first if you have only one.' : 'The bandits are hidden in the fog. Tap troops → More → Scout.' }; }, blocked: x => !banditSpot(x.s) }); }
+      list.push({ id: 'fight', opt: true, label: 'Bonus: burn out a bandit camp', why: 'Bandits raid undefended lands. Breaking a camp ends its raids and pays out its hoard. Hired raiders have no camp.', cur: x => (x.k.stats.camps ?? 0) - (x.ms.base.camps ?? 0), target: 1,
+        step: x => { const p = banditSpot(x.s); return { where: p && x.s.explored[p[1] * x.s.w + p[0]] ? { tile: p } : scoutWhere(x.s), hint: p && x.s.explored[p[1] * x.s.w + p[0]] ? 'Tap the camp, then send your general or troops. They will fight the guards and destroy the camp.' : 'The bandits are hidden in the fog. Tap troops → More → Scout.' }; }, blocked: x => !banditSpot(x.s) }); }
     return list; } },
   { title: 'Prosper', intro: 'A village becomes a realm when it studies, trades and outgrows its first age.', reward: { gold: 150 }, objs: () => [
     build('monastery', 'monastery', 1, 'Build a monastery', 'Monasteries speed up every study and bring the next age closer. It likes quiet woods and water.'),
@@ -382,8 +386,9 @@ function advance(c: Ctx, silent: boolean) {
       if (d.blocked?.(c)) { ms.skipped.push(d.id); continue; }
       if (!d.opt) all = false; if (shown++ < 3 && ms.since[d.id] === undefined) ms.since[d.id] = s.time;
     }
-    // the steward is never interrupted, and the last chapter ends with the match itself
-    if (!all || (s.tut >= 0 && !silent) || ms.ch === CHAPTERS.length - 1) return;
+    // Credit a completed opening even during instruction. Use a short receipt
+    // instead of opening a second decision card over the steward.
+    if (!all || ms.ch === CHAPTERS.length - 1) return;
     const passed = ms.passed?.includes(ms.ch);
     if (!passed) ms.chDone.push(ms.ch);
     ms.ch++;
@@ -399,7 +404,8 @@ function advance(c: Ctx, silent: boolean) {
     if (ch.loy) k.loyBuff += ch.loy;
     (ms.receipts ??= {})[ms.ch - 1] = payment;
     const rw = rewardText(ch,payment);
-    toast(s, 0, `${ch.title} is done.${rw ? ` Your reward: ${rw}.` : ''} Next, chapter ${ms.ch + 1}: ${next.title}. ${next.intro}`, 'good', undefined, undefined, 'ev_ambition', `Chapter ${ms.ch} complete`, undefined, rw);
+    if (s.tut>=0) toast(s,0,`${ch.title} complete · ${rw}`,'receipt');
+    else toast(s, 0, `${ch.title} is done.${rw ? ` Your reward: ${rw}.` : ''} Next, chapter ${ms.ch + 1}: ${next.title}. ${next.intro}`, 'good', undefined, undefined, 'ev_ambition', `Chapter ${ms.ch} complete`, undefined, rw);
     chronicle(s, `You completed chapter ${ms.ch} of your reign: ${ch.title}.`, 'note');
     return; // one chapter at a time, so each is announced
   }

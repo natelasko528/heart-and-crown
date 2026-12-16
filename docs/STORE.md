@@ -1,176 +1,98 @@
-# Hearth & Crown: App Store and Google Play
+# Hearth & Crown mobile release
 
-Where the game stands for store submission, what is left for the owner, and how to build the native apps.
-Requirements were checked on 8 December 2026 against Apple's App Review Guidelines, Google Play's target API
-policy, the Capacitor 9 docs and web.dev's install criteria. Check them again just before you submit; they change.
+**Ready for native build testing.** The game can be packaged locally for iPhone, iPad and Android. No signed binary, device test, account status, store approval or release date follows from this check.
 
-## 1. Done in the code
+## Reproduce the packaging check
 
-| Area | State | Where |
-|---|---|---|
-| Offline play | The whole game plays with no connection after the first visit (precaching service worker, update applied only at a launch, never mid-game). Native apps carry every file inside the app. Verified in headless Chrome: load, go offline, reload, start a new realm. | `src/sw.js`, `vite.config.ts`, `src/platform.ts` |
-| Installable web app | Manifest has id, scope, start_url, description, categories, theme and background colours, 192/512 icons, a maskable icon with the art inside the safe circle, four portrait screenshots. Chrome reports no installability errors. | `public/manifest.webmanifest`, `scripts/make-icons.mjs` |
-| iPhone home screen | apple-touch-icon (180 px), apple-mobile-web-app-capable/title, black-translucent status bar, dark launch background (`#1a120b`). | `index.html` |
-| Notch and home indicator | `viewport-fit=cover`; the HUD pads by `env(safe-area-inset-top)`, the bottom nav, title and full-screen pages by `env(safe-area-inset-bottom)`. Checked at 390x844 with a simulated 47 px notch and 34 px home indicator. | `index.html` |
-| Native shell config | `capacitor.config.ts`: appId `com.hearthandcrown.game`, webDir `dist`, edge-to-edge (SystemBars `insetsHandling: 'native'`). Packages: @capacitor/core, cli, app, haptics, ios, android 9.x. | `capacitor.config.ts`, `package.json` |
-| Backgrounding | Saves at once, pauses the realm and suspends all audio on `visibilitychange`, `pagehide` and the Capacitor App `pause` event. Back within 5 s it carries on; later it stays paused and says so. | `src/platform.ts`, `src/main.ts`, `src/audio.ts` |
-| Android back button | Closes the open sheet / placement / order / selection, steps back through pages, opens the in-game menu on the bare map, never leaves a realm. On the title screen the app goes to the background (it is not killed). | `src/main.ts` `androidBack` |
-| Haptics | Long-press selection box: Taptic Engine / vibrator through @capacitor/haptics in the app, `navigator.vibrate` on the web; can be switched off. | `src/platform.ts` |
-| Settings | Sound, music volume, effects volume, vibration, screen shake (off by default with the system's reduce-motion setting), Delete all save data (asks twice). Saved in `hc_settings`. | `src/settings.ts` |
-| Privacy | `public/privacy.html` (also shown inside the app, offline too), linked from the title screen and Menu > About and privacy. Written from a code scan: no accounts, ads, analytics, tracking or third-party SDKs; only `hc_*` keys in local storage. | `public/privacy.html` |
-| About / credits | Version (from package.json), credits, licence. | `src/settings.ts` `aboutHtml` |
-| Save robustness | A damaged save, one from another version, one of the wrong shape, or one the simulation cannot run (tried on a copy first) never crashes: it is set aside as `hc_save_v1_unreadable` and the title screen says why. Verified with 7 broken saves. | `src/main.ts` |
-| Secrets | Repo and history scanned for API keys (OpenAI `sk-`, AWS, GitHub, Google): none. `OPENAI_API_KEY` is only read from the environment by the art script, never stored, never shipped. | |
-
-Store-review notes:
-
-- **Apple 4.2 (Minimum Functionality)** asks that an app be "beyond a repackaged website" with "lasting entertainment
-  value". Hearth & Crown is a complete game bundled in the app (no remote URL is loaded: there is no `server.url` in
-  `capacitor.config.ts`, keep it that way), plays offline, saves locally, uses native haptics and lifecycle. Low risk.
-  In App Review notes, say: "A complete offline strategy game; all content is in the app bundle; no account needed."
-- **Apple 2.5.2** (no downloaded code): the service worker is never registered inside the native app
-  (`registerServiceWorker` returns early when `isNative()`), so every update ships through App Review.
-- **Google Play target API**: since 31 August 2026 new apps and updates must target Android 16 (API 36) or higher.
-  Capacitor 9's template targets and compiles against API 37 and has minSdk 26, so it complies as generated.
-
-## 2. The owner must do
-
-Accounts and identity
-- [ ] **Apple Developer Program** membership (USD 99 a year). Enrol as an organisation if you want a company name
-      as the seller (needs a D-U-N-S number); otherwise your legal name is shown.
-- [ ] **Google Play Console** account (one-time USD 25, identity verification). New *personal* accounts must run a
-      closed test with at least 12 testers for 14 days before production access; check the current rule in Console.
-- [ ] **Bundle id**: `com.hearthandcrown.game` is a placeholder in `capacitor.config.ts`. Use a reverse domain you
-      control. It is permanent after the first upload, on both stores.
-- [ ] **Contact and support**: Apple requires a Support URL; both stores need a contact email. Consider adding the
-      email to the Contact section of `public/privacy.html` too.
-- [ ] **Credits**: `aboutHtml` in `src/settings.ts` says "the Hearth & Crown developer"; put your name or studio.
-
-Signing
-- [ ] iOS: in Xcode, Signing & Capabilities, choose your team; automatic signing creates the certificate and profile.
-- [ ] Android: create an upload key (`keytool -genkey -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`),
-      keep it and its passwords out of git (back it up), and enrol in Play App Signing when creating the app.
-
-Art
-- [ ] **1024x1024 app icon** for iOS (no transparency) and the 512x512 Play icon. The repo only holds a 512 px
-      `app_icon.webp`; the art manifest generated it at 1024, so regenerate it at 1024 (`npm run art` with the raw kept)
-      or upscale carefully. Then generate the native icon and splash sets (see 3.3).
-- [ ] **Play feature graphic**, 1024x500 PNG/JPEG (required).
-- [ ] **Screenshots** (from the real build, see `scripts/store-shots.mjs`):
-  - App Store, iPhone 6.9": 1320x2868 portrait: `VW=440 VH=956 DPR=3`. 1 to 10 shots. (Apple scales these down for
-    smaller iPhones.) If the app is offered on iPad, also 13" iPad 2064x2752; simpler: ship iPhone-only (3.2).
-  - Google Play phone: 2 to 8 shots, each side 320 to 3840 px, 9:16 works well: `VW=360 VH=640 DPR=3` (1080x1920),
-    or `VW=390 VH=844 DPR=3` (1170x2532).
-
-Listings and questionnaires
-- [ ] **Privacy policy URL**: `https://heart-and-crown.vercel.app/privacy.html` once this branch is deployed.
-- [ ] **Apple App Privacy** ("nutrition label"): *Data Not Collected*.
-- [ ] **Google Play Data safety**: no data collected, no data shared; no account; data deletion: in-app (Settings).
-- [ ] **Age rating**, suggested: battles between small armies, buildings burn, no blood or gore, no chat, no purchases.
-      Apple: *Infrequent/Mild Cartoon or Fantasy Violence*, which gives 9+. Google Play (IARC questionnaire):
-      expect PEGI 7 / ESRB Everyone 10+ (Fantasy Violence). Answer the questionnaires honestly; these are guesses.
-- [ ] **Category**: Games > Strategy (secondary: Simulation).
-- [ ] **Export compliance** (Apple): the app uses no non-exempt encryption; set `ITSAppUsesNonExemptEncryption` NO (3.2).
-- [ ] **Ads / in-app purchases**: none; answer "no" in both consoles.
-
-Listing text (drafts)
-
-- Name: **Hearth & Crown** (Apple subtitle, 30 chars max: *Medieval kingdom strategy*)
-- Short description (Play, 80 chars max): *Raise a hamlet into a kingdom. Outbuild, outthink or outfight rival courts.*
-- Apple keywords (100 chars max): `medieval,strategy,kingdom,castle,city builder,rts,offline,town,empire,knights,siege`
-- Full description:
-
-  > Raise a hamlet into a kingdom.
-  >
-  > Hearth & Crown is a medieval strategy game made for your phone. Lay out your town where it matters: farms on
-  > good soil, quarries on hills, markets where the roads meet. Study through four ages, from the Dark Age to the
-  > Renaissance, and choose your road to victory.
-  >
-  > Three ways to win:
-  > - The sword: storm every rival keep.
-  > - The spire: finish the Great Cathedral before anyone else.
-  > - The book: complete The Flowering of learning.
-  > If no one has won when the reign's time runs out, the chroniclers crown the most prestigious realm.
-  >
-  > Rival courts with their own ambitions: merchants who would rather sign a trade pact, warlords who name their
-  > price before they march, and builders racing you to the last cathedral stone. Make peace, send gifts, buy time,
-  > or raise companies of spearmen, archers and knights and command them on the map.
-  >
-  > - Short sessions or long reigns: a game lasts 30 minutes to an hour or more, and saves itself.
-  > - A three-minute tutorial that teaches by doing, and a mission tracker that always shows the next step.
-  > - Three difficulties, three map sizes and seeded maps.
-  > - Plays fully offline. No account, no ads, no in-app purchases, no tracking.
-  > - Painted art and a live-synthesised medieval score.
-
-## 3. Building the native apps
-
-The `ios/` and `android/` projects are not in the repo: the Capacitor 9 CLI needs Node 24 or later and this repo's
-CI machine has Node 22, so they could not be generated and checked here. Generate them once on your machine; then
-commit them (they hold your signing settings, icons and Info.plist / manifest edits).
-
-### 3.1 Tools
-
-- Node 24+ (Capacitor 9 requirement; `node -v`).
-- iOS: a Mac with Xcode 27+ (deployment target iOS 16). Swift Package Manager is the default; no CocoaPods needed.
-- Android: Android Studio 2026.1.4+ with an Android SDK for API 37, and a JDK (Android Studio's bundled one is fine).
-
-### 3.2 First time
+Use Node 24 or later and npm on Linux or macOS. Run `npm ci` once in a clean checkout. With the locked dependencies installed, the following checks use local files.
 
 ```bash
-npm ci
-npm run build                      # tsc + vite build -> dist/
-npx cap add ios                    # macOS only
-npx cap add android
-npx cap sync
+node scripts/mobile-preflight.mjs
+node scripts/mobile-preflight.mjs --smoke
 ```
 
-Then, once:
+The [preflight](../scripts/mobile-preflight.mjs) copies the build inputs and installed dependencies to a fresh temporary directory. Capacitor can rewrite plugin `Package.swift` files during sync, so the copy has its own dependencies. It runs the production TypeScript and Vite build, adds both platforms, sets the generated display versions from `package.json`, runs Capacitor sync and compares every web file with both copies byte for byte. It prints a SHA-256 digest of the sorted paths, lengths and contents. It checks the application ID, local web directory, plugin registrations, device families and SDK settings.
 
-- **iOS** (`ios/App/App/Info.plist`, or in Xcode's target settings):
-  - Display name `Hearth & Crown`; version 1.0.0, build 1.
-  - iPhone portrait, iPad any orientation: `UISupportedInterfaceOrientations` = `UIInterfaceOrientationPortrait`;
-    `UISupportedInterfaceOrientations~ipad` = portrait, portrait upside down, landscape left and right. A phone held
-    on its side shows a "turn your phone upright" card; tablets and desktops lay out for their width (see below).
-  - `ITSAppUsesNonExemptEncryption` = `NO`.
-  - iPad is supported (Targeted Device Family = iPhone, iPad). From 600 px wide the game uses the full window: a
-    tablet in portrait keeps the bottom sheets with wrapped build cards, and 900 px and wider (iPad landscape, iPad Pro,
-    desktop) puts the sheets in a side panel with the map beside it. Mouse, trackpad and keyboard work (see QA.md).
-    The store needs 13" iPad shots (2064x2752, and 2752x2064 if you show landscape): `VW=1032 VH=1376 DPR=2`.
-- **Android** (`android/app/src/main/AndroidManifest.xml` and `android/app/build.gradle`):
-  - On the `MainActivity` element: `android:screenOrientation="unspecified"` (the manifest says orientation "any"; tablets,
-    foldables and Chromebooks rotate freely, and a phone on its side shows the "turn your phone upright" card). Use
-    `sensorPortrait` if you would rather lock phones, since Android 16 ignores locks on large screens anyway.
-  - `versionCode 1`, `versionName "1.0.0"`; raise `versionCode` for every upload.
-  - Confirm `targetSdkVersion` / `compileSdkVersion` are 36 or higher (the Capacitor 9 template uses 37).
-- **Icons and splash**: put a 1024x1024 `assets/icon-only.png` (and optionally `icon-foreground.png` /
-  `icon-background.png` for Android adaptive icons) and a 2732x2732 `assets/splash.png` / `splash-dark.png` in an
-  `assets/` folder at the repo root, then
-  `npx @capacitor/assets generate --iconBackgroundColor '#1a120b' --splashBackgroundColor '#1a120b'`.
+Add `--keep` to retain the temporary project at the printed path for inspection. Keep its `node_modules` with it because Swift Package Manager and Gradle reference local dependencies. The default run removes its temporary directory. The check generates fresh templates even if there are existing native projects in the checkout. Review any hand edits to those projects separately.
 
-### 3.3 Every release
+The optional [smoke test](../scripts/mobile-smoke.mjs) needs local Chrome or Chromium. Set `CHROME_PATH` if necessary. Each test starts in a fresh browser context with cache disabled and the browser offline. It intercepts requests, serves files from the generated project and fails on a missing or external HTTP resource. It loads the platform's Capacitor JavaScript bridge and simulates native responses. Both platforms use a Chromium HTTPS origin in this test. Actual WebView URL handling, native code, physical vibration, GPU performance and OS behavior remain unverified.
+
+### Evidence from the initial sprint build
+
+On 16 December 2026, the isolated Linux check of `f7c04ab` used Node 24.22.3, Capacitor 9.1.1, App 9.0.2 and Haptics 9.0.0. Each project contained all **399 web files, 45,107,542 bytes**. This measures the web payload before native compilation and compression. Later revisions should record their own digest and file count.
+
+| Generated project | Settings found | Offline Chromium checks |
+| --- | --- | --- |
+| iOS and iPadOS | Swift Package Manager, deployment target 16.0, device families 1 and 2, both landscape orientations, all four iPad orientations | 390 × 844 in 2D and 1024 × 768 in 3D |
+| Android | Minimum API 26, target and compile API 37, Java 21, no orientation lock | 412 × 915 in 3D and 960 × 600 in 2D |
+
+All four sessions opened the bundled privacy policy, requested haptics through Settings, started seed 1739, saved on a simulated pause, resumed, reloaded and continued the same realm. Android Back returned through the privacy screens and requested minimization at the title. The build reported large JavaScript chunks and three CSS references resolved at runtime. The check found the three images in both projects.
+
+The Linux environment lacked Xcode, the Android SDK, a Java compiler and physical devices. The Capacitor message about syncing Gradle during project creation does not establish that a Gradle build ran.
+
+## Prepare the native projects
+
+1. Confirm the seller, signing team and availability of the proposed identifier `com.hearthandcrown.game` with the owner. Set the chosen ID in [capacitor.config.ts](../capacitor.config.ts) before creating permanent projects. Keep `webDir` set to `dist` and omit `server.url`. [The native code path](../src/platform.ts) skips service worker registration. The web edition downloads its offline cache separately.
+2. For first creation in a clean release checkout with the dependencies installed, run the commands below. Preserve existing projects and their settings. On subsequent builds use `npm run native:sync` and review the native changes.
 
 ```bash
-npm version patch                  # or minor; the About page shows package.json's version
-npm run build && npx cap sync
+npm run build
+npx --no-install cap add ios
+npx --no-install cap add android
+npx --no-install cap sync
 ```
 
-- iOS: `npx cap open ios`, set the build number, Product > Archive, then Distribute App > App Store Connect.
-  Test with TestFlight first.
-- Android: `cd android && ./gradlew bundleRelease` (configure signing with your upload key in
-  `android/app/build.gradle` or via Android Studio's Build > Generate Signed App Bundle), then upload
-  `android/app/build/outputs/bundle/release/app-release.aab` to an internal or closed testing track first.
+3. The raw templates start at version `1.0`, build 1. Match Xcode's marketing version and Android's `versionName` to the game's displayed version. Set a fresh Xcode build number and increasing Android `versionCode` for each upload. The preflight adjusts display versions only in its disposable projects.
+4. Replace the default launcher and launch-screen assets before distribution. The existing `public/assets/img/app_icon.webp` source is 1254 × 1254. Prepare an opaque 1024 × 1024 [Xcode app icon](https://developer.apple.com/help/app-store-connect/manage-app-information/add-an-app-icon/), Android adaptive icons and platform launch screens. Check the crop on each device. The preflight leaves artwork unchanged.
 
-### 3.4 Before each submission, check on a real phone
+### Apple build and review
 
-- Fresh install, airplane mode: the game starts and a new realm plays.
-- Start a realm, switch to another app for 10 s, come back: paused, with a note; nothing was lost. Kill the app from
-  the app switcher and reopen: Continue your reign works.
-- Android: back closes sheets, opens the menu, never quits a realm; on the title screen it sends the app to the background.
-- The HUD clears the notch / camera cut-out; the nav clears the home indicator / gesture bar.
-- Settings > Delete all save data removes the realm and settings.
-- Menu > About and privacy > Read the privacy policy opens with no connection.
+- Confirm [Apple Developer Program enrollment](https://developer.apple.com/programs/enroll/), agreements and team permissions. Membership is USD 99 per year before regional differences or waivers. Verify the legal seller name and organization details.
+- On a Mac use a compatible Xcode release and resolve the local Swift packages. [Apple's upload requirements](https://developer.apple.com/support/upcoming-requirements/) list Xcode 26 or later with iOS and iPadOS 26 SDKs or later. Recheck those minimums and the installed Capacitor toolchain before building. The deployment target determines the oldest OS that can run the game.
+- Open `ios/App/App.xcodeproj` with `npx --no-install cap open ios`. Confirm the App target includes iPhone and iPad, orientation support, version and signing team. Build for both simulators and then physical hardware. For an unsigned simulator compilation on a Mac, run the following from the release checkout.
 
-## 4. Web version (Vercel)
+```bash
+xcodebuild -project ios/App/App.xcodeproj -scheme App \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+```
 
-The web build keeps working without any native plugin (`@capacitor/*` calls are guarded). `vercel.json` serves
-`sw.js` and the manifest with no-cache headers so updates arrive. The service worker is not used in `vite dev`.
+- For authorized distribution, archive the App scheme for a generic iOS device, validate the archive in Organizer and use [TestFlight](https://developer.apple.com/testflight/) before App Review. The first external testing build requires review. Supply a working support URL and reviewer contact. Explain how to start a realm offline, use both views, resume and access privacy information. Check [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) 1.5, 2.3.3, 2.5.2, 4.2 and 5.1.1.
+
+### Google Play build and review
+
+- Confirm [Play Console registration](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en), account type, identity and device verification. Registration costs USD 25 once. For [personal accounts created after 13 November 2023](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en), at least 12 testers must remain opted into a closed test continuously for the preceding 14 days before applying for production access. A new test cannot complete in a seven-day sprint.
+- Use Android Studio with a JDK supporting Java 21 and SDK platform 37. Verify [Play's target API policy](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en) before uploading. The published requirement for new phone and tablet apps and updates from 31 August 2026 is API 36 or higher. Check the final bundle's target and merged manifest.
+- Open `android/` using `npx --no-install cap open android`. In that directory run `./gradlew :app:assembleDebug :app:lintDebug` after configuring the SDK. Inspect the build and lint results. Install the debug APK for early hardware testing. Repeat the tests on an optimized release candidate.
+- For authorized distribution, use [Play App Signing and a protected upload key](https://developer.android.com/studio/publish/app-signing). Keep credentials and keys outside the repository. Generate a signed [Android App Bundle](https://developer.android.com/guide/app-bundle) in Android Studio or use `./gradlew :app:bundleRelease` with release signing configured. Verify the signer and bundle under `android/app/build/outputs/bundle/release/` before internal testing, then run the required closed test if applicable.
+
+## Privacy, ratings and listing evidence
+
+- **Trace the release build.** Inventory dependencies and inspect the merged Android manifest, Xcode privacy report and [Apple SDK requirements](https://developer.apple.com/support/third-party-SDK-requirements/). Android declares `INTERNET` and the Haptics plugin declares `VIBRATE`. An Internet permission alone establishes neither collection nor absence of traffic. Test launch, play, save, sharing, support links and recovery with networking enabled as well as in airplane mode.
+- **Reconcile storage and sharing.** The game uses local storage for settings, controller preferences, checkpoints, history and recovery and IndexedDB for save coordination. The Hall can retain 12 recent results plus 48 earlier winning maps. Review [Android Auto Backup](https://developer.android.com/identity/data/autobackup) and iOS restoration on the signed builds. The Android template enables backup. A local deletion cannot guarantee removal of backups, exported links or recipients' copies. Council invitations are optional links with a story fragment and reply codes. People and services receiving a copied link can read it. Opening the web destination also contacts its host.
+- **Check the policy and forms.** Compare the in-app privacy page to [the public policy](https://heart-and-crown.vercel.app/privacy.html). Verify public access, developer identity, monitored contact, purposes, retention, deletion and third parties. Match the [Google User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en). Answer [Apple App Privacy](https://developer.apple.com/app-store/app-privacy-details/) and [Google Data safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) separately from observed data flows, including SDKs and any applicable user-initiated sharing exceptions. Offline tests alone cannot substantiate a no-collection declaration.
+- **Rate the actual content.** Review first-person and overhead combat, visible injuries and effects, attacks on settlements, story themes, frequency and optional exchanges between players. Complete [Apple's age rating](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating/) and [Google's IARC questionnaire](https://support.google.com/googleplay/android-developer/answer/9859655?hl=en) and review regional results. Confirm Play's target audience separately. Verify ads, purchases, tracking and account behavior for the submitted version. Follow [Apple's export compliance assessment](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/) before setting an encryption flag.
+- **Capture real gameplay.** Show the town, fleet, first-person view and a decision in the campaign. [Apple's specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) accept 1–10 screenshots per size. Include iPhone and 13-inch iPad sets, for example 1206 × 2622 and 2064 × 2752, and check the current required display slots. [Play's asset guide](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en) calls for a 512 × 512 32-bit PNG icon, 1024 × 500 feature graphic and 2–8 phone screenshots. Aim for three 1080 × 1920 gameplay shots and separate tablet captures. The [browser capture script](../scripts/store-shots.mjs) accelerates play and hides notifications, so use it for composition planning. Capture the final submitted UI on each target.
+
+### Draft listing
+
+**Hearth & Crown** · Games / Strategy · *Medieval kingdom strategy*
+
+> Build a riverside kingdom and lead your armies through four ages.
+>
+> Choose a site for your harbor, send a barge upriver and decide when to spend the proceeds on a market or a stronger defense. Command from the map or take your general into the field.
+>
+> Capture rival keeps, complete the Great Cathedral or finish The Flowering. If the clock runs out, prestige decides the crown. Return to a favorite map to beat your best time.
+
+## Hardware tests for the sprint
+
+Record the revision, native build number, device, OS, Android WebView version where applicable, orientation and result. Run on an iPhone, iPad, Android phone and Android tablet. Test both views, portrait and landscape, plus tablet resizing.
+
+| Test | Expected evidence |
+| --- | --- |
+| Clean installation with networking off before first launch | Title, policy, seed 1739, 2D and 3D maps, music and a saved realm load without a prior web visit. |
+| Interruptions | Background briefly, then for 10 seconds. Audio stops, brief returns resume, longer absences stay paused. Force-stop after a checkpoint, reopen and verify the realm and position. |
+| Controls | Check cutouts, home and gesture bars, controller reconnect, haptics toggles and screen readers. Android Back dismisses sheets, opens the map menu and minimizes only from the title. |
+| Save integrity | Install an update over a previous save. Check Continue, canceled deletion, confirmed deletion, storage pressure and backup restoration. Use disposable test saves. |
+| Long session | Run a full unaccelerated campaign, switch views during a busy battle and return from screen lock. Record crashes, memory pressure, thermal slowdown, battery use and audio interruptions. |
+
+Keep the release in testing until these results, signing, listing assets and owner declarations are reviewed. See [QA.md](../QA.md) for complementary browser tests.

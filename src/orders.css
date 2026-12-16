@@ -128,3 +128,42 @@
   #cmd .order-head {grid-template-columns:minmax(0,1fr) 48px 66px}
   #cmd .order-note {font-size:13.5px}
 }
+
+#cmd .camp-orders {
+  grid-template-columns:1fr 1fr;
+  position:relative;
+  align-items:center;
+  gap:6px;
+  padding:3px;
+}
+#cmd .camp-orders > div {grid-column:1 / -1;min-height:44px;padding-right:48px;display:block}
+#cmd .camp-orders b {font:700 16px Georgia,serif;color:#f7d887}
+#cmd .camp-orders small {display:block;line-height:1.35;margin-top:3px}
+#cmd .camp-orders #e-close {position:absolute;right:3px;top:2px}
+#cmd .camp-orders #e-attack {background:linear-gradient(#993e2f,#60281f);border-color:#d79d69}
+#cmd .camp-orders #camp-general:disabled {opacity:.72}
+#cmd .target #outlaw-home {grid-column:1 / -1}
+#app #toasts .raid-row #raid-camp {min-height:44px;min-width:46px;color:#fff0c2;background:#24433c;border:1px solid #b6985d}
+#app #toasts .raid-row #raid-send {min-height:44px}
+/* In a short map strip the home bearing can cover the very target it points away from.
+   The Keep button stays available in the bottom corner. */
+#app:has(.camp-orders) #keepar,
+#app:has(.general-orders) #keepar,
+#app:has(.raid-row #raid-camp) #keepar,
+#app:has(#toasts .receipt) #keepar {visibility:hidden}
+
+/* Use the full width for commands on short screens. Keep the first-use
+   hint and expanded tactics in their own rows. */
+@media (orientation:landscape) and (min-width:700px) and (max-height:499px) {
+  #app #cmd .orders:has(> .primary) {
+    grid-template-columns:minmax(285px, .94fr) minmax(366px,1.1fr);
+    align-items:center;gap:4px;padding:1px;
+  }
+  #app #cmd .orders:has(> .primary) :is(#selhint,#order-extra){grid-column:1/-1}
+  #app #cmd .primary button {font-size:12px;min-height:46px}
+  #app #cmd .order-head {grid-template-columns:minmax(0,1fr) 44px 60px}
+  #app #cmd .unit-title b {font-size:14px}
+  #app #cmd .unit-detail {font-size:12px}
+  #app #cmd .order-head #cmd-info {gap:3px}
+  #app #cmd .order-head #cmd-info .portrait {width:32px;height:36px}
+}

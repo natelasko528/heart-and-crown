@@ -1,7 +1,7 @@
 import type { State } from './sim/sim';
 import type { BType } from './sim/data';
 import type { LightSetting, WeatherSetting } from './settings';
-export type Tab = '' | 'build' | 'army' | 'learn' | 'realm' | 'menu' | 'fleet';
+export type Tab = '' | 'build' | 'army' | 'learn' | 'realm' | 'menu' | 'fleet' | 'banners';
 export const app = {
   s: null as State | null,
   cam: { x: 0, y: 0, z: 0.9 },

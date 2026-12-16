@@ -1,10 +1,10 @@
 import { DT, T } from './data';
-import { blocked, GENERAL, generals, inReach, isGeneralControlled, setOrder, strike, unavailable, type General } from './generals';
+import { blocked, campTarget, GENERAL, generals, inReach, isGeneralControlled, setOrder, strike, unavailable, type General, type StrikeTarget } from './generals';
 import { hostile, reveal, toast, type Company, type State } from './sim';
 import { advanceLand, canStep, landPath, N8, walkable } from './terrain';
 
 type Unit = Company | General;
-type Target = { type: 'company' | 'general'; id: number };
+type Target = { type: 'company' | 'general' | 'camp'; id: number };
 export interface FieldOrder {
   kind: 'move' | 'attack' | 'explore';
   x: number; y: number;
@@ -12,10 +12,12 @@ export interface FieldOrder {
   auto?: true;
 }
 
-const tile = (s: State, u: Unit) => Math.floor(u.y) * s.w + Math.floor(u.x);
-const distance = (g: General, u: Unit) => Math.hypot(u.x - g.x, u.y - g.y);
+const tile = (s: State, u: StrikeTarget) => Math.floor(u.y) * s.w + Math.floor(u.x);
+const distance = (g: General, u: StrikeTarget) => Math.hypot(u.x - g.x, u.y - g.y);
 const onMap = (s: State, x: number, y: number) =>
   Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < s.w && y < s.h;
+const campAt = (s: State, x: number, y: number) => s.camps?.find(cp =>
+  cp?.kind === 'camp' && cp.hp > 0 && cp.x === x && cp.y === y);
 
 export function validFieldOrder(s: State, q: unknown): boolean {
   if (!q || typeof q !== 'object' || Array.isArray(q)) return false;
@@ -23,24 +25,29 @@ export function validFieldOrder(s: State, q: unknown): boolean {
   if (!onMap(s, x, y) || !walkable(s, x, y) || !['move', 'attack', 'explore'].includes(kind)) return false;
   if (auto !== undefined && (kind !== 'explore' || auto !== true)) return false;
   if (target === undefined) return true;
-  return kind === 'attack' && !!target && Number.isSafeInteger(target.id) &&
-    (target.type === 'company' ? target.id > 0 && target.id < s.nextId :
-      target.type === 'general' && target.id >= 0 && target.id < s.kingdoms.length);
+  if (kind !== 'attack' || !target || !Number.isSafeInteger(target.id)) return false;
+  if (target.type === 'general') return target.id >= 0 && target.id < s.kingdoms.length;
+  if (target.id <= 0 || target.id >= s.nextId) return false;
+  return target.type === 'company' || (target.type === 'camp' && Array.isArray(s.camps) && campAt(s, x, y)?.id === target.id);
 }
 
 export function fieldLabel(g: General): string {
   switch (g.field?.kind) {
     case 'move': return 'Moving';
     case 'explore': return 'Exploring';
-    case 'attack': return g.field.target ? 'Attacking' : 'Attack move';
+    case 'attack': return g.field.target?.type === 'camp' ? 'Attacking camp' : g.field.target ? 'Attacking' : 'Attack move';
     default: return g.order === 'follow' ? 'Following' : g.order === 'recall' ? 'Recalling' : 'Holding';
   }
 }
 
 // Use the same live sight as the map. A previously explored tile cannot identify a unit.
-export function visibleUnits(s: State, g: General) {
+function fieldSight(s: State, g: General) {
   const sight = new Uint8Array(s.w * s.h);
   reveal(s, sight, g.owner);
+  return sight;
+}
+
+export function visibleUnits(s: State, g: General, sight = fieldSight(s, g)) {
   return [...generals(s), ...s.companies].filter(u => u.owner !== g.owner && u.hp > 0 &&
     (u.owner < 0 || s.kingdoms[u.owner].alive) && sight[tile(s, u)]);
 }
@@ -111,13 +118,21 @@ export function issueFieldOrder(s: State, owner: number, mode: FieldOrder['kind'
   const dest = q.y * s.w + q.x;
   if (blocked(s, owner, s.bAt[dest])) return 'A foreign wall blocks that tile';
   if (mode !== 'explore') {
-    const units = visibleUnits(s, g).filter(u => tile(s, u) === dest);
-    const foe = units.find(u => preferred && hostile(s, owner, u.owner) &&
-      reference(u).type === preferred.type && reference(u).id === preferred.id) ??
-      units.find(u => hostile(s, owner, u.owner));
-    if (foe) {
+    const sight = fieldSight(s, g);
+    const units = visibleUnits(s, g, sight).filter(u => tile(s, u) === dest);
+    // A fixed camp stays marked after scouts leave. A guard on the same
+    // tile must not replace the player's order to clear the entire camp.
+    const cp = campAt(s, x, y), k = s.kingdoms[owner];
+    const known = cp && (sight[dest] || (k.human ? s.explored[dest] : k.ai.knownCamps?.includes(cp.id)));
+    if (preferred?.type === 'camp' && (!known || cp.id !== preferred.id)) return 'Choose a known bandit camp';
+    const foes = units.filter(u => hostile(s, owner, u.owner));
+    const picked = foes.find(u => preferred && reference(u).type === preferred.type && reference(u).id === preferred.id);
+    if (known && !picked) {
       q.kind = 'attack';
-      q.target = reference(foe);
+      q.target = {type: 'camp', id: cp.id};
+    } else if (foes.length) {
+      q.kind = 'attack';
+      q.target = reference(picked ?? foes[0]);
     } else if (units.length && mode === 'attack') return 'You are at peace with this realm';
   }
   const path = pathTo(s, g, dest, false);
@@ -147,11 +162,11 @@ function march(s: State, g: General, dest: number, path: number[]) {
 
 // An attack move detours only for local contacts. A unit across an impassable
 // river, or a long ride around it, must not pin the march in place.
-function engage(s: State, g: General, foe: Unit, directed: boolean) {
+function engage(s: State, g: General, foe: StrikeTarget, directed: boolean) {
   if (inReach(s, g, foe)) {
     g.yaw = Math.atan2(foe.x - g.x, g.y - foe.y);
     if (g.strikeAt <= s.time + 1e-7) strike(s, g, foe);
-    if (directed && foe.hp <= 0) hold(s, g);
+    if (directed && 'owner' in foe && foe.hp <= 0) hold(s, g);
     return true;
   }
   const dest = tile(s, foe), path = pathTo(s, g, dest);
@@ -164,8 +179,21 @@ export function tickFieldOrder(s: State, g: General): void {
   const q = g.field;
   if (!q) return;
   if (q.kind !== 'move') {
-    const units = visibleUnits(s, g);
+    const sight = fieldSight(s, g);
+    const units = visibleUnits(s, g, sight);
     const target = q.target;
+    if (target?.type === 'camp') {
+      const cp = campAt(s, q.x, q.y);
+      if (!cp || cp.id !== target.id) return hold(s, g);
+      // Defend at close quarters and clear visible guards at their post.
+      // Keep the camp order through each fight, even when reinforcements arrive.
+      const guards = units.filter(u => inReach(s, g, u) ||
+        ('camp' in u && u.owner < 0 && u.camp === cp.id && u.order.kind === 'hold' && distance(g, u) <= GENERAL.sight));
+      guards.sort((a, b) => distance(g, a) - distance(g, b));
+      if (guards.some(u => engage(s, g, u, false))) return;
+      if (!engage(s, g, campTarget(cp), true)) hold(s, g, 'Camp out of reach. Holding position.');
+      return;
+    }
     if (target) {
       const foe = units.find(u => 'downUntil' in u ? target.type === 'general' && u.owner === target.id
         : target.type === 'company' && u.id === target.id);
@@ -184,6 +212,12 @@ export function tickFieldOrder(s: State, g: General): void {
       if (q.kind === 'explore' && nearby.length) return hold(s, g, 'Enemy spotted. Exploration halted.');
       nearby.sort((a, b) => distance(g, a) - distance(g, b));
       if (nearby.some(u => engage(s, g, u, false))) return;
+      if (q.kind === 'attack') {
+        const camps = (s.camps ?? []).filter(cp => cp.kind === 'camp' && cp.hp > 0 && sight[cp.y * s.w + cp.x])
+          .map(campTarget).filter(cp => distance(g, cp) <= GENERAL.sight);
+        camps.sort((a, b) => distance(g, a) - distance(g, b));
+        if (camps.some(cp => engage(s, g, cp, false))) return;
+      }
     }
   }
   const dest = q.y * s.w + q.x, path = pathTo(s, g, dest);

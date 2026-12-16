@@ -53,6 +53,7 @@ export function skyReadout(time:number,seed:number){
 }
 let cameraOpen=false;
 const controls=()=>el('camera-toggle');
+const speedPicker=document.createElement('button');
 function toggleCamera(on:boolean,focus=false){
   cameraOpen=on&&phone.matches&&active();
   el('app').classList.toggle('camera-open',cameraOpen);
@@ -118,6 +119,19 @@ export function syncSheetControls() {
   }
 }
 export function initMobile(){
+  // The closed phone control opens a choice of rates. In a paused game
+  // the normal active button would also resume before a rate was chosen.
+  const speed=el('speed');
+  speedPicker.id='speed-picker';
+  speedPicker.className='on';
+  speedPicker.textContent='Speed';
+  speedPicker.setAttribute('aria-label','Choose game speed');
+  speedPicker.addEventListener('click',e=>{
+    speed.classList.add('open');
+    if(!e.detail)speed.querySelector<HTMLElement>('[data-a="speed:1"]')?.focus({preventScroll:true});
+    sfx.tap();
+    app.ui++;
+  });
   controls().insertAdjacentHTML('beforebegin','<small id="weather-note" hidden></small>');
   for(const name of ['selall','armyall','boxq','hud','camera-toggle','hide-hud']){
     const button=el(name);
@@ -147,7 +161,7 @@ export function initMobile(){
       toggleCamera(false);
     }
   });
-  phone.addEventListener('change',()=>{toggleCamera(false);app.ui++});
+  phone.addEventListener('change',()=>{toggleCamera(false);speed.classList.remove('open');app.ui++});
   window.addEventListener('hc-camera',()=>toggleCamera(false));
 }
 let previous='',bearing=0;
@@ -168,6 +182,11 @@ export function syncHud(kind:string,progress:number,research:string) {
   el('hud').setAttribute('aria-label',hidden?'Show controls':'Hide interface');
   const tutorial=app.s?.tut??-1;
   root.classList.toggle('guiding',tutorial>=0&&tutorial<12);
+  // The steward hides the clock during guided play. Keep the normal
+  // pause and resume buttons available for those steps.
+  if(phone.matches&&!app.speed&&!root.classList.contains('guiding')){
+    if(!speedPicker.isConnected)el('speed').prepend(speedPicker);
+  }else if(speedPicker.isConnected)speedPicker.remove();
   root.classList.toggle('placing',!!app.place||!!app.order);
   if(cameraOpen&&(!active()||root.matches('.busy,.cardup,.hudoff')||el('screen').classList.contains('on')))toggleCamera(false);
   const learn=el('nav-learn');

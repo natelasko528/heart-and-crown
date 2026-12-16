@@ -1,0 +1,5 @@
+/build/
+/out/
+*.provisionprofile
+*.pfx
+*.p12

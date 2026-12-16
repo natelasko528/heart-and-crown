@@ -12,7 +12,7 @@ export const strokes = [
 ] as const;
 export const shield = {window:.38, duration:.86, recovery:1.6, counter:1.35};
 type Point = {x:number;y:number};
-export type Contact = Point & {company?:number;damage:number;blocked:boolean;down:boolean};
+export type Contact = Point & {company?:number;camp?:number;damage:number;blocked:boolean;down:boolean};
 type Reply = {started:number;impact:number;ready:number;resolved:boolean;seen:number};
 // The realm owns incoming attacks until contact breaks or their recovery
 // ends. A camera change discards the player's controls and guard immediately.

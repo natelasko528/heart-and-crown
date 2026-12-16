@@ -39,7 +39,7 @@
     content:"";position:absolute;left:0;height:68%;width:1px;
     background:linear-gradient(transparent,#f8d39b28,transparent)
   }
-  #top #chips .chip b {font:600 clamp(11.5px,3.32vw,14px)/1.14 system-ui,sans-serif;letter-spacing:-.025em;color:var(--ivory);font-variant-numeric:tabular-nums}
+  #top #chips .chip b {font:650 clamp(13px,3.6vw,15px)/1.1 system-ui,sans-serif;letter-spacing:-.025em;color:var(--ivory);font-variant-numeric:tabular-nums}
   #top #chips #chip-pop {flex-grow:1.21}
   #top #chips .chip img {width:21px;height:21px;object-fit:contain;filter:drop-shadow(0 1px 2px #000a)}
   #top #chips .chip.full b { color:var(--accent) }
@@ -53,7 +53,7 @@
   #top #strip #clock {margin:0;height:44px;min-width:78px;border-radius:10px;font-weight:650}
   #top #strip #clock span {
     background:#201913ee;border:1px solid #d4ab696e;border-radius:20px;
-    height:34px;box-shadow:0 1px 4px #0004;color:var(--ivory);font-size:12px;
+    height:36px;box-shadow:0 1px 4px #0004;color:var(--ivory);font-size:13px;
     white-space:nowrap
   }
   #top #strip #clock:not(.paused) span::before {content:'';width:3px;height:10px;border-inline:3px solid var(--accent);margin-right:7px}
@@ -76,10 +76,19 @@
   #top #mis :is(.mhead,.mline).v-danger::before {background:#641f15ed;border-color:#ff8666}
   #top #mis .mhead .t {flex:1 1 auto}
   #top #mis .mhead .t>b::before,#top #mis .chev,#top #mis .mhead .rc,#top #mis .mline>i {display:none}
-  #top #mis .mhead .t>b,#top #mis .mline {font:600 clamp(12px,3.5vw,15px)/1.1 Georgia,serif}
+  #top #mis .mhead .t>b,#top #mis .mline {font:600 clamp(14px,3.8vw,15px)/1.1 Georgia,serif}
   #top #mis .pk {margin:0;flex:0 0 44px;min-width:44px;color:var(--accent);line-height:1}
-  #top #mis.peek .mobj {inset:45px auto auto 0;width:calc(100vw - var(--side) * 2);border-radius:10px}
-  #top #mis.peek .mobj+.mobj {top:97px}
+  /* Reserve two lines for the objective even when a quest is pinned. */
+  #app #top #mis .mission-mini,
+  #app #top #mis .mission-mini button {height:48px}
+  #app #top #mis .mission-mini #mis-next {font-size:clamp(14px,3.9vw,15px);line-height:1.04}
+  #app #top #mis #mis-next b {
+    white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+    text-wrap:balance
+  }
+  #app #top #mis #mis-next span {font-size:12px;line-height:15px}
+  #top #mis.peek .mobj {inset:calc(100% + 2px) auto auto 0;width:calc(100vw - var(--side) * 2);border-radius:10px}
+  #top #mis.peek .mobj+.mobj {top:calc(100% + 54px)}
   #app.guiding #top :is(#mis,#strip) {display:none}
   #app.selmode:has(#cmd-pause) #top :is(#mis,#strip) {display:none}
   #app:has(#tut.on:not(.fold)) #toasts .toast:not(.battle,.warn,.bad,#evpill) {display:none}
@@ -99,7 +108,7 @@
     border-top:1px solid #b99765;box-shadow:0 -1px 10px #130c0840
   }
   #app #nav button {
-    height:56px;position:relative;gap:3px;font:600 12px/1.2 Georgia,serif;
+    height:56px;position:relative;gap:3px;font:600 clamp(14px,3.85vw,16px)/1.1 Georgia,serif;
     border-radius:0;box-shadow:none;background:none;text-shadow:none
   }
   #app #armyall img {display:none}
@@ -124,7 +133,11 @@
   #app #float #armyall .herald {width:18px}
   #app #float #armyall i {font:600 12px Georgia,serif;white-space:nowrap}
   #app #speed {margin:0;border-radius:24px}
-  #app #speed:not(.open) .on {font-size:15px;background:linear-gradient(#ffdda0,#e9b75a);color:#301d0b;border-color:#f4d08f}
+  #app #speed:not(.open) .on {font-size:16px;display:flex;flex-direction:column;gap:4px}
+  #app #speed:not(.open) .on::after {content:'';border:4px solid transparent;border-top-color:currentColor;border-bottom:0}
+  #app #speed:not(.open) #speed-picker {font:700 13px/1.1 Georgia,serif}
+  #app #speed #speed-picker+button,#app #speed.open #speed-picker {display:none}
+  #app:not(.guiding) #speed.open [data-a="speed:0"] {display:none}
   #app #speed.open {outline:1px solid #d3a965}
   #app #speed.open button:not(.on) {background:#251912fa}
   #app #float:has(#speed.open) #armyall,#app #float:has(#speed.open) #boxq {display:none}
@@ -189,8 +202,8 @@
     padding:4px 2px;gap:3px;scroll-snap-align:start
   }
   #app #cards .card img.sp {width:46px;height:46px}
-  #app #cards .card b {font-size:12.5px}
-  #app #cards .card small {font:12px/1.12 Georgia,serif}
+  #app #cards .card b {font-size:clamp(14px,3.8vw,16px)}
+  #app #cards .card small {font:clamp(13px,3.5vw,14px)/1.1 Georgia,serif;text-wrap:balance}
   #app #cards .cost {gap:2px 4px}
   #app #cards+.note {text-align:center;color:#5c3c1a;font-size:13px}
   #app #sheet[data-panel="build"]::after {display:none}
@@ -216,7 +229,7 @@
   #app #sheet .item .t>b {font-size:15px}
 }
 @media (max-width:346px) {
-  #app #cards .card.lock {padding-inline:6px;gap:2px}
+  #app #cards .card.lock {padding-inline:2px;gap:2px}
   #app #cards .lock img.sp {width:36px;height:36px}
   #app #cards .lock :is(b,small) {max-width:100%;text-wrap:balance;white-space:normal}
 }
