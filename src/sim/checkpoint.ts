@@ -58,7 +58,7 @@ function attack(a?: Attack) {
  * entry must be safe to read even before the first simulation update. */
 export function looksLikeSave(s: State): boolean {
   // A recovered network state would disable solo checkpoints and normal AI.
-  if (s?.multiplayer !== undefined && s.multiplayer !== false) return false;
+  if ((s?.multiplayer !== undefined && s.multiplayer !== false) || (s?.coop !== undefined && s.coop !== false)) return false;
   if (!s || !known(MAP_SIZES, s.size) || s.w !== MAP_SIZES[s.size].dim || s.h !== s.w ||
       ![s.tick, s.nextId, s.rng, s.toastN, s.tut, s.ambDone].every(Number.isSafeInteger) || s.tick < 0 || s.nextId < 1 ||
       ![s.seed, s.time, s.pace, s.limit, s.nextEventAt, s.graceUntil, s.ambAt].every(Number.isFinite) ||

@@ -1,6 +1,6 @@
 import { app, img } from './app';
 import { escapeText as esc } from './court';
-import { createMatch, tickMatch, applyOrder, matchDigest, type Order } from './online-match';
+import { defaultMinutes, defaults, validRules, type MatchRules, createMatch, tickMatch, applyOrder, matchDigest, type Order } from './online-match';
 import { MatchPlayback, renderRemainder } from './online-time';
 import { matchHud } from './online-hud';
 import { SeatLink, inviteKey, parseKey } from './online-wire';
@@ -28,6 +28,8 @@ export function openOnline(exit:()=>void,code=''){
   let closed=false,host=false,name='',state:ReturnType<typeof createMatch>|undefined;
   let hud:ReturnType<typeof matchHud>|undefined, invite:SeatLink|undefined;
   let players:Seat[]=[], names:string[]=[], tickTimer=0;
+  let durationChosen=false;
+  let rules:MatchRules={...defaults};
   let playback = new MatchPlayback();
   let advanceHost: ((now: number) => void) | undefined;
   let hostTickAt = Infinity;
@@ -62,8 +64,8 @@ export function openOnline(exit:()=>void,code=''){
       page('Private skirmishes','<p>Open <b>heart-and-crown.vercel.app</b> in a browser to host or join a live match. Your offline campaigns stay here.</p>'+button('exit','Back to title'));
       return;
     }
-    page('Multiplayer','<p><b>Private skirmish · 2–4 players</b><br>Rule separate kingdoms on one open map. Capture the other keeps or lead in prestige after 15 minutes.</p>'+
-      '<label>Commander name<input id="seat-name" maxlength="20" autocomplete="off" placeholder="Optional" value="'+esc(name)+'"></label>'+
+    page('Multiplayer','<p><b>2–4 human players · Private match</b><br>Compete for the crown or team up against AI kingdoms. Negotiate alliances, send aid and open trade routes.</p>'+
+      '<label>Commander name · up to 20 characters<input id="seat-name" maxlength="20" autocomplete="off" placeholder="Optional" value="'+esc(name)+'"></label>'+
       (code?'':'<div class="room-actions">'+button('host','Host a match',true)+'</div>')+
       '<label>Invitation'+clean(code)+'</label>'+button('join','Join match',!!code)+
       (code?button('clear','Host a different match'):'')+
@@ -92,21 +94,34 @@ export function openOnline(exit:()=>void,code=''){
   function roster(){
     const list=byId('room-list');if(!list)return;
     const labels=host?[name,...players.map(p=>p.name)]:names;
-    list.innerHTML=labels.map((n,i)=>'<li><img alt="" src="'+img('banner_'+i)+'"><b>'+esc(n)+'</b><small>'+
+    const coop=rules.mode==='coop';
+    const map=rules.layout==='classic'?'Valley':'Straits';
+    const level=['Squire','Knight','King'][rules.difficulty];
+    const n=labels.length;
+    byId('seat-count')!.textContent=n+' / 4 humans'+(coop?' · '+(n>1?n+' AI kingdoms':'1 AI per player'):' · Versus');
+    if(host){
+      for(const el of root.querySelectorAll<HTMLElement>('[data-mode]'))
+        el.setAttribute('aria-pressed',String(el.dataset.mode===rules.mode));
+      byId('level')!.hidden=!coop;
+      byId('room-plan')!.textContent=coop?'All humans share victory. Break every AI keep or lead on team prestige.':'One crown. Form temporary alliances. Win by conquest or prestige.';
+    }else{
+      byId('room-plan')!.textContent=(coop?'Co-op vs AI · '+level+' · Team victory':'Versus · Individual victory')+' · '+map+' · '+rules.minutes+' min';
+    }
+    list.innerHTML=labels.map((n,i)=>'<li><img alt="" src="'+img('banner_'+i)+'"><b>'+(i+1)+'. '+esc(n)+'</b><small>'+
       (i===0?'Host':host?'<span data-peer="'+(i-1)+'">'+wireName(players[i-1].wire)+'</span>':'Ready')+
       '</small>'+(host&&i?'<button aria-label="Remove '+esc(n)+'" data-room="drop:'+i+'">Remove</button>':'')+'</li>').join('');
     const start=root.querySelector<HTMLButtonElement>('[data-room="start"]');
     if(start)start.disabled=!players.length;
-    if(host)for(const p of players)p.wire.send({t:'roster',names:labels});
+    if(host)for(const p of players)p.wire.send({t:'roster',names:labels,rules:{...rules}});
   }
   function offer(){
     invite?.close();invite=undefined;
     const entry=byId('room-invite');if(!entry)return;
     if(players.length>=3){entry.textContent='All four seats are filled.';return}
     const key=inviteKey();
-    entry.innerHTML='<label>Single-seat invitation<input id="invite" readonly value="'+displayCode(key)+'"></label>'+
+    entry.innerHTML='<label>Invite code · 1 guest · 5 min<input id="invite" readonly value="'+displayCode(key)+'"></label>'+
       '<div class="room-actions">'+button('copy','Copy link')+button('code','Copy code')+button('rotate','Renew')+'</div>'+
-      '<p class="room-fine">Expires in 5 minutes. Send a new code to each player. A fresh one appears after each join.</p>';
+      '<p class="room-fine">Send the new code to the next friend after each join.</p>';
     const seat:Seat={wire:null!,seat:-1,name:'',ready:false,allow:0,reset:0};
     const wire=invite=seat.wire=new SeatLink(true,key,{
       ready:()=>{},
@@ -119,8 +134,29 @@ export function openOnline(exit:()=>void,code=''){
   }
   function hostRoom(){
     host=true;phase='host';
-    page('War council','<ol id="room-list"></ol><div id="room-invite"></div><p>Start when everyone has joined. Keep this window open.</p>'+
-      '<div class="room-actions">'+button('cancel','Leave')+'<button class="btn go" data-room="start" disabled>Start match</button></div>');
+    durationChosen=false;
+    rules={...defaults};
+    page('War council',`
+      <div class="room-rules">
+        <div class="room-modes" role="group" aria-label="Match mode">
+          <button data-mode="versus" data-room="versus"><img alt="" src="${img('ui_war')}">Versus</button>
+          <button data-mode="coop" data-room="coop"><img alt="" src="${img('ui_pact')}">Co-op vs AI</button>
+        </div>
+        <p id="room-plan"></p>
+        <div class="room-options">
+          <label>Map<select id="map-type"><option value="classic">Valley</option><option value="straits">Straits</option></select></label>
+          <label>Time<select id="duration"><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option></select></label>
+          <label id="level">AI level<select id="difficulty"><option value="0">Squire</option><option value="1" selected>Knight</option><option value="2">King</option></select></label>
+        </div>
+      </div>
+      <div class="room-roster"><strong id="seat-count"></strong><ol id="room-list"></ol></div>
+      <div id="room-invite"></div>
+      <div class="room-actions">${button('cancel','Leave')}<button class="btn go" data-room="start" disabled>Start match</button></div>`);
+    byId('room-plan')!.parentElement!.addEventListener('change',e=>{
+      if(e.target===byId('duration'))durationChosen=true;
+      const next={...rules,layout:input('map-type'),minutes:Number(input('duration')),difficulty:Number(input('difficulty'))};
+      if(validRules(next)){rules=next;roster()}
+    });
     const actions=root.querySelector('.room-card > .room-actions')!;
     const footer=document.createElement('footer');
     actions.replaceWith(footer);
@@ -129,7 +165,7 @@ export function openOnline(exit:()=>void,code=''){
   }
   function join(key:string){
     host=false;phase='guest';
-    page('War council','<ol id="room-list"></ol><p id="waiting">Connecting to the host…</p>'+button('cancel','Leave room'));
+    page('War council','<p id="room-plan" role="status"></p><strong id="seat-count"></strong><ol id="room-list"></ol><p id="waiting">Connecting to the host…</p>'+button('cancel','Leave room'));
     const seat:Seat={wire:null!,seat:0,name:'',ready:false,allow:0,reset:0};
     players.push(seat);
     seat.wire=new SeatLink(false,key,{
@@ -138,7 +174,7 @@ export function openOnline(exit:()=>void,code=''){
       failed:why=>{
         // The last packet can contain both the result and a goodbye.
         playback.flush();
-        if(phase==='guest')home((why==='The other player left.'?'This seat closed.':why)+' Ask the host for a fresh code.');
+        if(phase==='guest')home(why==='The other player left.'?'This seat closed. Ask the host for a fresh code.':why);
         else finish('The host disconnected. Start a new match to play again.');
       }
     });
@@ -158,13 +194,13 @@ export function openOnline(exit:()=>void,code=''){
     invite?.close();invite=undefined;
     const seed=crypto.getRandomValues(new Uint32Array(1))[0]||1;
     names=[name,...players.map(p=>p.name)];
-    players.forEach((p,i)=>{p.seat=i+1;p.wire.send({t:'start',seat:p.seat,seed,names})});
+    players.forEach((p,i)=>{p.seat=i+1;p.wire.send({t:'start',seat:p.seat,seed,names,rules})});
     begin(seed,0);
   }
   function begin(seed:number,seat:number){
     // Allow time for first-time shader compilation before the shared clock starts.
     for(const player of players)player.wire.loading(true,names.length);
-    state=createMatch({seed,players:names.length});phase='match';
+    state=createMatch({seed,players:names.length,...rules});phase='match';
     app.onlineSeat=seat;app.s=state;app.speed=1;
     setAngles();resetVisuals();root.replaceChildren();
     hud=matchHud(root,state,seat,order=>{
@@ -216,7 +252,12 @@ export function openOnline(exit:()=>void,code=''){
     const m=data as Record<string,unknown>;
     if(host){
       if(phase==='host'&&invite===p.wire&&m.t==='hello'&&validName(m.name)){
-        p.name=m.name;p.seat=players.length+1;players.push(p);invite=undefined;
+        const used=[name,...players.map(p=>p.name)].map(n=>n.trim().toLowerCase());
+        p.name=m.name.trim();
+        for(let suffix=2;used.includes(p.name.toLowerCase());suffix++){
+          p.name=m.name.trim().slice(0,18).trim()+' '+suffix;
+        }
+        p.seat=players.length+1;players.push(p);invite=undefined;
         roster();offer();note(p.name+' joined.');return;
       }
       if(!state||!players.includes(p))return;
@@ -236,12 +277,12 @@ export function openOnline(exit:()=>void,code=''){
       }
       return;
     }
-    if(m.t==='roster'&&phase==='guest'&&rosterOK(m.names)){
-      names=m.names;roster();byId('waiting')!.textContent='Joined. Waiting for the host to start.';return
+    if(m.t==='roster'&&phase==='guest'&&validRules(m.rules)&&rosterOK(m.names)){
+      rules=m.rules;names=m.names;roster();byId('waiting')!.textContent='Joined. Waiting for the host to start.';return
     }
-    if(m.t==='start'&&phase==='guest'&&rosterOK(m.names)&&typeof m.seat==='number'&&Number.isInteger(m.seat)&&
+    if(m.t==='start'&&phase==='guest'&&validRules(m.rules)&&rosterOK(m.names)&&typeof m.seat==='number'&&Number.isInteger(m.seat)&&
       m.seat>=1&&m.seat<m.names.length&&typeof m.seed==='number'&&Number.isInteger(m.seed)&&m.seed>0&&m.seed<=0xffffffff){
-      names=m.names;begin(m.seed,m.seat);return
+      rules=m.rules;names=m.names;begin(m.seed,m.seat);return
     }
     if(!state||state.over)return;
     if(m.t==='denied' && typeof m.why==='string'){hud?.notice(m.why.slice(0,120));return}
@@ -293,6 +334,12 @@ export function openOnline(exit:()=>void,code=''){
       code=displayCode(key);join(key);return;
     }
     if(phase!=='host')return;
+    if(action==='versus'||action==='coop'){
+      if(action===rules.mode)return;
+      rules={...rules,mode:action,minutes:durationChosen?rules.minutes:defaultMinutes(action)};
+      (byId('duration') as HTMLSelectElement).value=String(rules.minutes);
+      roster();return;
+    }
     if(action==='rotate')offer();
     if(action==='code'||action==='copy')void copy(action==='copy');
     if(action==='start')start();

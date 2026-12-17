@@ -80,6 +80,17 @@ async function state(p){
 try{
   const h=await player('Host');
   const count=Number(process.env.PLAYERS||2);
+  const coop=!!process.env.COOP;
+  if(coop){
+    await tap(h,room('coop'));
+    assert.equal(await h.$eval('#duration',el=>el.value),'30');
+    await h.select('#duration','15');
+    await tap(h,room('versus'));await tap(h,room('coop'));
+    assert.equal(await h.$eval('#duration',el=>el.value),'15');
+    await h.select('#duration','30');
+    await h.select('#map-type','straits');
+    await h.select('#difficulty','2');
+  }
   for(let i=1;i<count;i++){
     await h.waitForSelector('#invite',{visible:true});
     const code=await h.$eval('#invite',el=>el.value.replace(/-/g,''));
@@ -88,15 +99,30 @@ try{
     await h.waitForFunction(n=>document.querySelectorAll('#room-list li').length===n,{},i+1);
     console.log('Joined seat',i);
   }
+  if(coop)for(const g of pages.slice(1)){
+    await g.waitForFunction(n=>document.querySelector('#seat-count').textContent.includes(n+' AI kingdoms') &&
+      document.querySelector('#room-plan').textContent.includes('Straits · 30 min'),{},count);
+  }
   await shot(h,'ready');await tap(h,room('start'));
   await Promise.all(pages.map(p=>p.waitForFunction(()=>window.__hc.app.s?.tick>=3)));
   for(const [i,p] of pages.entries()){assert.equal((await state(p)).seat,i);await shot(p,'seat-'+i)}
   const g=pages[1];
+  await tap(g,act('ledger'));
+  await g.waitForFunction(()=>document.querySelector('[data-stat="loyalty"]')?.textContent.includes('Loyalty') &&
+    !!document.querySelector('[data-stat="ratefood"]')?.textContent);
+  assert(await g.$eval('.mh-ledger',panel=>{
+    const list=panel.querySelector('.mh-balances');
+    return list.getBoundingClientRect().top >= panel.querySelector('.mh-heading').getBoundingClientRect().bottom &&
+      list.scrollWidth<=list.clientWidth;
+  }),'Economy rows fit below the panel title');
+  await shot(g,'economy');
+  await tap(g,'.mh-heading '+act('close'));
   await tap(g,act('build'));await tap(g,act('place:farm'));await shot(g,'placement');await tap(g,act('confirm'));
   await tap(h,act('study'));await tap(h,act('research:masonry'));
   await Promise.all(pages.map(p=>p.waitForFunction(()=>{const s=__hc.app.s;return s?.buildings.some(b=>b.owner===1&&b.type==='farm')&&s.kingdoms[0].researching==='masonry'})));
   await tap(g,act('army'));await tap(g,act('hold'));
   await tap(h,act('recruit'));await tap(h,act('train:militia'));
+  await tap(h,'.mh-heading '+act('close'));
   await Promise.all(pages.map(p=>p.waitForFunction(()=>__hc.app.s?.kingdoms[0].training.length===1)));
   await Promise.all(pages.map(p=>p.waitForFunction(()=>__hc.app.s?.tick>52)));
   for(const p of pages){
@@ -107,7 +133,53 @@ try{
     if(process.env.DIRECT)assert(snapshot.link.includes('Direct'));
     assert.deepEqual(snapshot.saves,p===g||p===h?['hc_save_v1_2']:[]);
   }
-  for(const p of pages.slice(1).reverse()){
+  if(coop||count===2){
+    const all=fn=>Promise.all(pages.map(p=>p.waitForFunction(fn)));
+    if(coop){
+      await all(()=>{const s=__hc.app.s;return s.coop && s.limit===1800 && s.difficulty===2 &&
+        s.kingdoms.filter(k=>!k.human && k.ai.next>10).length===s.kingdoms.length/2});
+    }
+    await tap(h,'.mh-dock '+act('scores'));
+    await tap(g,'.mh-dock '+act('scores'));
+    await shot(g,'realms');
+    await tap(h,act('treaty:1'));
+    await tap(g,act('treaty:0'));
+    if(!coop){
+      await tap(h,act('ally'));
+      await tap(g,act('decline:1'));
+      await h.waitForSelector(act('ally'));
+      await tap(h,act('ally'));
+      await tap(g,act('accept:2'));
+    }
+    await all(()=>__hc.app.s.war[0][1]===0);
+    await h.waitForSelector('[data-cargo=give]');
+    await h.select('[data-cargo=give]','timber');
+    await h.select('[data-cargo=want]','food');
+    await tap(h,act('trade'));
+    await g.waitForSelector('[data-match^="accept:"]');
+    await shot(g,'proposal');
+    await tap(g,'[data-match^="accept:"]');
+    await all(()=>!!__hc.app.s.treaties?.pairs[0]?.route);
+    await tap(g,act('gift'));
+    await all(()=>__hc.app.s.treaties.pairs[0].receipt.includes('gold'));
+    await tap(h,act('trace'));
+    await shot(h,'caravan');
+    await tap(h,'.mh-dock '+act('scores'));
+    await tap(h,act('ping:0'));
+    await all(()=>!!__hc.app.s.signals?.[0]);
+    await tap(h,'.mh-heading '+act('close'));
+    await tap(h,act('general'));await tap(h,act('rally'));
+    await all(()=>__hc.app.s.generals[0].rallyUntil>0);
+    await tap(h,'.mh-orders '+act('close'));
+    await all(()=>__hc.app.s.treaties.pairs[0].route?.delivered>0);
+    await shot(g,'delivered');
+    await tap(g,'[data-match^="cancel:"]');
+    await all(()=>!__hc.app.s.treaties.pairs[0].route);
+    await tap(g,'.mh-partner '+act('scores'));
+    await tap(g,'.mh-heading '+act('close'));
+    console.log('Synchronized diplomacy, delivery, cancellation, signals, rally and aid passed.');
+  }
+  for(const p of (coop?pages:pages.slice(1)).slice().reverse()){
     await tap(p,act('menu'));
     const next=await p.waitForSelector(act('exit'),{visible:true});
     await next.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
@@ -122,7 +194,11 @@ try{
     await p.waitForSelector('[data-match="surrender"]:enabled');
     await tap(p,act('surrender'));
   }
-  await Promise.all(pages.map(p=>p.waitForFunction(()=>__hc.app.s?.over?.winner===0)));
+  await Promise.all(pages.map(p=>p.waitForFunction(coop=>{
+    const s=__hc.app.s;
+    return s?.over && (coop?!s.kingdoms[s.over.winner].human:s.over.winner===0);
+  },{},coop)));
+  assert.equal(new Set((await Promise.all(pages.map(state))).map(s=>s.winner)).size,1);
   await shot(h,'winner');await shot(g,'defeat');
   for(const p of pages)assert.deepEqual((await state(p)).saves,p===g||p===h?['hc_save_v1_2']:[]);
   for(const p of [g,h])assert(await p.evaluate(()=>sessionStorage.getItem('before')===localStorage.getItem('hc_save_v1_2')));

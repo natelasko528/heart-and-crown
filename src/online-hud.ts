@@ -2,16 +2,18 @@ import { app, img, inputText } from './app';
 import { escapeText } from './court';
 import { generalMap } from './hero-view';
 import { hitGeneral } from './general-markers';
-import { MATCH_SECONDS, SKIRMISH_BUILDINGS, type Order } from './online-match';
+import { treatyView, type Cargo } from './online-treaties';
+import { caravanLayer, exchange, improvements, negotiation, updateTreaty } from './online-council';
+import { SKIRMISH_BUILDINGS, type Order } from './online-match';
 import { bestSite, buildingSprite, centerOn, clampCam, orderMark, placeTiles, screenToTile } from './render';
-import { B, ERA_NAMES, RES, TECH, U, UNIT_ORDER, type BType, type Cost, type UType } from './sim/data';
+import { B, TIERS, ERA_NAMES, RES, TECH, U, UNIT_ORDER, type BType, type Cost, type UType } from './sim/data';
 import { fieldLabel } from './sim/general-orders';
-import { armyInfo, availableTechs, bAtXY, canAfford, canPlace, companiesOf, costOfB, costOfU,
-  fmtTime, getB, prestige, techCost, trainingSeconds, unlockedB, unlockedU, type State } from './sim/sim';
+import { armyInfo, matchStudy, availableTechs, countOf, bAtXY, canAfford, canPlace, companiesOf, costOfB, costOfU,
+  fmtTime, getB, prestige, storeCap, teamPrestige, tradeQuote, techCost, trainingSeconds, unlockedB, unlockedU, type State } from './sim/sim';
 import { active, centre, density, dragAngles, homeZoom, pan, pick, prepare3D, view, zoom } from './world/view';
 import './online-hud.css';
 
-type Panel = '' | 'build' | 'recruit' | 'study' | 'scores' | 'menu' | 'forfeit' | 'result';
+type Panel = 'ledger' | 'treaty' | 'upgrades' | 'exchange' | '' | 'build' | 'recruit' | 'study' | 'scores' | 'menu' | 'forfeit' | 'result';
 type Point = { x: number; y: number };
 type Mode = 'move' | 'attack' | 'scout';
 const picture = (id: string, alt = '') => `<img draggable="false" alt="${alt}" src="${img(id)}">`;
@@ -19,11 +21,18 @@ const button = (id: string, body: string, cls = '') => `<button type="button" da
 const action = (id: string, name: string, icon: string) => button(id, `${picture(icon)}${name}`);
 const costs = (bill: Cost) => RES.filter(r => bill[r]).map(r => `<span>${picture('ico_' + r, r)}${bill[r]}</span>`).join('');
 const stat = (key: string) => `<span data-stat="${key}"></span>`;
-const goal = 'Be the last keep standing or lead in prestige when time runs out.';
+
 const close = button('close', '<span aria-label="Close">×</span>', 'mh-close');
 
 export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Order) => void, leave: () => void, names?: readonly string[]) {
   const me = s.kingdoms[seat], player = (id: number) => escapeText(names?.[id] || s.kingdoms[id].name);
+  const goal = s.coop ? 'Defeat all AI keeps together or win on combined prestige.' : 'Last keep or highest prestige wins. Allies still compete for one crown.';
+  const relation = (id:number) => treatyView(s,seat,id);
+  const peers = s.kingdoms.filter(k=>k.human&&k.id!==seat);
+  const hasAlly = ()=>peers.some(k=>relation(k.id).allied);
+  let target=-1, building=-1, pageKey='';
+  let lastWarning='';
+  const receipts=new Map<number,string>(), signals=new Map<number,number>();
   const general = () => s.generals?.[seat];
   const units = () => companiesOf(s, seat).filter(c => c.hp > 0);
   const home = () => centerOn(me.hx, me.hy, .49);
@@ -33,17 +42,19 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     <div class="mh-map" aria-label="Battlefield"></div>
     <div class="mh-top">
       ${button('home', `${picture('banner_' + seat)}<span><b>${player(seat)}</b><small>${stat('keep')}</small></span>`)}
-      <div class="mh-stock">${[...RES, 'pop'].map(r => `<div title="${r === 'pop' ? 'Population' : r}">${picture('ico_' + r, r)}${stat(r)}</div>`).join('')}</div>
-      ${button('scores', `${picture('ui_time')}<span><b>${stat('time')}</b><small>Standings</small></span>`)}
+      <button class="mh-stock" data-match="ledger" aria-label="Resources, income and loyalty" title="Resources, income and loyalty">
+        ${[...RES, 'pop'].map(r => `<span>${picture('ico_' + r, r)}${stat(r)}</span>`).join('')}</button>
+      ${button('scores', `${picture('ui_time')}<span><b>${stat('time')}</b><small>Realms</small></span>`)}
       ${action('menu', 'Menu', 'ui_menu')}
     </div>
     <div class="mh-bottom">
-      <div class="mh-dock">${action('build','Build','ui_build')}${action('recruit','Recruit','ui_muster')}${action('study','Study','ui_learn')}${action('army','Army','ui_army')}${action('general','General','ui_goal')}${action('scores','Rivals','ui_realm')}</div>
+      <div class="mh-dock">${action('build','Build','ui_build')}${action('recruit','Recruit','ui_muster')}${action('study','Study','ui_learn')}${action('army','Army','ui_army')}${action('general','General','ui_goal')}${action('scores','Realms','ui_pact')}</div>
       <div class="mh-orders"></div>
     </div>
     <div class="mh-layer" hidden></div>
     <div class="mh-toast" role="status" hidden></div>`;
   root.replaceChildren(hud);
+  const roads=caravanLayer(hud,s,seat);
   const find = (selector: string) => hud.querySelector<HTMLElement>(selector)!;
   const map = find('.mh-map'), dock = find('.mh-dock'), orders = find('.mh-orders');
   const layer = find('.mh-layer'), toast = find('.mh-toast');
@@ -60,6 +71,12 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   };
   function notice(message: string, duration=3400) {
     clearTimeout(timer);
+    const note=layer.querySelector<HTMLElement>('.mh-note');
+    if(note){
+      note.textContent=inputText(message);
+      timer=window.setTimeout(()=>{note.textContent=''},duration);
+      return;
+    }
     toast.textContent = inputText(message);
     toast.hidden = !message;
     timer = window.setTimeout(() => { toast.hidden = true; }, duration);
@@ -83,7 +100,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     } else if (commanding()) {
       orders.innerHTML = `<div class="mh-instruction">${stat('selected')}${close}</div>
         <div class="mh-dock">${action('move','Move','ui_compass')}${action('attack','Attack','ord_assault')}
-        ${commander ? '' : action('scout','Scout','ord_scout')}${action('hold','Hold','ord_hold')}${action('recall','Recall','ord_recall')}${action('scores','Rivals','ui_realm')}</div>`;
+        ${commander ? action('rally','Rally','ui_goal') : action('scout','Scout','ord_scout')}${action('hold','Hold','ord_hold')}${action('recall','Recall','ord_recall')}${action('scores','Realms','ui_pact')}</div>`;
       find(`[data-match="${mode}"]`).setAttribute('aria-pressed','true');
     } else orders.replaceChildren();
     refresh();
@@ -103,23 +120,44 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   const card = (id: string, icon: string, name: string, detail: string, price: string) =>
     button(id, `${picture(icon)}<span><b>${name}</b><small>${detail}</small><span class="mh-cost">${price}</span></span>`, 'mh-card');
-  const studies = () => availableTechs(me).filter(id => !TECH[id].final);
+  const studies = () => availableTechs(me).filter(matchStudy);
   function catalog() {
     if (panel === 'build') return SKIRMISH_BUILDINGS.map(type => card('place:' + type,
       buildingSprite(s, {type, owner:seat}), B[type].name, B[type].desc.split('.')[0], costs(costOfB(s,me,type)))).join('');
     if (panel === 'recruit') return UNIT_ORDER.map(type => card('train:' + type,
       'card_' + type, U[type].name, U[type].desc.split('.')[0], costs(costOfU(me,type)))).join('');
-    return studies().map(id => card('research:' + id, 'tech_' + id, TECH[id].name, TECH[id].desc,
+    return studies().map(id => card('research:' + id, 'tech_' + id, TECH[id].name, id==='feudalism'?'Enter the Feudal Age.':TECH[id].desc,
       `${picture('ico_learning','learning')}${techCost(s,id)}`)).join('') || 'All studies complete.';
   }
   function standings() {
-    return s.kingdoms.map(k => button('jump:' + k.id, `
-      ${picture('banner_' + k.id)}<span><b>${player(k.id)}${k.id === seat ? ' (you)' : ''}</b><small>${stat('status' + k.id)}</small></span>
-      <strong>${stat('score' + k.id)}</strong> ›`, 'mh-realm')).join('');
+    return s.kingdoms.map(k=>{
+      const id=k.id;
+      const diplo=panel==='scores'&&me.alive&&k.alive&&k.human&&id!==seat;
+      const signal=panel==='scores'&&me.alive&&k.alive&&hasAlly();
+      const ally=id===seat||relation(id).allied;
+      return `<div class="mh-entry">
+        ${button('jump:'+id,`
+          ${picture(k.human?'banner_'+id:'ui_war')}<span><b style="border-left:4px solid ${k.color};padding-left:6px">${player(id)}${id===seat?' (you)':k.human?'':' · AI'}</b>
+          <small>${stat('status'+id)}</small><small class="mh-signal">${stat('alert'+id)}</small></span><strong>${stat('score'+id)}</strong> ›`,'mh-realm')}
+        ${diplo||signal?`<div class="mh-pair">
+          ${diplo?button('treaty:'+id,stat('deal'+id),'mh-deal'):''}
+          ${signal?button('ping:'+id,ally?'Call defense':'Mark attack'):''}</div>`:''}
+      </div>`;
+    }).join('');
+  }
+  function contentKey(){
+    if(panel==='treaty'){
+      const {offer,route,alliance}=relation(target);
+      return [target,s.kingdoms[target].alive,offer?.id,route?.id,alliance?.id,alliance?.ending].join('/');
+    }
+    if(panel==='scores')return s.kingdoms.map(k=>Number(k.alive)+':'+k.id+':'+s.war[seat][k.id]).join(',');
+    if(panel==='exchange')return me.era+'/'+countOf(s,seat,'market',true)+'/'+countOf(s,seat,'market')+'/'+RES.slice(0,4).map(r=>tradeQuote(s,me,r,true).gold+'/'+tradeQuote(s,me,r,false).gold).join(',');
+    if(panel==='upgrades')return improvements(s,seat,building);
+    return '';
   }
   function open(next: Panel) {
     if (!panel && next && document.activeElement instanceof HTMLElement) previousFocus = document.activeElement;
-    panel = next;
+    panel = next; pageKey=contentKey();
     top.inert = bottom.inert = !!panel;
     layer.hidden = !panel;
     layer.replaceChildren();
@@ -130,9 +168,25 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       return;
     }
     let title = '', body = '';
-    if (panel === 'menu') {
+    if(panel==='ledger'){
+      title='Economy';
+      body=`<div class="mh-balances"><b>Resource</b><b>In store</b><b>Per min</b>
+        ${RES.map(r=>`<span>${picture('ico_'+r)}${r}</span>${stat('amount'+r)}${stat('rate'+r)}`).join('')}</div>
+        <div class="mh-receipt">${stat('work')}<br>${stat('loyalty')}<br>${stat('advice')}</div>
+        <p>Rates exclude trades and aid. Below 25 loyalty, rioters can burn buildings.</p>
+        <div class="mh-pair">${button('exchange','Market exchange')}${button('scores','Alliances & trade','mh-primary')}</div>`;
+    }else if(panel==='treaty'){
+      title='Diplomacy';
+      body=negotiation(s,seat,target,player(target));
+    }else if(panel==='exchange'){
+      title='Market exchange';
+      body=exchange(s,seat);
+    }else if(panel==='upgrades'){
+      title='Improvements';
+      body=improvements(s,seat,building);
+    }else if (panel === 'menu') {
       title = 'Private match';
-      body = `<p>${goal}</p><p>${inputText('Drag to pan. Pinch or scroll to zoom. Select Army or General, then tap the map. Your banner centers your keep.')}</p><p>The clock keeps running.</p>
+      body = `<p>${goal}</p><p>${inputText('Drag to pan. Pinch or scroll to zoom. Select Army or General, then tap the map. Your banner centers your keep. Tap resources to see income and loyalty.')}</p><p>The clock keeps running.</p>
         ${button('close', 'Return to battle','mh-primary')}
         ${view.failed?'':button('view',app.settings.three?'Switch to 2D for performance':'Switch to 3D')}
         ${button('exit', me.alive ? 'Surrender or leave' : 'Leave match','mh-danger')}`;
@@ -142,11 +196,13 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         ${me.alive ? 'Surrender to concede your keep.' : ''}</p>
         ${button('close',me.alive ? 'Keep playing' : 'Keep watching','mh-primary')}${me.alive ? button('surrender','Surrender','mh-danger') : ''}${button('leave','Leave for title','mh-danger')}`;
     } else if (panel === 'scores' || panel === 'result') {
-      const win = s.over?.winner === seat;
-      title = panel === 'scores' ? 'Standings' : win ? 'Victory' : 'Defeat';
+      const win = s.over && (s.coop?s.kingdoms[s.over.winner].human:s.over.winner===seat);
+      title = panel==='scores' ? 'Realms & trade' : !s.over ? 'Keep fallen' : win ? s.coop?'Team victory':'Victory' : s.coop?'Team defeat':'Defeat';
       const result = s.over ? `${escapeText(s.over.why)}` : 'Your keep has fallen. The other realms are still fighting.';
       body = `${panel === 'result' ? picture(win ? 'screen_victory' : 'screen_defeat') : ''}
-        <p>${panel === 'result' ? result : goal + ' Grow your population, build, study and win battles to gain prestige.'}</p>
+        <p>${panel==='result'?result:goal}</p>
+        ${s.coop?`<div class="mh-totals">Surviving realms · ${stat('teams')}</div>`:''}
+        ${panel==='scores'&&me.alive?`<div class="mh-pair mh-economy">${button('exchange',picture('market')+'Market exchange')}${button('home','Find my keep')}</div>`:''}
         <div class="mh-legend">Find a keep · ${s.kingdoms.length} realms <span>Prestige</span></div>${standings()}
         ${panel === 'result' ? button(s.over ? 'leave' : 'exit', 'Return to title', 'mh-primary') : ''}`;
     } else {
@@ -154,7 +210,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       body = `<div class="mh-sub">${stat('summary')}</div><div class="mh-list">${catalog()}</div>`;
     }
     layer.innerHTML = `<section role="dialog" aria-modal="true" aria-label="${title}" class="mh-sheet mh-${panel}">
-      <div class="mh-heading"><b>${title}</b>${close}</div><div class="mh-scroll">${body}</div></section>`;
+      <div class="mh-heading"><b>${title}</b><div class="mh-note" role="status"></div>${close}</div><div class="mh-scroll">${body}</div></section>`;
     if(panel==='forfeit'){
       // A repeat tap on the menu opener must never end a live match.
       for(const b of layer.querySelectorAll<HTMLButtonElement>('.mh-danger')){
@@ -163,7 +219,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       }
     }
     refresh();
-    if(panel==='result'){
+    if(panel==='result'||panel==='scores'){
       const scroller=find('.mh-scroll');
       const line=find('.mh-legend');
       const hint=document.createElement('span');
@@ -179,11 +235,60 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   let previousTechs = '';
   function refresh() {
     lastTick = s.tick;
+    if(pageKey!==contentKey()){
+      const position=find('.mh-scroll').scrollTop;
+      open(panel);
+      find('.mh-scroll').scrollTop=position;
+      return;
+    }
+    if(panel==='treaty')updateTreaty(s,seat,target,layer,set);
+    if(me.alive&&!s.over){
+      let waiting=false;
+      for(const k of peers){
+        const {receipt,offer,allied}=relation(k.id);
+        const incoming=offer&&offer.from!==seat;
+        if(incoming)waiting=true;
+        if(receipt&&receipt!==receipts.get(k.id)){
+          receipts.set(k.id,receipt);
+          if(panel!=='treaty'||target!==k.id)notice(incoming?`${names?.[k.id]||k.name} sent an offer. ${panel==='scores'?'Choose Review offer.':'Open Realms.'}`:receipt,5000);
+        }
+        const ping=s.signals?.[k.id];
+        if(allied&&ping?.recipients.includes(seat)&&signals.get(k.id)!==ping.tick&&s.tick-ping.tick<50){
+          signals.set(k.id,ping.tick);
+          const where=s.kingdoms.find(o=>o.hx===ping.x&&o.hy===ping.y);
+          notice(`${names?.[k.id]||k.name} · ${ping.call==='attack'?'Attack':'Defend'} ${where?.name??'here'} (${ping.x}, ${ping.y})`,5500);
+          orderMark(ping.x+.5,ping.y+.5,ping.call==='attack'?'atk':'guard');
+        }
+      }
+      hud.classList.toggle('mh-incoming',waiting);
+    }
     const keep = getB(s,me.keepId);
     set('keep', me.alive && keep ? `Keep · ${Math.ceil(keep.hp/keep.maxHp*100)}%` : 'Spectating');
-    set('time',fmtTime(Math.max(0, Math.ceil(MATCH_SECONDS-s.time))));
+    set('time',fmtTime(Math.max(0, Math.ceil(s.limit-s.time))));
     for (const r of RES) set(r, Math.floor(me.res[r]));
     set('pop',`${me.pop}/${me.rates.popCap}`);
+    const rates=me.rates;
+    const trouble=me.starving?'Starvation':me.loyalty<25?'Revolt':me.loyalty<35?'Low loyalty':
+      rates.net.food<0 && me.res.food < -rates.net.food*60?'Low food':'';
+    const advice=me.starving||trouble==='Low food'?'Build a farm or ask an ally for food.':
+      trouble?'Feed your people and build a monastery.':rates.need>me.pop?'More workers needed. Leave space for new settlers.':
+      me.pop>=rates.popCap?'Build a cottage to welcome more settlers.':'Your people have room to grow.';
+    if(me.alive && trouble!==lastWarning){
+      lastWarning=trouble;
+      top.classList.toggle('mh-warning',!!trouble);
+      if(trouble)notice(trouble+'. '+advice,5500);
+    }
+    if(panel==='ledger'){
+      for(const r of RES){
+        const cap=r==='food'?rates.foodCap:r==='gold'?null:storeCap(s,me);
+        const rate=Math.round(rates.net[r]*60);
+        set('amount'+r,Math.floor(me.res[r])+(cap?' / '+cap:''));
+        set('rate'+r,(rate>0?'+':'')+rate);
+      }
+      set('work',me.pop+' people · '+rates.popCap+' beds · '+rates.need+' jobs');
+      set('loyalty','Loyalty '+Math.floor(me.loyalty)+' · Trending toward '+Math.round(rates.loyTarget));
+      set('advice',(trouble?trouble+'. ':'')+advice);
+    }
     const trainee = me.training[0];
     dock.style.setProperty('--mh-training', trainee ? 100*(1-trainee.t/U[trainee.type].time)+'%' : '0%');
     dock.style.setProperty('--mh-study', me.researching ? 100*me.rprog/techCost(s,me.researching)+'%' : '0%');
@@ -197,10 +302,21 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       set('selected',inputText(who + (mode === 'move' ? ' · Tap to move' : mode === 'attack' ? ' · Tap to attack' : ' · Tap to scout')));
     }
     if (panel === 'scores' || panel === 'result') {
+      if(s.coop)set('teams','Humans '+teamPrestige(s,true)+' pts · AI '+teamPrestige(s,false)+' pts');
       for (const k of s.kingdoms) {
+        const {offer,allied,route}=relation(k.id);
+        set('deal'+k.id,offer?(offer.from===seat?'Offer sent':'Review offer'):route?'Trade route':allied?'Trade & aid':'Negotiate alliance');
         set('score'+k.id,prestige(s,k));
-        const status = s.over?.winner === k.id ? 'Winner' : !k.alive ? 'Defeated' : ERA_NAMES[k.era];
-        set('status'+k.id,names?.[k.id] ? k.name + ' · ' + status : status);
+        const sender = peers.find(p=>{
+          const sig=s.signals?.[p.id];
+          return sig && s.tick-sig.tick<75 && sig.x===k.hx && sig.y===k.hy &&
+            sig.recipients.includes(seat) && relation(p.id).allied;
+        });
+        set('alert'+k.id,sender && !s.over ? (names?.[sender.id] || sender.name)+' calls for '+(s.signals![sender.id].call==='attack'?'an attack':'defense') : '');
+        const won = s.over && (s.coop ? s.kingdoms[s.over.winner].human === k.human : s.over.winner === k.id);
+        const status = won ? s.coop?'Winning team':'Winner' : !k.alive ? 'Defeated' : ERA_NAMES[k.era];
+        const side=k.id===seat||!k.alive?'':allied?'Ally · ':'Enemy · ';
+        set('status'+k.id,side+(k.human?k.name+' · ':'')+status);
       }
     } else if (panel === 'study') {
       const id = me.researching, key = me.techs.join(',');
@@ -255,7 +371,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     else orderMark(x+.5,y+.5,order === 'attack' ? 'atk' : 'move');
   }
   function back() {
-    if (panel) open('');
+    if (panel==='treaty'||panel==='exchange')open('scores');
+    else if (panel) open('');
     else if (commanding() || app.place) { reset(); commandBar(); }
     else open(s.over ? 'result' : 'menu');
   }
@@ -286,14 +403,37 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       const k = s.kingdoms[Number(arg)];
       open('');
       centerOn(k.hx,k.hy,.5);
-      if (commanding() && k.id !== seat) { mode = 'attack'; commandBar(); }
+      if (commanding()) { mode = s.war[seat][k.id]?'attack':'move'; commandBar(); }
       notice(`${k.name} · ${k.alive ? 'Keep' : 'Fallen'}`);
       return;
     }
     if (s.over || !me.alive) return open('result');
+    const cargo=(selector:string)=>(find(`[data-cargo="${selector}"]`) as HTMLSelectElement).value as Cargo;
+    const part=action.split(':');
     switch (id) {
+      case 'treaty': target=Number(arg);open('treaty');break;
+      case 'ally': send({kind:'treaty',target,action:id});break;
+      case 'accept': case 'decline': case 'withdraw': case 'cancel': case 'end':
+        send({kind:'treaty',target,action:id,id:Number(arg)});break;
+      case 'gift': send({kind:'treaty',target,action:'gift',give:cargo('aid')});break;
+      case 'trade': send({kind:'treaty',target,action:'trade',give:cargo('give'),want:cargo('want')});break;
+      case 'trace': {
+        const path=relation(target).route?.path;
+        if(!path?.length)return notice('No open road. The caravan will try again.');
+        const t=path[Math.floor(path.length/2)];
+        open('');centerOn(t%s.w,Math.floor(t/s.w),.5);break;
+      }
+      case 'ping': {
+        const k=s.kingdoms[Number(arg)];
+        send({kind:'signal',x:k.hx,y:k.hy,call:s.war[seat][k.id]?'attack':'defend'});
+        break;
+      }
+      case 'exchange': open('exchange');break;
+      case 'market': send({kind:'market',cargo:arg as Cargo,buy:part[2]==='1',gold:Number(part[3]),lot:Number(part[4])});break;
+      case 'upgrade': send({kind:'upgrade',building:Number(arg),tier:Number(part[2]) as 2|3});break;
+      case 'rally': send({kind:'rally'});break;
       case 'surrender': open(''); send({kind:'surrender'}); break;
-      case 'study': case 'build': case 'recruit': open(id); break;
+      case 'ledger': case 'study': case 'build': case 'recruit': open(id); break;
       case 'place': chooseSite(arg as BType); break;
       case 'confirm':
         if (app.place) {
@@ -341,6 +481,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       const c = units().sort((a,b) => dist(a)-dist(b))[0];
       if (c && dist(c) < Math.max(.55,21/density())) return select(false,[c.id],false);
       const b = bAtXY(s,x,y);
+      if (b?.owner===seat && (TIERS[b.type]||b.type==='market')) { building=b.id;open('upgrades');return; }
       if (b) notice(`${s.kingdoms[b.owner].name} · ${B[b.type].name} · ${Math.ceil(b.hp)}/${b.maxHp} HP`);
     }
   }
@@ -388,6 +529,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   };
 
   function update() {
+    roads();
     const end = s.over ? 'over' : !me.alive ? 'fallen' : '';
     if (end !== seenEnd) {
       seenEnd = end;

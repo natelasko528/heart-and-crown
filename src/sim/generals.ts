@@ -34,6 +34,7 @@ const home = (k: Kingdom) => ({ x: k.hx + .5, y: k.hy + .5 });
 const tile = (s: State, p: Point) => Math.floor(p.y) * s.w + Math.floor(p.x);
 
 export function generalName(s: State, owner: number): string {
+  if (s.coop) return s.kingdoms[owner].ruler;
   if (owner === 0) return s.generals?.[owner]?.officer?.name ?? 'Rowan Vale';
   const k = s.kingdoms[owner];
   const name = {warlord: 'Yrsa Flint', expansionist: 'Oren Alder', merchant: 'Miriel Vey'}[k.personality];
@@ -378,7 +379,7 @@ function lead(s: State, g: General, k: Kingdom) {
   }
   if (g.order === 'follow' || (ai && g.order === 'hold')) {
     let guide = g.guide === undefined ? undefined : s.companies.find(c => c.id === g.guide && c.owner === k.id);
-    if (!guide || s.tick % 5 === k.id) guide = chooseGuide(s, g, ai);
+    if (!guide || s.tick % 5 === k.id % 5) guide = chooseGuide(s, g, ai);
     if (guide) {
       g.order = 'follow';
       g.guide = guide.id;

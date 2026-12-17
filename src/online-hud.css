@@ -37,8 +37,8 @@
 .mh-top b { display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px }
 .mh-top button:first-child b { font-family:Georgia,serif }
 .mh-top button:first-child img { width:40px;height:40px }
-.mh-stock { flex:1;display:flex;justify-content:space-around;max-width:850px;gap:3px }
-.mh-stock div { display:flex;align-items:center;justify-content:center;gap:4px;font-size:clamp(13px,1.3vw,18px) }
+.mh-top .mh-stock { flex:1;display:flex;justify-content:space-around;max-width:850px;gap:3px }
+.mh-stock>span { display:flex;align-items:center;justify-content:center;gap:4px;font-size:clamp(13px,1.3vw,18px) }
 .mh-stock img { width:clamp(22px,2.5vw,36px);height:clamp(22px,2.5vw,36px) }
 .mh-bottom,.mh-toast {
   position:absolute;left:50%;transform:translateX(-50%);border-radius:12px;
@@ -97,7 +97,7 @@
   .mh-top button { padding:0 4px;gap:3px }
   .mh-top button:last-child { flex-direction:column;font-size:11px;gap:0;min-width:42px }
   .mh-top button:last-child img { width:26px;height:26px }
-  .mh-stock div { flex-direction:column;gap:1px;font-size:12px }
+  .mh-stock>span { flex-direction:column;gap:1px;font-size:12px }
   .mh-top button[data-match=scores] img { display:none }
   .mh-dock button { flex-direction:column;gap:3px;font:600 13px system-ui,sans-serif }
 }
@@ -105,8 +105,8 @@
   .mh-top { flex-wrap:wrap;gap:3px;padding-top:var(--sat) }
   .mh-top button:first-child { max-width:56%;margin-right:auto;gap:7px }
   .mh-top button[data-match=scores] img { display:block }
-  .mh-stock { order:1;flex-basis:100%;max-width:none;border-top:1px solid #dbbc762b;padding-top:3px }
-  .mh-stock div { flex-direction:row;gap:2px }
+  .mh-top .mh-stock { order:1;flex-basis:100%;max-width:none;border-top:1px solid #dbbc762b;padding-top:3px }
+  .mh-stock>span { flex-direction:row;gap:2px }
   .mh-stock img { width:19px;height:19px }
   .mh-layer { padding-top:calc(var(--sat) + 82px) }
   .mh-toast { top:calc(var(--sat) + 86px);font-size:13px }
@@ -115,7 +115,7 @@
   .mh-dock button { font-size:clamp(11px,3vw,13px) }
 }
 @media(max-width:379px) {
-  .mh-stock div { flex-direction:column;font-size:11px;gap:0 }
+  .mh-stock>span { flex-direction:column;font-size:11px;gap:0 }
   .mh-layer { padding-top:calc(var(--sat) + 94px) }
   .mh-toast { top:calc(var(--sat) + 99px) }
 }
@@ -124,8 +124,8 @@
   .mh-top { flex-wrap:nowrap;padding-block:var(--sat) 0 }
   .mh-top button:first-child { max-width:26%;margin-right:0 }
   .mh-top button[data-match=scores] img { display:none }
-  .mh-stock { order:0;flex-basis:auto;border:none;padding:0 }
-  .mh-stock div { flex-direction:column;gap:1px }
+  .mh-top .mh-stock { order:0;flex-basis:auto;border:none;padding:0 }
+  .mh-stock>span { flex-direction:column;gap:1px }
   .mh-bottom { width:min(690px,100% - 2 * var(--mh-inset));padding:2px;bottom:var(--sab);border-radius:9px 9px 0 0 }
   .mh-dock button { min-height:44px;flex-direction:row;font-size:13px }
   .mh-dock img { width:24px;height:24px }
@@ -149,4 +149,78 @@
 
 .mh-result .mh-scroll > .mh-primary {
   position:sticky;bottom:0;box-shadow:0 0 0 5px #172621,0 -7px 12px #101c18;
+}
+
+/* Keep diplomacy beside standings without adding another row to the map. */
+.mh-roads {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.mh-roads polyline {fill:none;stroke:#ffe39e;stroke-width:2;stroke-dasharray:5 6;filter:drop-shadow(0 1px 1px #291409)}
+.mh-roads circle {fill:#ffda72;stroke:#412206;stroke-width:2}
+.mh-incoming button[data-match=scores] {outline:2px solid #ffe27e;outline-offset:-2px;background:#795211}
+.mh-sheet:is(.mh-treaty,.mh-scores,.mh-result,.mh-exchange,.mh-upgrades){width:min(470px,100%)}
+.mh-entry {border:1px solid #d9b56d52;border-radius:8px;margin-bottom:7px;overflow:hidden;background:#0c211fd1}
+.mh-entry .mh-realm {border:none;margin:0;padding-block:6px}
+.mh-entry .mh-pair {padding:0 6px 6px}
+.mh-pair,.mh-manifest,.mh-lot,.mh-partner,.mh-manifest span {display:flex;gap:6px;align-items:center}
+.mh-pair>* {flex:1;min-width:0}
+.mh-pair label {font-size:13px;color:var(--mh-brass)}
+.mh .mh-pair button,.mh-partner button,.mh-lot button,.mh select {
+  margin:0;min-height:44px;padding:5px 8px;border-radius:7px;border:var(--mh-rim);background:#214138;color:#fff0cf;font:600 14px/1.25 system-ui
+}
+.mh select {display:block;width:100%;margin-top:3px;padding-inline:5px}
+.mh .mh-pair :is(.mh-deal,.mh-primary){background:linear-gradient(#f9db94,#dba951);color:#201606}
+.mh-totals {padding:6px 10px;background:#0e2826;color:#ffde97;text-align:center;font-size:14px}
+.mh-economy,.mh-totals {margin-bottom:10px}
+.mh-partner {background:#0e201c;border-radius:7px;padding:6px 8px;gap:9px}
+.mh-partner b,.mh h3 {font:bold 18px/1.2 Georgia,serif;overflow-wrap:anywhere}
+.mh h3 {margin:12px 2px 6px;color:var(--mh-brass)}
+.mh-partner span,.mh-lot span {flex:1}
+.mh-partner button {flex:none}
+.mh-manifest {justify-content:space-between;margin-block:12px}
+.mh-manifest img,.mh-lot img {width:25px;height:25px}
+.mh-receipt:not(:empty) {font-weight:500;line-height:1.4;padding:10px;margin-top:10px;background:#0d201d;border-radius:7px;color:#e7d7aa}
+.mh-lot {margin-bottom:6px}
+.mh-treaty button:disabled {opacity:.65}
+@media(max-width:365px){
+  .mh-partner img {display:none}
+  .mh .mh-pair button,.mh-lot button,.mh select {font-size:13px;padding-inline:5px}
+}
+@media(max-height:480px) and (max-width:710px){
+  .mh-dock img {width:20px;height:20px}
+  .mh-dock button {gap:3px}
+}
+/* Feedback uses the title space so an arriving offer cannot move a touch target. */
+.mh-heading:has(.mh-note:not(:empty)) b {display:none}
+.mh-heading {flex:none;min-height:49px}
+.mh-heading .mh-note {font:600 13px/1.15 system-ui;color:#ffe1a2;overflow-wrap:anywhere}
+.mh .mh-signal {color:#a5f5d0;font-weight:bold}
+.mh .mh-partner span {overflow-wrap:anywhere;min-width:0}
+@media(min-width:680px) and (max-height:530px) {
+  .mh-sheet:is(.mh-scores,.mh-treaty){width:min(810px,100%)}
+  .mh-sheet:is(.mh-scores,.mh-treaty) .mh-scroll {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:4px 12px;padding:6px 8px;align-items:start;grid-auto-rows:max-content
+  }
+  .mh-scores :is(.mh-totals,.mh-legend),.mh-treaty .mh-partner {grid-column:1/-1}
+  .mh-scores .mh-scroll>p {grid-area:1/1}
+  .mh-scores .mh-legend {padding-bottom:0}
+  .mh-scores .mh-economy {grid-area:1/2}
+  .mh-scores .mh-scroll :is(p,.mh-totals,.mh-economy,.mh-entry),.mh-treaty .mh-scroll p {margin:0}
+  .mh-sheet:is(.mh-scores,.mh-treaty) .mh-scroll p {font-size:14px;line-height:1.3}
+  .mh-entry .mh-realm img {width:30px;height:30px}
+  .mh-entry .mh-realm {padding-block:3px}
+  .mh-treaty .mh-scroll h3 {margin:2px 0 5px}
+  .mh-treaty p+.mh-pair {margin-top:6px}
+  .mh-treaty .mh-manifest {margin-block:6px}
+}
+.mh-top button.mh-stock {justify-content:space-around;padding-inline:0;gap:2px}
+.mh-warning button.mh-stock {color:#ffcfab;background:#622e21;box-shadow:inset 0 0 0 1px #ffbb87}
+.mh-balances {display:grid;grid-template-columns:1fr auto auto;align-items:center;text-align:right;gap:4px 12px}
+.mh-balances b {color:var(--mh-brass)}
+.mh-balances b:first-child {text-align:left}
+.mh-balances>span:nth-child(3n+1) {display:flex;align-items:center;gap:6px;text-transform:capitalize}
+.mh-balances img {width:26px;height:26px}
+@media(max-width:609px) and (min-height:481px) {
+  .mh-top .mh-stock {min-height:34px}
+  .mh-layer {padding-top:calc(var(--sat) + 94px)}
+  .mh-toast {top:calc(var(--sat) + 97px)}
 }

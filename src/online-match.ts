@@ -1,54 +1,93 @@
 // A room replays accepted orders in host sequence, before the next fixed tick.
 // Seat identity belongs to the connection. Orders cannot supply a player or state.
+import './sim/ai';
+import { applyTreaty, tickTreaties, treatyDigest, type TreatyOrder, type Cargo, CARGO } from './online-treaties';
 import { BUILD_ORDER, CALAMITY, UNIT_ORDER, type BType, type UType } from './sim/data';
 import { issueFieldOrder } from './sim/general-orders';
-import { commandOrder } from './sim/generals';
+import { commandOrder, rallyGeneral } from './sim/generals';
 import { bAtXY, canPlace, canReach, chronicle, computeRates, hostile, newGame,
   orderCompany, orderGroup, placeBuilding, setResearch, spawnCompany, step, surrender,
-  trainCompany, unlockedB, type Kingdom, type Order as CompanyOrder, type State } from './sim/sim';
+  startUpgrade, trade, tradeQuote, trainCompany, unlockedB, type Layout, type Kingdom, type Order as CompanyOrder, type State } from './sim/sim';
 import { walkable } from './sim/terrain';
 
-export type MatchConfig = { seed: number; players: number };
+export type MatchRules = {
+  mode: 'versus' | 'coop';
+  layout: Layout;
+  minutes: 15 | 30 | 45;
+  difficulty: 0 | 1 | 2;
+};
+export const defaultMinutes = (mode: MatchRules['mode']) => mode==='coop' ? 30 : 15;
+export const defaults: MatchRules = { mode:'versus', layout:'classic', minutes:defaultMinutes('versus'), difficulty:1 };
+export type MatchConfig = { seed: number; players: number } & Partial<MatchRules>;
+export function validRules(input: unknown): input is MatchRules {
+  if(!input || typeof input!=='object' || Array.isArray(input))return false;
+  const r=input as MatchRules;
+  return Object.keys(r).length===4 && (r.mode==='versus'||r.mode==='coop') &&
+    (r.layout==='classic'||r.layout==='straits') && [15,30,45].includes(r.minutes) &&
+    [0,1,2].includes(r.difficulty);
+}
+declare module './sim/sim' {
+  interface State { signals?: Record<number,{recipients:number[];tick:number;x:number;y:number;call:'attack'|'defend'}> }
+}
 export type Order =
   | { kind: 'build'; type: BType; x: number; y: number }
   | { kind: 'train'; type: UType }
   | { kind: 'research'; id: string }
   | { kind: 'troops'; ids: number[]; mode: 'move' | 'attack' | 'scout' | 'hold' | 'recall'; x: number; y: number }
   | { kind: 'general'; mode: 'move' | 'attack' | 'hold' | 'recall'; x: number; y: number }
+  | TreatyOrder
+  | { kind:'rally' }
+  | { kind:'market'; cargo:Cargo; buy:boolean; gold:number; lot:number }
+  | { kind:'upgrade'; building:number; tier:2|3 }
+  | { kind:'signal'; call:'attack'|'defend'; x:number; y:number }
   | { kind: 'surrender' };
 
 export const MATCH_SECONDS = 15 * 60;
-export const SKIRMISH_BUILDINGS: BType[] = BUILD_ORDER.filter(t => t !== 'harbor' && t !== 'cathedral');
+export const SKIRMISH_BUILDINGS: BType[] = BUILD_ORDER.filter(t => t !== 'harbor' && t !== 'cathedral' && t !== 'infirmary');
 
-export function createMatch({ seed, players }: MatchConfig): State {
+export function createMatch({ seed, players, ...options }: MatchConfig): State {
+  const rules = {...defaults,minutes:defaultMinutes(options.mode ?? 'versus'),...options};
+  if(!validRules(rules)) throw new RangeError('Invalid match rules');
+  const coop = rules.mode==='coop', total = coop ? players*2 : players;
   if (!Number.isInteger(players) || players < 2 || players > 4 ||
       !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid match settings');
-  const s = newGame({ seed, players, size: players === 4 ? 'medium' : 'small',
-    pace: 'short', difficulty: 1, tutorial: false,
-    personalities: ['expansionist', 'warlord', 'expansionist', 'merchant'] });
+  const s = newGame({ seed, players: total, coop, layout:rules.layout,
+    size: coop ? players===4?'grand':'large' : players===4?'medium':'small',
+    pace: 'short', difficulty: coop ? rules.difficulty : 1, tutorial: false,
+    personalities: ['expansionist', 'warlord', 'expansionist', 'merchant'].slice(0,players)
+      .concat(['warlord','expansionist','merchant','warlord']) as import('./sim/data').Personality[] });
   s.multiplayer = true;
-  s.limit = MATCH_SECONDS;
+  s.limit = rules.minutes*60;
   s.graceUntil = 0;
   s.explored.fill(1);
   s.log.length = 0;
   s.kingdoms[0].name = 'Hearthvale';
   s.kingdoms[0].ruler = 'Rowan Vale';
   for (const k of s.kingdoms) {
-    k.human = true;
-    k.nextCalamity = MATCH_SECONDS + CALAMITY.warn;
-    s.war[k.id] = s.kingdoms.map(other => Number(k.id !== other.id));
+    k.human = k.id < players;
+    // There is no individual ability hotbar in a room, even on King.
+    if(k.human) k.autoAb = true;
+    if(!k.human){
+      const i=k.id-players;
+      k.name=['Ironfell','Ashgate','Sunspire','Frostmere'][i];
+      k.ruler=['Viggo','Wulfric','Sabine','Hilda'][i];
+      k.color=['#ea8436','#28afa4','#ce4e85','#998355'][i];
+    }
+    k.nextCalamity = s.limit + CALAMITY.warn;
+    s.war[k.id] = s.kingdoms.map(other => Number(coop ? k.human !== (other.id<players) : k.id !== other.id));
     // The usual recruit jitter would give the opening companies different starts.
     const first = spawnCompany(s, k, 'militia');
     first.x = first.order.tx + .5;
     first.y = first.order.ty + .5;
     k.rates = computeRates(s, k);
   }
-  chronicle(s, 'The crowns are at war. The last keep standing wins.', 'start');
+  chronicle(s, coop ? 'Break the AI keeps together or lead on team prestige.' : 'The crowns are at war. The last keep standing wins.', 'start');
   return s;
 }
 
 export function tickMatch(s: State): void {
   step(s);
+  tickTreaties(s);
 }
 
 const invalid = 'Invalid order';
@@ -79,7 +118,7 @@ export function applyOrder(s: State, seat: number, input: unknown): string {
       if (!fields('type') || !UNIT_ORDER.includes(o.type)) return invalid;
       return trainCompany(s, k, o.type);
     case 'research':
-      if (!fields('id') || typeof o.id !== 'string' || o.id === 'the_flowering') return invalid;
+      if (!fields('id') || typeof o.id !== 'string') return invalid;
       return setResearch(s, k, o.id) ? '' : 'That study is unavailable';
     case 'general': {
       if (!fields('mode', 'x', 'y') || !onMap(s, o.x, o.y)) return invalid;
@@ -90,6 +129,30 @@ export function applyOrder(s: State, seat: number, input: unknown): string {
     case 'troops':
       if (!fields('mode', 'x', 'y', 'ids') || !onMap(s, o.x, o.y)) return invalid;
       return troops(s, k, o);
+    case 'treaty':
+      return applyTreaty(s,seat,o);
+    case 'rally':
+      return fields() ? rallyGeneral(s,seat) : invalid;
+    case 'market': {
+      if(!fields('cargo','buy','gold','lot') || !CARGO.includes(o.cargo) || typeof o.buy!=='boolean' ||
+         !Number.isSafeInteger(o.gold)||!Number.isSafeInteger(o.lot))return invalid;
+      const quote=tradeQuote(s,k,o.cargo,o.buy);
+      if(quote.gold!==o.gold||quote.lot!==o.lot)return 'Price or quantity changed. Check the new quote.';
+      return trade(s,k,o.cargo,o.buy);
+    }
+    case 'upgrade': {
+      if(!fields('building','tier')||!Number.isSafeInteger(o.building)||![2,3].includes(o.tier))return invalid;
+      const b=s.buildings.find(b=>b.id===o.building && b.owner===seat);
+      return b ? startUpgrade(s,k,b,o.tier) : 'Select your own building';
+    }
+    case 'signal': {
+      if(!fields('call','x','y') || !onMap(s,o.x,o.y) || !['attack','defend'].includes(o.call))return invalid;
+      const recipients=s.kingdoms.filter(o=>o.human && o.alive && o.id!==seat && !s.war[seat][o.id]).map(o=>o.id);
+      if(!recipients.length)return 'No living allies';
+      if(s.tick-(s.signals?.[seat]?.tick??-100)<25)return 'Wait 5 seconds between signals';
+      (s.signals??={})[seat]={recipients,tick:s.tick,x:o.x,y:o.y,call:o.call};
+      return '';
+    }
     case 'surrender':
       if (!fields()) return invalid;
       surrender(s, k);
@@ -143,10 +206,11 @@ function attackTarget(s: State, seat: number, tx: number, ty: number): CompanyOr
 // toasts, combat effects and the order a client enumerates object properties.
 export function matchDigest(s: State): string {
   const state = [
-    s.seed, s.tick, s.rng, s.nextId, s.terrain, s.war, s.over?.winner, s.over?.type,
+    s.seed, s.coop, s.difficulty, s.limit, s.layout, s.signals, treatyDigest(s),
+    s.pact, s.rel, s.truce, s.warSince, s.tick, s.rng, s.nextId, s.terrain, s.war, s.over?.winner, s.over?.type,
     s.kingdoms.map(k => [k.alive, k.res, k.pop, k.popAcc, k.loyalty, k.era, k.techs,
       k.researching, k.rprog, k.training, k.stats, k.weariness, k.alarm, k.levied,
-      k.rates.net, k.rates.learning, k.rates.capCompanies]),
+      k.human, k.autoAb, k.human ? null : k.ai, k.mkt, k.rates.net, k.rates.learning, k.rates.capCompanies]),
     s.buildings.map(({ shot, ...b }) => b),
     s.companies, s.camps, s.campAt,
     s.generals?.map(({ yaw, ...g }) => g),

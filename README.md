@@ -15,7 +15,7 @@ See DESIGN.md for the rules and numbers.
 
 ## Playing and testing
 
-[Keep up to four independent solo realms](docs/FIELD-GUIDE.md#keeping-your-progress) or [invite 2–4 people to a private web skirmish](docs/FIELD-GUIDE.md#private-multiplayer). Multiplayer requires HTTPS or localhost. Run `npm run build && npm run test:online` with Chromium to check simulation, transport and independent browser profiles. Local Vite serves the room endpoint in one process. Production uses the Vercel Functions runtime cache in a single function region. Deploy the function with the client. A static export alone supports offline solo play.
+[Keep up to four independent solo realms](docs/FIELD-GUIDE.md#keeping-your-progress) or [play Versus or Co-op vs AI with 2–4 human players](docs/FIELD-GUIDE.md#private-multiplayer). Multiplayer requires HTTPS or localhost. Run `npm run build && npm run test:online` with Chromium to check simulation, transport and independent browser profiles. Local Vite serves the room endpoint in one process. Production uses the Vercel Functions runtime cache in a single function region. Deploy the function with the client. A static export alone supports offline solo play.
 
 Open **Army → Banners** to [save a group, set its formation and assign recruits](docs/FIELD-GUIDE.md#banners-and-reinforcements). A camp victory unlocks a choice of Rally bonuses in **Army → General**. Read about the [design references and playtest questions](docs/RTS-GAP-STUDY.md#four-ideas-in-the-field).
 

@@ -58,12 +58,33 @@ If another tab changed the save, keep playing in the tab with the latest realm. 
 
 1. Open [Multiplayer](https://heart-and-crown.vercel.app/multiplayer) from the title screen or the top of **New realm**. Pick a commander name and choose **Host a match**.
 2. Send **Copy link** privately to one friend. They can open the link and press **Join match**, or paste the code into Multiplayer. Each invitation holds one seat and expires after five minutes. Send the next invitation to the next guest.
-3. Check the names in the war council. The host can remove a player or renew a code. Press **Start match** once two to four players have joined.
-4. Build, recruit, study and command your general or army. Tap **Rivals** to find another keep and your own banner to return. The map is visible to all players. Hold the last surviving keep or lead in prestige after 15 minutes. A tie goes to a seeded draw.
+3. Choose **Versus** or **Co-op vs AI**, Valley or Straits, and a 15, 30 or 45 minute clock. In co-op also choose Squire, Knight or King difficulty. Everyone sees the host's choices in the lobby. Press **Start match** with two to four humans, including the host.
+4. Build, recruit, study and command your general or army. Tap **Realms** to see standings, find a keep or negotiate. Tap your banner to return home. Tap the resources at the top to see net rates per minute, storage limits, jobs and loyalty. Tap a building you own to see its upgrades. Finish a market for instant buying and selling through **Market exchange**.
+
+**Versus** starts at war. Keep the last standing stronghold or lead in prestige at the deadline. Each player can win individually, even during an alliance. Choose **Realms → Negotiate alliance** on another ruler and send your proposal. They have 30 seconds to accept or decline. Peace lasts three minutes. After one minute either partner can give 15 seconds of notice to return to war. After the break, wait 30 seconds to offer another alliance to that ruler.
+
+**Co-op vs AI** puts all human players on one permanent team against one AI kingdom per human. Destroy every opposing keep or lead in combined prestige when time expires. Only surviving kingdoms contribute prestige. A player who loses their keep can watch their team finish. A tie at the deadline goes to a seeded draw.
+
+**Prestige** rewards each person in your realm with 1 point, each finished building with 2, each study with 8, each kill with 5, each razed building with 3 and each captured keep with a 90-point bonus. Unfinished sites earn nothing.
+
+**Trade and aid** work in both modes. Select an ally in **Realms**. You can send supplies immediately or propose two different goods to exchange. Neither player needs a market for a caravan. Your partner reviews the proposal from their side of the deal. For example, if they send 30 food you can send 24 timber back. The first exchange takes 20 seconds. A successful delivery earns your realm 1 gold, or 3 with a finished market. You can collect this income once every 20 seconds across all your routes. A route runs for up to two minutes while allied. A blocked road, insufficient supplies or full stores pauses the exchange without taking cargo. **View route** finds the road on the map. Either player may cancel it.
+
+**Coordinate attacks.** In **Realms**, call for defense at a friendly keep or mark an enemy keep for attack. Allies can tap the matching realm to center their view there. Move your general near the fighting and use **Rally**. Everyone controls their own troops. The map is open to all players. Signals are shown to allies, but the shared match data is not private.
 
 Use **Menu** to switch between 2D and 3D during a match. Only your own view changes. If 3D remains very slow at lower resolution, the game can switch to 2D for the rest of that match. Select **Switch to 3D** to override it. Your original view returns when you leave.
 
 Keep the host window active. The menu leaves the clock running. A brief interruption may pause the match while the players reconnect. A guest who disconnects for too long forfeits. If the host leaves, the room closes. Online games have no resume, late entry or solo save slots. Play with trusted friends. The host coordinates orders, and WebRTC can share your network address.
+
+### How private matches differ from solo play
+
+| Part of the game | Private match rules | Why it differs |
+| --- | --- | --- |
+| Economy and research | Build, specialize buildings, recruit, research and use the market. Companies use automatic combat abilities on every difficulty. | Everyone plays on one clock, including while menus are open. |
+| Diplomacy | Rulers agree to peace, trade and aid directly. Co-op locks teams. | Players can negotiate without an AI deciding on a human's behalf. |
+| Army and general | Map orders, recall, scouting with companies, attack, hold and Rally are available. Officer management, custom formations and first-person control remain solo. | Real-time individual movement and fine-grained orders still need online controls and latency testing. |
+| Map and travel | Shared map, land routes, rivers and crossings. Naval transport and hidden exploration remain solo. | Shared visibility keeps orders verifiable. Ships still need synchronized boarding and landing. |
+| Goals and events | Conquest and prestige decide a match. Story missions, projects, court decisions, calamities, Great Cathedral and Flowering victories remain solo. | A shared objective needs team credit and a way for opponents to contest it. A personal decision cannot stop everyone else's game. |
+| Session | No speed changes, permanent saves, host transfer or late entry. | Each player replays the same orders from the start. Personal save slots remain separate. |
 
 ## Marching through cover
 

@@ -1,7 +1,7 @@
-import { DT, T } from './data';
+import { DT } from './data';
 import { blocked, campTarget, GENERAL, generals, inReach, isGeneralControlled, setOrder, strike, unavailable, type General, type StrikeTarget } from './generals';
 import { hostile, reveal, toast, type Company, type State } from './sim';
-import { advanceLand, canStep, landPath, N8, walkable } from './terrain';
+import { advanceLand, canStep, landPath, gateTerrain, N8, walkable } from './terrain';
 
 type Unit = Company | General;
 type Target = { type: 'company' | 'general' | 'camp'; id: number };
@@ -64,27 +64,17 @@ function openStep(s: State, g: General, next: number) {
     (nx === x || ny === y || (!wall(y * s.w + nx) && !wall(ny * s.w + x)));
 }
 
-// A wall blocks both the destination and a diagonal across its corner.
-// Apply the ordinary land planner to a temporary terrain mask, keeping town streets open.
-function navigation(s: State, owner: number): State {
-  const terrain = s.terrain.slice();
-  for (const b of s.buildings) {
-    if (blocked(s, owner, b.id)) terrain[b.y * s.w + b.x] = T.WATER;
-  }
-  return { ...s, terrain };
-}
-
 function pathTo(s: State, g: General, dest: number, reuse = true): number[] | null {
   if (tile(s, g) === dest) return [];
   if (reuse && g.destination === dest && g.path[g.path.length - 1] === dest && openStep(s, g, g.path[0])) return g.path;
-  const path = landPath(navigation(s, g.owner), Math.floor(g.x), Math.floor(g.y),
+  const path = landPath(gateTerrain(s, g.owner), Math.floor(g.x), Math.floor(g.y),
     dest % s.w, Math.floor(dest / s.w), 'militia', false, () => 0);
   return path.length ? path : null;
 }
 
 // Choose the closest reachable unexplored land. Include live sight between world reveals.
 function frontier(s: State, g: General): number | undefined {
-  const map = navigation(s, g.owner), known = s.explored.slice();
+  const map = gateTerrain(s, g.owner), known = s.explored.slice();
   reveal(s, known, g.owner);
   const seen = new Uint8Array(known.length), queue = [tile(s, g)];
   seen[queue[0]] = 1;

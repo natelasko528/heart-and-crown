@@ -95,3 +95,78 @@
   #online .room-home label,#online .room-home p{margin:6px 0}
   #online .room-home input,#online .room-home .btn{margin:3px 0}
 }
+
+#online .room-modes,#online .room-options {display:flex;gap:7px}
+#online .room-modes button {
+  display:flex;align-items:center;justify-content:center;gap:6px;flex:1;
+  border:1px solid #bea36b80;background:#0d1e1b;color:#fff1d2;min-height:48px;
+  font:700 clamp(14px,4vw,17px) Georgia,serif;border-radius:7px
+}
+#online .room-modes img {width:27px;height:27px;object-fit:contain}
+#online .room-modes [aria-pressed=true] {
+  color:#311d0c;background:linear-gradient(#ffe7a6,#daa749);
+  border-color:#ffda90;box-shadow:inset 0 0 0 2px #875115
+}
+#online .room-options label {margin:0;flex:1;min-width:0}
+#online .room-options select {
+  margin-top:4px;display:block;min-height:44px;width:100%;font:bold 15px Georgia,serif;
+  background:#0c201d;color:#fff1d2;border:1px solid #b1996199;border-radius:7px;padding:0 4px
+}
+#online #seat-count {display:block;margin:12px 0 3px;color:#ffdb8b;font:700 15px Georgia,serif}
+#online #room-plan {font:500 14px/1.35 system-ui;margin:7px 0}
+#online .room-card:has(footer) {width:min(500px,100%);padding:16px}
+#online .room-card:has(footer) header{margin-bottom:10px}
+#online .room-card:has(footer) #room-list li {min-height:44px}
+#online #room-invite {padding:6px 0}
+#online #room-invite label {margin-top:6px}
+#online .room-card:has(footer) footer {z-index:1}
+@media(min-width:740px), (max-height:510px) and (min-width:550px){
+  #online .room-card:has(footer){
+    width:min(860px,100%);display:grid;grid-template-columns:1fr 1fr;
+    grid-template-rows:auto 1fr auto;gap:10px 22px;align-items:start
+  }
+  #online .room-card:has(footer) header{grid-area:1/1;margin:0}
+  #online .room-rules{grid-area:2/1}
+  #online .room-roster{grid-area:1/2/3}
+  #online #room-invite {grid-area:3/1/4/3}
+  #online .room-card footer {grid-column:1/-1}
+  #online .room-roster #seat-count {margin-top:0}
+}
+@media(max-height:530px) and (min-width:550px){
+  #online .room-card:has(footer) {grid-template-rows:auto auto 1fr auto;gap:6px 11px;padding:10px}
+  #online .room-card:has(footer) header img {width:34px;height:34px}
+  #online .room-card:has(footer) header small {display:none}
+  #online .room-card:has(footer) h1 {font-size:23px}
+  #online #room-invite {grid-area:3/1/4/3;display:grid;grid-template-columns:1fr 1fr;gap:0 10px;padding:0;align-items:end}
+  #online #room-invite p {grid-column:1/-1;margin:0;font-size:13px}
+  #online #room-invite label{margin:0}
+  #online #invite {margin:4px 0;font-size:clamp(12px,2vw,17px)}
+  #online .room-card footer {grid-row:4}
+  #online .room-modes button {gap:3px;font-size:14px;padding:2px}
+  #online .room-modes img {width:22px}
+}
+@media(max-width:365px){
+  #online .room-options select {font-size:14px;padding:0}
+  #online .room-modes img {width:21px}
+  #online .room-card:has(footer){padding:11px}
+}
+#online .room-rules [hidden] {display:none}
+@media(max-height:530px) and (min-width:550px) {
+  #online .room-card:has(footer) {padding-block:7px;row-gap:3px}
+  #online .room-card:has(footer) .room-modes button {min-height:44px}
+  #online .room-card:has(footer) .room-roster li{min-height:38px}
+  #online #room-plan {margin:3px 0;font-size:13px}
+  #online #room-invite .room-fine{font-size:12px}
+  #online .lodging:has(footer) {padding-block:calc(4px + var(--sat,0px)) calc(4px + var(--sab,0px))}
+  #online .room-card:has(footer) footer .btn{margin-block:2px}
+}
+@media(max-height:530px) and (min-width:550px) {
+  #online .room-card:has(#waiting) {
+    display:grid;width:min(760px,100%);grid-template-columns:1fr 1.15fr;gap:5px 20px;
+    padding:14px;align-items:center
+  }
+  #online .room-card:has(#waiting)>*{grid-column:1;margin:0}
+  #online .room-card:has(#waiting) #seat-count{grid-area:1/2}
+  #online .room-card:has(#waiting) #room-list{grid-area:2/2/6}
+  #online .room-card:has(#waiting) #room-list li {min-height:40px}
+}

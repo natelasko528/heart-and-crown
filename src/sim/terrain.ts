@@ -2,6 +2,16 @@
 import { T, TACT, type UType } from './data';
 import type { Company, State } from './sim';
 
+// A wall blocks both the destination and a diagonal across its corner.
+// Apply the ordinary land planner to a temporary terrain mask, keeping town streets open.
+export function gateTerrain(s: State, owner: number, partner?: number): State {
+  const terrain = s.terrain.slice();
+  for (const b of s.buildings) {
+    if (b.type === 'wall' && b.owner !== owner && b.owner !== partner) terrain[b.y * s.w + b.x] = T.WATER;
+  }
+  return { ...s, terrain };
+}
+
 export const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 /** Fraction of flat-ground speed before orders, morale and active abilities. */

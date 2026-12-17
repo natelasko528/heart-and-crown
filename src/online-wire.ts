@@ -10,7 +10,7 @@ export function parseKey(raw:string) {
   return /^[A-HJ-NP-Z2-9]{24}$/.test(code)?code:'';
 }
 const text=new TextEncoder(), decoder=new TextDecoder();
-const version=2;
+const version=3;
 const maxWire=18000;
 const maxPending=160;
 const token=(v:unknown)=>typeof v==='string' && parseKey(v)===v && v.length===24;

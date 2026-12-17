@@ -102,7 +102,9 @@ function advance(n: number) {
   assert.deepEqual(host, guest);
 }
 const [a, b] = host.kingdoms;
+const beforeFarm = prestige(host, b);
 accept(1, { kind: 'build', type: 'farm', x: b.hx - 1, y: b.hy });
+assert.equal(prestige(host, b), beforeFarm, 'unfinished sites cannot swing the score at the deadline');
 accept(1, { kind: 'train', type: 'militia' });
 accept(1, { kind: 'research', id: 'crop_rotation' });
 accept(1, { kind: 'general', mode: 'move', x: b.hx, y: b.hy - 1 });

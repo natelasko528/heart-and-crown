@@ -9,7 +9,7 @@ import { armsCost, armsWhy, buyArms, fortFire } from './sim';
 import { tributeDemand, hostPrice, deterrence, bribeGarrison, bribePrice, bribeWhy } from './sim';
 import { reportedStrength, expectedGuard, REPORT_LIFE, peaceStrength } from './sim';
 import { leader, leagueWhy, met, names, WARN_LEAD, LEAGUE_TRUCE, marchAt } from './diplo';
-import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone, projectOf, projectText, leaguePrice, racing, stallWhy, stallPrice, stallProject } from './sim';
+import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, matchStudy, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone, projectOf, projectText, leaguePrice, racing, stallWhy, stallPrice, stallProject } from './sim';
 import './sites';
 import './projects'; // the roads' mid-game projects
 
@@ -41,7 +41,7 @@ const TECH_W: Record<string, Record<string, number>> = {
 };
 
 /** What the human is going for, as far as a rival can see (not in headless runs). */
-const humanOf = (s: State): Kingdom | null => { const h = s.kingdoms[0]; return !s.headless && h && h.human && h.alive ? h : null; };
+const humanOf = (s: State): Kingdom | null => { const h = s.kingdoms[0]; return !s.multiplayer && !s.headless && h && h.human && h.alive ? h : null; };
 const humanSpire = (s: State): number => { const h = humanOf(s); const c = h && s.buildings.find(b => b.owner === 0 && b.type === 'cathedral'); return c ? c.stage + Math.max(0, c.prog) : 0; };
 // A captured keep is public news. A pledge alone reaches another court
 // only after contact, so choosing a road cannot expose a hidden kingdom.
@@ -50,13 +50,28 @@ const humanSword = (s: State, k: Kingdom): boolean => {
   return !!h && k.id !== h.id && ((h.stats.keeps ?? 0)>0 ||
     (h.road==='conquest' && (met(s,k.id) || !!s.war[k.id][h.id])));
 };
+// Keep a front until that keep falls. Other courts cover unopposed players
+// first, then reinforce the nearest front when the teams are uneven.
+function coopTarget(s: State, k: Kingdom): number {
+  const foes = s.kingdoms.filter(o => o.human && o.alive && hostile(s, k.id, o.id));
+  if (foes.some(o => k.ai.target === o.id)) return k.ai.target;
+  const pressure = (id: number) => s.kingdoms.filter(o => o.alive && !o.human && o.ai.target === id).length;
+  const distance = (o: Kingdom) => (k.hx - o.hx) ** 2 + (k.hy - o.hy) ** 2;
+  return foes.sort((a, b) => pressure(a.id) - pressure(b.id) || distance(a) - distance(b))[0]?.id ?? -1;
+}
+
 function think(s: State, k: Kingdom) {
   const d = D[s.difficulty]; k.ai.next = s.time + d.interval * (0.85 + rnd(s) * 0.3);
+  if (s.coop) {
+    k.ai.aim = 'conquest';
+    k.ai.target = coopTarget(s, k);
+  }
   if (!k.ai.aim) { let r = rnd(s); const mix = AIMS[k.personality].map(([a, p]): [string, number] => k.personality === 'warlord' ? [a, a === 'conquest' ? AIM_MIX.warlordConquest[s.difficulty] : 1 - AIM_MIX.warlordConquest[s.difficulty]] : [a, (k.personality === 'merchant' ? (a === 'cathedral' ? AIM_MIX.merchantCath[s.difficulty] : 1 - AIM_MIX.merchantCath[s.difficulty]) : p) * (1 - AIM_MIX.otherConquest[s.difficulty])]); if (k.personality !== 'warlord') mix.push(['conquest', AIM_MIX.otherConquest[s.difficulty]]); for (const [a, p] of mix) { r -= p; if (r <= 0) { k.ai.aim = a; break; } } if (!k.ai.aim) k.ai.aim = 'learning'; }
   research(s, k); for (let i = 0; i < d.builds; i++) build(s, k, d);
   const seen = tacticalSight(s, k);
   updateReports(s, k, seen);
   military(s, k, d, seen);
+  if (s.multiplayer) return;
   diplomacy(s, k, d, seen);
   const atWar = s.war[k.id].some(v => v);
   setEdict(s, k, k.rates.net.food < 0.05 ? 'harvest' : atWar && (k.personality === 'warlord' || k.ai.aim === 'conquest') && k.loyalty > 45 ? 'war' : k.ai.aim === 'learning' && !atWar ? 'scholars' : k.ai.aim === 'cathedral' && k.era >= 2 ? 'works' : k.personality === 'merchant' ? 'fairs' : 'none');
@@ -68,7 +83,10 @@ function research(s: State, k: Kingdom) {
   if (k.researching) return; const av = availableTechs(k); if (!av.length) return;
   const w = TECH_W[k.ai.aim]; let best = '', bs = -1;
   const eraDone = k.techs.filter(t => TECH[t].era === k.era && !TECH[t].advance).length;
-  for (const id of av) { const t = TECH[id]; let sc = (w[id] ?? 3) * (0.8 + rnd(s) * 0.4);
+  for (const id of av) {
+    const t = TECH[id];
+    if (s.multiplayer && !matchStudy(id)) continue;
+    let sc = (w[id] ?? 3) * (0.8 + rnd(s) * 0.4);
     if (t.advance) sc = k.ai.aim === 'learning' || eraDone >= 4 ? 14 : 9.5;
     // A warlord needs iron and engineers before advancing past the Feudal Age.
     if (s.difficulty > 0 && (id === 'iron_working' || id === 'siege_engineering')) {
@@ -82,7 +100,15 @@ function research(s: State, k: Kingdom) {
 
 function pick(s: State, k: Kingdom, type: BType, sample: number): [number, number] | null {
   const cands: [number, number, number][] = [];
-  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
+  // Only the two tiles beyond a holding can be claimed. Bound the search
+  // so four simultaneous builders needn't test each tile of a grand map.
+  let left = k.hx, top = k.hy, right = k.hx, bottom = k.hy;
+  for (const b of s.buildings) if (b.owner === k.id) {
+    left = Math.min(left, b.x); right = Math.max(right, b.x);
+    top = Math.min(top, b.y); bottom = Math.max(bottom, b.y);
+  }
+  for (let y = Math.max(0, top - 2); y <= Math.min(s.h - 1, bottom + 2); y++)
+    for (let x = Math.max(0, left - 2); x <= Math.min(s.w - 1, right + 2); x++) {
     if (s.bAt[y * s.w + x] || canPlace(s, k, type, x, y)) continue;
     const dKeep = Math.hypot(x - k.hx, y - k.hy);
     let sc: number;
@@ -100,7 +126,7 @@ function pick(s: State, k: Kingdom, type: BType, sample: number): [number, numbe
 function build(s: State, k: Kingdom, d: typeof D[0]) {
   const r = k.rates, era = k.era, aim = k.ai.aim; const n = (t: BType) => countOf(s, k.id, t);
   if (s.buildings.filter(b => b.owner === k.id && b.type !== 'cathedral' && b.prog < 1).length >= 2) return;
-  fundCathedral(s, k);
+  if (!s.multiplayer) fundCathedral(s, k);
   const want: BType[] = []; const mins = s.time / 60;
   const pendingHomes = s.buildings.filter(b => b.owner === k.id && b.type === 'cottage' && b.prog < 1).length * 6;
   if (r.net.food < 0.25 || (k.res.food < 60 && r.net.food < 0.6)) want.push('farm');
@@ -109,18 +135,18 @@ function build(s: State, k: Kingdom, d: typeof D[0]) {
   // do not keep cutting what is already rotting in the yard
   if (r.net.timber < 0.7 + 0.35 * era && k.res.timber < 700) want.push('lumber');
   if (mins > 1.2 && r.net.stone < 0.4 + 0.3 * era + (aim === 'cathedral' && era >= 2 ? 1.4 : 0) && k.res.stone < (aim === 'cathedral' ? 1800 : 400)) want.push('quarry');
-  if (mins > 3.5 && !n('harbor') && k.res.timber >= 120 && k.res.stone >= 35 && k.res.gold >= 35) want.push('harbor');
+  if (!s.multiplayer && mins > 3.5 && !n('harbor') && k.res.timber >= 120 && k.res.stone >= 35 && k.res.gold >= 35) want.push('harbor');
   const monTarget = (aim === 'learning' ? 3 : 2) + era;
   if (mins > 2 && n('monastery') < monTarget) want.push('monastery');
   if (r.net.iron < (aim === 'conquest' ? 0.5 : 0.25) + (aim === 'cathedral' && era >= 2 ? 0.2 : 0) && k.res.iron < 500) want.push('mine');
   if (n('market') < Math.min(aim === 'learning' ? 3 : 4, 1 + Math.floor(n('cottage') / 3)) || (r.net.gold < 0.3 && n('market') < 6)) want.push('market');
   const barT = k.personality === 'warlord' || aim === 'conquest' ? 1 + era + (era >= 1 ? 1 : 0) : (mins > 5 ? 1 + Math.floor(era / 2) : 0);
   if (n('barracks') < barT) want.push('barracks');
-  if (era >= 1 && !n('granary')) want.push('granary'); if (!n('infirmary')) want.push('infirmary');
+  if (era >= 1 && !n('granary')) want.push('granary'); if (!s.multiplayer && !n('infirmary')) want.push('infirmary');
   if (n('university') < (aim === 'learning' ? 4 : 2) && r.net.gold > 0.4) want.push('university');
   if (d.guard && (s.war[k.id].some(v => v) ? 2 : 0) + (humanSword(s, k) ? ANSWER.towers[s.difficulty] : 0) > n('tower') && (humanSword(s, k) ? n('tower') < ANSWER.towers[s.difficulty] : true)) want.push('tower');
   // a late cathedral is a hedge for prestige, never for a warlord bent on conquest (who must not win by the spire)
-  if ((aim === 'cathedral' || (era >= 3 && k.res.stone > 500 && aim !== 'conquest')) && !n('cathedral')) want.unshift('cathedral');
+  if (!s.multiplayer && (aim === 'cathedral' || (era >= 3 && k.res.stone > 500 && aim !== 'conquest')) && !n('cathedral')) want.unshift('cathedral');
   // save up for the cathedral instead of frittering stone away
   const saving = n('cathedral') && aim === 'cathedral';
   for (const t of want) {
@@ -257,9 +283,9 @@ function military(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
   const reserve = !underAttack && s.difficulty > 0 && k.era >= 1 && (warlike || (atWar && unlockedU(k, 'siege')))
     ? Math.min(2, Math.max(0, cap - 4)) : 0;
   // A full barracks can still hire a crew with the same gold, limit and cooldown as the player.
-  if (atWar && engines < reserve && mine.length + k.training.length >= cap && k.res.gold >= SELLSWORDS.siege + 200)
+  if (!s.multiplayer && atWar && engines < reserve && mine.length + k.training.length >= cap && k.res.gold >= SELLSWORDS.siege + 200)
     hireSiege(s, k);
-  armoury(s, k, atWar || (humanSword(s, k) && s.difficulty > 0)); // only a realm at war (or facing a conquering human) spends on its armoury (a warlord at peace saves for the war itself)
+  if (!s.multiplayer) armoury(s, k, atWar || (humanSword(s, k) && s.difficulty > 0)); // only a realm at war (or facing a conquering human) spends on its armoury (a warlord at peace saves for the war itself)
   if (mine.length + k.training.length < desired && k.pop >= 8 && (k.res.food > 80 || underAttack)) {
     const opts = (['knights', 'archers', 'militia', 'siege'] as UType[]).filter(t => unlockedU(k, t) && (!U[t].barracks || countOf(s, k.id, 'barracks', true) > 0) && canAfford(k, costOfU(k, t)));
     if (opts.length) {
@@ -278,7 +304,7 @@ function military(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
     }
   }
   // The final push starts at 26 minutes on King, 35 on Knight.
-  const push = warlike && mins >= ANSWER.push[s.difficulty] && enginesHeld >= 2 && s.difficulty > 0 && mine.length >= 5 && s.time >= (k.ai.rest ?? 0);
+  const push = !s.multiplayer && warlike && mins >= ANSWER.push[s.difficulty] && enginesHeld >= 2 && s.difficulty > 0 && mine.length >= 5 && s.time >= (k.ai.rest ?? 0);
   // a push on the human realm is announced by an envoy first (a card with 2.5 minutes to answer: pay once, hire guards, call allies, or make ready)
   if (s.event?.id === 'lastpush' && s.event.data?.from === k.id) {
     syncHostDeadline(s, s.event);
@@ -302,13 +328,13 @@ function military(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
     k.ai.target = -1; const enemy = s.kingdoms.find(o => o.alive && s.war[k.id][o.id]); if (enemy) k.ai.target = enemy.id;
   }
   // round 7: a war declared on the human is followed through: it comes before another war, unless a storm on that other keep is under way
-  { const h = s.kingdoms[0]; if (h.human && h.alive && !s.headless && s.war[k.id][0] && k.ai.target > 0 && !mine.some(m => m.order.kind === 'assault' && m.order.k === k.ai.target)) k.ai.target = 0; }
+  if (!s.multiplayer) { const h = s.kingdoms[0]; if (h.human && h.alive && !s.headless && s.war[k.id][0] && k.ai.target > 0 && !mine.some(m => m.order.kind === 'assault' && m.order.k === k.ai.target)) k.ai.target = 0; }
   const target = k.ai.target >= 0 ? s.kingdoms[k.ai.target] : null;
   // the home guard stands spread in a ring around the keep, each on its own tile, not stacked on the gate
   const post = (i: number): [number, number] => { for (let j = 0; j < RING.length; j++) { const [dx, dy] = RING[(i + j) % RING.length], x = k.hx + dx, y = k.hy + dy; if (x >= 0 && y >= 0 && x < s.w && y < s.h && s.terrain[y * s.w + x] !== T.WATER && !s.bAt[y * s.w + x]) return [x, y]; } return [k.hx, k.hy + 1]; };
   const w = WAR[k.personality]; const home = (c: Company, i: number) => { if (c.order.kind !== 'hold' || Math.hypot(c.order.tx - k.hx, c.order.ty - k.hy) > 3.5) { const [x, y] = post(i); orderCompany(s, c, { kind: 'hold', tx: x, ty: y, k: -1 }); } };
   // against a human realm the war comes in waves (not in the headless balance runs)
-  const waves = !!target && target.human && !s.headless && WAVE[s.difficulty] > 0;
+  const waves = !s.multiplayer && !!target && target.human && !s.headless && WAVE[s.difficulty] > 0;
   // Never break off an actual siege to send a fresh ultimatum.
   if (push && waves && k.ai.pushAsk === undefined && !k.ai.pushPaid && s.time - (k.warn.push ?? -1e9) > 600 &&
       !mine.some(c => c.order.kind === 'assault' && c.order.k === target.id))
@@ -423,11 +449,12 @@ function military(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
   // is still marching or has stopped to form up outside the keep.
   const roster = waves ? k.ai.waveGo?.ids ?? [] : null;
   const force = sorted.slice(guards).filter(m => m.order.kind !== 'recall' && m.proj === undefined && (!roster || roster.includes(m.id)));
-  const siegeOk = target && !awaitingEnvoy && (!target.human || s.time - s.warSince[k.id][target.id] >
-    (push ? Math.min(150, HUMAN_SIEGE_DELAY[s.difficulty]) : HUMAN_SIEGE_DELAY[s.difficulty]));
+  const siegeDelay = s.coop ? [240, 150, 90][s.difficulty] :
+    push ? Math.min(150, HUMAN_SIEGE_DELAY[s.difficulty]) : HUMAN_SIEGE_DELAY[s.difficulty];
+  const siegeOk = target && !awaitingEnvoy && (!target.human || s.time - s.warSince[k.id][target.id] > siegeDelay);
   const works = target ? s.buildings.filter(b => b.owner === target.id && b.type !== 'keep' && b.type !== 'wall' &&
     (seen(b) || (b.type === 'cathedral' && b.stage >= 2))) : [];
-  const urgent = target && (threat(s, target) > 0.3 || (target.human && humanSpire(s) >= ANSWER.cathRaid[s.difficulty]));
+  const urgent = !s.multiplayer && target && (threat(s, target) > 0.3 || (target.human && humanSpire(s) >= ANSWER.cathRaid[s.difficulty]));
   const priority: BType[] = urgent ? ['cathedral', 'university', 'monastery'] : ['farm', 'market', 'lumber', 'mine', 'quarry', 'monastery', 'cottage'];
   const score = (b: typeof works[number]) => {
     const rank = priority.indexOf(b.type);

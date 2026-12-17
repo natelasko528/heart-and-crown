@@ -14,7 +14,7 @@ function noise(x: number, y: number, s: number) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-export function genMap(seed: number, w: number, h: number, nK: number, layout: Layout = 'classic') {
+export function genMap(seed: number, w: number, h: number, nK: number, layout: Layout = 'classic', coop = false) {
   const r = mulberry(seed * 7919 + 13);
   const ter = new Array<number>(w * h).fill(T.GRASS);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -49,7 +49,18 @@ export function genMap(seed: number, w: number, h: number, nK: number, layout: L
   const corners: [number, number][] = [[m, m], [w - 1 - m, h - 1 - m], [w - 1 - m, m], [m, h - 1 - m]];
   const rot = Math.floor(r() * 4);
   const starts: [number, number][] = [];
-  if (nK === 2) starts.push(corners[rot], corners[rot ^ 1]);
+  if (coop || nK > 4) {
+    // Allied keeps share a bank. Rotate both lines together and leave
+    // enough space between neighbours for the full opening resource ring.
+    const vertical = rot < 2, length = vertical ? h : w, depth = vertical ? w : h;
+    for (const [side, count] of [Math.ceil(nK / 2), Math.floor(nK / 2)].entries()) {
+      const across = (side ^ (rot & 1)) ? depth - 1 - m : m;
+      for (let i = 0; i < count; i++) {
+        const along = Math.round(m + (length - 1 - 2 * m) * (count === 1 ? .5 : i / (count - 1)));
+        starts.push(vertical ? [across, along] : [along, across]);
+      }
+    }
+  } else if (nK === 2) starts.push(corners[rot], corners[rot ^ 1]);
   else for (let i = 0; i < nK; i++) starts.push(corners[(i + rot) % 4]);
   const set = (x: number, y: number, t: number) => { if (x >= 1 && y >= 1 && x < w - 1 && y < h - 1) ter[y * w + x] = t; };
   for (const [sx, sy] of starts) {
