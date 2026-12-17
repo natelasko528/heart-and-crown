@@ -3,7 +3,7 @@ import { firstPerson, pov } from '../hero-view';
 import { generals } from '../sim/generals';
 import { GeneralModels } from './generals-art';
 import { HeroCamera } from './hero-camera';
-import { software } from './quality';
+import { MatchResolution, software } from './quality';
 import * as THREE from 'three';
 import { app } from '../app';
 import { T, DT } from '../sim/data';
@@ -93,6 +93,9 @@ export class World {
   private lastTick=-1;
   private lastSignature=0;
   private lastScale=0;
+  private resolution=new MatchResolution();
+  get overloaded(){return this.resolution.overloaded}
+  private adaptive=new URLSearchParams(location.search).get('quality')!=='ultra';
   private frame=-100;
   private shadowKey='';
   private cameraPose={x:0,z:0,yaw:0,pitch:0,scale:0};
@@ -149,6 +152,7 @@ export class World {
     this.backdrop.visible=true;
   }
   leaveMap(){
+    this.resolution=new MatchResolution();
     this.leaveField();
     this.river.hide();
     this.positions.clear();this.sites.clear();this.tracked.clear();
@@ -380,7 +384,8 @@ export class World {
   private position(x:number,z:number,scale:number,yaw:number,pitch:number,demo:boolean) {
     const w=view.width,h=view.height;
     const budget=this.cpu?(demo?900000:this.inField?147456:410000):(demo?1800000:2050000);
-    const gpuScale=Math.min(devicePixelRatio||1,2,Math.sqrt(budget/(w*h)));
+    const quality=demo||this.inField||!app.s?.multiplayer?1:this.resolution.scale;
+    const gpuScale=quality*Math.min(devicePixelRatio||1,2,Math.sqrt(budget/(w*h)));
     if(this.lastScale!==gpuScale||this.renderer.domElement.width!==Math.round(w*gpuScale)||this.renderer.domElement.height!==Math.round(h*gpuScale)){
       this.lastScale=gpuScale;
       this.renderer.setSize(Math.round(w*gpuScale),Math.round(h*gpuScale),false);
@@ -503,6 +508,7 @@ export class World {
     const size=view.width+'x'+view.height+'@'+devicePixelRatio+'/'+reduce.matches;
     if(this.lastMap===this.cover.land&&this.titleSize===size&&(this.cpu||reduce.matches||time-this.frame<1/24))return;
     this.leaveField();
+    this.renderer.shadowMap.enabled=true;
     this.titleSize=size;
     this.frame=time;this.clock=this.phase.value=reduce.matches?0:time;
     const {land,town}=this.cover;
@@ -522,12 +528,14 @@ export class World {
   private pausedField='';
   game(ctx:DrawContext) {
     const {s,time}=ctx, now=battleTime(s);
+    if(s.multiplayer && this.adaptive && !s.over && !document.hidden && !reduce.matches)
+      this.resolution.sample(ctx.dt);
     this.phase.value=this.clock=reduce.matches?0:now;
     this.map(s,s.tick);
     const field=firstPerson(s), leaders=generals(s);
     if(this.inField!==field)this.shadowKey='';
     this.inField=field;
-    this.renderer.shadowMap.enabled=!(field&&this.cpu);
+    this.renderer.shadowMap.enabled=!(this.cpu&&(field||s.multiplayer));
     this.backdrop.visible=!field;
     if(!field)this.eyes?.hide();
     if(field&&!app.speed&&this.eyes){
@@ -670,7 +678,8 @@ export class World {
     }
     for(const id of this.sites.keys())if(!this.tracked.has(id))this.sites.delete(id);
     for(const id of this.positions.keys())if(!this.tracked.has(id))this.positions.delete(id);
-    if(time-this.frame>(this.cpu?1.8:.25)){this.renderer.shadowMap.needsUpdate=true;this.frame=time}
+    const shadowInterval=this.cpu ? 1.8 : s.multiplayer && this.resolution.scale<1 ? .5 : .25;
+    if(time-this.frame>shadowInterval){this.renderer.shadowMap.needsUpdate=true;this.frame=time}
     const riverEye=field?this.eyes!.camera.position:undefined;
     this.river.draw(ctx,now,this.darkness.value,field&&!this.cpu
       ?(x,z)=>show(x,z)&&this.eyes!.sees(x,z,1.8):show,

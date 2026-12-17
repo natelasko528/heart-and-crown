@@ -35,17 +35,36 @@ async function player(name,invite){
   if(process.env.RELAY)await p.evaluateOnNewDocument(()=>{window.RTCPeerConnection=undefined});
   const [width,height]=i===0?[844,390]:i===1?[390,844]:[768,850];
   await p.setViewport({width,height,deviceScaleFactor:1,isMobile:true,hasTouch:true});
-  await p.goto(url+(invite?'#join='+invite:''),{waitUntil:'load',timeout:90000});
+  const start=new URL(url);
+  if(invite){
+    start.pathname='/multiplayer';
+    start.hash='join='+invite;
+  }
+  await p.goto(start.href,{waitUntil:'load',timeout:90000});
   if(!invite)await p.waitForSelector('#multiplayer');
   console.log(name,await p.$eval('script[type="module"]',e=>e.src));
-  if(!invite){await shot(p,'title');await tap(p,'#multiplayer')}
-  await p.waitForSelector('#seat-name',{visible:true});
-  // Keep a real preexisting campaign in the guest's browser throughout play.
-  if(i===1)await p.evaluate(()=>{
+  // Keep a real preexisting campaign for both host and guest throughout play.
+  if(i<=1)await p.evaluate(()=>{
     const solo=__hc.newGame({seed:7331,difficulty:1,layout:'classic',pace:'standard',size:'small',tutorial:false});
     sessionStorage.setItem('before',JSON.stringify(solo));
     localStorage.setItem('hc_save_v1_2',JSON.stringify(solo));
+    window.dispatchEvent(new StorageEvent('storage',{key:'hc_save_v1_2'}));
   });
+  if(!invite){
+    await p.waitForSelector('[data-s="continue"]');
+    await p.waitForSelector('#boot',{hidden:true});
+    assert(await p.$eval('#multiplayer',el=>{
+      const r=el.getBoundingClientRect();
+      return r.top>=0&&r.bottom<=innerHeight&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }),'Multiplayer visible without scrolling with a saved realm');
+    await shot(p,'title');
+    await tap(p,'#multiplayer');
+    await tap(p,room('exit'));
+    await tap(p,'[data-s="new"]');
+    await shot(p,'new-realm');
+    await tap(p,'#multiplayer-setup');
+  }
+  await p.waitForSelector('#seat-name',{visible:true});
   await p.type('#seat-name',name);
   await shot(p,'lobby-'+i);
   await tap(p,room(i?'join':'host'));
@@ -86,7 +105,7 @@ try{
     assert.equal(snapshot.tech[1],null);
     if(process.env.RELAY)assert(snapshot.link.includes('Relay'));
     if(process.env.DIRECT)assert(snapshot.link.includes('Direct'));
-    assert.deepEqual(snapshot.saves,p===g?['hc_save_v1_2']:[]);
+    assert.deepEqual(snapshot.saves,p===g||p===h?['hc_save_v1_2']:[]);
   }
   for(const p of pages.slice(1).reverse()){
     await tap(p,act('menu'));
@@ -105,8 +124,8 @@ try{
   }
   await Promise.all(pages.map(p=>p.waitForFunction(()=>__hc.app.s?.over?.winner===0)));
   await shot(h,'winner');await shot(g,'defeat');
-  for(const p of pages)assert.deepEqual((await state(p)).saves,p===g?['hc_save_v1_2']:[]);
-  assert(await g.evaluate(()=>sessionStorage.getItem('before')===localStorage.getItem('hc_save_v1_2')));
+  for(const p of pages)assert.deepEqual((await state(p)).saves,p===g||p===h?['hc_save_v1_2']:[]);
+  for(const p of [g,h])assert(await p.evaluate(()=>sessionStorage.getItem('before')===localStorage.getItem('hc_save_v1_2')));
   assert.deepEqual(errors,[]);
   console.log('Private skirmish passed, matching winner across',pages.length,'profiles, no solo writes or page errors');
 }catch(e){

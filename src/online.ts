@@ -1,6 +1,7 @@
 import { app, img } from './app';
 import { escapeText as esc } from './court';
 import { createMatch, tickMatch, applyOrder, matchDigest, type Order } from './online-match';
+import { MatchPlayback, renderRemainder } from './online-time';
 import { matchHud } from './online-hud';
 import { SeatLink, inviteKey, parseKey } from './online-wire';
 import { resetVisuals } from './render';
@@ -27,6 +28,9 @@ export function openOnline(exit:()=>void,code=''){
   let closed=false,host=false,name='',state:ReturnType<typeof createMatch>|undefined;
   let hud:ReturnType<typeof matchHud>|undefined, invite:SeatLink|undefined;
   let players:Seat[]=[], names:string[]=[], tickTimer=0;
+  let playback = new MatchPlayback();
+  let advanceHost: ((now: number) => void) | undefined;
+  let hostTickAt = Infinity;
   let phase:'home'|'host'|'guest'|'match'|'closed'='home';
   const byId=(id:string)=>root.querySelector<HTMLElement>('#'+id);
   const input=(id:string)=>root.querySelector<HTMLInputElement>('#'+id)?.value.trim()??'';
@@ -42,6 +46,7 @@ export function openOnline(exit:()=>void,code=''){
     root.querySelector('.lodging')!.scrollTop=0;
   }
   function reset(){
+    playback = new MatchPlayback(); hostTickAt = Infinity; advanceHost = undefined;
     clearInterval(tickTimer);invite?.close();invite=undefined;
     for(const p of players){
       if(host && state?.over)p.wire.flush();
@@ -130,7 +135,12 @@ export function openOnline(exit:()=>void,code=''){
     seat.wire=new SeatLink(false,key,{
       ready:()=>{seat.wire.send({t:'hello',name});},
       message:data=>receive(seat,data),
-      failed:why=>{if(phase==='guest')home((why==='The other player left.'?'This seat closed.':why)+' Ask the host for a fresh code.');else finish('The host disconnected. Start a new match to play again.')}
+      failed:why=>{
+        // The last packet can contain both the result and a goodbye.
+        playback.flush();
+        if(phase==='guest')home((why==='The other player left.'?'This seat closed.':why)+' Ask the host for a fresh code.');
+        else finish('The host disconnected. Start a new match to play again.');
+      }
     });
   }
   function lost(p:Seat){
@@ -153,7 +163,7 @@ export function openOnline(exit:()=>void,code=''){
   }
   function begin(seed:number,seat:number){
     // Allow time for first-time shader compilation before the shared clock starts.
-    for(const player of players)player.wire.loading(true);
+    for(const player of players)player.wire.loading(true,names.length);
     state=createMatch({seed,players:names.length});phase='match';
     app.onlineSeat=seat;app.s=state;app.speed=1;
     setAngles();resetVisuals();root.replaceChildren();
@@ -165,8 +175,11 @@ export function openOnline(exit:()=>void,code=''){
     if(!host){players[0].wire.send({t:'ready'});return}
     const starting=performance.now();
     let last=starting,elapsed=0;
-    tickTimer=window.setInterval(()=>{
-      const now=performance.now(),s=state;
+    // Drive due ticks before drawing, so the interval's scheduling jitter
+    // never holds a pose at the end of its stride. The timer also runs when
+    // the host browser suspends animation frames in a background tab.
+    advanceHost=(now)=>{
+      const s=state;
       if(!s||s.over)return;
       if(now-starting>60000){
         for(const p of players)if(!p.ready && p.wire.connected){p.wire.close();lost(p)}
@@ -176,8 +189,10 @@ export function openOnline(exit:()=>void,code=''){
       elapsed+=Math.min(.8,(now-last)/1000);last=now;
       if(elapsed<DT)return;
       while(elapsed>=DT && !s.over){tickMatch(s);elapsed-=DT}
+      hostTickAt=now-elapsed*1000;
       broadcast({t:'tick',tick:s.tick,digest:s.tick%25===0||s.over?matchDigest(s):undefined});
-    },50);
+    };
+    tickTimer=window.setInterval(()=>advanceHost?.(performance.now()),50);
   }
   function broadcast(data:unknown){
     for(const p of players){
@@ -230,11 +245,20 @@ export function openOnline(exit:()=>void,code=''){
     }
     if(!state||state.over)return;
     if(m.t==='denied' && typeof m.why==='string'){hud?.notice(m.why.slice(0,120));return}
+    const match=state;
+    playback.push(m.t==='tick',()=>{
+      if(state===match && !match.over) replay(m);
+    });
+    // A surrender can end a game between ticks. Show the result immediately.
+    if(m.t==='accepted' && m.digest!==undefined)playback.flush();
+  }
+  function replay(m:Record<string,unknown>){
+    if(!state)return;
     // Compare the ending even if the local replay has already picked a winner.
     // A surrender can end a game without advancing the clock.
     const consistent=()=>m.digest===undefined?!state!.over:m.digest===matchDigest(state!);
     if(m.t==='tick'&&typeof m.tick==='number'&&Number.isInteger(m.tick)&&m.tick>=state.tick&&m.tick<=state.tick+20){
-      p.wire.loading(false);
+      players[0].wire.loading(false);
       while(state.tick<m.tick&&!state.over)tickMatch(state);
       if(state.tick===m.tick&&consistent())return;
     }
@@ -246,7 +270,7 @@ export function openOnline(exit:()=>void,code=''){
   }
   async function copy(link:boolean){
     if(!invite)return;
-    const url=new URL(location.pathname,location.origin);url.hash='join='+invite.code;
+    const url=new URL('/multiplayer',location.origin);url.hash='join='+invite.code;
     const value=link?url.href:displayCode(invite.code);
     try{await navigator.clipboard.writeText(value);note(link?'Link copied. Share privately.':'Invitation copied.')}
     catch{(byId('invite') as HTMLInputElement)?.select();note('Copy the selected code and share it privately.')}
@@ -283,6 +307,13 @@ export function openOnline(exit:()=>void,code=''){
   home();
   let refreshed=0;
   return {
+    remainder(){
+      if(!state||state.over)return 0;
+      const now=performance.now();
+      if(!host)return playback.advance(now);
+      advanceHost?.(now);
+      return renderRemainder(now,hostTickAt);
+    },
     frame(){
       hud?.update();
       if(performance.now()-refreshed<500)return;

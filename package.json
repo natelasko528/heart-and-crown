@@ -19,7 +19,7 @@
     "test:combat": "tsx scripts/duel-check.ts && tsx scripts/generals-check.ts && tsx scripts/general-camp-check.ts && tsx scripts/banners-check.ts && tsx scripts/general-orders-check.ts && tsx scripts/officers-check.ts && tsx scripts/combat-check.ts && tsx scripts/battle-report-check.ts",
     "test:campaign": "tsx scripts/campaign-check.ts && tsx scripts/opponent-check.ts && tsx scripts/saga-check.ts && tsx scripts/saga-council-check.ts",
     "test": "node scripts/check-comments.mjs && npm run build && npm run test:art && npm run test:motion && npm run test:camera && npm run test:campaign && npm run test:combat && npm run test:camps && npm run test:terrain && npm run test:navy && npm run test:strategy && npm run test:e2e && npm run test:river && npm run test:first-tap && npm run test:transport && npm run test:scout && npm run test:hero && npm run test:controller && npm run test:strategy-ui && npm run test:story && npm run test:viewport && npm run test:audio && npm run test:storm && npm run test:storage && npm run test:online",
-    "test:online": "tsx scripts/online-match-check.ts && tsx scripts/online-wire-check.ts && node scripts/online-e2e.mjs && RELAY=1 PLAYERS=4 node scripts/online-e2e.mjs",
+    "test:online": "tsx scripts/online-match-check.ts && tsx scripts/online-time-check.ts && tsx scripts/online-wire-check.ts && node scripts/online-e2e.mjs && RELAY=1 PLAYERS=4 node scripts/online-e2e.mjs",
     "models": "blender -b -noaudio --factory-startup --python-exit-code 1 --python art/valley.py",
     "sprites": "node scripts/workshop.mjs",
     "test:art": "tsx scripts/art-check.ts",

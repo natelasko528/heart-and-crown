@@ -87,8 +87,9 @@
 .mh-realm strong { margin-left:auto;font-size:17px }
 .mh-realm>span { min-width:0;overflow-wrap:anywhere }
 .mh-result .mh-scroll>img { width:100%;object-fit:cover;height:clamp(60px,16vh,140px);border-radius:6px }
-.mh .mh-primary,.mh .mh-danger { width:100%;margin-top:7px;padding:6px 12px;border:var(--mh-rim);
+.mh .mh-primary,.mh .mh-danger,.mh [data-match=view] { width:100%;margin-top:7px;padding:6px 12px;border:var(--mh-rim);
   background:linear-gradient(#edd396,#d8ac5a);color:#2d200d;font-weight:750 }
+.mh [data-match=view] { background:#20493f;color:var(--mh-text) }
 .mh .mh-danger { background:#572b24;color:var(--mh-text) }
 .mh-place .mh-primary { width:auto;margin:0;flex:none }
 @media(max-width:890px) {
@@ -142,7 +143,7 @@
   .mh-menu .mh-scroll,.mh-forfeit .mh-scroll { display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:7px }
   .mh-sheet:is(.mh-menu,.mh-forfeit) p { grid-column:1/-1;font-size:14px;margin:0;line-height:1.27 }
   .mh-sheet:is(.mh-menu,.mh-forfeit) .mh-scroll button { margin:0 }
-  .mh-forfeit .mh-primary { grid-column:1/-1 }
+  .mh-menu:has([data-match=view]) .mh-primary,.mh-forfeit .mh-primary { grid-column:1/-1 }
 }
 .mh .mh-danger:disabled { opacity:.6 }
 

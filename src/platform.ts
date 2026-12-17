@@ -36,6 +36,16 @@ export function registerServiceWorker(idle: () => boolean) {
     try {
       const reg = await navigator.serviceWorker.register('sw.js', { scope: './' });
       takeOver(reg);
+      // An update may still be downloading when register() resolves.
+      const watchInstall = () => {
+        const next = reg.installing;
+        if (!next || !reg.active) return;
+        next.addEventListener('statechange', () => {
+          if (next.state === 'installed') takeOver(reg);
+        });
+      };
+      if (reg.installing) watchInstall();
+      else reg.addEventListener('updatefound', watchInstall, { once: true });
       // The map can already be playable during the initial precache. Wait for activation,
       // when all game files are present, before telling the player it is safe to go offline.
       const worker = reg.active ?? reg.installing ?? reg.waiting;

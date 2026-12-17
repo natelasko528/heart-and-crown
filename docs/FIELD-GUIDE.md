@@ -56,10 +56,12 @@ If another tab changed the save, keep playing in the tab with the latest realm. 
 
 ## Private multiplayer
 
-1. Open **Multiplayer** on the web title screen. Pick a commander name and choose **Host a match**.
+1. Open [Multiplayer](https://heart-and-crown.vercel.app/multiplayer) from the title screen or the top of **New realm**. Pick a commander name and choose **Host a match**.
 2. Send **Copy link** privately to one friend. They can open the link and press **Join match**, or paste the code into Multiplayer. Each invitation holds one seat and expires after five minutes. Send the next invitation to the next guest.
 3. Check the names in the war council. The host can remove a player or renew a code. Press **Start match** once two to four players have joined.
 4. Build, recruit, study and command your general or army. Tap **Rivals** to find another keep and your own banner to return. The map is visible to all players. Hold the last surviving keep or lead in prestige after 15 minutes. A tie goes to a seeded draw.
+
+Use **Menu** to switch between 2D and 3D during a match. Only your own view changes. If 3D remains very slow at lower resolution, the game can switch to 2D for the rest of that match. Select **Switch to 3D** to override it. Your original view returns when you leave.
 
 Keep the host window active. The menu leaves the clock running. A brief interruption may pause the match while the players reconnect. A guest who disconnects for too long forfeits. If the host leaves, the room closes. Online games have no resume, late entry or solo save slots. Play with trusted friends. The host coordinates orders, and WebRTC can share your network address.
 

@@ -8,7 +8,7 @@ import { B, ERA_NAMES, RES, TECH, U, UNIT_ORDER, type BType, type Cost, type UTy
 import { fieldLabel } from './sim/general-orders';
 import { armyInfo, availableTechs, bAtXY, canAfford, canPlace, companiesOf, costOfB, costOfU,
   fmtTime, getB, prestige, techCost, trainingSeconds, unlockedB, unlockedU, type State } from './sim/sim';
-import { active, density, dragAngles, homeZoom, pan, pick, zoom } from './world/view';
+import { active, centre, density, dragAngles, homeZoom, pan, pick, prepare3D, view, zoom } from './world/view';
 import './online-hud.css';
 
 type Panel = '' | 'build' | 'recruit' | 'study' | 'scores' | 'menu' | 'forfeit' | 'result';
@@ -133,7 +133,9 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     if (panel === 'menu') {
       title = 'Private match';
       body = `<p>${goal}</p><p>${inputText('Drag to pan. Pinch or scroll to zoom. Select Army or General, then tap the map. Your banner centers your keep.')}</p><p>The clock keeps running.</p>
-        ${button('close', 'Return to battle','mh-primary')}${button('exit', me.alive ? 'Surrender or leave' : 'Leave match','mh-danger')}`;
+        ${button('close', 'Return to battle','mh-primary')}
+        ${view.failed?'':button('view',app.settings.three?'Switch to 2D for performance':'Switch to 3D')}
+        ${button('exit', me.alive ? 'Surrender or leave' : 'Leave match','mh-danger')}`;
     } else if (panel === 'forfeit') {
       title = 'Leave the match?';
       body = `<p>${seat === 0 ? 'You host this match. Leaving closes it for everyone.' : 'Leaving is permanent.'}
@@ -257,10 +259,25 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     else if (commanding() || app.place) { reset(); commandBar(); }
     else open(s.over ? 'result' : 'menu');
   }
+  const originalView=app.settings.three;
+  let manualView=new URLSearchParams(location.search).get('view')==='3d';
+  function switchView() {
+    const [x,y]=centre();
+    app.settings.three=!app.settings.three;
+    if(!app.settings.three)app.cam.z=Math.min(1.5,app.cam.z);
+    void prepare3D();
+    centerOn(x-.5,y-.5,.5);
+  }
   function handle(action: string) {
     const [id,arg] = action.split(':');
     if (id === 'close') return back();
     if (id === 'menu') return open(s.over ? 'result' : 'menu');
+    if (id === 'view') {
+      manualView=true;
+      switchView();
+      open('');
+      return;
+    }
     if (id === 'exit') return open('forfeit');
     if (id === 'leave') return leave();
     if (id === 'scores') return open('scores');
@@ -377,6 +394,13 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       reset(); commandBar(); open('result');
       dock.innerHTML = action('scores','Standings','ui_realm') + action('menu',s.over ? 'Results' : 'Menu','ui_menu');
     }
+    // Never rotate the world under a placement, a tap or a drag. A player
+    // can opt back into 3D for this match, even on a software renderer.
+    if (!manualView && !s.over && !panel && !pointers.size && !app.place &&
+        active() && view.world?.overloaded && !document.hidden) {
+      switchView();
+      notice('Switched to 2D for smoother play. Restore 3D in Menu.',6000);
+    }
     if (s.tick !== lastTick) refresh();
   }
   reset();
@@ -385,5 +409,11 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   commandBar();
   notice(goal);
   update();
-  return { update, notice, back, destroy() { clearTimeout(timer); reset(); hud.remove(); } };
+  return { update, notice, back, destroy() {
+    clearTimeout(timer); reset(); hud.remove();
+    if(app.settings.three!==originalView){
+      app.settings.three=originalView;
+      void prepare3D();
+    }
+  } };
 }

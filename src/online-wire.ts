@@ -47,7 +47,13 @@ export class SeatLink {
   private sending=false;
   private born=performance.now();
   private loadingUntil=0;
-  loading(yes:boolean){this.loadingUntil=yes?performance.now()+60000:0}
+  private relayInterval=650;
+  loading(yes:boolean,seats?:number){
+    this.loadingUntil=yes?performance.now()+60000:0;
+    // The pump runs every 200 ms. Poll active duels every other pump, while
+    // leaving room under the shared IP limit for six links in larger matches.
+    if(seats)this.relayInterval=seats===2?350:550;
+  }
   private heard=this.born;
   private bound=false;
   get connected(){return this.bound && !this.stopped}
@@ -160,7 +166,7 @@ export class SeatLink {
     this.transmit();
     if(this.direct||this.busy||this.due>now)return;
     this.busy=true;
-    this.due=now+(this.bound?650:this.peer?550:1100);
+    this.due=now+(this.bound?this.relayInterval:this.peer?550:1100);
     void this.exchange().catch(()=>{
       if(!this.advertised && performance.now()-this.born>9000)this.fail('Room service unavailable. Check the connection and try again.');
     }).finally(()=>{this.busy=false});

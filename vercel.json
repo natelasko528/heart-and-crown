@@ -1,5 +1,6 @@
 {
   "framework": "vite", "buildCommand": "vite build", "outputDirectory": "dist",
+  "rewrites": [{ "source": "/multiplayer", "destination": "/index.html" }],
   "headers": [
     { "source": "/static/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
     { "source": "/assets/(.*)", "has": [{ "type": "query", "key": "v" }], "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },

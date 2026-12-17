@@ -48,9 +48,10 @@ function multiplayer(code=''){
   whenReady(async()=>{
     try {
       const {openOnline}=await import('./online');
-      if(app.s||!screen.querySelector('.court'))return;
+      if(app.s||!screen.querySelector('.court,.setup'))return;
       hide();coverHud(true);held.clear();closeSheet();resetUI();
       online=openOnline(()=>{
+        if(location.pathname==='/multiplayer')history.replaceState(null,'','/'+location.search);
         online=undefined;resetUI();resetVisuals();title();
       },code);
     } catch(error) {
@@ -1033,9 +1034,10 @@ function frame(t: number) { requestAnimationFrame(frame); try { frameBody(t); fr
 function frameBody(t: number) {
   const dt = lastT ? Math.min(active() ? .3 : .1, (t - lastT) / 1000) : 0; lastT = t;
   if(online){
+    const remainder=online.remainder();
     const s=app.s;
     if(s){
-      setBattleTime(s,0);draw(dt,t/1000);
+      setBattleTime(s,remainder);draw(dt,t/1000);
       if(!s.over&&!document.hidden&&app.settings.sound&&app.settings.sfxVol>0){
         battleAudio(s,true,onScreen,sfx);buildingAudio(s,true,onScreen);
       }
@@ -1171,7 +1173,8 @@ void recoverExit().then(() => {
     const invite=location.hash.slice(6,70);
     history.replaceState(null,'',location.pathname+location.search);
     multiplayer(invite);
-  }else openCouncilLetter();
+  }else if(location.pathname==='/multiplayer') multiplayer();
+  else openCouncilLetter();
   requestAnimationFrame(frame); preloadArt();
 });
 const loadMap = () => { initRender(cv, bootProgress, bootSlow).then(bootReady, e => { console.warn('map art failed', e); bootFailed(loadMap); }); };

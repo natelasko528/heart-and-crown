@@ -91,6 +91,10 @@ export function archiveHtml(history: Reign[]) {
     <p>Changing the rules clears the goal. This device keeps the last ${RECENT_REIGNS} reigns and up to ${RECORD_MAPS} earlier winning maps.</p></div>`;
 }
 
+function multiplayerButton(id: string) {
+  return `<button class="btn" data-s="online" id="${id}">Multiplayer<small>Host or join</small></button>`;
+}
+
 export function titleHtml(sv: State | null, note: string, speed: number, occupied = 0) {
   const k = sv?.kingdoms[0];
   const paused = (sv as (State & { resume?: { paused?: boolean } }) | null)?.resume?.paused;
@@ -101,9 +105,11 @@ export function titleHtml(sv: State | null, note: string, speed: number, occupie
     ${note ? `<div class="panel parch" id="save-note" role="alert"><p style="margin:0">${escapeText(note)}</p></div>` : ''}
     <div class="stack">
       ${sv && k ? `<button class="btn go resume" data-s="continue">Continue your reign<small>#${sv.seed} · ${ERA_NAMES[k.era] ?? 'Realm'} · ${fmtTime(sv.time)} · ${k.techs.length} ${k.techs.length === 1 ? 'study' : 'studies'}${paused ? ' · Paused' : speed > 1 ? ' · ' + speed + '×' : ''}</small></button>` : ''}
-      <button class="btn ${sv ? '' : 'go'}" data-s="new">New realm</button>
+      <div class="play-modes">
+        <button class="btn ${sv ? '' : 'go'}" data-s="new">New realm<small>Single player</small></button>
+        ${multiplayerButton('multiplayer')}
+      </div>
       ${occupied ? `<button class="btn" data-s="realms">Saved realms · ${occupied}</button>` : ''}
-      <button class="btn" data-s="online" id="multiplayer">Multiplayer</button>
       ${recent().length ? '<button class="btn" data-s="history">Hall of Reigns</button>' : ''}
       <div class="row sound-row">
         ${view.failed ? '<button class="grow" disabled title="3D requires WebGL 2">2D view</button>' : '<button class="grow" id="view-toggle" data-s="view" aria-pressed="'+st.three+'">'+(st.three?'3D':'2D')+' view</button>'}
@@ -153,7 +159,10 @@ export function setupHtml(o: Setup, replay?: Replay) {
       ${icon ? `<img src="${img(icon)}" alt="">` : ''}${label}<small>${hint}</small></button>`).join('')}</div></fieldset>`;
   return `<div class="setup${replay ? ' rematch' : ''}"><h1>${replay ? `<span class="replay-title">Replay #${replay.source.seed}</span><span class="new-title">A new realm</span>` : 'A new realm'}</h1>
     <div class="panel parch">
-    ${replay ? replayHtml(replay) : ''}
+    ${replay ? replayHtml(replay) : `<div class="play-modes">
+      <span aria-current="page">Single player<small>Choose your map</small></span>
+      ${multiplayerButton('multiplayer-setup')}
+    </div>`}
     ${group('diff', 'Rivals', o.difficulty, [
       [0, 'diff_0', 'Squire', 'Late raids'], [1, 'diff_1', 'Knight', 'Rivals team up'], [2, 'diff_2', 'King', 'Earlier wars']])}
     ${group('size', 'Map', o.size, sizes.map(size => {
