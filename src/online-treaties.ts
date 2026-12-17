@@ -8,7 +8,7 @@ export type Cargo = Exclude<ResKey, 'gold'>;
 export const CARGO: Cargo[] = ['food', 'timber', 'stone', 'iron'];
 // Each load is worth roughly nine gold at base market prices.
 export const LOAD: Record<ResKey, number> = { food: 30, timber: 24, stone: 18, iron: 10, gold: 10 };
-export const TERMS = { offer: 30, alliance: 180, lock: 60, notice: 15, cooldown: 30, route: 120, interval: 20, bonus: 1, marketBonus: 3 } as const;
+export const TERMS = { offer: 30, alliance: 180, lock: 60, notice: 15, cooldown: 30, route: 120, interval: 20, aid:40, bonus: 1, marketBonus: 3 } as const;
 
 export type TreatyOrder = { kind: 'treaty'; target: number } & (
   | { action: 'ally' }
@@ -22,15 +22,22 @@ type Offer = { id: number; from: number; until: number } &
   (Shipment | { give?: never; want?: never });
 type Alliance = { id: number; until: number; canEnd: number; ending: boolean };
 type Route = Shipment & {
-  id: number; from: number; until: number; next: number; delivered: number; paused: string; path: number[];
+  id: number; from: number; until: number; next: number; delivered: number; paused: string; path: number[]; danger?:number; raider?:number; stopped?:number;
 };
+export function caravanAt(s:State,r:Route,now:number){
+  const path=r.path;
+  if(!path.length)return;
+  const position=(path.length-1)*Math.max(0,Math.min(1,1-(r.next-(r.stopped??now))/TERMS.interval));
+  const i=path[Math.floor(position)],j=path[Math.ceil(position)],m=position%1;
+  return {x:(i%s.w)*(1-m)+(j%s.w)*m+.5,y:Math.floor(i/s.w)*(1-m)+Math.floor(j/s.w)*m+.5};
+}
 interface Pair {
   a: number; b: number; cooldown: number; receipt: string;
   offer?: Offer; alliance?: Alliance; route?: Route;
 }
 declare module './sim/sim' {
   interface State {
-    treaties?: { serial: number; pairs: Pair[]; nextBonus?: Record<number, number> };
+    treaties?: { serial: number; pairs: Pair[]; nextBonus?: Record<number, number>; nextAid?:Record<number, number> };
   }
 }
 
@@ -74,7 +81,7 @@ export function treatyWhy(s: State, seat: number, o: TreatyOrder): string {
   const fields = (...extra: string[]) =>
     keys.length === 3 + extra.length && ['kind', 'target', 'action', ...extra].every(key => keys.includes(key));
   const { allied, locked, alliance, offer, route, cooldown } = treatyView(s, seat, o.target);
-  const passage = !allied ? 'Agree to an alliance first.' :
+  const passage = s.time + TERMS.interval >= s.limit - 1e-7 ? 'No trip can finish before the match ends.' : !allied ? 'Agree to an alliance first.' :
     alliance && (alliance.ending || s.time + TERMS.interval >= alliance.until - 1e-7)
       ? 'The alliance ends too soon for a new route.' : '';
   switch (o.action) {
@@ -91,6 +98,7 @@ export function treatyWhy(s: State, seat: number, o: TreatyOrder): string {
     case 'gift':
       if (!fields('give') || !RES.includes(o.give)) return invalid;
       if (!allied) return 'Send aid to an ally.';
+      if (!reached(s,s.treaties?.nextAid?.[seat]??0))return 'Your aid party is still returning.';
       return shippingWhy(s, s.kingdoms[seat], s.kingdoms[o.target], o.give);
     case 'end':
       if (!fields('id')) return invalid;
@@ -175,6 +183,7 @@ export function applyTreaty(s: State, seat: number, o: TreatyOrder): string {
       break;
     }
     case 'gift':
+      (ledger.nextAid??={})[seat]=s.time+TERMS.aid;
       transfer(me, other, o.give);
       report(s, pair, `${me.name} sent ${load(o.give)} to ${other.name}.`);
       break;
@@ -206,14 +215,57 @@ function caravanIncome(s: State, k: Kingdom) {
   return gold;
 }
 
+// Interception denies this exchange. No stock is withdrawn until settlement.
+// A company on either side can escort the caravan, including a nearby general.
+export function escortCount(s:State,a:number,b:number,point:{x:number;y:number}){
+  let guards=0;
+  const count=(u:{owner:number;hp:number;x:number;y:number})=>{
+    if((u.owner===a||u.owner===b)&&u.hp>0&&Math.hypot(point.x-u.x,point.y-u.y)<=2.5)guards++;
+  };
+  for(const c of s.companies)if(c.route===undefined)count(c);
+  for(const g of s.generals??[])count(g);
+  return guards;
+}
+
+function intercept(s:State,p:Pair,r:Route){
+  const point=caravanAt(s,r,s.time);
+  if(!point||r.raider!==undefined)return;
+  const guards=escortCount(s,p.a,p.b,point);
+  let attackers=0,first=-1;
+  const count=(u:{x:number;y:number;owner:number;hp:number})=>{
+    if(u.owner<0 || u.hp<=0 || !s.kingdoms[u.owner].alive)return;
+    const friendly=u.owner===p.a || u.owner===p.b;
+    if(friendly||Math.hypot(point.x-u.x,point.y-u.y)>1.6)return;
+    if(s.war[u.owner][p.a]&&s.war[u.owner][p.b]){
+      if(!attackers)first=u.owner;
+      attackers++;
+    }
+  };
+  for(const c of s.companies)if(c.route===undefined)count(c);
+  for(const g of s.generals??[])count(g);
+  r.danger=attackers>guards?(r.danger??0)+1:0;
+  if(r.danger>=3){
+    r.raider=first;
+    r.stopped=s.time;
+    report(s,p,s.kingdoms[first].name+' intercepted a caravan. Send escorts within 2½ tiles of the wagon.');
+  }
+}
+
 function deliver(s: State, pair: Pair, route: Route) {
   const from = s.kingdoms[route.from], to = s.kingdoms[route.from === pair.a ? pair.b : pair.a];
   const { give, want } = route;
+  const departed=route.path.length>0;
   route.path = road(s, from, to);
-  const why = !route.path.length ? 'No open road between the keeps.' :
+  if(!departed && route.path.length){
+    route.next=s.time+TERMS.interval;
+    route.paused='';
+    report(s,pair,'Road reopened. Caravan departing now.');
+    return;
+  }
+  const why = route.raider!==undefined ? 'Caravan intercepted. Escort the road.' : !route.path.length ? 'No open road between the keeps.' :
     shippingWhy(s, from, to, give) || shippingWhy(s, to, from, want);
   if (why) {
-    if (route.paused !== why) report(s, pair, `Caravan paused. ${why}`);
+    if (route.paused !== why) report(s, pair, `Missed exchange. ${why}`);
   } else {
     transfer(from, to, give);
     transfer(to, from, want);
@@ -222,6 +274,9 @@ function deliver(s: State, pair: Pair, route: Route) {
     report(s, pair, `${from.name} sent ${load(give)} (+${first} gold). ${to.name} sent ${load(want)} (+${second} gold).`);
   }
   route.paused = why;
+  delete route.danger;
+  delete route.raider;
+  delete route.stopped;
   route.next += TERMS.interval;
 }
 
@@ -261,6 +316,24 @@ export function tickTreaties(s: State): void {
       report(s, pair, `${s.kingdoms[offer.from].name}’s offer expired.`);
     }
     if (!route) continue;
+    // Invalidate a journey the moment a new enemy wall crosses its path,
+    // even if it falls before settlement. Check diagonal corners too.
+    if(route.path.length&&route.raider===undefined&&s.buildings.some(wall=>{
+      if(wall.type!=='wall'||wall.owner===a||wall.owner===b)return false;
+      const t=wall.y*s.w+wall.x;
+      return route.path.some((cell,i)=>{
+        if(t===cell)return true;
+        if(i===0)return false;
+        const prev=route.path[i-1];
+        return t===cell-cell%s.w+prev%s.w||t===prev-prev%s.w+cell%s.w;
+      });
+    })){
+      route.path=[];
+      route.paused='Wall across the road.';
+      delete route.danger;
+      report(s,pair,'A wall blocked your caravan. Checking for a detour next trip.');
+    }
+    if(!reached(s,route.next))intercept(s,pair,route);
     // A final load may arrive exactly at the route deadline, never after it
     // or after safe passage ends. A missed journey cannot be banked.
     if (reached(s, route.next) && s.time <= route.until + 1e-7) deliver(s, pair, route);
@@ -269,4 +342,60 @@ export function tickTreaties(s: State): void {
       report(s, pair, `Route closed after ${route.delivered} deliveries.`);
     }
   }
+}
+
+// A local planning estimate with today's production, storage and signed deals.
+// Simulate the ledger in settlement order, without moving actual cargo.
+export function shipmentForecast(s:State,seat:number,target:number,give:Cargo,want:Cargo){
+  const {route,alliance}=treatyView(s,seat,target);
+  const until=Math.min(s.limit-1e-5,alliance?.until??Infinity,route?.until??s.time+TERMS.route);
+  const trips:{a:number;b:number;give:Cargo;want:Cargo;at:number;ours:boolean}[]=[];
+  const pairs=s.treaties?.pairs??[];
+  const ours=pairOf(s,seat,target);
+  const linked=(a:number,b:number)=>road(s,s.kingdoms[a],s.kingdoms[b]).length>0;
+  if(!linked(seat,target))return {n:0,ok:0,warning:'Road blocked. Deliveries wait for a clear crossing.'};
+  // Existing pairs keep their place even if their offer was accepted later.
+  for(const p of ours?pairs:[...pairs,undefined]){
+    if(p===ours&&!route){
+      for(let at=s.time+TERMS.interval;at<=until+1e-7;at+=TERMS.interval){
+        if(alliance&&at>=alliance.until-1e-7)break;
+        trips.push({a:seat,b:target,give,want,at,ours:true});
+      }
+    }else if(p?.route){
+      const r=p.route;
+      if(p!==ours&&!linked(p.a,p.b))continue;
+      for(let at=r.next+(r.path.length?0:TERMS.interval);at<=Math.min(until,r.until)+1e-7;at+=TERMS.interval){
+        if(p.alliance&&at>=p.alliance.until-1e-7)break;
+        trips.push({a:r.from,b:p.a===r.from?p.b:p.a,give:r.give,want:r.want,at,ours:p===ours});
+      }
+    }
+  }
+  const stores=s.kingdoms.map(k=>({...k.res}));
+  const caps=s.kingdoms.map(k=>storeCap(s,k));
+  const cap=(id:number,r:Cargo)=>r==='food'?s.kingdoms[id].rates.foodCap:caps[id];
+  const why=(i:number,send:Cargo,get:Cargo)=>{
+    const name=i===seat?'You':s.kingdoms[i].name;
+    if(stores[i][send]<LOAD[send])return name+(i===seat?' lack ':' lacks ')+send;
+    if(stores[i][get]+LOAD[get]>cap(i,get))return name+' need'+(i===seat?'':'s')+' room for '+get;
+    return '';
+  };
+  let prev=s.time,n=0,ok=0,warning='';
+  for(const {a,b,give:g,want:w,at,ours} of trips.sort((x,y)=>x.at-y.at)){
+    if(at>prev)for(const k of s.kingdoms)if(k.human)for(const r of CARGO){
+      stores[k.id][r]=Math.min(cap(k.id,r),Math.max(0,stores[k.id][r]+k.rates.net[r]*(at-prev)));
+    }
+    prev=at;
+    const current=pairOf(s,a,b)?.route;
+    const stop=current?.raider!==undefined&&at===current.next?'Intercepted':why(a,g,w)||why(b,w,g);
+    if(ours){
+      n++;
+      if(!stop)ok++;
+      else if(!warning)warning='Trip '+n+' · '+stop;
+    }
+    if(!stop){
+      stores[a][g]-=LOAD[g];stores[b][g]+=LOAD[g];
+      stores[b][w]-=LOAD[w];stores[a][w]+=LOAD[w];
+    }
+  }
+  return {n,ok,warning};
 }

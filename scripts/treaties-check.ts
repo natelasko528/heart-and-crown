@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { applyOrder, createMatch, matchDigest, tickMatch } from '../src/online-match';
-import { applyTreaty, LOAD, TERMS, tickTreaties, treatyView, treatyWhy, type TreatyOrder } from '../src/online-treaties';
+import { applyTreaty, shipmentForecast, LOAD, TERMS, tickTreaties, treatyView, treatyWhy, type TreatyOrder } from '../src/online-treaties';
 import { DT, T } from '../src/sim/data';
 import { hostile, newGame, storeCap, tradeQuote, type State } from '../src/sim/sim';
 
@@ -52,6 +52,8 @@ advance(corner,TERMS.interval);
 assert.equal(view(corner).route!.delivered,0);
 assert.match(view(corner).route!.paused,/No open road/);
 corner.buildings[corner.buildings.length-1].owner=1;
+advance(corner,TERMS.interval);
+assert.equal(view(corner).route!.delivered,0);
 advance(corner,TERMS.interval);
 assert.equal(view(corner).route!.delivered,1);
 
@@ -184,6 +186,7 @@ reject(team, 2, gift);
 const [one, two] = team.kingdoms;
 const gold = one.res.gold;
 send(team, 0, gift);
+reject(team,0,gift);
 assert.deepEqual([one.res.gold, two.res.gold], [gold - LOAD.gold, gold + LOAD.gold]);
 const route = propose(team, trade);
 send(team, 1, accept(route));
@@ -196,7 +199,7 @@ one.res.food = 220;
 two.res.food = 10;
 advance(team, TERMS.route - TERMS.interval);
 assert.ok(!view(team).route && view(team).locked);
-assert.match(view(team).receipt, /5 deliveries/);
+assert.match(view(team).receipt, /4 deliveries/);
 const next = propose(team, trade);
 send(team, 1, accept(next));
 reject(team, 0, { ...ally, action: 'cancel', id: route });
@@ -265,3 +268,51 @@ assert.equal(view(host).route!.delivered, 1);
 assert.equal(matchDigest(host), matchDigest(guest));
 assert.deepEqual(host, guest);
 console.log('Treaties passed consent, safe passage, aid, delivery, expiry, hostile orders and replay checks.');
+const competing=createMatch({seed:42,players:3,mode:'coop'});
+const openingId=propose(competing,trade);
+send(competing,0,{...trade,target:2});
+send(competing,2,accept(treatyView(competing,0,2).offer!.id));
+competing.kingdoms[0].res.food=LOAD.food;
+competing.kingdoms[0].rates.net.food=0;
+assert.equal(shipmentForecast(competing,0,1,'food','timber').ok,1);
+send(competing,1,accept(openingId));
+assert.equal(shipmentForecast(competing,0,2,'food','timber').ok,0);
+competing.terrain.fill(T.WATER);
+assert.match(shipmentForecast(competing,0,1,'food','timber').warning,/blocked/);
+const closing=createMatch({players:2,seed:338,mode:'coop'});
+closing.time=closing.limit-TERMS.interval;
+assert.equal(shipmentForecast(closing,0,1,'food','timber').n,0);
+reject(closing,0,trade);
+
+// A hostile force on the road intercepts one trip. A single escort can
+// hold off one company without permitting double payment on recovery.
+for(const escort of [true,false]){
+ const raid=createMatch({players:3,seed:18});
+ send(raid,1,accept(propose(raid,ally)));
+ send(raid,1,accept(propose(raid,trade)));
+ const road=view(raid).route!;
+ const mid=road.path[Math.floor(road.path.length/2)];
+ for(const c of raid.companies)if(c.owner===2||(escort&&c.owner===1)){
+   c.x=mid%raid.w+.5;c.y=Math.floor(mid/raid.w)+.5;
+ }
+ const start=raid.kingdoms[0].res.food;
+ advance(raid,TERMS.interval);
+ assert.equal(road.delivered,escort?1:0);
+ assert.equal(raid.kingdoms[0].res.food,start-(escort?LOAD.food:0));
+}
+
+// An enemy wall built and lost during a trip still invalidates that journey.
+const blocked=createMatch({players:3,seed:18});
+send(blocked,1,accept(propose(blocked,ally)));
+send(blocked,1,accept(propose(blocked,trade)));
+const firstTrip=view(blocked).route!;
+const cell=firstTrip.path[Math.floor(firstTrip.path.length/2)];
+blocked.buildings.push({...blocked.buildings[0],owner:2,type:'wall',x:cell%blocked.w,y:Math.floor(cell/blocked.w),id:blocked.nextId++});
+advance(blocked,DT);
+assert.match(firstTrip.paused,/Wall/);
+blocked.buildings.pop();
+assert.equal(shipmentForecast(blocked,0,1,'food','timber').n,5);
+advance(blocked,TERMS.interval-DT);
+assert.equal(firstTrip.delivered,0);
+advance(blocked,TERMS.interval);
+assert.equal(firstTrip.delivered,1);

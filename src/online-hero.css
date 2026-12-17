@@ -1,0 +1,14 @@
+.mh-field-wait {
+  margin:auto;max-width:90vw;padding:18px 26px;border:1px solid #d7b36c;border-radius:12px;
+  color:#fff5dc;background:linear-gradient(#213c38,#101f20);font:700 18px Georgia,serif;text-align:center
+}
+.mh-field-wait::backdrop{background:#0b1415a8}
+.mh-field-wait button{width:100%;padding:5px 16px;margin-top:14px;color:#2d200d;background:linear-gradient(#edd396,#d8ac5a)}
+#hero-clock {
+  color:#ffedc3;border:1px solid #d7b36caa;border-radius:6px;
+  background:linear-gradient(#213c38fa,#101f20fa);font:700 15px/1.3 Georgia,serif;
+  font-variant-numeric:tabular-nums;padding:6px 7px;margin-top:5px
+}
+@media(max-width:370px){
+  #hero-clock{font-size:13px;padding:5px 4px}
+}

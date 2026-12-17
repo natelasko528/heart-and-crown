@@ -1,0 +1,57 @@
+.mh .mh-sheet.mh-fleet {width:min(530px,100%)}
+.mh-fleet .mf-yard {
+  background:linear-gradient(125deg,#122f2b,#0a191c);
+  border:1px solid #cfae7073;border-radius:9px;padding:6px;margin-bottom:9px
+}
+.mh-fleet .mf-port,.mh-fleet .mh-realm,.mh .mf-heading .mf-focus {
+  width:100%;text-align:left;justify-content:flex-start;padding:3px 8px;gap:9px
+}
+.mh-fleet .mf-port {color:var(--mh-brass);margin-bottom:5px}
+.mh-fleet .mf-port>span,.mh-fleet .mh-realm>span,.mh-fleet .mf-build-port>span:first-of-type {flex:1}
+.mh-fleet .mf-port b,.mf-focus b {font:bold 17px Georgia,serif;color:var(--mh-text)}
+.mh-fleet .mf-port img,.mh-fleet .mh-realm img,.mh-fleet .mf-build-port>img {width:48px;height:48px}
+.mh-fleet .mh-realm {background:#214740;border-color:#9bbca161}
+.mh-fleet .mh-realm strong {font-size:13px;color:#fff0b4;white-space:nowrap}
+.mh-fleet .mh-realm small {color:#c3e4d3;margin-top:3px}
+.mf-build,.mf-guide {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.mf-build .mh-card {gap:4px;padding:7px 4px;background:#0f2329}
+.mf-build .mh-card>img {width:35%;height:78px;filter:drop-shadow(0 3px 4px #0006)}
+.mf-build .mh-card b {font-size:16px}
+.mf-build .mh-card .mh-cost {margin:4px 0;column-gap:5px}
+.mf-build .mh-card small {color:#a6f4ce;font-weight:bold;margin:0}
+.mf-build .mh-card:disabled small,.mh-fleet .mf-build-port:disabled small {color:#ffcfab}
+.mh-fleet .mh-card:disabled {opacity:.8}
+.mh-fleet .mf-build-port {border-color:#eac07c88;background:#315245}
+.mh-fleet .mf-build-port small {margin-bottom:0}
+.mf-guide {margin-top:11px;border-top:1px solid #efd69d3b;padding:9px 5px 2px;gap:14px}
+.mf-guide>div {color:#e6dcc5;font-weight:500;font-size:13px;line-height:1.35}
+.mf-guide img {float:left;width:49px;height:49px;margin-right:6px}
+.mf-guide b {display:block;color:var(--mh-brass);margin-bottom:2px}
+.mh .mf-heading .mf-focus {padding:0;min-width:0}
+.mf-heading .mf-focus img {width:40px;height:40px}
+.mf-heading .mf-focus small {font-size:13px;line-height:1.2;color:#bbe8d9}
+@media(max-width:465px) {
+  .mf-build .mh-card {flex-direction:column;text-align:center}
+  .mf-build .mh-card>img {width:64px;height:48px}
+  .mf-build .mh-cost {justify-content:center}
+  .mh-fleet .mf-build-port {gap:6px;padding:5px}
+  .mh-fleet .mf-build-port>img {width:38px}
+  .mh-fleet .mf-build-port .mh-cost {column-gap:4px}
+  .mf-guide {grid-template-columns:1fr;gap:6px}
+  .mf-guide>div {display:flex;align-items:center}
+}
+@media(max-width:374px) {
+  .mh-fleet .mh-scroll {padding:7px}
+  .mh-fleet .mf-build-port>img {display:none}
+  .mh-fleet .mh-realm {gap:5px;padding-inline:4px}
+  .mh-fleet .mh-realm strong {font-size:12px}
+}
+@media(max-height:480px) and (min-width:545px) {
+  .mh-fleet .mh-scroll {padding:6px}
+  .mh-fleet .mf-port img,.mh-fleet .mh-realm img,.mh-fleet .mf-build-port>img {width:38px;height:38px}
+  .mh-fleet .mf-port {margin-bottom:2px}
+  .mf-build .mh-card>img {height:63px}
+  .mf-build .mh-card {padding-block:3px}
+  .mf-heading .mf-focus b {font:700 14px system-ui}
+  .mf-heading .mf-focus small {display:inline;margin-left:12px}
+}

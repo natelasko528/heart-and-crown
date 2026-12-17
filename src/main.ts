@@ -1023,7 +1023,7 @@ checkRotation();
 function onScreen(s: State, x: number, y: number) {
   if (!isVisible(s, Math.floor(x), Math.floor(y))) return false;
   if(firstPerson(s)){
-    const h=generals(s)[0];
+    const h=generals(s)[app.onlineSeat];
     return Math.hypot(x-h.x,y-h.y)<5;
   }
   const [px, py] = project(x, y);

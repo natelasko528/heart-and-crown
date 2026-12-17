@@ -80,7 +80,7 @@ export function setGeneralControl(s: State, owner: number, input: Control | null
   if (!g) return;
   if (!input || unavailable(s, owner)) {
     if (controls.delete(g)) {
-      if (duel(s)?.hero===g) endDuel(s);
+      if (duel(s,owner)?.hero===g) endDuel(s,owner);
       setOrder(g, 'hold');
       releaseGuard(s, g);
     }
@@ -185,7 +185,7 @@ function wound(s: State, g: General, damage: number) {
   g.hurtAt = s.time;
   if (g.hp > 0) return;
   controls.delete(g);
-  if (incoming(s)?.hero===g) endDuel(s);
+  if (incoming(s,g.owner)?.hero===g) endDuel(s,g.owner);
   releaseGuard(s, g);
   setOrder(g, 'hold');
   g.rallyUntil = 0;
@@ -233,7 +233,7 @@ export function strike(s: State, g: General, foe: StrikeTarget, power=1) {
     return;
   }
   if ('downUntil' in foe) {
-    const d=duel(s), damage=GENERAL.strikeDamage*1.5*power;
+    const d=duel(s,foe.owner), damage=GENERAL.strikeDamage*1.5*power;
     const taken=d?.hero===foe?d.receive(s.time,g,damage):damage;
     if(taken>0)wound(s,foe,taken);
     return;
@@ -390,8 +390,10 @@ function lead(s: State, g: General, k: Kingdom) {
   if (ai && g.readyAt <= s.time && s.companies.some(c => c.owner === g.owner && distance(g, c) <= GENERAL.rallyRadius &&
       ((c.mor ?? 100) < 77 || (c.cohesion ?? 100) < 68))) rallyGeneral(s, k.id);
 
-  const d=incoming(s);
-  if(d && d.hero!==g && (d.active || d.rivals.has(g)) && inReach(s,g,d.hero)){
+  // A free general can challenge only one controlled opponent at a time.
+  for(let owner=0;owner<(s.multiplayer?s.kingdoms.length:1);owner++){
+    const d=incoming(s,owner);
+    if(!d || d.hero===g || (!d.active && !d.rivals.has(g)) || !inReach(s,g,d.hero))continue;
     g.yaw=Math.atan2(d.hero.x-g.x,g.y-d.hero.y);
     if(d.challenge(s.time,g))strike(s,g,d.hero);
     return;
@@ -412,7 +414,7 @@ function lead(s: State, g: General, k: Kingdom) {
 // losing a scheduled hit or being lured away from its orders.
 function pressure(s: State, g: General) {
   let damage = 0;
-  const session=incoming(s), threats=session?.hero===g?session:undefined;
+  const session=incoming(s,g.owner), threats=session?.hero===g?session:undefined;
   const cover = s.terrain[tile(s, g)] === T.FOREST;
   for (const c of s.companies) {
     if ((c.tut && c.awaitingOrder && s.tut>=0) || !hostile(s, g.owner, c.owner) || c.route !== undefined || c.hp <= 0 ||

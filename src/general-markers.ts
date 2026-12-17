@@ -73,7 +73,7 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
   const next=clamp(1-(h.strikeAt-now)/.34);
   p.action=marshalAction(style,age,now-p.reaction,p.signal,p.ready,still);
   if(!still && age>.65)p.action.windup=p.ready*next;
-  const incoming=duel(s)?.warning(h,now)??-1;
+  const incoming=duel(s,app.onlineSeat)?.warning(h,now)??-1;
   if(!still&&incoming>=0)p.action.windup=Math.sin(incoming*2.24);
   const {strike,windup,follow,flinch,raise}=p.action;
   p.walk=p.speed*(1-.74*strike);

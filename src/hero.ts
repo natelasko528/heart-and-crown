@@ -10,12 +10,21 @@ import { officerBonus } from './sim/officers';
 import { fieldLabel } from './sim/general-orders';
 import { GENERAL, inspiredBy, callGuard, campTarget, commandOrder, generalName, generals, rallyGeneral, rallyTrainingEarned,
   trainRally, setGeneralControl, directContact, strikeTarget } from './sim/generals';
-import { toast, hostile, reveal, type State } from './sim/sim';
+import { toast, hostile, reveal, fmtTime, type State } from './sim/sim';
 import { battleTime } from './world/time';
 import { prepare3D, view } from './world/view';
 import './hero.css';
 import './field.css';
 
+// The room shares the field controls and effects. Its callbacks send intent
+// to the host, which is the only place allowed to advance combat.
+type RoomControls={
+  seat:number;
+  drive:(x:number,y:number,yaw:number,heldStrike:boolean)=>void;
+  action:(id:string,yaw:number)=>void;
+  leave:()=>void;
+};
+let room:RoomControls|undefined;
 let current:State|null=null;
 let loading=false;
 let pressedInside=false;
@@ -90,8 +99,31 @@ export function openGeneral(s:State, mode:'council'|'enter'='council') {
   if(mode==='enter')action('enter');
 }
 
+export function showRoomField(s:State,controls:RoomControls){
+  if(current || !s.multiplayer || !duel(s,controls.seat))return false;
+  if(!layer.isConnected)root().append(layer);
+  current=s;
+  room=controls;
+  pressedInside=false;
+  savedCamera={...app.cam};
+  start(s);
+  layer.showModal();
+  layer.focus({preventScroll:true});
+  measureHeading();
+  return true;
+}
+
+export function updateRoomField(s:State,dt:number){
+  if(!room || current!==s)return;
+  drive(s,dt);
+  readout(s);
+}
+
+export function fieldMessage(message:string){if(room)hint(message)}
+export function fieldImpact(label:string){if(room)text('impact',label)}
+
 function start(s:State) {
-  const h=generals(s)[0];
+  const h=generals(s)[room?.seat??0];
   loading=false;
   pov.realm=s;
   pov.session++;
@@ -100,7 +132,7 @@ function start(s:State) {
   pov.signal=-1000;
   hurtHeard=h.hurtAt;
   parryHeard=-100;
-  beginDuel(s,h);
+  if(!room)beginDuel(s,h);
   padX=padY=0;padStrike=padDown=false;padLabels='';
   suspendPad();
   root().classList.add('hero-active');
@@ -114,32 +146,32 @@ function start(s:State) {
         </div>
       </div>
       <div class="hero-home" title="Direction and distance to your keep"><span id="hero-arrow">➤</span><span id="hero-distance"></span></div>
-      <button data-hero="pause" id="hero-pause" aria-label="Pause"></button><button data-hero="map" id="hero-map" aria-label="Return to map"><i class="hero-medal"></i><span>Map</span> ${key('Esc')}</button>
+      ${room?'<span id="hero-clock" aria-label="Time remaining"></span>':'<button data-hero="pause" id="hero-pause" aria-label="Pause"></button>'}<button data-hero="map" id="hero-map" aria-label="Return to map"><i class="hero-medal"></i><span>Map</span> ${key('Esc')}</button>
     </header>
     <button id="hero-decision" data-hero="map" hidden>Decision waiting · Map</button>
     <div id="hero-hint" role="status"></div><i id="hero-aim"></i>
     <div id="hero-impact" aria-live="polite"></div>
     <div id="hero-stick" aria-label="Movement stick"><i id="hero-thumb"></i></div>
-    <div id="hero-foot">${key('WASD')} Move　${key('↔ ↕')} Look　${key('P')} Pause</div>
+    <div id="hero-foot">${key('WASD')} Move　${key('↔ ↕')} Look　${room?'':key('P')+' Pause'}</div>
     <div id="hero-tools">
       <button data-hero="guard"><i class="hero-medal"></i>${key('G')}<span id="hero-guard"></span></button>
       <button data-hero="rally"><i class="hero-medal"></i>${key('R')}<span id="hero-rally"></span></button>
       <button data-hero="shield" title="Raise shield · Time the block for a counter"><i class="hero-medal"></i>${key('F')}<span id="hero-shield">Shield</span></button>
       <button data-hero="strike"><i class="hero-medal"></i>${key('Space')}<span id="hero-strike"></span></button>
     </div>`;
-  app.speed=1;
+  if(!room)app.speed=1;
   app.ui++;
   drive(s,0);
   readout(s);
   measureHeading();
-  layer.querySelector('.hero-life strong')!.textContent=generalName(s,0);
+  layer.querySelector('.hero-life strong')!.textContent=generalName(s,h.owner);
   hint(coarse()?'Drag to look · Hold Strike to chain hits':'Drag to look · Hold Space to chain · F to block',4300);
 }
 
 function measureHeading(){
   if(!pov.realm)return;
   const end=layer.querySelector('.hero-life')!.getBoundingClientRect();
-  const clearance=Math.min(view.width*.5-end.right,el('pause').getBoundingClientRect().left-view.width*.5);
+  const clearance=Math.min(view.width*.5-end.right,el(room?'clock':'pause').getBoundingClientRect().left-view.width*.5);
   pov.headingY=clearance>132?Math.round(end.top+end.height*.46):Math.round(end.bottom+25);
 }
 addEventListener('resize',()=>{if(pov.realm)requestAnimationFrame(measureHeading)});
@@ -153,6 +185,7 @@ export function clearHeroInput(){
   pov.walking=false;
   if(pov.realm){
     el('thumb').style.transform='';
+    if(room){room.drive(0,0,pov.yaw,false);return}
     const d=duel(pov.realm);
     if(d)d.queued=false;
     setGeneralControl(pov.realm,0,{dx:0,dy:0,yaw:pov.yaw});
@@ -161,8 +194,9 @@ export function clearHeroInput(){
 export function leaveGeneral(){
   if(!current)return false;
   const s=current,field=pov.realm===s;
-  const paused=field&&!app.speed;
-  if(field){
+  const paused=field&&!app.speed, session=room;
+  room=undefined;
+  if(field&&!session){
     padDown=false;
     setGeneralControl(s,0,null);
     if(generalMap.realm===s)generalMap.focus=true;
@@ -179,7 +213,8 @@ export function leaveGeneral(){
     if(app.s===s)Object.assign(app.cam,savedCamera);
   }
   loading=false;
-  if(app.s===s&&!s.over)app.speed=paused?0:resume;
+  if(session)session.leave();
+  else if(app.s===s&&!s.over)app.speed=paused?0:resume;
   app.ui++;
   return true;
 }
@@ -189,6 +224,7 @@ function action(id:string){
   if(!s)return;
   if(id==='map'){leaveGeneral();return}
   if(loading||s!==app.s||s.over)return;
+  if(room){room.action(id,pov.yaw);return}
   const h=generals(s)[0];
   const field=pov.realm===s;
   if(!field && id==='select'){
@@ -262,6 +298,7 @@ function swing(s:State){
 // Resolve after the simulation has advanced and before drawing that exact
 // frame. Do not trade a late frame for a second hit or a second sound.
 export function heroFrame(s:State){
+  if(room)return;
   const d=duel(s);
   if(!d || s!==pov.realm || s.over)return;
   const now=battleTime(s),g=d.hero;
@@ -322,7 +359,7 @@ function look(dx:number,dy:number){
 // unrelated touchscreen gesture or keyboard command.
 export function heroPad(pad:PadFrame|null,dt:number){
   const s=pov.realm;
-  if(!s)return;
+  if(!s||room)return;
   padX=padY=0;padStrike=false;
   const options=getConfig(),bindings=options.bindings.field;
   const keys=pad?pad.style+':'+pov.session:'';
@@ -370,10 +407,11 @@ function drive(s:State,dt:number){
   const x=input?strafe+padX+down('d')-down('a'):0, f=input?forward-padY+down('w')-down('s'):0;
   const c=Math.cos(pov.yaw),t=Math.sin(pov.yaw);
   pov.walking=Math.hypot(x,f)>.01;
-  setGeneralControl(s,0,{dx:x*c+f*t,dy:x*t-f*c,yaw:pov.yaw});
+  if(room)room.drive(x*c+f*t,x*t-f*c,pov.yaw,strikeFinger>=0||held.has(' '));
+  else setGeneralControl(s,0,{dx:x*c+f*t,dy:x*t-f*c,yaw:pov.yaw});
 }
 function readout(s:State){
-  const h=generals(s)[0],k=s.kingdoms[0];
+  const h=generals(s)[room?.seat??0],k=s.kingdoms[h.owner];
   const a=k.hx+.5-h.x,b=k.hy+.5-h.y;
   const cool=seconds(h.readyAt,s),buff=seconds(h.rallyUntil,s);
   text('health',`${Math.ceil(h.hp)} HP`);
@@ -381,13 +419,14 @@ function readout(s:State){
   el('arrow').style.transform=`rotate(${Math.atan2(b,a)-pov.yaw}rad)`;
   text('distance',`Keep ${Math.round(Math.hypot(a,b))}`);
   const label=app.speed?'Pause':'Resume';
-  if(el('pause').getAttribute('aria-label')!==label)el('pause').setAttribute('aria-label',label);
+  if(room)text('clock',fmtTime(Math.max(0,Math.ceil(s.limit-s.time))));
+  else if(el('pause').getAttribute('aria-label')!==label)el('pause').setAttribute('aria-label',label);
   text('guard',h.guards.length?`Release ${h.guards.length}`:'Escort');
   text('rally',buff?`Rallied ${buff}s`:cool?`Rally ${cool}s`:'Rally');
-  const d=duel(s),now=battleTime(s);
+  const d=duel(s,h.owner),now=battleTime(s);
   if(!d)return;
   const recovering=d.attacking(now);
-  const ready=!!app.speed&&!recovering&&!!strikeTarget(s,h);
+  const ready=!!app.speed&&!recovering&&!!strikeTarget(s,room?{...h,yaw:pov.yaw}:h);
   const landed=!!d.hit && now-d.contact<.42;
   const raise=d.shielded(now),cd=Math.max(0,(h.shieldReady??0)-now);
   const timing=!!app.speed&&d.danger(now);
@@ -416,11 +455,11 @@ function readout(s:State){
   horn.classList.toggle('charged',!!buff);
   horn.classList.toggle('cool',!!cool&&!buff);
   el('guard').parentElement!.classList.toggle('charged',!!h.guards.length);
-  el('decision').hidden=!s.event;
+  el('decision').hidden=!!room||!s.event;
   if(performance.now()>hintUntil)text('hint',app.speed?'':'Paused');
 }
 export function updateHero(s:State|null,dt:number,covered:boolean) {
-  if(!current)return false;
+  if(room||!current)return false;
   if(!s||s!==current||s.over||covered){leaveGeneral();return false}
   if(loading&&!view.pending) {
     if(view.failed||!view.world){loading=false;view.field=false;council(s)}

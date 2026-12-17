@@ -135,7 +135,12 @@ function build(s: State, k: Kingdom, d: typeof D[0]) {
   // do not keep cutting what is already rotting in the yard
   if (r.net.timber < 0.7 + 0.35 * era && k.res.timber < 700) want.push('lumber');
   if (mins > 1.2 && r.net.stone < 0.4 + 0.3 * era + (aim === 'cathedral' && era >= 2 ? 1.4 : 0) && k.res.stone < (aim === 'cathedral' ? 1800 : 400)) want.push('quarry');
-  if (!s.multiplayer && mins > 3.5 && !n('harbor') && k.res.timber >= 120 && k.res.stone >= 35 && k.res.gold >= 35) want.push('harbor');
+  // In co-op, contest the water when a human opens a port. Keep the
+  // ordinary reserves for shore defenses and pay the same shipyard costs.
+  const navy = s.multiplayer
+    ? mins > 1 && s.buildings.some(b => b.type === 'harbor' && s.kingdoms[b.owner].human && isDone(b))
+    : mins > 3.5;
+  if (navy && !n('harbor') && k.res.timber >= 120 && k.res.stone >= 35 && k.res.gold >= 35) want.push('harbor');
   const monTarget = (aim === 'learning' ? 3 : 2) + era;
   if (mins > 2 && n('monastery') < monTarget) want.push('monastery');
   if (r.net.iron < (aim === 'conquest' ? 0.5 : 0.25) + (aim === 'cathedral' && era >= 2 ? 0.2 : 0) && k.res.iron < 500) want.push('mine');

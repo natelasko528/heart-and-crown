@@ -1,8 +1,9 @@
+import { sightOwners } from './sim/field-sight';
 import { drawGenerals } from './general-markers';
 import { previewStudy, type StudyPreview } from './sim/studies';
 import { marketNeighbors } from './sim/district';
 import { baseYield } from './sim/missions';
-import { view, active, homeZoom, unproject, anchor, centre, fail3D, updateCamera } from './world/view';
+import { view, active, homeZoom, unproject, project, anchor, centre, fail3D, updateCamera } from './world/view';
 import { miniature } from './world/sprites';
 import { castShadow, lightTerrain, terrainLayer, warmLandscape } from './world/flat-land';
 import { battleTime, launchFraction } from './world/time';
@@ -586,17 +587,39 @@ function buildDim(s: State) {
   const w = s.w * 2, h = s.h * 2; if (!dimC) dimC = document.createElement('canvas'); if (dimC.width !== w || dimC.height !== h) { dimC.width = w; dimC.height = h; }
   const g = dimC.getContext('2d')!, im = g.createImageData(w, h), d = im.data; dimAny = false;
   for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const i = y * s.w + x, on = s.explored[i] === 1 && !vis[i]; if (on) dimAny = true;
-    for (let q = 0; q < 4; q++) { const j = ((y * 2 + (q >> 1)) * w + x * 2 + (q & 1)) * 4; d[j] = 20; d[j + 1] = 13; d[j + 2] = 6; d[j + 3] = on ? 104 : 0; } }
+    for (let q = 0; q < 4; q++) { const j = ((y * 2 + (q >> 1)) * w + x * 2 + (q & 1)) * 4; d[j] = 20; d[j + 1] = 13; d[j + 2] = 6; d[j + 3] = on ? (s.multiplayer ? 65 : 104) : 0; } }
   g.putImageData(im, 0, 0);
 }
-function recomputeVis(s: State) {
+// Project the same soft veil onto the orthographic map before drawing labels.
+export function drawFieldVeil(s: State, g: CanvasRenderingContext2D) {
+  if (!s.multiplayer || !dimAny || !dimC) return;
+  const [x,y] = project(0,0), [u,v] = project(1,0), [a,b] = project(0,1);
+  g.save();
+  g.transform(u-x,v-y,a-x,b-y,x,y);
+  g.imageSmoothingEnabled = true;
+  g.drawImage(dimC,0,0,s.w,s.h);
+  g.restore();
+}
+
+let viewMask = -1, viewSeat = -1;
+function refreshVis(s: State) {
+  const seat = app.onlineSeat, mask = sightOwners(s,seat);
+  if (visT===s.tick && lastN===s.buildings.length && viewMask===mask && viewSeat===seat) return;
+  viewMask=mask; viewSeat=seat; visT=s.tick; lastN=s.buildings.length;
   const n = s.w * s.h; if (vis.length !== n) { vis = new Uint8Array(n); terr = new Int8Array(n); }
   vis.fill(0); terr.fill(0);
-  reveal(s, vis);
+  reveal(s, vis, seat);
+  if (s.multiplayer) {
+    // Drop concealed interpolated positions and accumulated damage immediately.
+    for (const c of s.companies) if (c.owner !== seat && !isVisible(s,Math.floor(c.x),Math.floor(c.y))) cvis.delete(c.id);
+    for (let i=dmgF.length-1;i>=0;i--) if (!cvis.has(dmgF[i].id)) dmgF.splice(i,1);
+    veilL.at=-Infinity;
+    battleT=-1;
+  }
   for (const b of s.buildings) {
     for (let y = Math.max(0, b.y - 2); y <= Math.min(s.h - 1, b.y + 2); y++) for (let x = Math.max(0, b.x - 2); x <= Math.min(s.w - 1, b.x + 2); x++) { const i = y * s.w + x; if (!terr[i]) terr[i] = b.owner + 1; }
   }
-  if(!active())buildDim(s);
+  if(s.multiplayer || !active())buildDim(s);
 }
 export const isVisible = (s: State, x: number, y: number) => vis[y * s.w + x] === 1;
 
@@ -654,9 +677,7 @@ export function draw(dt: number, now: number) {
   if(s && active()!==depthFrame)changeRenderer(s,active());
   if(s && active()){
     try {
-      if(visT!==s.tick || lastN!==s.buildings.length){
-        recomputeVis(s); visT=s.tick;lastN=s.buildings.length;
-      }
+      refreshVis(s);
       updateCamera(dt);
       ctx.clearRect(0,0,W,H);
       ctx.save();
@@ -672,13 +693,13 @@ export function draw(dt: number, now: number) {
   const overview = autoScale && s.buildings.length > 80 && app.cam.z <= (denseOverview ? .68 : OVERVIEW_ZOOM);
   if (overview !== denseOverview) { denseOverview = overview; resize(); }
   watchFrameTime(dt); frameNo++; buildUntil = performance.now() + (warm-- > 0 ? 60 : 7) /* the first frames of a realm may paint more, but never stall for long: chunks arrive over a few frames */; // the first frames of a realm may paint everything in view
-  if (lastN !== s.buildings.length || visT !== s.tick) { recomputeVis(s); visT = s.tick; lastN = s.buildings.length; }
+  refreshVis(s);
   reduced = !!motionQuery?.matches;
   if (reduced) parts.length = 0;
   // The wall clock still drives camera movement and UI acknowledgements.
   // Scenery and combat share the exact interpolated simulation clock.
   const time = battleTime(s);
-  const sky = skyAt(time, s.seed, app.settings, s.time < s.kingdoms[0].famineUntil);
+  const sky = skyAt(time, s.seed, app.settings, s.time < s.kingdoms[app.onlineSeat].famineUntil);
   const elapsed = previousTime < 0 || !app.speed ? 0 : Math.max(0, Math.min(.35, time - previousTime));
   previousTime = time;
   const ambient = reduced ? 0 : time;
@@ -701,7 +722,7 @@ export function draw(dt: number, now: number) {
     }
   }
   // a hard winter whitens your valley (one fill, cheap); snow falls in front of the sprites below
-  const winter = s.kingdoms[0] && s.time < s.kingdoms[0].famineUntil; if (winter) { ctx.fillStyle = 'rgba(232,242,255,0.34)'; ctx.fillRect(x0 * TS, y0 * TS, (x1 - x0 + 1) * TS, (y1 - y0 + 1) * TS); }
+  const winter = s.kingdoms[0] && s.time < s.kingdoms[app.onlineSeat].famineUntil; if (winter) { ctx.fillStyle = 'rgba(232,242,255,0.34)'; ctx.fillRect(x0 * TS, y0 * TS, (x1 - x0 + 1) * TS, (y1 - y0 + 1) * TS); }
   ctx.lineDashOffset = 0; ctx.lineCap = 'round';
   // Placement hints under the sprites.
   if (app.place) drawPlacement(s, ambient);
@@ -1134,7 +1155,8 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
   }
   const sel = c.owner === app.onlineSeat && app.sel.includes(c.id), eyed = app.selE === c.id, pz = 1 / Math.max(0.55, app.cam.z);
   // the ring says whose they are and what they are to you: yours (in house colours, white and pulsing when selected), hostile (red), at peace (pale, dashed)
-  const rx = size * (sel ? 0.52 + Math.sin(now * 5) * 0.03 : 0.42), ry = size * (sel ? 0.25 : 0.2);
+  const crowded = s.multiplayer && sel && app.sel.length > 1;
+  const rx = size * (crowded ? .4 : sel ? 0.52 + Math.sin(now * 5) * 0.03 : 0.42), ry = size * (sel && !crowded ? 0.25 : 0.2);
   if (sel && def0(c).range > 1.5) { const rg = rangeOf(s, c); ctx.strokeStyle = '#ffffff40'; ctx.lineWidth = 1.5 * pz; ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rg * TS, rg * TS * 0.86, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); } // bowshot, faintly
   ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx, ry, 0, 0, 7);
   if (c.owner === app.onlineSeat) { ctx.fillStyle = k!.color + (sel ? 'ee' : '99'); ctx.fill(); ctx.strokeStyle = sel ? '#fff' : '#0006'; ctx.lineWidth = sel ? 3.5 * pz : 1.5; ctx.stroke(); if (sel) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 4 * pz, ry + 3 * pz, 0, 0, 7); ctx.stroke(); } }
@@ -1152,6 +1174,7 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
 }
 function drawBadge(s: State, badge: Badge, now: number) {
   const { c, v, size, rx, ry, hurt, sel, foeOfMine } = badge;
+  const crowded = s.multiplayer && sel && app.sel.length > 1;
   const pz = 1 / Math.max(.55, app.cam.z), out = c.owner < 0;
   const compact = W < 600 || app.cam.z < .78;
   // pennant over foreign troops: red = at war with you, white = at peace, black = outlaws
@@ -1160,7 +1183,7 @@ function drawBadge(s: State, badge: Badge, now: number) {
     ctx.fillStyle = out ? '#141010' : foeOfMine ? '#e2352a' : '#fbf8ee'; ctx.strokeStyle = out ? '#e8e0d0' : '#2a1c12'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py - h * 0.6); ctx.lineTo(px + w, py - h * 0.35 + fl); ctx.lineTo(px, py - h * 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();
     if (out) { ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.arc(px + w * 0.33, py - h * 0.35 + fl * 0.3, 2.2, 0, 7); ctx.fill(); } }
   // health: on every company in a fight (or hurt, or selected), thick enough to read on a phone; yours green to red, theirs gold to red
-  const hf = c.hp / c.maxHp; if (hf < 0.999 || sel || s.time - c.fight < 4) { const bw = size * (compact ? .59 : .72), bh = (compact ? 4.2 : 5.6) * pz, bx = v.x - bw / 2, byy = v.y - size * .84;
+  const hf = c.hp / c.maxHp; if (hf < 0.999 || sel || s.time - c.fight < 4) { const bw = size * (compact ? .59 : .72), bh = (compact ? 4.2 : 5.6) * pz, bx = v.x - bw / 2, byy = crowded ? labelSpot(v.x, v.y - size * .84, bw + 4*pz, bh + 7*pz) : v.y - size * .84;
     ctx.fillStyle = '#000c'; ctx.fillRect(bx - 1.5, byy - 1.5, bw + 3, bh + 3); ctx.fillStyle = c.owner === app.onlineSeat ? (hf > 0.5 ? '#5fbf4f' : hf > 0.25 ? '#e0a92e' : '#e2352a') : (hf > 0.5 ? '#e0c04a' : '#e2352a'); ctx.fillRect(bx, byy, bw * Math.max(0, Math.min(1, hf)), bh);
     if (hurt) { ctx.fillStyle = '#fff8'; ctx.fillRect(bx + bw * hf, byy, Math.min(bw * (1 - hf), 6), bh); }
     // nerve: a thin pale bar under the health bar while it is shaken
@@ -1209,11 +1232,13 @@ export function currentBattles(s: State): Battle[] {
   if (battleT !== s.tick) {
     battleT = s.tick;
     battles = fieldBattles(s, app.onlineSeat);
+    if (s.multiplayer) for (const b of battles)
+      b.foes = b.foes.filter(c => isVisible(s,Math.floor(c.x),Math.floor(c.y)));
   }
   return battles;
 }
 // "-N": harm a company took over the last second, rising from it (summed, not per blow, so it can be read on a phone)
-const dmgF: { x: number; y: number; life: number; text: string; col: string }[] = [];
+const dmgF: { id:number; x: number; y: number; life: number; text: string; col: string }[] = [];
 function noteHurt(c: Company, v: NonNullable<ReturnType<typeof cvis.get>>, now: number) {
   const delta = (v.hp ?? c.hp) - c.hp;
   v.hp = c.hp;
@@ -1227,7 +1252,7 @@ function noteHurt(c: Company, v: NonNullable<ReturnType<typeof cvis.get>>, now: 
   const inspecting = app.sel.includes(c.id) || app.selE === c.id;
   const compact = W < 600 || app.cam.z < .7;
   if (v.acc && v.acc >= 1 && dmgF.length < (compact ? 3 : 10) && (!compact || inspecting)) {
-    dmgF.push({ x: v.x, y: v.y - TS * 1.1, life: 0, text: '-' + Math.round(v.acc), col: c.owner === app.onlineSeat ? '#ff9888' : '#ffe08a' });
+    dmgF.push({ id:c.id, x: v.x, y: v.y - TS * 1.1, life: 0, text: '-' + Math.round(v.acc), col: c.owner === app.onlineSeat ? '#ff9888' : '#ffe08a' });
   }
   v.acc = 0; v.accT = undefined;
 }

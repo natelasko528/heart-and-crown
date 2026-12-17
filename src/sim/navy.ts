@@ -26,6 +26,48 @@ export function claimSurvey(s: State, choice: string) {
 
 export type ShipType = 'cutter' | 'barge';
 export type ShipOrder = 'move' | 'patrol' | 'trade' | 'return' | 'hold';
+export type FleetOrder =
+  | { kind:'fleet'; action:'launch'; harbor:number; type:ShipType }
+  | { kind:'fleet'; action:'move'|'patrol'|'trade'|'land'; ship:number; x:number; y:number }
+  | { kind:'fleet'; action:'hold'|'return'; ship:number }
+  | { kind:'fleet'; action:'load'; ship:number; company:number };
+
+// The room supplies the seat. Resolve every reference on this tick, including
+// the company the captain saw when choosing Load. Never substitute another.
+export function applyFleetOrder(s:State, seat:number, o:FleetOrder):string {
+  const invalid = 'Invalid fleet order';
+  if (!s.multiplayer || s.over || !Number.isInteger(seat) || !s.kingdoms[seat]?.human ||
+      !s.kingdoms[seat].alive || !o || o.kind!=='fleet' || Array.isArray(o)) return invalid;
+  const keys = Object.keys(o);
+  const exact = (...fields:string[]) => keys.length === fields.length + 2 &&
+    keys.includes('kind') && keys.includes('action') && fields.every(f=>keys.includes(f));
+  if (o.action === 'launch') {
+    if (!exact('harbor','type') || !Number.isSafeInteger(o.harbor) ||
+        (o.type !== 'cutter' && o.type !== 'barge')) return invalid;
+    const dock = getB(s,o.harbor);
+    return dock?.owner === seat ? queueShip(s,dock,o.type) : 'Choose your own harbor';
+  }
+  if (!Number.isSafeInteger(o.ship)) return invalid;
+  const v = s.ships?.find(ship=>ship.id===o.ship && ship.owner===seat && ship.hp>0);
+  if (!v) return 'Choose your own ship';
+  switch (o.action) {
+    case 'hold': case 'return':
+      return exact('ship') ? orderShip(s,v,o.action) : invalid;
+    case 'load': {
+      if (!exact('ship','company') || !Number.isSafeInteger(o.company)) return invalid;
+      const c = s.companies.find(c=>c.id===o.company && c.owner===seat && c.hp>0);
+      return c ? embark(s,v,c) : 'Choose your own company';
+    }
+    case 'move': case 'patrol': case 'trade': case 'land':
+      if (!exact('ship','x','y') || !Number.isInteger(o.x) || !Number.isInteger(o.y) ||
+          o.x<0 || o.y<0 || o.x>=s.w || o.y>=s.h) return invalid;
+      if (o.action==='land') return landTroops(s,v,o.x,o.y);
+      if (o.action==='patrol' && v.type!=='cutter') return 'Choose a river cutter';
+      return orderShip(s,v,o.action,o.x,o.y);
+    default: return invalid;
+  }
+}
+
 export interface Launch { type: ShipType; t: number }
 export interface Ship {
   id: number; owner: number; type: ShipType; x: number; y: number; hp: number; maxHp: number;

@@ -38,7 +38,9 @@ for (const players of [2, 3, 4]) {
     assert.equal(s.war[k.id].filter(Boolean).length, players - 1);
     const sight = new Uint8Array(s.w * s.h);
     reveal(s, sight, k.id);
-    assert.ok(sight.every(Boolean));
+    assert.ok(sight[k.hy * s.w + k.hx]);
+    const rival = s.kingdoms[(k.id + 1) % players];
+    assert.equal(sight[rival.hy * s.w + rival.hx], 0);
   }
 }
 
@@ -82,6 +84,17 @@ mine.route = s.time;
 refuse(s, 0, move);
 
 // The guest renders between ticks. Host-only refusals never reach the replay.
+// Adjacent patrol points at a keep must not collapse into one waypoint.
+const closePosts=createMatch({players:2,seed:123});
+const guardRealm=closePosts.kingdoms[1];
+spawnCompany(closePosts,guardRealm,'militia');
+const posts={kind:'troops',mode:'patrol',x:4,y:5,px:5,py:5,ids:companiesOf(closePosts,1).map(c=>c.id)};
+assert.equal(applyOrder(closePosts,1,posts),'');
+for(const c of companiesOf(closePosts,1)){
+  assert.equal(c.order.kind,'patrol');
+  assert.notDeepEqual([c.order.tx,c.order.ty],[c.order.px,c.order.py]);
+}
+
 const config = { players: 3, seed: 724 };
 const host = createMatch(config), guest = createMatch(config);
 function accept(seat: number, o: Order) {
@@ -115,11 +128,17 @@ const ids = companiesOf(host, 1).map(c => c.id);
 assert.equal(ids.length, 2);
 assert.equal(host.buildings.find(t => t.type === 'farm')?.prog, 1);
 refuse(host, 0, { ...move, ids });
-for (const mode of ['move', 'hold', 'recall', 'scout'] as const) {
+for (const mode of ['move', 'hold', 'recall', 'scout', 'guard'] as const) {
   accept(1, { kind: 'troops', ids, mode, x: b.hx - 1, y: b.hy - 1 });
   assert.ok(companiesOf(host, 1).every(c => c.order.kind === mode));
   advance(2);
 }
+const patrol={kind:'troops',ids,mode:'patrol',x:b.hx-1,y:b.hy-1,px:b.hx,py:b.hy+1} as const;
+refuse(host,1,{...patrol,px:-1});
+refuse(host,1,{...patrol,mode:'move'});
+refuse(host,1,{...patrol,py:patrol.y,px:patrol.x});
+accept(1,patrol);
+assert.ok(companiesOf(host,1).every(c=>c.order.kind==='patrol'&&c.order.px!==undefined&&c.order.py!==undefined));
 accept(1, { kind: 'troops', ids, mode: 'attack', x: a.hx, y: a.hy });
 assert.ok(companiesOf(host, 1).every(c => c.order.kind === 'assault' && c.order.k === a.id));
 accept(1, { kind: 'general', mode: 'attack', x: a.hx, y: a.hy });

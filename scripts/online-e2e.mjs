@@ -133,7 +133,7 @@ try{
     if(process.env.DIRECT)assert(snapshot.link.includes('Direct'));
     assert.deepEqual(snapshot.saves,p===g||p===h?['hc_save_v1_2']:[]);
   }
-  if(coop||count===2){
+  {
     const all=fn=>Promise.all(pages.map(p=>p.waitForFunction(fn)));
     if(coop){
       await all(()=>{const s=__hc.app.s;return s.coop && s.limit===1800 && s.difficulty===2 &&
@@ -160,13 +160,23 @@ try{
     await shot(g,'proposal');
     await tap(g,'[data-match^="accept:"]');
     await all(()=>!!__hc.app.s.treaties?.pairs[0]?.route);
+    await g.waitForSelector('[data-match^="cancel:"]',{visible:true});
     await tap(g,act('gift'));
     await all(()=>__hc.app.s.treaties.pairs[0].receipt.includes('gold'));
     await tap(h,act('trace'));
     await shot(h,'caravan');
     await tap(h,'.mh-dock '+act('scores'));
     await tap(h,act('ping:0'));
-    await all(()=>!!__hc.app.s.signals?.[0]);
+    if(coop)await all(()=>!!__hc.app.s.signals?.[0]);
+    else{
+      await Promise.all([h,g].map(p=>p.waitForFunction(()=>!!__hc.app.s.signals?.[0])));
+      const sent=await h.evaluate(()=>__hc.app.s.signals[0].tick);
+      for(const p of pages.slice(2)){
+        await p.waitForFunction(t=>__hc.app.s.tick>=t+5,{},sent);
+        assert.equal(await p.evaluate(()=>__hc.app.s.signals?.[0]),undefined,'Rival received private signal');
+      }
+      if(count>2)console.log('Allied signal verified absent from rival guests');
+    }
     await tap(h,'.mh-heading '+act('close'));
     await tap(h,act('general'));await tap(h,act('rally'));
     await all(()=>__hc.app.s.generals[0].rallyUntil>0);
@@ -175,6 +185,7 @@ try{
     await shot(g,'delivered');
     await tap(g,'[data-match^="cancel:"]');
     await all(()=>!__hc.app.s.treaties.pairs[0].route);
+    await g.waitForSelector("[data-cargo=give]",{visible:true});
     await tap(g,'.mh-partner '+act('scores'));
     await tap(g,'.mh-heading '+act('close'));
     console.log('Synchronized diplomacy, delivery, cancellation, signals, rally and aid passed.');

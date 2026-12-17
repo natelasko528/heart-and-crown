@@ -1,8 +1,9 @@
+import { isVisible } from './render';
 import { img } from './app';
 
-import { CARGO, LOAD, TERMS, treatyView } from './online-treaties';
+import { caravanAt, CARGO, LOAD, TERMS, shipmentForecast, treatyView, type Cargo } from './online-treaties';
 import { B, RES, type ResKey } from './sim/data';
-import { countOf, fmtTime, tradeQuote, upgradeInfo, type State } from './sim/sim';
+import { countOf, fmtTime, storeCap, tradeQuote, upgradeInfo, type State } from './sim/sim';
 import { battleTime } from './world/time';
 import { project } from './world/view';
 
@@ -13,8 +14,8 @@ const load = (good:ResKey) => LOAD[good]+' '+good;
 const cargo = (key:string, initial:ResKey, options:ResKey[]) =>
   `<select aria-label="${key}" data-cargo="${key}">${options.map(g=>
     `<option value="${g}" ${g===initial?'selected':''}>${load(g)}</option>`).join('')}</select>`;
-const allianceRules = '3 minutes of peace. After 1 minute either ruler may end it with 15 seconds’ notice. Only one crown wins.';
-const routeRules = `Exchange every ${TERMS.interval}s for up to 2 min. Each realm earns ${TERMS.bonus} gold, or ${TERMS.marketBonus} with a market, once per ${TERMS.interval}s across all routes. Low supplies or full stores pause trips.`;
+const allianceRules = 'Share field vision and cease fire for 3 minutes. After 1 minute either ruler may end it with 15 seconds’ notice. Only one crown wins.';
+const routeRules = `Exchange every ${TERMS.interval}s for up to 2 min. Each realm earns ${TERMS.bonus} gold, or ${TERMS.marketBonus} with a market, once per ${TERMS.interval}s across all routes. Enemies at war with both rulers can raid. Keep as many companies or generals as the raiders within 2½ tiles of the wagon. Escorts win ties.`;
 
 export function negotiation(s:State, seat:number, target:number, player:string) {
   const k=s.kingdoms[target];
@@ -31,18 +32,19 @@ export function negotiation(s:State, seat:number, target:number, player:string) 
       act('withdraw:'+offer.id,'Withdraw offer'):act('accept:'+offer.id,'Accept','mh-primary')+act('decline:'+offer.id,'Decline')}</div>`;
   }else if(!allied){
     main=`<h3>Propose an alliance</h3><p>${allianceRules}</p>
-      <p>Allies can set up trade routes, send aid and coordinate attacks.</p>
+      <p>Allies see your troops and scouts until peace ends. Trade, send aid and coordinate attacks.</p>
       ${act('ally','Send alliance offer','mh-primary')}`;
   }else if(route){
     main=`<h3>Trade route · ${stat('deliveries')}</h3>
       <div class="mh-manifest"><span>${art('ico_'+route.give)}Send ${load(route.give)}</span><span>${art('ico_'+route.want)}Get ${load(route.want)}</span></div>
-      <p>${stat('arrival')}</p><div class="mh-pair">${act('trace','View route')}${act('cancel:'+route.id,'Cancel route')}</div>`;
+      <p>${stat('arrival')}</p><div class="mh-pair">${act('trace','View route')}${act('cancel:'+route.id,'Cancel route','mh-danger')}</div>`;
   }else{
     main=`<h3>Open a trade route</h3><p>${routeRules}</p>
       <div class="mh-pair"><label>You send${cargo('give','food',CARGO)}</label><label>You receive${cargo('want','timber',CARGO)}</label></div>
       ${act('trade','Offer trade route','mh-primary')}`;
   }
-  const gift=allied?`<h3>Send aid once</h3><div class="mh-pair">${cargo('aid','gold',RES)}${act('gift','Send aid')}</div>`:'';
+  if(allied)main+='<div class="mh-forecast">'+stat('forecast')+'</div>';
+  const gift=allied?`<h3>Send aid · 40s cooldown</h3><div class="mh-pair">${cargo('aid','gold',RES)}${act('gift','Send aid')}</div>`:'';
   const end=!locked&&alliance&&!alliance.ending?act('end:'+alliance.id,'End alliance · 15s notice','mh-danger'):'';
   return head+'<div class="mh-deal-main">'+main+'</div><div class="mh-deal-side">'+gift+
     `<div class="mh-receipt" role="status">${stat('receipt')}</div>`+end+'</div>';
@@ -53,17 +55,30 @@ export function updateTreaty(s:State,seat:number,target:number,layer:HTMLElement
   const countdown=(until:number)=>fmtTime(Math.ceil(Math.max(0,until-s.time-1e-7)));
   set('relation',locked?'Teammate':alliance?(alliance.ending?'War in ':'Allied for ')+countdown(alliance.until):'At war');
   set('receipt',receipt);
+  const pick=(key:string)=>layer.querySelector<HTMLSelectElement>('[data-cargo='+key+']')?.value as Cargo|undefined;
+  const give=route?.give??(offer?.from===seat?offer?.give:offer?.want)??pick('give');
+  const want=route?.want??(offer?.from===seat?offer?.want:offer?.give)??pick('want');
+  if(give&&want){
+    const estimate=shipmentForecast(s,seat,target,give,want);
+    const stock=Math.floor(s.kingdoms[seat].res[give]);
+    set('forecast',give===want?'Choose different goods.':!estimate.n?(estimate.warning||'No trips left before time runs out.'):
+      stock+' '+give+' stored · Supplies for '+estimate.ok+' of '+estimate.n+' trips at current rates.'+
+      (estimate.warning?' '+estimate.warning+'.':''));
+    const btn=layer.querySelector<HTMLButtonElement>('[data-match="trade"]');
+    if(btn)btn.disabled=give===want;
+  }
   if(offer)set('expires',countdown(offer.until));
-  if(alliance && !route){
+  if(!route){
     const trade=layer.querySelector<HTMLButtonElement>(offer?'[data-match^="accept:"]':'[data-match="trade"]');
-    if(trade && (alliance.ending || s.time + TERMS.interval >= alliance.until - 1e-7)){
+    if(trade && (offer?.give || !offer) && (alliance?.ending || s.time+TERMS.interval>=Math.min(s.limit,alliance?.until??Infinity)-1e-7)){
       trade.disabled=true;
       if(trade.textContent!=='No time for another trip')trade.textContent='No time for another trip';
     }
   }
   if(route){
     set('deliveries',route.delivered+' delivered');
-    set('arrival',(route.paused?'Paused · '+route.paused+' Retry':'Next trip')+' in '+countdown(route.next)+' · Ends in '+countdown(route.until));
+    const last=route.next>=Math.min(s.limit,alliance?.until??Infinity)-1e-7;
+    set('arrival',last?'No further deliveries · Ends in '+countdown(Math.min(route.until,s.limit)):route.raider!==undefined?'Intercepted · No cargo lost. Retry in '+countdown(route.next):(!route.path.length?'Road blocked · Check again':route.paused?'Retry underway · Arrival':'Next trip')+' in '+countdown(route.next)+' · Ends in '+countdown(route.until));
   }
   const lock=(key:string,until:number,label:string)=>{
     const btn=layer.querySelector<HTMLButtonElement>('[data-match="'+key+'"]');
@@ -72,6 +87,7 @@ export function updateTreaty(s:State,seat:number,target:number,layer:HTMLElement
     const msg=btn.disabled?label+' in '+countdown(until):label;
     if(btn.textContent!==msg)btn.textContent=msg;
   };
+  lock('gift',s.treaties?.nextAid?.[seat]??0,'Send aid');
   lock('ally',cooldown,'Send alliance offer');
   if(alliance&&!alliance.ending)lock('end:'+alliance.id,alliance.canEnd,'End alliance · 15s notice');
 }
@@ -91,7 +107,7 @@ export function exchange(s:State,seat:number){
         const q=tradeQuote(s,me,r,buy);
         return act(`market:${r}:${Number(buy)}:${q.gold}:${q.lot}`,(buy?'Buy ':'Sell ')+q.gold+'g');
       };
-      return `<div class="mh-lot">${art('ico_'+r)}<span>${tradeQuote(s,me,r,true).lot} ${r}</span>${quote(true)}${quote(false)}</div>`;
+      return `<div class="mh-lot">${art('ico_'+r)}<span>${tradeQuote(s,me,r,true).lot} ${r}<small>${stat('market-'+r)}</small></span>${quote(true)}${quote(false)}</div>`;
     }).join('')+act('scores','Alliances & routes','mh-primary');
 }
 
@@ -116,37 +132,72 @@ export function caravanLayer(hud:HTMLElement,s:State,seat:number){
   const layer=document.createElementNS(ns,'svg');
   layer.classList.add('mh-roads');
   hud.prepend(layer);
-  const roads=new Map<number,{line:SVGPolylineElement;dot:SVGCircleElement;key:string;path:number[]}>();
+  const roads=new Map<number,{line:SVGPolylineElement;dot:SVGGElement;zone:SVGEllipseElement;key:string;path:number[]}>();
   return ()=>{
     if(!s.treaties)return;
     const [x,y]=project(0,0),[a,b]=project(1,1);
     const key=[x,y,a,b].join('/');
     for(const pair of s.treaties.pairs){
-      if(pair.a!==seat&&pair.b!==seat)continue;
+      const observer=pair.a!==seat && pair.b!==seat;
       const route=pair.route;
-      const id=pair.a===seat?pair.b:pair.a;
+      const id=pair.a*8+pair.b;
+      const at=route&&caravanAt(s,route,battleTime(s));
+      const concealed=observer&&(!at||!s.war[seat][pair.a]||!s.war[seat][pair.b]||
+        !isVisible(s,Math.floor(at.x),Math.floor(at.y)));
       let item=roads.get(id);
-      if(!route?.path.length||!s.kingdoms[id].alive||!s.kingdoms[seat].alive){
+      if(!route||!at||concealed||!s.kingdoms[pair.a].alive||!s.kingdoms[pair.b].alive||!s.kingdoms[seat].alive){
         if(item){item.line.remove();item.dot.remove();roads.delete(id)}
         continue;
       }
       if(!item){
-        const line=document.createElementNS(ns,'polyline'),dot=document.createElementNS(ns,'circle');
-        dot.setAttribute('r','5');
+        const line=document.createElementNS(ns,'polyline'),dot=document.createElementNS(ns,'g');
+        const ring=document.createElementNS(ns,'circle'), icon=document.createElementNS(ns,'image');
+        ring.setAttribute('r','14');
+        for(const axis of ['x','y'])icon.setAttribute(axis,'-11');
+        for(const dim of ['width','height'])icon.setAttribute(dim,'22');
+        icon.setAttribute('href',img('ico_'+route.give));
+        const zone=document.createElementNS(ns,'ellipse');
+        const reach=observer?'1.6':'2.5';
+        zone.setAttribute('rx',reach);zone.setAttribute('ry',reach);
+        zone.setAttribute('vector-effect','non-scaling-stroke');
+        dot.append(zone,ring,icon);
+        dot.classList.toggle('mh-hostile-wagon',observer);
         layer.append(line,dot);
-        item={line,dot,key:'',path:[]};roads.set(id,item);
+        item={line,dot,zone,key:'',path:[]};roads.set(id,item);
       }
       const {path}=route;
-      if(key!==item.key||path!==item.path){
+      item.dot.classList.toggle('mh-raided',route.raider!==undefined);
+      if(!observer&&(key!==item.key||path!==item.path)){
         item.line.setAttribute('points',path.map(t=>project(t%s.w+.5,Math.floor(t/s.w)+.5).join(',')).join(' '));
         item.key=key;item.path=path;
       }
-      const fraction=Math.max(0,Math.min(1,1-(route.next-battleTime(s))/TERMS.interval));
-      const at=(path.length-1)*fraction;
-      const u=path[Math.floor(at)],v=path[Math.ceil(at)],mix=at%1;
-      const [px,py]=project((u%s.w)*(1-mix)+(v%s.w)*mix+.5,Math.floor(u/s.w)*(1-mix)+Math.floor(v/s.w)*mix+.5);
+      const [px,py]=project(at.x,at.y);
+      if(item.zone.dataset.basis!==key){
+        const [ex,ey]=project(1,0);
+        item.zone.setAttribute('transform',`matrix(${ex-x} ${ey-y} ${a-ex} ${b-ey} 0 0)`);
+        item.zone.dataset.basis=key;
+      }
       item.dot.setAttribute('transform',`translate(${px},${py})`);
-      item.dot.style.display=route.paused?'none':'';
+
     }
   };
+}
+
+export function updatePrices(s:State,seat:number,root:HTMLElement,set:(key:string,value:string)=>void){
+  const k=s.kingdoms[seat];
+  for(const r of CARGO){
+    const q=tradeQuote(s,k,r,true);
+    const diff=Math.round((q.mul-1)*100);
+    set('market-'+r,Math.floor(k.res[r])+' held · '+(diff? (diff>0?'+':'')+diff+'%':'Base price'));
+    for(const buy of [true,false]){
+      const btn=root.querySelector<HTMLButtonElement>('[data-match^="market:'+r+':'+Number(buy)+':"]');
+      if(!btn)continue;
+      const room=(r==='food'?k.rates.foodCap:storeCap(s,k))-k.res[r];
+      const why=buy ? room<q.lot?'No room':k.res.gold<q.gold?'Need gold':'' :
+        k.res[r]<q.lot?'Short '+Math.ceil(q.lot-k.res[r]):'';
+      btn.disabled=!!why;
+      const caption=why||((buy?'Buy ':'Sell ')+tradeQuote(s,k,r,buy).gold+'g');
+      if(btn.textContent!==caption)btn.textContent=caption;
+    }
+  }
 }

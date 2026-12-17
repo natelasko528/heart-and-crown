@@ -172,3 +172,8 @@ for(const id of [1,2]){
   }
 }
 assert.deepEqual(council.signals?.[0].recipients,[1]);
+const rival=structuredClone(council);
+delete rival.signals;
+assert.equal(matchDigest(rival),matchDigest(council),'Private calls must not alter public state');
+for(let i=0;i<30;i++){tickMatch(rival);tickMatch(council)}
+assert.equal(matchDigest(rival),matchDigest(council),'Private call divergence after replay');

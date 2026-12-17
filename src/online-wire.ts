@@ -10,13 +10,14 @@ export function parseKey(raw:string) {
   return /^[A-HJ-NP-Z2-9]{24}$/.test(code)?code:'';
 }
 const text=new TextEncoder(), decoder=new TextDecoder();
-const version=3;
+const version=4;
 const maxWire=18000;
 const maxPending=160;
+const grace=40000;
 const token=(v:unknown)=>typeof v==='string' && parseKey(v)===v && v.length===24;
 const direction=(host:boolean)=>host?'h':'g';
 type Hooks={message:(payload:unknown)=>void; failed:(why:string)=>void; ready:()=>void};
-type Packet={v:number;from:string;to:string;n:number;ack:number;base:number;items:unknown[];sdp?:string;bye?:boolean;receiving?:boolean};
+type Packet={v:number;from:string;to:string;n:number;echo:number;ack:number;base:number;items:unknown[];sdp?:string;bye?:boolean;receiving?:boolean};
 
 export class SeatLink {
   readonly code:string;
@@ -55,13 +56,19 @@ export class SeatLink {
     if(seats)this.relayInterval=seats===2?350:550;
   }
   private heard=this.born;
+  // A guest can keep posting while losing every reply. Echo the last packet
+  // number, including heartbeats, so both ends detect a broken return path.
+  private echoed=0;
+  private confirmed=this.born;
+  private get contact(){return this.bound?Math.min(this.heard,this.confirmed):this.heard}
   private bound=false;
   get connected(){return this.bound && !this.stopped}
   private get receiving(){return this.directAt>0 && this.channel?.readyState==='open' && performance.now()-this.directAt<3200}
   // An open channel and fresh inbound messages alone cannot detect a one-way
   // outage. Both sides must confirm direct receipt before suspending the relay.
   get direct(){return this.receiving && this.sending}
-  get stalled(){return performance.now()-this.heard>6000}
+  get retrySeconds(){return Math.max(0,Math.ceil((Math.max(this.loadingUntil,this.contact+grace)-performance.now())/1000))}
+  get stalled(){return performance.now()-this.contact>6000}
   constructor(host:boolean,code:string,hooks:Hooks){
     this.code=code;this.host=host;this.hooks=hooks;
     void this.open().catch(()=>this.fail('This browser needs a secure connection. Open the game over HTTPS.'));
@@ -116,7 +123,7 @@ export class SeatLink {
     else if(this.queue.length===1)this.due=Math.min(this.due,performance.now()+150);
   }
   private packet(sdp:boolean,bye=false):Packet {
-    const packet:Packet={v:version,from:this.me,to:this.peer,n:++this.serial,ack:this.read,
+    const packet:Packet={v:version,from:this.me,to:this.peer,n:++this.serial,echo:this.last,ack:this.read,
       base:this.base,items:this.queue.slice(0,bye?maxPending:60)};
     packet.receiving=this.receiving;
     if(bye)packet.bye=true;
@@ -142,6 +149,10 @@ export class SeatLink {
     if(!Number.isSafeInteger(p.ack)||p.ack<0||p.ack>this.base+this.queue.length||
       !Number.isSafeInteger(p.base)||p.base<0||p.base>this.read||!Array.isArray(p.items)||p.items.length>(p.bye===true?maxPending:60))return;
     this.peer=p.from; this.last=p.n;this.heard=performance.now();
+    if(!this.bound)this.confirmed=this.heard;
+    if(Number.isSafeInteger(p.echo)&&p.echo>this.echoed&&p.echo<=this.serial){
+      this.echoed=p.echo;this.confirmed=this.heard;
+    }
     if(direct)this.directAt=this.heard;
     this.sending=p.receiving===true;
     if(typeof p.sdp==='string' && p.sdp.length<=7000 && !this.pc?.remoteDescription)
@@ -162,7 +173,7 @@ export class SeatLink {
     if(!this.bound && now-this.born>(this.host?300000:24000)){
       this.fail(this.host?'Invitation expired. Create another invite.':'No answer. Check the code or ask the host for another invite.');return
     }
-    if(this.bound && now>this.loadingUntil && now-this.heard>24000){this.fail('Lost connection to the other player.');return}
+    if(this.bound && now>this.loadingUntil && now-this.contact>grace){this.fail('Lost connection to the other player.');return}
     this.transmit();
     if(this.direct||this.busy||this.due>now)return;
     this.busy=true;

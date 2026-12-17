@@ -1,3 +1,4 @@
+import { app } from '../app';
 import { sfx } from '../audio';
 import { duel } from '../sim/duel';
 import { gesture } from './hero-motion';
@@ -92,7 +93,7 @@ export class HeroCamera {
     }
   }
   poseHands(ctx:DrawContext,sky:Sky,still:boolean){
-    const {s}=ctx,d=duel(s);
+    const {s}=ctx,d=duel(s,app.onlineSeat);
     const focus=this.focus;
     const recent=!!d?.hit&&battleTime(s)-d.contact<.42;
     if(d?.resolved&&d.contact!==this.lastContact){
@@ -150,7 +151,7 @@ export class HeroCamera {
     this.vault.material.dispose();this.vault.geometry.dispose();
   }
   enter(ctx:DrawContext, sky:Sky, still:boolean, color:T.Color) {
-    const {s}=ctx, leader=generals(s)[0], {camera,vault}=this;
+    const {s}=ctx, leader=generals(s)[app.onlineSeat], {camera,vault}=this;
     const time=battleTime(s);
     const fresh=this.session!==pov.session;
     if(fresh) {
@@ -187,7 +188,7 @@ export class HeroCamera {
     this.elevation+=(foot-this.elevation)*gain;
     if(fresh||still)this.nod=0;
     else if(dt)this.nod+=((pov.walking?Math.sin(this.walk)*.005:0)-this.nod)*gain;
-    const {cant,kick,rebound}=gesture(duel(s),time,still);
+    const {cant,kick,rebound}=gesture(duel(s,app.onlineSeat),time,still);
     camera.position.y=.366+this.elevation+this.nod;
     camera.aspect=view.width/view.height;
     camera.fov=T.MathUtils.clamp(75/camera.aspect**.42,57,96);
@@ -200,7 +201,7 @@ export class HeroCamera {
     this.member=this.focus=undefined;
     this.target=undefined;
     this.closest=Infinity;
-    const d=duel(s);
+    const d=duel(s,app.onlineSeat);
     this.response=0;
     if(d?.hit&&time-d.contact<.42){
       this.focus=d.hit;
@@ -210,7 +211,7 @@ export class HeroCamera {
         this.response=(d.index===2?1.16:.82)*Math.sin(Math.PI*Math.sqrt(f))*(1-f);
       }
     }else if(d){
-      const target=strikeTarget(s,d.hero);
+      const target=strikeTarget(s,s.multiplayer?{...d.hero,yaw:pov.yaw}:d.hero);
       if(target){
         this.focus=target;
         if('id' in target)this.target=target.id;
@@ -238,18 +239,18 @@ export class HeroCamera {
     const {s,g,visible}=ctx;
     const {width,height}=view;
     const eye=this.camera.position;
-    const hero=generals(s)[0],d=duel(s),now=battleTime(s);
+    const hero=generals(s)[app.onlineSeat],d=duel(s,app.onlineSeat),now=battleTime(s);
     const badge=(x:number,z:number,y:number,hp:number,owner:number,text:string,warning=-1)=>{
       const distance=Math.hypot(x-eye.x,z-eye.z);
       if(distance>5.25||distance<.14)return;
-      if(owner!==0&&!visible(s,Math.floor(x),Math.floor(z)))return;
+      if(owner!==hero.owner&&!visible(s,Math.floor(x),Math.floor(z)))return;
       this.screen.set(x,y+Math.max(0,altitude(s,x,z)),z).project(this.camera);
       if(Math.abs(this.screen.z)>1||Math.abs(this.screen.x)>.95)return;
       const X=width*(this.screen.x+1)/2,Y=height*(1-this.screen.y)/2;
       if(Y<68||Y>height-105)return;
-      const enemy=hostile(s,0,owner);
+      const enemy=hostile(s,hero.owner,owner);
       const distanceToHero=Math.hypot(x-hero.x,z-hero.y);
-      const color=enemy ? '#ff845b':owner===0?'#77c9ff':'#e8d399';
+      const color=enemy ? '#ff845b':owner===hero.owner?'#77c9ff':'#e8d399';
       g.save();
       g.translate(Math.round(X),Math.round(Y));
       const w=46;
@@ -270,7 +271,7 @@ export class HeroCamera {
       }
       g.restore();
     };
-    atmosphere(g,sky,still?0:battleTime(s),s.time<s.kingdoms[0].famineUntil,width<600);
+    atmosphere(g,sky,still?0:battleTime(s),s.time<s.kingdoms[hero.owner].famineUntil,width<600);
     for(const c of s.companies){
       const p=this.target===c.id&&this.member?this.member:c;
       badge(p.x,p.y,c.type==='knights'?.57:.48,c.hp/c.maxHp,c.owner,'',d?.warning(c,now));
@@ -279,7 +280,7 @@ export class HeroCamera {
       badge(cp.x+.5,cp.y+.5,.68,cp.hp/cp.maxHp,-1,'Bandit camp');
     }
     for(const h of generals(s)){
-      if(!h.owner||!s.kingdoms[h.owner].alive||h.downUntil>s.time)continue;
+      if(h.owner===hero.owner||!s.kingdoms[h.owner].alive||h.downUntil>s.time)continue;
       badge(h.x,h.y,.59,h.hp/h.maxHp,h.owner,generalName(s,h.owner),d?.warning(h,now));
     }
     // Only a real contact produces a glint. Project at the point of
@@ -334,8 +335,8 @@ export class HeroCamera {
     g.shadowBlur=0;g.shadowOffsetY=0;
     const contact=(x:number,z:number,owner:number)=>{
       if(Math.hypot(x-hero.x,z-hero.y)>GENERAL.sight||!visible(s,Math.floor(x),Math.floor(z)))return;
-      const enemy=hostile(s,0,owner);
-      if(!enemy&&owner!==0)return;
+      const enemy=hostile(s,hero.owner,owner);
+      if(!enemy&&owner!==hero.owner)return;
       const d=turn(Math.atan2(x-hero.x,hero.y-z))*.72;
       g.save();
       g.translate(mid+half*T.MathUtils.clamp(d,-.95,.95),y+17);
@@ -349,7 +350,7 @@ export class HeroCamera {
       g.fillStyle=enemy?'#ff8359':'#91d3ff';g.fill();g.restore();
     };
     for(const c of s.companies)contact(c.x,c.y,c.owner);
-    for(const h of generals(s))if(h.owner&&h.hp>0)contact(h.x,h.y,h.owner);
+    for(const h of generals(s))if(h.owner!==hero.owner&&h.hp>0)contact(h.x,h.y,h.owner);
     for(const cp of s.camps??[])if(cp.kind==='camp' && cp.hp>0)contact(cp.x+.5,cp.y+.5,-1);
     g.restore();
     const hit=1-Math.min(1,Math.max(0,s.time-hero.hurtAt)/.84);

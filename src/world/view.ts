@@ -95,9 +95,9 @@ export function fail3D(e:unknown) {
   }
   window.dispatchEvent(new Event('hc-camera'));
 }
-export async function prepare3D(automatic=false){
+export async function prepare3D(automatic=false,preload=false){
   root().classList.toggle('depth',active());
-  if(!view.field&&!app.settings.three){view.world?.leaveMap();root().classList.remove('landscape');return}
+  if(!preload&&!view.field&&!app.settings.three){view.world?.leaveMap();root().classList.remove('landscape');return}
   if(view.failed||view.pending||view.world)return;
   view.pending=true;
   try {

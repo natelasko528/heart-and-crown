@@ -25,12 +25,12 @@ export class RiverView {
     const sky=riverWind(s,now),still=reducedWaterMotion();
     // Tactical scale applies to the whole fleet. In perspective each
     // hull crosses the detail threshold at its own distance from the eye.
-    const leader=view.field&&s.generals?.[0];
+    const leader=view.field&&s.generals?.[app.onlineSeat];
     const field=eye??(leader?{x:leader.x,z:leader.y,range:3.75}:undefined);
     this.close=!field&&!view.field&&density()>(this.close?107:126);
     yard.begin(now,still,sky.wind,sky.direction,this.close);
     for(const b of s.buildings){
-      if(b.type!=='harbor'||(b.owner&&!s.explored[b.y*s.w+b.x]))continue;
+      if(b.type!=='harbor'||(b.owner!==app.onlineSeat&&!s.explored[b.y*s.w+b.x]))continue;
       const x=b.x+.5,z=b.y+.5;
       if(!show(x,z))continue;
       const alpha=view.world?.coverOpacity(x,z,-.067,.5,.78)??1;
@@ -38,10 +38,10 @@ export class RiverView {
     }
     const p=app.place;
     if(p?.type==='harbor' && p.x>=0 && !s.bAt[p.y*s.w+p.x] && show(p.x+.5,p.y+.5)){
-      yard.place('harbor',p.x+.5,p.y+.5,shoreAngle(s,p.x,p.y),0,0,1,.7);
+      yard.place('harbor',p.x+.5,p.y+.5,shoreAngle(s,p.x,p.y),app.onlineSeat,0,1,.7);
     }
     for(const v of s.ships??[]){
-      if(v.owner&&!visible(s,Math.floor(v.x),Math.floor(v.y)))continue;
+      if(v.owner!==app.onlineSeat&&!visible(s,Math.floor(v.x),Math.floor(v.y)))continue;
       const pose=shipPose(s,v,now);
       if(!show(pose.x,pose.y))continue;
       let close=this.close;

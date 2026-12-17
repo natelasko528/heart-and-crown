@@ -35,7 +35,7 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
   // on a ship follow its rendered berth, including through a turn.
   function shipPoint(id:number,x:number,y:number,h=0){
     const ship=s.ships?.find(v=>v.id===id);
-    if(!ship || (ship.owner&&!known(ship.x,ship.y)))return point(x,y,h);
+    if(!ship || (ship.owner!==app.onlineSeat&&!known(ship.x,ship.y)))return point(x,y,h);
     const pose=shipPose(s,ship,now);
     return point(pose.x,pose.y,h);
   }
@@ -199,13 +199,13 @@ export function battleFx(s:State,g:CanvasRenderingContext2D,visible:Visible,elev
   for(const b of s.buildings)if(b.swing && (b.type==='keep'||b.type==='tower'))action(b,b.x+.5,b.y+.5);
 
   for(const v of s.ships??[]) {
-    if(v.aimAt===undefined || (v.owner && !known(v.x,v.y)))continue;
+    if(v.aimAt===undefined || (v.owner!==app.onlineSeat && !known(v.x,v.y)))continue;
     const ship=s.ships?.find(u=>u.id===v.target);
     const target=ship??s.companies.find(c=>c.id===v.target)??s.buildings.find(b=>b.id===v.target);
     if(!target)continue;
     const offset=ship||'order' in target?0:.5;
     const tx=target.x+offset,ty=target.y+offset;
-    if(target.owner&&!known(tx,ty))continue;
+    if(target.owner!==app.onlineSeat&&!known(tx,ty))continue;
     const pose=shipPose(s,v,now), src=point(pose.x,pose.y);
     const aim=ship?shipPoint(ship.id,tx,ty):point(tx,ty);
     const {progress,flight}=cutterAction(v.aimAt,now);

@@ -118,7 +118,11 @@ class Threats {
 // On a reload the first lookup can be before or after the clock advances.
 // Anchor the reconstruction to the completed tick stored in the checkpoint.
 const engagements=new WeakMap<State,Threats|null>();
-export function incoming(s:State){
+// A room has one independent engagement per general. Only solo realms
+// restore a checkpoint, while rooms replay accepted inputs from the seed.
+const roomFights=new WeakMap<General,Threats>();
+export function incoming(s:State,owner=0){
+  if(s.multiplayer)return roomFights.get(s.generals![owner])??null;
   const live=engagements.get(s);
   if(live!==undefined)return live;
   const g=s.generals?.find(g=>g.incoming);
@@ -140,29 +144,33 @@ export function incoming(s:State){
   engagements.set(s,t);
   return t;
 }
-export const duel=(s:State)=>engagements.get(s)?.active;
+export const duel=(s:State,owner=0)=>(s.multiplayer?incoming(s,owner):engagements.get(s))?.active;
 export function beginDuel(s:State,hero:General){
-  const old=incoming(s);
+  const old=incoming(s,hero.owner);
   if(old && old.hero!==hero)delete old.hero.incoming;
   const d=new Duel(hero,old?.hero===hero?old:undefined);
-  engagements.set(s,d.threats);
+  if(s.multiplayer)roomFights.set(hero,d.threats);
+  else engagements.set(s,d.threats);
   return d;
 }
-export function endDuel(s:State){
-  const t=incoming(s);
+export function endDuel(s:State,owner=0){
+  const t=incoming(s,owner);
   if(!t)return;
   t.active=undefined;
   if(t.hero.hp<=0||(!t.replies.size&&!t.rivals.size)){
     delete t.hero.incoming;
-    engagements.set(s,null);
+    if(s.multiplayer)roomFights.delete(t.hero);
+    else engagements.set(s,null);
   }
 }
 export function expireThreats(s:State){
-  const t=incoming(s);
-  if(!t)return;
-  t.expire(s.time);
-  t.checkpoint(s.time);
-  if(!t.active)endDuel(s);
+  for(let owner=0;owner<(s.multiplayer?s.kingdoms.length:1);owner++){
+    const t=incoming(s,owner);
+    if(!t)continue;
+    t.expire(s.time);
+    t.checkpoint(s.time);
+    if(!t.active)endDuel(s,owner);
+  }
 }
 
 export class Duel {

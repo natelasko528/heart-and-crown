@@ -1,6 +1,10 @@
+import { fieldVisible } from './sim/field-sight';
 // A room replays accepted orders in host sequence, before the next fixed tick.
 // Seat identity belongs to the connection. Orders cannot supply a player or state.
 import './sim/ai';
+import { tickQuests, questDigest } from './online-quests';
+import { applyHero, tickHeroes, heroDigest, releaseHero, type HeroOrder } from './sim/room-hero';
+import { applyFleetOrder, type FleetOrder } from './sim/navy';
 import { applyTreaty, tickTreaties, treatyDigest, type TreatyOrder, type Cargo, CARGO } from './online-treaties';
 import { BUILD_ORDER, CALAMITY, UNIT_ORDER, type BType, type UType } from './sim/data';
 import { issueFieldOrder } from './sim/general-orders';
@@ -33,9 +37,9 @@ export type Order =
   | { kind: 'build'; type: BType; x: number; y: number }
   | { kind: 'train'; type: UType }
   | { kind: 'research'; id: string }
-  | { kind: 'troops'; ids: number[]; mode: 'move' | 'attack' | 'scout' | 'hold' | 'recall'; x: number; y: number }
+  | { kind: 'troops'; ids: number[]; mode: 'move' | 'attack' | 'scout' | 'guard' | 'patrol' | 'hold' | 'recall'; x: number; y: number; px?:number; py?:number }
   | { kind: 'general'; mode: 'move' | 'attack' | 'hold' | 'recall'; x: number; y: number }
-  | TreatyOrder
+  | FleetOrder | HeroOrder | TreatyOrder
   | { kind:'rally' }
   | { kind:'market'; cargo:Cargo; buy:boolean; gold:number; lot:number }
   | { kind:'upgrade'; building:number; tier:2|3 }
@@ -43,7 +47,7 @@ export type Order =
   | { kind: 'surrender' };
 
 export const MATCH_SECONDS = 15 * 60;
-export const SKIRMISH_BUILDINGS: BType[] = BUILD_ORDER.filter(t => t !== 'harbor' && t !== 'cathedral' && t !== 'infirmary');
+export const SKIRMISH_BUILDINGS: BType[] = BUILD_ORDER.filter(t => t !== 'cathedral' && t !== 'infirmary');
 
 export function createMatch({ seed, players, ...options }: MatchConfig): State {
   const rules = {...defaults,minutes:defaultMinutes(options.mode ?? 'versus'),...options};
@@ -82,12 +86,15 @@ export function createMatch({ seed, players, ...options }: MatchConfig): State {
     k.rates = computeRates(s, k);
   }
   chronicle(s, coop ? 'Break the AI keeps together or lead on team prestige.' : 'The crowns are at war. The last keep standing wins.', 'start');
+  tickQuests(s);
   return s;
 }
 
 export function tickMatch(s: State): void {
   step(s);
+  tickHeroes(s);
   tickTreaties(s);
+  tickQuests(s);
 }
 
 const invalid = 'Invalid order';
@@ -127,8 +134,14 @@ export function applyOrder(s: State, seat: number, input: unknown): string {
       return commandOrder(s, seat, o.mode);
     }
     case 'troops':
-      if (!fields('mode', 'x', 'y', 'ids') || !onMap(s, o.x, o.y)) return invalid;
+      if(!onMap(s,o.x,o.y))return invalid;
+      if(o.mode==='patrol'){
+        if(!fields('mode','x','y','ids','px','py')||
+          !onMap(s,o.px!,o.py!)||o.px===o.x&&o.py===o.y)return invalid;
+      }else if(!fields('mode','x','y','ids'))return invalid;
       return troops(s, k, o);
+    case 'fleet': return applyFleetOrder(s,seat,o);
+    case 'hero': return applyHero(s,seat,o);
     case 'treaty':
       return applyTreaty(s,seat,o);
     case 'rally':
@@ -147,14 +160,18 @@ export function applyOrder(s: State, seat: number, input: unknown): string {
     }
     case 'signal': {
       if(!fields('call','x','y') || !onMap(s,o.x,o.y) || !['attack','defend'].includes(o.call))return invalid;
-      const recipients=s.kingdoms.filter(o=>o.human && o.alive && o.id!==seat && !s.war[seat][o.id]).map(o=>o.id);
-      if(!recipients.length)return 'No living allies';
+      const keep=s.kingdoms.find(k=>k.hx===o.x && k.hy===o.y);
+      const eligible=(id:number)=>!keep||keep.alive && !!s.war[id][keep.id]===(o.call==='attack');
+      if(!eligible(seat))return 'Choose a matching attack or defense target';
+      const recipients=s.kingdoms.filter(k=>k.human && k.alive && k.id!==seat && !s.war[seat][k.id] && eligible(k.id)).map(k=>k.id);
+      if(!recipients.length)return 'No allies can answer this signal';
       if(s.tick-(s.signals?.[seat]?.tick??-100)<25)return 'Wait 5 seconds between signals';
       (s.signals??={})[seat]={recipients,tick:s.tick,x:o.x,y:o.y,call:o.call};
       return '';
     }
     case 'surrender':
       if (!fields()) return invalid;
+      releaseHero(s,seat);
       surrender(s, k);
       return '';
     default:
@@ -162,7 +179,7 @@ export function applyOrder(s: State, seat: number, input: unknown): string {
   }
 }
 
-function troops(s: State, k: Kingdom, { ids, mode, x, y }: Extract<Order, {kind: 'troops'}>): string {
+function troops(s: State, k: Kingdom, { ids, mode, x, y, px, py }: Extract<Order, {kind: 'troops'}>): string {
   if (!Array.isArray(ids) || !ids.length || ids.length > s.companies.length ||
       !ids.every(Number.isSafeInteger) || new Set(ids).size !== ids.length) return invalid;
   const cs = s.companies.filter(c => c.owner === k.id && c.hp > 0 && ids.includes(c.id));
@@ -173,8 +190,19 @@ function troops(s: State, k: Kingdom, { ids, mode, x, y }: Extract<Order, {kind:
       tx: mode === 'hold' ? Math.floor(c.x) : k.hx, ty: mode === 'hold' ? Math.floor(c.y) : k.hy + 1 });
     return '';
   }
-  if (mode !== 'attack' && mode !== 'move' && mode !== 'scout') return invalid;
+  if (mode !== 'attack' && mode !== 'move' && mode !== 'scout' && mode!=='patrol' && mode!=='guard') return invalid;
   if (!walkable(s, x, y) || !cs.every(c => canReach(s, c, x, y))) return 'Choose reachable land or a ford';
+  if(mode==='guard'||mode==='patrol'){
+    const previous=cs.map(c=>c.order);
+    const far=px!==undefined&&py!==undefined?{px,py}:undefined;
+    if(far&&(!walkable(s,far.px,far.py)||!cs.every(c=>canReach(s,c,far.px,far.py))))
+      return 'Choose reachable patrol points';
+    orderGroup(s,cs,mode,x,y,far);
+    cs.forEach((c,i)=>{
+      if(c.order===previous[i])orderCompany(s,c,{kind:mode,tx:x,ty:y,k:-1,...far});
+    });
+    return '';
+  }
   const target = mode === 'attack' ? attackTarget(s, k.id, x, y) : undefined;
   if (target || mode === 'scout') {
     // Each order is mutable as a target moves or a scout turns away.
@@ -197,6 +225,7 @@ function attackTarget(s: State, seat: number, tx: number, ty: number): CompanyOr
     return { kind: b.type === 'keep' ? 'assault' : 'raid', id: b.id, k: b.owner, tx, ty };
   const camp = s.camps?.find(cp => cp.x === tx && cp.y === ty);
   if (camp) return { kind: 'attack', tt: 'camp', id: camp.id, k: -1, tx, ty };
+  if(!fieldVisible(s,seat,tx,ty))return;
   const foe = s.companies.find(c => c.hp > 0 && hostile(s, seat, c.owner) &&
     Math.floor(c.x) === tx && Math.floor(c.y) === ty);
   if (foe) return { kind: 'attack', tt: 'c', id: foe.id, k: foe.owner, tx, ty };
@@ -204,15 +233,16 @@ function attackTarget(s: State, seat: number, tx: number, ty: number): CompanyOr
 
 // A quick replay checksum, independent of camera frame rate, local labels,
 // toasts, combat effects and the order a client enumerates object properties.
+// Exclude private map signals. They never affect simulation or other orders.
 export function matchDigest(s: State): string {
   const state = [
-    s.seed, s.coop, s.difficulty, s.limit, s.layout, s.signals, treatyDigest(s),
+    s.seed, s.coop, s.difficulty, s.limit, s.layout, treatyDigest(s), questDigest(s),
     s.pact, s.rel, s.truce, s.warSince, s.tick, s.rng, s.nextId, s.terrain, s.war, s.over?.winner, s.over?.type,
     s.kingdoms.map(k => [k.alive, k.res, k.pop, k.popAcc, k.loyalty, k.era, k.techs,
       k.researching, k.rprog, k.training, k.stats, k.weariness, k.alarm, k.levied,
       k.human, k.autoAb, k.human ? null : k.ai, k.mkt, k.rates.net, k.rates.learning, k.rates.capCompanies]),
     s.buildings.map(({ shot, ...b }) => b),
-    s.companies, s.camps, s.campAt,
+    s.companies, s.ships, heroDigest(s), s.camps, s.campAt,
     s.generals?.map(({ yaw, ...g }) => g),
   ];
   const wire = JSON.stringify(state, (_, v) => {

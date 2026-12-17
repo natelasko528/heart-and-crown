@@ -1,3 +1,4 @@
+import { app } from '../app';
 import { duel } from '../sim/duel';
 import { uniforms, type Livery } from './marshal-motion';
 import { gesture } from './hero-motion';
@@ -335,7 +336,7 @@ export class HeroHands {
     this.brightness.value=.49+.51*daylight;
     const now=battleTime(s);
     const dt=this.session===pov.session?Math.max(0,Math.min(.1,now-this.time)):0;
-    const d=duel(s), id=d?.hero.officer?.id??'rowan';
+    const d=duel(s,app.onlineSeat), id=app.onlineSeat?s.kingdoms[app.onlineSeat].personality:d?.hero.officer?.id??'rowan';
     if(id!==this.id){
       this.id=id;
       this.right.geometry.dispose();this.left.geometry.dispose();

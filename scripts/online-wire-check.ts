@@ -6,14 +6,14 @@ const callbacks = new Map(); let clock=1000, counter=0;
 (globalThis as any).setInterval=(cb:any)=>{callbacks.set(++counter,cb);return counter};
 (globalThis as any).clearInterval=(n:number)=>callbacks.delete(n);
 (globalThis as any).performance={now:()=>clock};
-let cache:any={}, posts:any={h:0,g:0}, relayDown=false;
+let cache:any={}, posts:any={h:0,g:0}, relayDown=false,blockReply="";
 globalThis.fetch=async(url,opts)=>{
   assert.equal(url,'/api/room');
   if (relayDown) throw new Error('network paused');
   const {key,box,side,end}=JSON.parse(String(opts?.body));
   const peer=key+(side==='h'?'g':'h');const other=cache[peer+'-end']??cache[peer]??null;
   cache[key+side+(end?'-end':'')]=box;posts[side]++;
-  return new Response(JSON.stringify(other));
+  return new Response(JSON.stringify(side===blockReply?null:other));
 };
 async function steps(n:number,h:any,g:any){
  for (let i=0;i<n;i++){
@@ -32,10 +32,27 @@ assert.deepEqual(msgs,[['host','hello']]);msgs.length=0;
 relayDown=true;
 for(let i=0;i<32;i++){h.send(i);await steps(1,h,g)}
 assert(g.stalled && h.stalled);
+await steps(120,h,g);
+assert(g.connected&&h.connected&&g.retrySeconds>0&&g.retrySeconds<12);
 relayDown=false;
 await steps(20,h,g);
 assert.deepEqual(msgs,Array.from({length:32},(_,i)=>['guest',i]));
-console.log('Relay recovery from 6.4s loss PASS; 32 items delivered once in order');
+console.log('Relay recovery from 30.4s loss PASS; 32 items delivered once in order');
+for(const side of ['g','h']){
+  blockReply=side;
+  const sent=[];
+  for(let i=0;i<168;i++){
+    if(!h.stalled){const value='tick-'+side+i;h.send(value);sent.push(value)}
+    await steps(1,h,g);
+  }
+  assert(h.stalled&&g.stalled&&h.connected&&g.connected&&sent.length<45);
+  blockReply='';
+  await steps(20,h,g);
+  assert(!h.stalled&&!g.stalled);
+  for(const value of sent)assert.equal(msgs.filter(m=>m[1]===value).length,1);
+  assert.deepEqual(fails,[]);
+}
+console.log('One-way relay loss in each direction for 33.6s paused both peers and resumed once PASS');
 let dropH=false,dropG=false;
 h.channel={readyState:'open',bufferedAmount:0,send(a:string){if(!dropH)g.accept(JSON.parse(a),true)}};
 g.channel={readyState:'open',bufferedAmount:0,send(a:string){if(!dropG)h.accept(JSON.parse(a),true)}};

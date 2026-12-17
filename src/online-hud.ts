@@ -1,21 +1,27 @@
+import './online-quests.css';
+import { questPanel, questNotice, questLine, questShortcut } from './online-quests';
 import { app, img, inputText } from './app';
 import { escapeText } from './court';
 import { generalMap } from './hero-view';
 import { hitGeneral } from './general-markers';
-import { treatyView, type Cargo } from './online-treaties';
-import { caravanLayer, exchange, improvements, negotiation, updateTreaty } from './online-council';
+import { battleTime } from './world/time';
+import { caravanAt, escortCount, treatyView, type Cargo } from './online-treaties';
+import { caravanLayer, exchange, improvements, negotiation, updatePrices, updateTreaty } from './online-council';
 import { SKIRMISH_BUILDINGS, type Order } from './online-match';
 import { bestSite, buildingSprite, centerOn, clampCam, orderMark, placeTiles, screenToTile } from './render';
 import { B, TIERS, ERA_NAMES, RES, TECH, U, UNIT_ORDER, type BType, type Cost, type UType } from './sim/data';
+import { walkable } from './sim/terrain';
 import { fieldLabel } from './sim/general-orders';
 import { armyInfo, matchStudy, availableTechs, countOf, bAtXY, canAfford, canPlace, companiesOf, costOfB, costOfU,
   fmtTime, getB, prestige, storeCap, teamPrestige, tradeQuote, techCost, trainingSeconds, unlockedB, unlockedU, type State } from './sim/sim';
-import { active, centre, density, dragAngles, homeZoom, pan, pick, prepare3D, view, zoom } from './world/view';
+import { project, active, centre, density, dragAngles, homeZoom, pan, pick, prepare3D, view, zoom } from './world/view';
 import './online-hud.css';
+import { roomHero } from './online-hero';
+import { matchFleet } from './online-fleet';
 
-type Panel = 'ledger' | 'treaty' | 'upgrades' | 'exchange' | '' | 'build' | 'recruit' | 'study' | 'scores' | 'menu' | 'forfeit' | 'result';
+type Panel = 'group' | 'quests' | 'fleet' | 'ledger' | 'treaty' | 'upgrades' | 'exchange' | '' | 'build' | 'recruit' | 'study' | 'scores' | 'menu' | 'forfeit' | 'result';
 type Point = { x: number; y: number };
-type Mode = 'move' | 'attack' | 'scout';
+type Mode = 'move' | 'attack' | 'scout' | 'guard' | 'patrol';
 const picture = (id: string, alt = '') => `<img draggable="false" alt="${alt}" src="${img(id)}">`;
 const button = (id: string, body: string, cls = '') => `<button type="button" data-match="${id}" class="${cls}">${body}</button>`;
 const action = (id: string, name: string, icon: string) => button(id, `${picture(icon)}${name}`);
@@ -32,7 +38,15 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   const hasAlly = ()=>peers.some(k=>relation(k.id).allied);
   let target=-1, building=-1, pageKey='';
   let lastWarning='';
+  let firstPost: Point|undefined;
+  let marking:''|'attack'|'defend'='';
+  const remaining=()=>Math.max(0,Math.ceil((25-s.tick+(s.signals?.[seat]?.tick??-100))/5));
+  const received=(id:number)=>{
+    const sig=s.signals?.[id];
+    if(sig&&sig.recipients.includes(seat)&&relation(id).allied&&s.tick-sig.tick<75)return sig;
+  };
   const receipts=new Map<number,string>(), signals=new Map<number,number>();
+  const group=new Set<number>();
   const general = () => s.generals?.[seat];
   const units = () => companiesOf(s, seat).filter(c => c.hp > 0);
   const home = () => centerOn(me.hx, me.hy, .49);
@@ -47,13 +61,67 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       ${button('scores', `${picture('ui_time')}<span><b>${stat('time')}</b><small>Realms</small></span>`)}
       ${action('menu', 'Menu', 'ui_menu')}
     </div>
+    ${button('quests',picture('ui_goal')+'<span><b>Quest</b> '+stat('quest')+'</span>','mh-quest-button')}
     <div class="mh-bottom">
-      <div class="mh-dock">${action('build','Build','ui_build')}${action('recruit','Recruit','ui_muster')}${action('study','Study','ui_learn')}${action('army','Army','ui_army')}${action('general','General','ui_goal')}${action('scores','Realms','ui_pact')}</div>
+      <div class="mh-dock">${action('build','Build','ui_build')}${action('recruit','Recruit','ui_muster')}${action('study','Study','ui_learn')}${action('army','Army','ui_army')}${action('fleet','Fleet','ui_fleet')}${action('general','General','ui_goal')}${action('scores','Realms','ui_pact')}</div>
       <div class="mh-orders"></div>
     </div>
     <div class="mh-layer" hidden></div>
     <div class="mh-toast" role="status" hidden></div>`;
   root.replaceChildren(hud);
+  const postPin=document.createElement('div');
+  postPin.className='mh-pin mh-post';
+  postPin.textContent='Patrol start';
+  postPin.hidden=true;
+  hud.prepend(postPin);
+  const pins=peers.map(k=>{
+    const pin=document.createElement('div');
+    pin.className='mh-pin';pin.hidden=true;
+    hud.prepend(pin);
+    return {id:k.id,pin};
+  });
+  function updatePins(){
+    if(firstPost&&mode==='patrol'){
+      const [x,y]=project(firstPost.x+.5,firstPost.y+.5);
+      postPin.hidden=false;
+      postPin.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)';
+    }else if(!postPin.hidden)postPin.hidden=true;
+    for(const {pin,id} of pins){
+      const sig=received(id);
+      if(!sig||s.over||!me.alive){if(!pin.hidden)pin.hidden=true;continue}
+      const [x,y]=project(sig.x+.5,sig.y+.5);
+      pin.hidden=false;
+      pin.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)';
+      const keep=s.kingdoms.find(k=>k.hx===sig.x && k.hy===sig.y);
+      const caption=(keep?keep.name+' · ':'')+(sig.call==='attack'?'Attack':'Defend')+' · '+Math.ceil((75-s.tick+sig.tick)/5)+'s';
+      if(pin.textContent!==caption){
+        pin.textContent=caption;pin.classList.toggle('mh-pin-attack',sig.call==='attack');
+        pin.style.borderColor=s.kingdoms[id].color;
+      }
+    }
+  }
+  let following=-1;
+  const track=document.createElement('button');
+  track.className='mh-tracking';
+  track.hidden=true;
+  track.dataset.match='unfollow';
+  hud.append(track);
+  function unfollow(){following=-1;track.hidden=true}
+  function trackRoute(){
+    if(following<0)return;
+    const {route:r,alliance}=relation(following);
+    const pos=r&&caravanAt(s,r,battleTime(s));
+    if(!r||!pos||s.over)return unfollow();
+    centerOn(pos.x-.5,pos.y-.5,.5);
+    const last=r.next>=Math.min(s.limit,alliance?.until??Infinity)-1e-7;
+    const count=escortCount(s,seat,following,pos);
+    const status=count?count+(count===1?' escort':' escorts'):'Unguarded';
+    const label=(last?'Route ends':r.raider!==undefined?'Ambush · Retry':(r.paused?'Retry':'Caravan')+' · '+status)+' · '+Math.max(0,Math.ceil((last?Math.min(s.limit,r.until):r.next)-s.time))+'s · Stop following ×';
+    if(track.textContent!==label)track.textContent=label;
+    track.hidden=false;
+  }
+  const questButton=hud.querySelector<HTMLButtonElement>('.mh-quest-button')!;
+  let lastQuest=questNotice(s),chapterHTML='';
   const roads=caravanLayer(hud,s,seat);
   const find = (selector: string) => hud.querySelector<HTMLElement>(selector)!;
   const map = find('.mh-map'), dock = find('.mh-dock'), orders = find('.mh-orders');
@@ -62,7 +130,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   find('[data-match="home"]').title = 'Find my keep';
   let previousFocus: HTMLElement | null = null;
 
-  let panel: Panel = '';
+  let panel: Panel = '',exchangeOrigin:Panel='';
   let commander = false, mode: Mode = 'move', lastTick = -1, seenEnd = '', timer = 0;
   const commanding = () => commander || !!app.sel.length;
   const set = (key: string, value: string | number) => {
@@ -70,6 +138,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     if (node && node.textContent !== String(value)) node.textContent = String(value);
   };
   function notice(message: string, duration=3400) {
+    if(hero.notice(message))return;
     clearTimeout(timer);
     const note=layer.querySelector<HTMLElement>('.mh-note');
     if(note){
@@ -81,7 +150,11 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     toast.hidden = !message;
     timer = window.setTimeout(() => { toast.hidden = true; }, duration);
   }
+  const hero=roomHero(hud,s,seat,send,notice);
+  const fleet=matchFleet(hud,s,seat,send,notice);
   function reset() {
+    fleet.reset();
+    marking='';firstPost=undefined;
     app.sel = [];
     app.selC = 0;
     commander = false;
@@ -91,17 +164,23 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   function commandBar() {
     const placing = app.place?.type;
-    dock.hidden = !!placing || commanding();
+    dock.hidden = !!marking || !!placing || commanding() || fleet.active();
     orders.hidden = !dock.hidden;
     map.classList.toggle('mh-aim', dock.hidden);
-    if (placing) {
+    if(marking){
+      orders.innerHTML=`<div class="mh-instruction">${inputText('Tap a location to signal allies')}${close}</div>
+        <div class="mh-pair">${button('mark:attack','Attack')}${button('mark:defend','Defend')}</div>`;
+      find('[data-match="mark:'+marking+'"]').setAttribute('aria-pressed','true');
+    } else if (placing) {
       orders.innerHTML = `<div class="mh-instruction"><span><b>${B[placing].name}</b> · ${inputText('Tap a lit site')}</span>${close}</div>
         <div class="mh-place"><div class="mh-cost">${costs(costOfB(s,me,placing))}</div>${button('confirm', 'Build here','mh-primary')}</div>`;
+    } else if(fleet.active()){
+      orders.innerHTML=fleet.bar();
     } else if (commanding()) {
-      orders.innerHTML = `<div class="mh-instruction">${stat('selected')}${close}</div>
+      orders.innerHTML = `<div class="mh-instruction">${stat('selected')}${commander?'':button('group','Group','mh-shortcut')}${close}</div>
         <div class="mh-dock">${action('move','Move','ui_compass')}${action('attack','Attack','ord_assault')}
-        ${commander ? action('rally','Rally','ui_goal') : action('scout','Scout','ord_scout')}${action('hold','Hold','ord_hold')}${action('recall','Recall','ord_recall')}${action('scores','Realms','ui_pact')}</div>`;
-      find(`[data-match="${mode}"]`).setAttribute('aria-pressed','true');
+        ${commander ? action('rally','Rally','ui_goal') : action('scout','Scout','ord_scout')}${action('hold','Hold','ord_hold')}${action('recall','Recall','ord_recall')}${commander?action('hero','First person','ui_army'):action('scores','Realms','ui_pact')}</div>`;
+      find(`[data-match="${mode==='guard'||mode==='patrol'?'group':mode}"]`).setAttribute('aria-pressed','true');
     } else orders.replaceChildren();
     refresh();
   }
@@ -139,6 +218,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         ${button('jump:'+id,`
           ${picture(k.human?'banner_'+id:'ui_war')}<span><b style="border-left:4px solid ${k.color};padding-left:6px">${player(id)}${id===seat?' (you)':k.human?'':' · AI'}</b>
           <small>${stat('status'+id)}</small><small class="mh-signal">${stat('alert'+id)}</small></span><strong>${stat('score'+id)}</strong> ›`,'mh-realm')}
+        ${signal&&id!==seat&&k.human?`<button data-match="follow-call:${id}" class="mh-call" hidden></button>`:''}
         ${diplo||signal?`<div class="mh-pair">
           ${diplo?button('treaty:'+id,stat('deal'+id),'mh-deal'):''}
           ${signal?button('ping:'+id,ally?'Call defense':'Mark attack'):''}</div>`:''}
@@ -146,6 +226,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }).join('');
   }
   function contentKey(){
+    if(panel==='group')return units().map(c=>c.id).join(',');
     if(panel==='treaty'){
       const {offer,route,alliance}=relation(target);
       return [target,s.kingdoms[target].alive,offer?.id,route?.id,alliance?.id,alliance?.ending].join('/');
@@ -158,6 +239,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   function open(next: Panel) {
     if (!panel && next && document.activeElement instanceof HTMLElement) previousFocus = document.activeElement;
     panel = next; pageKey=contentKey();
+    questButton.hidden=!!panel;
     top.inert = bottom.inert = !!panel;
     layer.hidden = !panel;
     layer.replaceChildren();
@@ -168,7 +250,17 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       return;
     }
     let title = '', body = '';
-    if(panel==='ledger'){
+    if(panel==='group'){
+      title='Companies';
+      body=`<p>Others keep their orders. Guards and patrols spread out to nearby free tiles around each point.</p>
+        <div class="mh-pair">${button('all','All')}${button('none','Clear')}${button('lead',stat('lead'),'mh-primary')}</div>
+        <div class="mh-pair mh-tactics">${button('lead:guard','Guard a post')}${button('lead:patrol','Patrol two points')}</div>
+        <div class="mh-roster">${units().map(c=>button('unit:'+c.id,`<span>${U[c.type].name} · #${c.id}<small>${stat('unit'+c.id)}</small></span>${stat('tick'+c.id)}`)).join('')}</div>`;
+    }else if(panel==='quests'){
+      title='Quests';chapterHTML=questPanel(s,seat,player);body=chapterHTML;
+    }else if(panel==='fleet'){
+      title='Fleet';body=fleet.sheet();
+    }else if(panel==='ledger'){
       title='Economy';
       body=`<div class="mh-balances"><b>Resource</b><b>In store</b><b>Per min</b>
         ${RES.map(r=>`<span>${picture('ico_'+r)}${r}</span>${stat('amount'+r)}${stat('rate'+r)}`).join('')}</div>
@@ -202,15 +294,17 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       body = `${panel === 'result' ? picture(win ? 'screen_victory' : 'screen_defeat') : ''}
         <p>${panel==='result'?result:goal}</p>
         ${s.coop?`<div class="mh-totals">Surviving realms · ${stat('teams')}</div>`:''}
-        ${panel==='scores'&&me.alive?`<div class="mh-pair mh-economy">${button('exchange',picture('market')+'Market exchange')}${button('home','Find my keep')}</div>`:''}
-        <div class="mh-legend">Find a keep · ${s.kingdoms.length} realms <span>Prestige</span></div>${standings()}
+        ${panel==='scores'&&me.alive?`<div class="mh-pair mh-economy">${button('exchange',picture('market')+'Market exchange')}${hasAlly()?button('mark:defend','Signal map'):button('home','Find my keep')}</div>`:''}
+        <div class="mh-legend">Find a keep · ${s.kingdoms.length} realms <button class="mh-how" data-match="prestige" aria-expanded="false">Prestige ?</button></div>
+        <div class="mh-rules" hidden>Population +1 each · Finished building +2 · Study +8 · Kill +5 · Raze +3 · Keep capture +90.
+        ${s.coop?'Add scores for surviving teammates.':'Each surviving ruler competes individually.'} A seeded draw breaks ties at the deadline.</div>${standings()}
         ${panel === 'result' ? button(s.over ? 'leave' : 'exit', 'Return to title', 'mh-primary') : ''}`;
     } else {
       title = panel === 'build' ? 'Build' : panel === 'recruit' ? 'Recruit' : 'Study';
       body = `<div class="mh-sub">${stat('summary')}</div><div class="mh-list">${catalog()}</div>`;
     }
     layer.innerHTML = `<section role="dialog" aria-modal="true" aria-label="${title}" class="mh-sheet mh-${panel}">
-      <div class="mh-heading"><b>${title}</b><div class="mh-note" role="status"></div>${close}</div><div class="mh-scroll">${body}</div></section>`;
+      <div class="mh-heading"><b>${title}</b><div class="mh-note" role="status"></div>${panel==='quests'?button('quest-task','','mh-shortcut'):''}${close}</div><div class="mh-scroll">${body}</div></section>`;
     if(panel==='forfeit'){
       // A repeat tap on the menu opener must never end a live match.
       for(const b of layer.querySelectorAll<HTMLButtonElement>('.mh-danger')){
@@ -241,6 +335,40 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       find('.mh-scroll').scrollTop=position;
       return;
     }
+    if(panel==='group'){
+      let count=0;
+      for(const c of units()){
+        const ctrl=find('[data-match="unit:'+c.id+'"]') as HTMLButtonElement;
+        if(c.route!==undefined)group.delete(c.id);
+        const chosen=group.has(c.id);
+        if(chosen)count++;
+        ctrl.disabled=c.route!==undefined;
+        ctrl.setAttribute('aria-pressed',String(chosen));
+        set('tick'+c.id,chosen?'✓':'');
+        set('unit'+c.id,Math.ceil(c.hp)+' HP · '+(ctrl.disabled?'Regrouping':c.order.kind)+' · '+Math.floor(c.x)+', '+Math.floor(c.y));
+      }
+      set('lead','Select '+count);
+      for(const b of layer.querySelectorAll<HTMLButtonElement>('[data-match^="lead"]'))b.disabled=count===0;
+    }
+    const newQuest=questNotice(s);
+    if(lastQuest!==newQuest){
+      lastQuest=newQuest;
+      if(newQuest&&!panel)notice(newQuest,5100);
+    }
+    set('quest',questLine(s,seat));
+    if(panel==='quests'){
+      const shortcut=find('[data-match="quest-task"]');
+      const label=questShortcut(s,units().length>0);
+      if(shortcut.textContent!==label)shortcut.textContent=label;
+      shortcut.hidden=!label;
+      const markup=questPanel(s,seat,player);
+      if(markup!==chapterHTML){
+        const scroll=find('.mh-scroll'),pos=scroll.scrollTop;
+        scroll.innerHTML=chapterHTML=markup;scroll.scrollTop=pos;
+      }
+    }
+    if(panel==='exchange')updatePrices(s,seat,layer,set);
+    if(panel==='fleet')fleet.refresh(layer);
     if(panel==='treaty')updateTreaty(s,seat,target,layer,set);
     if(me.alive&&!s.over){
       let waiting=false;
@@ -256,7 +384,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         if(allied&&ping?.recipients.includes(seat)&&signals.get(k.id)!==ping.tick&&s.tick-ping.tick<50){
           signals.set(k.id,ping.tick);
           const where=s.kingdoms.find(o=>o.hx===ping.x&&o.hy===ping.y);
-          notice(`${names?.[k.id]||k.name} · ${ping.call==='attack'?'Attack':'Defend'} ${where?.name??'here'} (${ping.x}, ${ping.y})`,5500);
+          notice(`${names?.[k.id]||k.name} · ${ping.call==='attack'?'Attack':'Defend'} ${where?.name??'here'} (${ping.x}, ${ping.y}) · View in Realms`,5500);
           orderMark(ping.x+.5,ping.y+.5,ping.call==='attack'?'atk':'guard');
         }
       }
@@ -299,10 +427,23 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       }
       const who = commander ? `General · ${Math.ceil(g!.hp)} HP · ${fieldLabel(g!)}`
         : selected.length === 1 ? `${U[selected[0].type].name} · ${Math.ceil(selected[0].hp)} HP` : selected.length + ' companies';
-      set('selected',inputText(who + (mode === 'move' ? ' · Tap to move' : mode === 'attack' ? ' · Tap to attack' : ' · Tap to scout')));
+      set('selected',inputText(who + (mode === 'move' ? ' · Tap to move' : mode === 'attack' ? ' · Tap to attack' : mode==='guard'?' · Tap a guard post':mode==='patrol'?(firstPost?' · Tap patrol end':' · Tap patrol start'):' · Tap to scout')));
     }
     if (panel === 'scores' || panel === 'result') {
       if(s.coop)set('teams','Humans '+teamPrestige(s,true)+' pts · AI '+teamPrestige(s,false)+' pts');
+      for(const b of layer.querySelectorAll<HTMLButtonElement>('.mh-call')){
+        const sig=received(Number(b.dataset.match!.split(':')[1]));
+        b.hidden=!sig;
+        if(sig)b.textContent='View '+sig.call+' signal · '+sig.x+', '+sig.y;
+      }
+      for(const b of layer.querySelectorAll<HTMLButtonElement>('[data-match^="ping:"],[data-match^="mark:"]')){
+        const [type,id]=b.dataset.match!.split(':');
+        const label=type==='mark'?'Signal map':s.war[seat][Number(id)]?'Mark attack':'Call defense';
+        const time=remaining();
+        b.disabled=!!time;
+        const value=label+(time?' · '+time+'s':'');
+        if(b.textContent!==value)b.textContent=value;
+      }
       for (const k of s.kingdoms) {
         const {offer,allied,route}=relation(k.id);
         set('deal'+k.id,offer?(offer.from===seat?'Offer sent':'Review offer'):route?'Trade route':allied?'Trade & aid':'Negotiate alliance');
@@ -360,20 +501,34 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   function issue(order: Mode | 'recall' | 'hold', x = 0, y = 0) {
     if (commander) {
-      if (order === 'scout') return;
+      if (order === 'scout'||order==='guard'||order==='patrol') return;
       send({kind:'general',mode:order,x,y});
     } else {
       const ids = units().filter(c => app.sel.includes(c.id) && c.route === undefined).map(c => c.id);
       if (!ids.length) { notice('Your companies are regrouping.'); return; }
-      send({kind:'troops',ids,mode:order,x,y});
+      if(order==='patrol'){
+        if(!walkable(s,x,y))return notice('Choose land or a ford for your patrol.');
+        if(!firstPost){
+          firstPost={x,y};orderMark(x+.5,y+.5,'guard');refresh();return;
+        }
+        const post=firstPost;
+        if(x===post.x&&y===post.y)return notice('Choose a different end point.');
+        firstPost=undefined;
+        send({kind:'troops',ids,mode:order,x:post.x,y:post.y,px:x,py:y});
+        mode='move';commandBar();
+      }else send({kind:'troops',ids,mode:order,x,y});
     }
     if (order === 'recall' || order === 'hold') { reset(); commandBar(); }
-    else orderMark(x+.5,y+.5,order === 'attack' ? 'atk' : 'move');
+    else orderMark(x+.5,y+.5,order === 'attack' ? 'atk' : order==='guard'?'guard':'move');
   }
   function back() {
-    if (panel==='treaty'||panel==='exchange')open('scores');
+    if(hero.back())return;
+    if(following>=0)return unfollow();
+    if(!panel&&mode==='patrol'&&firstPost){firstPost=undefined;refresh();notice('Patrol start cleared.');return}
+    if(panel==='exchange')open(exchangeOrigin);
+    else if(panel==='treaty')open('scores');
     else if (panel) open('');
-    else if (commanding() || app.place) { reset(); commandBar(); }
+    else if (marking || commanding() || fleet.active() || app.place) { reset(); commandBar(); }
     else open(s.over ? 'result' : 'menu');
   }
   const originalView=app.settings.three;
@@ -387,7 +542,30 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   function handle(action: string) {
     const [id,arg] = action.split(':');
+    unfollow();
+    if(id==='unfollow')return;
     if (id === 'close') return back();
+    if(id==='quest-task'){
+      const task=questShortcut(s,units().length>0);
+      if(task){
+        open('');
+        if(task==='Army'){
+          const ready=units().filter(c=>c.route===undefined);
+          if(!ready.length)return handle('recruit');
+          group.clear();
+          for(const c of ready)if(app.sel.includes(c.id))group.add(c.id);
+          if(!group.size)for(const c of ready.slice(0,2))group.add(c.id);
+          open('group');
+        }else handle(task.toLowerCase());
+      }
+      return;
+    }
+    if(id==='prestige'){
+      const rules=find('.mh-rules');
+      rules.hidden=!rules.hidden;
+      find('.mh-how').setAttribute('aria-expanded',String(!rules.hidden));return;
+    }
+    if (id === 'quests')return open('quests');
     if (id === 'menu') return open(s.over ? 'result' : 'menu');
     if (id === 'view') {
       manualView=true;
@@ -408,6 +586,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       return;
     }
     if (s.over || !me.alive) return open('result');
+    if(id==='fleet'){reset();commandBar();open('fleet');return}
+    if(id==='ship'){fleet.handle(action,()=>open(''),commandBar);return}
     const cargo=(selector:string)=>(find(`[data-cargo="${selector}"]`) as HTMLSelectElement).value as Cargo;
     const part=action.split(':');
     switch (id) {
@@ -420,17 +600,29 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       case 'trace': {
         const path=relation(target).route?.path;
         if(!path?.length)return notice('No open road. The caravan will try again.');
-        const t=path[Math.floor(path.length/2)];
-        open('');centerOn(t%s.w,Math.floor(t/s.w),.5);break;
+        reset();commandBar();open('');following=target;trackRoute();break;
+      }
+      case 'mark':
+        if(!hasAlly())return notice('You need an ally to send signals.');
+        reset();open('');marking=arg==='attack'?'attack':'defend';commandBar();break;
+      case 'follow-call': {
+        const sig=received(Number(arg));
+        if(!sig)return notice('Signal expired.');
+        open('');centerOn(sig.x,sig.y,.5);
+        if(commanding()){mode=sig.call==='attack'?'attack':commander?'move':'guard';commandBar()}
+        orderMark(sig.x+.5,sig.y+.5,sig.call==='attack'?'atk':'guard');
+        notice((sig.call==='attack'?'Attack':'Defend')+' · '+sig.x+', '+sig.y+(commanding()?' · Tap to confirm':''));
+        break;
       }
       case 'ping': {
         const k=s.kingdoms[Number(arg)];
         send({kind:'signal',x:k.hx,y:k.hy,call:s.war[seat][k.id]?'attack':'defend'});
         break;
       }
-      case 'exchange': open('exchange');break;
+      case 'exchange': exchangeOrigin=panel;open('exchange');break;
       case 'market': send({kind:'market',cargo:arg as Cargo,buy:part[2]==='1',gold:Number(part[3]),lot:Number(part[4])});break;
       case 'upgrade': send({kind:'upgrade',building:Number(arg),tier:Number(part[2]) as 2|3});break;
+      case 'hero': hero.enter();break;
       case 'rally': send({kind:'rally'});break;
       case 'surrender': open(''); send({kind:'surrender'}); break;
       case 'ledger': case 'study': case 'build': case 'recruit': open(id); break;
@@ -446,13 +638,30 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         break;
       case 'train': send({kind:'train',type:arg as UType}); break;
       case 'research': open(''); send({kind:'research',id:arg}); break;
+      case 'group': case 'all': case 'none':
+        group.clear();
+        if(id!=='none')for(const c of units())if(id==='all'||app.sel.includes(c.id))group.add(c.id);
+        if(id==='group')open('group');else refresh();
+        break;
+      case 'unit':
+        if(group.has(+arg))group.delete(+arg);else group.add(+arg);
+        refresh();break;
+      case 'lead': {
+        const ids=units().filter(c=>group.has(c.id)&&c.route===undefined).map(c=>c.id);
+        if(ids.length){
+          open('');select(false,ids,true);
+          if(arg==='guard'||arg==='patrol'){mode=arg;commandBar()}
+        }
+        break;
+      }
       case 'army': select(false,units().map(c => c.id),true); break;
       case 'general': select(true,[],true); break;
-      case 'move': case 'attack': case 'scout': mode = id; commandBar(); break;
+      case 'move': case 'attack': case 'scout': firstPost=undefined;mode = id; commandBar(); break;
       case 'hold': case 'recall': issue(id); break;
     }
   }
   let placed: {x:number;y:number;time:number}|undefined;
+  hud.addEventListener('change',()=>{if(panel==='treaty')refresh()});
   hud.addEventListener('click', e => {
     if(placed && e.detail && e.timeStamp-placed.time<350 && Math.hypot(e.clientX-placed.x,e.clientY-placed.y)<18)return;
     const el = (e.target as Element).closest<HTMLButtonElement>('[data-match]');
@@ -464,23 +673,34 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   });
   function tap(px: number, py: number) {
     if (s.over || !me.alive || panel) return;
-    const [fx,fy] = app.place || commanding() && mode !== 'attack' ? screenToTile(px,py) : pick(px,py);
+    const [fx,fy] = marking || app.place || commanding() && mode !== 'attack' ? screenToTile(px,py) : pick(px,py);
     const x = Math.floor(fx), y = Math.floor(fy);
-    if (app.place) {
+    if(marking){
+      if(x<0||y<0||x>=s.w||y>=s.h)return notice('Choose a tile on the map.');
+      if(!hasAlly()){reset();commandBar();return notice('You have no allies.')}
+      const keep=s.kingdoms.find(k=>k.hx===x&&k.hy===y);
+      if(keep&&(!keep.alive||!!s.war[seat][keep.id] !== (marking==='attack')))return notice('Choose an enemy to attack or a friend to defend.');
+      send({kind:'signal',x,y,call:marking});
+      orderMark(x+.5,y+.5,marking==='attack'?'atk':'guard');
+      reset();commandBar();
+    } else if (app.place) {
       const why = canPlace(s,me,app.place.type,x,y);
       if (why) { notice(why); return; }
       app.place.x = x;
       app.place.y = y;
       toast.hidden = true;
+    } else if(fleet.active()){fleet.aim(x,y);
     } else if (commanding()) {
       if (x<0 || x>=s.w || y<0 || y>=s.h) { notice('Choose a tile on the map.'); return; }
       issue(mode,x,y);
-    } else if (hitGeneral(s,px,py,seat)) select(true,[],false);
+    } else if (fleet.pick(fx,fy)){commandBar();}
+    else if (hitGeneral(s,px,py,seat)) select(true,[],false);
     else {
       const dist = (p: Point) => Math.hypot(p.x-fx,p.y-fy);
       const c = units().sort((a,b) => dist(a)-dist(b))[0];
       if (c && dist(c) < Math.max(.55,21/density())) return select(false,[c.id],false);
       const b = bAtXY(s,x,y);
+      if(b?.owner===seat && b.type==='harbor')return open('fleet');
       if (b?.owner===seat && (TIERS[b.type]||b.type==='market')) { building=b.id;open('upgrades');return; }
       if (b) notice(`${s.kingdoms[b.owner].name} · ${B[b.type].name} · ${Math.ceil(b.hp)}/${b.maxHp} HP`);
     }
@@ -492,6 +712,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   };
   let drag = 0;
   map.onpointerdown = e => {
+    unfollow();
     if (e.isPrimary) pointers.clear();
     map.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, point(e));
@@ -529,7 +750,11 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   };
 
   function update() {
-    roads();
+    if(hero.update())return;
+    if(fleet.update())commandBar();
+    const hideQuest=!!(s.over||panel||!me.alive||!!marking||!!app.place||fleet.active());
+    if(questButton.hidden!==hideQuest)questButton.hidden=hideQuest;
+    trackRoute();roads();updatePins();
     const end = s.over ? 'over' : !me.alive ? 'fallen' : '';
     if (end !== seenEnd) {
       seenEnd = end;
@@ -552,7 +777,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   notice(goal);
   update();
   return { update, notice, back, destroy() {
-    clearTimeout(timer); reset(); hud.remove();
+    clearTimeout(timer); hero.destroy(); reset(); hud.remove();
     if(app.settings.three!==originalView){
       app.settings.three=originalView;
       void prepare3D();

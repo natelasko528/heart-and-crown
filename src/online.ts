@@ -54,7 +54,7 @@ export function openOnline(exit:()=>void,code=''){
       if(host && state?.over)p.wire.flush();
       else p.wire.close();
     }
-    players=[];names=[];hud?.destroy();hud=undefined;
+    lastWait='';lastSeat=0;players=[];names=[];hud?.destroy();hud=undefined;
     root.removeAttribute('data-link');
     state=undefined;app.s=null;app.onlineSeat=0;app.speed=1;
   }
@@ -69,7 +69,7 @@ export function openOnline(exit:()=>void,code=''){
       (code?'':'<div class="room-actions">'+button('host','Host a match',true)+'</div>')+
       '<label>Invitation'+clean(code)+'</label>'+button('join','Join match',!!code)+
       (code?button('clear','Host a different match'):'')+
-      '<p class="room-fine">Live matches have no save slots. The host must stay in the game. WebRTC can share your network address with players. Only play with people you trust.</p>'+
+      '<p class="room-fine">Live matches have no save slots. The host must stay in the game. WebRTC can share your network address with players. Play with trusted friends. Each device simulates the whole map, including hidden troops. The host receives all signals.</p>'+
       button('exit','Back to title'));
     root.querySelector('.room-card')!.classList.add('room-home');
     note(info);
@@ -103,7 +103,7 @@ export function openOnline(exit:()=>void,code=''){
       for(const el of root.querySelectorAll<HTMLElement>('[data-mode]'))
         el.setAttribute('aria-pressed',String(el.dataset.mode===rules.mode));
       byId('level')!.hidden=!coop;
-      byId('room-plan')!.textContent=coop?'All humans share victory. Break every AI keep or lead on team prestige.':'One crown. Form temporary alliances. Win by conquest or prestige.';
+      byId('room-plan')!.textContent=coop?'Each team shares scout vision. Defeat all AI keeps or lead on team prestige.':'One crown. Form temporary alliances. Win by conquest or prestige.';
     }else{
       byId('room-plan')!.textContent=(coop?'Co-op vs AI · '+level+' · Team victory':'Versus · Individual victory')+' · '+map+' · '+rules.minutes+' min';
     }
@@ -206,7 +206,7 @@ export function openOnline(exit:()=>void,code=''){
     hud=matchHud(root,state,seat,order=>{
       if(host)commit(0,order);
       else if(players[0].wire.stalled)hud?.notice('Reconnecting. Try again shortly.');
-      else {players[0].wire.send({t:'order',order});if(!players[0].wire.direct)hud?.notice('Order sent…')}
+      else {players[0].wire.send({t:'order',order});if(order.kind!=='hero'&&!players[0].wire.direct)hud?.notice('Order sent…')}
     },leave,names);
     if(!host){players[0].wire.send({t:'ready'});return}
     const starting=performance.now();
@@ -221,7 +221,7 @@ export function openOnline(exit:()=>void,code=''){
         for(const p of players)if(!p.ready && p.wire.connected){p.wire.close();lost(p)}
         if(s.over)return;
       }
-      if(players.some(p=>s.kingdoms[p.seat]?.alive && p.wire.connected && (!p.ready||p.wire.stalled))){last=now;return}
+      if(waitingForContact()){last=now;return}
       elapsed+=Math.min(.8,(now-last)/1000);last=now;
       if(elapsed<DT)return;
       while(elapsed>=DT && !s.over){tickMatch(s);elapsed-=DT}
@@ -236,16 +236,28 @@ export function openOnline(exit:()=>void,code=''){
       if(state?.over)p.wire.flush();
     }
   }
+  const waitingForContact=()=>players.find(p=>state?.kingdoms[p.seat]?.alive&&p.wire.connected&&(!p.ready||p.wire.stalled));
   function commit(seat:number,order:unknown){
     if(!state||state.over)return;
-    const why=applyOrder(state,seat,order);
+    // A stopped clock cannot be a free planning turn for the host. Only
+    // conceding or releasing first-person control is safe during the pause.
+    const candidate=order as Order|null;
+    const release=candidate?.kind==='surrender'||candidate?.kind==='hero'&&candidate.action==='leave';
+    const waiting=!release&&waitingForContact();
+    const why=waiting?(waiting.ready?'Match paused. Retry when everyone reconnects.':'Wait for everyone to load.'):applyOrder(state,seat,order);
     if(why){
       if(!seat)hud?.notice(why);
       else players[seat-1]?.wire.send({t:'denied',why});
       return;
     }
-    broadcast({t:'accepted',tick:state.tick,seat,order,digest:state.over?matchDigest(state):undefined});
-    if(!seat)sfx.tap();
+    const accepted={t:'accepted',tick:state.tick,seat,order,digest:state.over?matchDigest(state):undefined};
+    if((order as Order).kind==='signal'){
+      // Map calls are UI events. Only the sender and eligible allies need
+      // the coordinates. The host validates, sequences and rate-limits them.
+      const recipients=state.signals![seat].recipients;
+      for(const p of players)if(p.seat===seat||recipients.includes(p.seat))p.wire.send(accepted);
+    }else broadcast(accepted);
+    if(!seat&&(order as Order).kind!=='hero')sfx.tap();
   }
   function receive(p:Seat,data:unknown){
     if(closed||!data||typeof data!=='object')return;
@@ -285,6 +297,12 @@ export function openOnline(exit:()=>void,code=''){
       rules=m.rules;names=m.names;begin(m.seed,m.seat);return
     }
     if(!state||state.over)return;
+    if(m.t==='standby'){
+      if(typeof m.wait==='number'&&Number.isInteger(m.wait)&&m.wait>=0&&m.wait<=60&&
+        typeof m.seat==='number'&&Number.isInteger(m.seat)&&m.seat>0&&m.seat<names.length)
+        hud?.notice(m.wait?'Match paused · Waiting for '+names[m.seat]+' · '+m.wait+'s':'Match resumed',1500);
+      return;
+    }
     if(m.t==='denied' && typeof m.why==='string'){hud?.notice(m.why.slice(0,120));return}
     const match=state;
     playback.push(m.t==='tick',()=>{
@@ -304,7 +322,7 @@ export function openOnline(exit:()=>void,code=''){
       if(state.tick===m.tick&&consistent())return;
     }
     if(m.t==='accepted'&&m.tick===state.tick&&typeof m.seat==='number'&&!applyOrder(state,m.seat,m.order)&&consistent()){
-      if(m.seat===app.onlineSeat){hud?.notice('Order accepted');sfx.tap()}
+      if(m.seat===app.onlineSeat&&(m.order as Order).kind!=='hero'){hud?.notice('Order accepted');sfx.tap()}
       return;
     }
     finish('The two maps fell out of sync. Start a new room to play again.',true);
@@ -351,8 +369,8 @@ export function openOnline(exit:()=>void,code=''){
       if(player){player.wire.close();lost(player)}
     }
   });
+  let refreshed=0,lastWait='',lastSeat=0;
   home();
-  let refreshed=0;
   return {
     remainder(){
       if(!state||state.over)return 0;
@@ -371,8 +389,18 @@ export function openOnline(exit:()=>void,code=''){
       });
       root.dataset.link=players.filter(p=>p.wire.connected).map(p=>wireName(p.wire)).join(',');
       if(state&&!state.over){
-        if(players.some(p=>(!host||state?.kingdoms[p.seat]?.alive)&&p.wire.connected&&p.wire.stalled))hud?.notice('Reconnecting to match…',750);
-        else if(host&&players.some(p=>p.wire.connected&&!p.ready))hud?.notice('Waiting for players to load…',750);
+        const peer=players.find(p=>(!host||state?.kingdoms[p.seat]?.alive)&&p.wire.connected&&p.wire.stalled);
+        if(peer||lastWait){
+          const seconds=peer?Math.max(1,peer.wire.retrySeconds):0;
+          const tag=peer?peer.seat+'/'+seconds:'';
+          if(tag!==lastWait){
+            if(peer)lastSeat=peer.seat;
+            lastWait=tag;
+            hud?.notice(peer?'Paused · Reconnecting · '+(host?peer.name:'Host')+' · '+seconds+'s':'Match resumed',1500);
+            if(host)for(const other of players)if(other!==peer&&other.wire.connected)
+              other.wire.send({t:'standby',seat:lastSeat,wait:seconds});
+          }
+        }else if(host&&players.some(p=>p.wire.connected&&!p.ready))hud?.notice('Waiting for players to load…',750);
       }
     },
     back(){if(hud)hud.back();else if(phase==='home'||phase==='closed')leave();else home()}

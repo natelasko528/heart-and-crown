@@ -27,23 +27,24 @@ export function riverOverlay(s:State,g:CanvasRenderingContext2D,visible:(s:State
   const lift=tile*(depth?Math.cos(view.pitch):.78);
   const sea=(x:number,y:number)=>project(x,y,-.067);
   const glyph=(i:number)=>sea(i%s.w+.5,Math.floor(i/s.w)+.5);
-  const selected=s.ships.find(v=>v.id===app.ship && v.owner===0);
+  const seat=app.onlineSeat;
+  const selected=s.ships.find(v=>v.id===app.ship && v.owner===seat);
   // Use the same visibility gate as both ship renderers. A hidden hull
   // must never leave a gap in the player's chart.
   const fleet:{v:Ship,x:number,y:number,health:boolean,crew:boolean,barY:number,crewY:number}[]=[];
   const barWidth=Math.round(Math.min(54,Math.max(27,tile*.61)));
   const ringY=tile*.54*scale;
   for(const v of s.ships){
-    if(v.owner&&!visible(s,Math.floor(v.x),Math.floor(v.y)))continue;
+    if(v.owner!==seat&&!visible(s,Math.floor(v.x),Math.floor(v.y)))continue;
     const pose=shipPose(s,v,now),[x,y]=sea(pose.x,pose.y);
     if(x< -tile||x>view.width+tile||y< -tile-35||y>view.height+tile+35)continue;
     const show=v!==selected || (app.sail!=='land'&&app.sail!=='trade');
-    const crew=!!(show&&v.passenger&&!v.owner);
-    const health=!!(show&&(v.hp<v.maxHp||v===selected||v.owner));
+    const crew=!!(show&&v.passenger&&v.owner===seat);
+    const health=!!(show&&(v.hp<v.maxHp||v===selected||v.owner!==seat));
     // Put our condition gauge below the waterline, clear of flags and
     // enemy gauges on the bank. Fall back to the mast near a panel.
     const below=y+ringY+7;
-    const barY=Math.round(!v.owner && below+8<Math.min(view.height,app.hudBottom) ? below : y-.87*lift-11);
+    const barY=Math.round(v.owner===seat && below+8<Math.min(view.height,app.hudBottom) ? below : y-.87*lift-11);
     fleet.push({v,x,y,health,crew,barY,crewY:y-.87*lift-26});
   }
   function obstructed(tx:number,ty:number,r:number,allowSelected=false){
@@ -200,7 +201,7 @@ export function riverOverlay(s:State,g:CanvasRenderingContext2D,visible:(s:State
     if(health){
       const left=Math.round(x-barWidth/2);
       const hp=Math.max(0,Math.min(1,v.hp/v.maxHp));
-      const color=hp<.27||hostile(s,0,v.owner)?'#ff806b':v.owner?'#ffdb89':'#a1f3a8';
+      const color=hp<.27||hostile(s,seat,v.owner)?'#ff806b':v.owner!==seat?'#ffdb89':'#a1f3a8';
       g.fillStyle='#07151a';g.fillRect(left-2,barY-2,barWidth+4,8);
       g.fillStyle='#523736';g.fillRect(left,barY,barWidth,4);
       g.fillStyle=color;g.fillRect(left,barY,Math.round(barWidth*hp),4);

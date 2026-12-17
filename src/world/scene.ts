@@ -1,3 +1,5 @@
+import { drawFieldVeil } from '../render';
+import { sightOwners } from '../sim/field-sight';
 import { duel } from '../sim/duel';
 import { firstPerson, pov } from '../hero-view';
 import { generals } from '../sim/generals';
@@ -430,7 +432,7 @@ export class World {
       if(!this.inField&&scale<62&&(t.id==='tuft'||t.size<.49))continue;
       const known=!ctx||ctx.visible(ctx.s,Math.floor(t.x),Math.floor(t.z));
       const height=t.y??altitude(land,t.x,t.z);
-      this.place(t.id,t.v,t.x,t.z,height,t.size,t.angle,known?1:.375,t.stretch);
+      this.place(t.id,t.v,t.x,t.z,height,t.size,t.angle,known?1:ctx?.s.multiplayer?.78:.375,t.stretch);
     }
   }
   private flush(){
@@ -532,14 +534,16 @@ export class World {
       this.resolution.sample(ctx.dt);
     this.phase.value=this.clock=reduce.matches?0:now;
     this.map(s,s.tick);
-    const field=firstPerson(s), leaders=generals(s);
+    const sightKey=s.multiplayer ? app.onlineSeat+'/'+s.tick+'/'+sightOwners(s,app.onlineSeat) : '';
+    const drawLabels=()=>{ drawFieldVeil(s,ctx.g); overlay(ctx); };
+    const field=firstPerson(s), leaders=generals(s), leader=leaders[app.onlineSeat];
     if(this.inField!==field)this.shadowKey='';
     this.inField=field;
     this.renderer.shadowMap.enabled=!(this.cpu&&(field||s.multiplayer));
     this.backdrop.visible=!field;
     if(!field)this.eyes?.hide();
     if(field&&!app.speed&&this.eyes){
-      const key=[pov.session,now,view.width,view.height,pov.yaw,pov.pitch,
+      const key=[sightKey,pov.session,now,view.width,view.height,pov.yaw,pov.pitch,
         this.lastSignature,app.settings.weather,app.settings.light,reduce.matches].join('/');
       if(key===this.pausedField){
         this.eyes.overlay(ctx,this.sky,reduce.matches);
@@ -547,11 +551,11 @@ export class World {
       }
       this.pausedField=key;
     }else this.pausedField='';
-    const [x,z]=field?[leaders[0].x,leaders[0].y]:centre();
+    const [x,z]=field?[leader.x,leader.y]:centre();
     if(!field && (this.cpu||!app.speed||reduce.matches)){
       // Keep pointer feedback and the simulation independent of costly CPU
       // rasterization. Any change of framing or placement redraws at once.
-      const key=[view.width,view.height,x,z,density(),view.yaw,view.pitch,this.lastSignature,leaders[0]?.officer?.id,leaders[0]?.rallyUntil,
+      const key=[sightKey,view.width,view.height,x,z,density(),view.yaw,view.pitch,this.lastSignature,leaders[0]?.officer?.id,leaders[0]?.rallyUntil,
         app.settings.weather,app.settings.light,s.buildings.length,s.companies.length,s.ships?.length,app.place?.type,app.place?.x,app.place?.y,app.speed,reduce.matches].join('/');
       const busy=leaders.some(g=>g.hp>0&&(g.owner===app.onlineSeat||ctx.visible(s,Math.floor(g.x),Math.floor(g.y)))&&
           (g.field || g.order!=='hold' || g.rallyUntil>now || g.strikeAt>now || now-g.hurtAt<.5))||
@@ -560,7 +564,7 @@ export class World {
         s.buildings.some(b=>b.owner===app.onlineSeat&&b.prog<1);
       if(this.lastGeometry===key && ((!app.speed&&this.lastTick===this.drawnTick)||
           (reduce.matches&&this.lastTick===this.drawnTick)||(this.cpu && time-this.updatedAt < (busy ? .12 : .86)))){
-        overlay(ctx);return;
+        drawLabels();return;
       }
       this.updatedAt=time;this.lastGeometry=key;this.drawnTick=this.lastTick;
     } else this.lastGeometry='';
@@ -570,7 +574,7 @@ export class World {
       ?this.position(x,z,Math.max(view.width,view.height)/13,0,1.25,false)
       :this.position(x,z,density(),view.yaw,view.pitch,false);
     if(field)(this.eyes??=new HeroCamera(this.scene,this.cpu)).enter(ctx,this.sky,reduce.matches,this.haze.color);
-    const show=(x:number,z:number)=>{if(field)return Math.hypot(x-leaders[0].x,z-leaders[0].y)<9&&(!this.cpu||this.eyes!.sees(x,z,1.8));const [a,b]=project(x,z);const r=density()*2;return a>=-r&&b>=-r&&a<w+r&&b<h+r};
+    const show=(x:number,z:number)=>{if(field)return Math.hypot(x-leader.x,z-leader.y)<9&&(!this.cpu||this.eyes!.sees(x,z,1.8));const [a,b]=project(x,z);const r=density()*2;return a>=-r&&b>=-r&&a<w+r&&b<h+r};
     const seen=(x:number,z:number)=>s.explored[x+z*s.w]&&show(x+.5,z+.5);
     const mode=field?'field':'map',scale=this.cameraPose.scale;
     const units=s.companies.filter(c=>{
@@ -585,7 +589,7 @@ export class World {
     const formations=units.map(c=>{
       const item:FormationActor=this.positions.get(c.id)??actor(c,now,s.time);
       const state=battleState(s,c,now);
-      const motion=advance(item,c,duel(s)?.pose(c,state,now)??state,now,s.time,reduce.matches);
+      const motion=advance(item,c,duel(s,app.onlineSeat)?.pose(c,state,now)??state,now,s.time,reduce.matches);
       this.positions.set(c.id,item);
       this.tracked.add(c.id);
       const id=c.type==='bandits'?'militia':c.type==='brigands'?'archers':c.type;
@@ -625,7 +629,7 @@ export class World {
       const h=altitude(s,b.x,b.y),k=b.type==='keep'?1.12:b.type==='wall'?1:.937;
       const x=b.x+.5,z=b.y+.5,v=variant(s.seed,b.x,b.y);
       const building=b.type!=='cathedral'&&b.prog<1;
-      const lit=ctx.visible(s,b.x,b.y)?1:.418;
+      const lit=ctx.visible(s,b.x,b.y)?1:s.multiplayer?.8:.418;
       const record=this.sites.get(b.id);
       if(record&&record.prog<1&&!building&&b.type!=='cathedral'&&b.owner===app.onlineSeat)sfx.built();
       const from=record?(record.tick===s.tick?record.from:record.prog):b.prog;
@@ -642,7 +646,7 @@ export class World {
       if((building&&progress>.08&&progress<.96)||b.up!==undefined)
         this.place('hoist',v,x-.028,z+.31,h,.87,0,lit);
       if(lit===1&&(building||b.up!==undefined||b.type==='market')&&
-          (field?Math.hypot(x-leaders[0].x,z-leaders[0].y)<3.5:density()>83)){
+          (field?Math.hypot(x-leader.x,z-leader.y)<3.5:density()>83)){
         // Carry a crate out to the stall, stoop, and walk back empty-handed.
         const phase=reduce.matches?0:((now+v*.76)%7)/3.5;
         const stride=phase%1, walk=THREE.MathUtils.smoothstep(stride,.11,.85);
@@ -659,7 +663,7 @@ export class World {
       }
     }
     const prop=(id:string,x:number,z:number,k=1)=>{
-      if(seen(x,z))this.place(id,variant(s.seed,x,z),x+.5,z+.5,altitude(s,x,z),k,0,ctx.visible(s,x,z)?1:.48);
+      if(seen(x,z))this.place(id,variant(s.seed,x,z),x+.5,z+.5,altitude(s,x,z),k,0,ctx.visible(s,x,z)?1:s.multiplayer?.8:.48);
     };
     for(const p of s.sites??[])prop(({village:'cottage_1',abbey:'monastery',shrine:'decor_9',cache:'casks'})[p.sk],p.x,p.y,.88);
     for(const p of s.camps??[])prop(p.kind==='camp'?'decor_12':'decor_8',p.x,p.y,1.04);
@@ -684,11 +688,11 @@ export class World {
     this.river.draw(ctx,now,this.darkness.value,field&&!this.cpu
       ?(x,z)=>show(x,z)&&this.eyes!.sees(x,z,1.8):show,
       riverEye?{x:riverEye.x,z:riverEye.z,range:this.cpu?2.55:3.75}:undefined);
-    this.heroes.draw(s,ctx.visible,field?0:-1);
+    this.heroes.draw(s,ctx.visible,field?app.onlineSeat:-1);
     if(field)this.eyes!.poseHands(ctx,this.sky,reduce.matches);
     this.flush();
     if(field)this.eyes!.overlay(ctx,this.sky,reduce.matches);
-    else overlay(ctx);
+    else drawLabels();
   }
   coverOpacity(x:number,z:number,baseY:number,radius:number,modelHeight:number){
     if(this.inField) {

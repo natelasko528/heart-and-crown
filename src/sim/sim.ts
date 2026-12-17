@@ -7,6 +7,7 @@ import { CIVIC_FX, CATH_START, FULL_GO, EVENT_RULES, GATE, ECON16, LATE, RIVAL_L
 import { MAP_SIZES, type MapSize, B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
 import { tickSaga, sagaDiplomacy } from './saga';
 import { tickNavy, CUTTER_SIGHT, type Ship, type Launch } from './navy';
+import { sightOwners } from './field-sight';
 import { GENERAL, generals, meleeLane, setOrder, tickGenerals, type General } from './generals';
 import { harborSite } from './waterways';
 import { genMap, mulberry } from './mapgen';
@@ -69,7 +70,7 @@ export interface Project { id: number; kind: 'manuscript' | 'marble' | 'hold'; x
 export interface GameEvent { id: string; until: number; data: any; }
 export type Layout = 'classic' | 'straits';
 export interface State {
-  multiplayer?: boolean; // Shared vision and no solo campaign hooks.
+  multiplayer?: boolean; // Charted terrain, allied sight and no solo campaign hooks.
   coop?: boolean; // Human realms form one team and computer realms the other.
   layout?: Layout;
   ships?: Ship[];
@@ -905,6 +906,13 @@ export function aiEconomy(s: State, k: Kingdom) {
   if (s.buildings.some(b => b.owner === k.id && b.up !== undefined)) return; // one upgrade at a time
   // only out of a real surplus, so new buildings (monasteries, universities, the cathedral) are never starved by upgrades; the realm's aim decides what comes first
   const spare = k.pop - r.need, homesFull = k.pop >= r.popCap - 2, keep: Cost = { timber: 160 + 110 * k.era, stone: 160 + 110 * k.era + (k.ai.aim === 'cathedral' ? 250 : 0), gold: 120 + 120 * k.era, iron: 60 };
+  // Match economies have no great works to save up for. Leave space for
+  // ordinary production rather than waiting on a campaign-sized stockpile.
+  if(s.multiplayer){
+    const reserve=160+35*k.era;
+    keep.timber=Math.min(keep.timber!,reserve);
+    keep.stone=Math.min(keep.stone!,reserve);
+  }
   const fav: Record<string, BType[]> = { learning: ['monastery', 'market'], cathedral: ['quarry', 'market', 'mine'], conquest: ['mine', 'farm'] }; let best: Building | null = null, bt = 2, bc = 1e9;
   for (const b of s.buildings) if (b.owner === k.id && TIERS[b.type] && isDone(b)) {
     const u = upgradeInfo(s, k, b); if (!u.ok) continue;
@@ -1371,7 +1379,7 @@ export function orderGroup(s: State, cs: Company[], kind: 'move' | 'amove' | 'ho
     const o: Order = { kind, tx: x, ty: y, k: -1, ...extra };
     if (far) {
       let i = far.findIndex(([px, py]) => px === extra.px! + x - tx && py === extra.py! + y - ty && reachable(c, px, py));
-      if (i < 0) i = far.findIndex(([px, py]) => reachable(c, px, py));
+      if (i < 0) i = far.findIndex(([px, py]) => (px !== x || py !== y) && reachable(c, px, py));
       if (i < 0) continue;
       [o.px, o.py] = far.splice(i, 1)[0];
     }
@@ -1923,6 +1931,7 @@ function acquire(s: State, c: Company, R: number, ax: number, ay: number, L: num
     if ((e.tut && e.awaitingOrder && s.tut>=0) || !hostile(s, c.owner, e.owner)) continue;
     const d = Math.hypot(e.x - c.x, e.y - c.y);
     if (d > (fixedReach ?? R + (e.id === c.tgt ? 1.5 : 0))) continue;
+    if (s.multiplayer && !spots(s,c,e)) continue;
     if (fixedReach !== undefined && fixedReach<=1.5 && !meleeLane(s,c,e)) continue;
     if (Math.hypot(e.x - ax, e.y - ay) > L && !(al && Math.hypot(e.x - al.x, e.y - al.y) <= 4)) continue;
     if ((c.order.kind==='amove'||c.order.kind==='patrol') && !localFight(s,c,e.x,e.y,d)) continue;
@@ -2937,13 +2946,23 @@ export function step(s: State) {
 }
 const COMPANY_SIGHT = 4;
 export function reveal(s: State, target: number[] | Uint8Array = s.explored, owner = 0) {
-  if (s.multiplayer) { target.fill(1); return; }
+  // Terrain is charted. Each side still needs its own lookouts.
+  if (s.multiplayer && target === s.explored) {
+    target.fill(1);
+    return;
+  }
+  const mask = sightOwners(s, owner);
+  const shares = (u: {owner: number; hp: number}) => s.multiplayer
+    ? u.owner >= 0 && (mask & (1 << u.owner)) && u.hp > 0
+    : u.owner === owner;
   const mark = (cx: number, cy: number, r: number) => { for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(s.h - 1, cy + r); y++) for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(s.w - 1, cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) target[y * s.w + x] = 1; };
-  for (const b of s.buildings) if (b.owner === owner) mark(b.x, b.y, b.type === 'tower' ? 6 : b.type === 'keep' ? 5 : 3);
-  for (const v of s.ships ?? []) if (v.owner === owner) mark(Math.floor(v.x), Math.floor(v.y), v.type === 'cutter' ? CUTTER_SIGHT : 3);
-  for (const c of s.companies) if (c.owner === owner) mark(Math.floor(c.x), Math.floor(c.y), COMPANY_SIGHT);
-  const g = generals(s)[owner];
-  if (g?.hp > 0 && s.kingdoms[owner].alive) mark(Math.floor(g.x), Math.floor(g.y), GENERAL.sight);
+  for (const b of s.buildings) if (shares(b)) mark(b.x, b.y, b.type === 'tower' ? 6 : b.type === 'keep' ? 5 : 3);
+  for (const v of s.ships ?? []) if (shares(v)) mark(Math.floor(v.x), Math.floor(v.y), v.type === 'cutter' ? CUTTER_SIGHT : 3);
+  for (const c of s.companies) if (shares(c)) mark(Math.floor(c.x), Math.floor(c.y), COMPANY_SIGHT);
+  for (const g of s.multiplayer ? s.generals ?? [] : generals(s)) {
+    if (shares(g) && g.hp > 0 && s.kingdoms[g.owner].alive && (!s.multiplayer || g.downUntil <= s.time))
+      mark(Math.floor(g.x), Math.floor(g.y), GENERAL.sight);
+  }
 }
 function endReign(s: State, k: Kingdom, type: string, why: string) {
   s.over = { winner: k.id, type, time: s.time, why };

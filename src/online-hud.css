@@ -5,7 +5,7 @@
   --mh-brass:#f1cd88;
   --mh-text:#fff5dc;
   --mh-inset:max(6px,env(safe-area-inset-left),env(safe-area-inset-right));
-  position:absolute;inset:0;overflow:hidden;isolation:isolate;
+  position:absolute;inset:0;overflow:hidden;overflow:clip;isolation:isolate;
   color:var(--mh-text);font:600 14px/1.25 system-ui,sans-serif;
   font-variant-numeric:tabular-nums;user-select:none;touch-action:none;
 }
@@ -154,7 +154,7 @@
 /* Keep diplomacy beside standings without adding another row to the map. */
 .mh-roads {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .mh-roads polyline {fill:none;stroke:#ffe39e;stroke-width:2;stroke-dasharray:5 6;filter:drop-shadow(0 1px 1px #291409)}
-.mh-roads circle {fill:#ffda72;stroke:#412206;stroke-width:2}
+.mh-roads circle {fill:#152726;stroke:#ffdd8c;stroke-width:2;filter:drop-shadow(0 1px 3px #100b05)}
 .mh-incoming button[data-match=scores] {outline:2px solid #ffe27e;outline-offset:-2px;background:#795211}
 .mh-sheet:is(.mh-treaty,.mh-scores,.mh-result,.mh-exchange,.mh-upgrades){width:min(470px,100%)}
 .mh-entry {border:1px solid #d9b56d52;border-radius:8px;margin-bottom:7px;overflow:hidden;background:#0c211fd1}
@@ -224,3 +224,58 @@
   .mh-layer {padding-top:calc(var(--sat) + 94px)}
   .mh-toast {top:calc(var(--sat) + 97px)}
 }
+.mh-forecast {font:500 14px/1.35 system-ui;color:#ffe0a4;border-left:3px solid #d7b36c;padding:4px 9px;margin-top:9px;background:#0e201c}
+.mh .mh-pair .mh-danger {background:#572b24;color:#ffded1;border-color:#c88769}
+@media(min-width:680px) and (max-height:530px) {
+ .mh-scores .mh-scroll:has(.mh-totals) > p {display:none}
+ .mh-scores .mh-scroll .mh-totals {grid-area:1/1;align-self:center;padding:3px}
+}
+@media(max-width:740px){
+ .mh-bottom>.mh-dock button {flex-direction:column;font-size:clamp(10px,2.95vw,13px);gap:2px;padding-inline:0}
+ .mh-bottom>.mh-dock img {width:24px;height:24px}
+}
+.mh-lot button:disabled{opacity:.7;background:#181e1a}
+.mh .mh-tracking {position:absolute;z-index:1;top:calc(var(--sat) + 60px);left:50%;transform:translateX(-50%);width:max-content;max-width:95%;padding:6px 14px;background:#112724ef;border:var(--mh-rim);color:var(--mh-brass);font-size:14px}
+@media(max-width:609px) and (min-height:481px){.mh .mh-tracking{top:calc(var(--sat) + 92px)}}
+
+.mh:has(.mh-tracking:not([hidden])) .mh-toast{top:auto;bottom:calc(var(--sab) + 72px)}
+.mh-roads .mh-raided circle {fill:#7c2316;stroke:#ff9d77}
+.mh-roads .mh-hostile-wagon circle {fill:#42170e;stroke:#ff8b6f}
+.mh .mh-quest-button{
+ position:absolute;left:var(--mh-inset);top:calc(var(--sat) + 63px);padding:4px 10px 4px 5px;
+ max-width:min(290px,95%);border:var(--mh-rim);background:var(--mh-fill);font-size:13px;border-radius:8px;text-align:left;
+ box-shadow:0 2px 7px #0006
+}
+.mh .mh-quest-button img{width:27px;height:27px}
+.mh-quest-button b{color:var(--mh-brass)}
+/* Never move a command out from under a finger when a reply arrives. */
+.mh:has(.mh-quest-button:not([hidden])) .mh-toast {top:auto;bottom:calc(var(--sab) + 82px)}
+.mh:has(.mh-quest-button:not([hidden])):has(.mh-orders:not([hidden])) .mh-toast {bottom:calc(var(--sab) + 135px)}
+@media(max-width:609px) and (min-height:481px){.mh .mh-quest-button{top:calc(var(--sat) + 94px)}}
+@media(max-height:480px) and (min-width:545px){.mh .mh-quest-button{top:calc(var(--sat) + 50px)}}
+.mh .mh-call {width:calc(100% - 12px);margin:0 6px 6px;color:#ffe3a9;border:1px solid #e9c7786b}
+.mh .mh-pair button[aria-pressed=true]{color:#122324;background:#f3cd7a}
+.mh-roster {display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:6px;margin-top:10px}
+.mh .mh-roster button {border:var(--mh-rim);text-align:left;padding:8px;justify-content:space-between}
+.mh .mh-roster button[aria-pressed=true]{color:#fff5d8}
+.mh .mh-instruction .mh-shortcut{margin-left:auto;font-size:13px;padding:4px 9px}
+.mh-pin {position:absolute;top:0;left:0;background:#0b3835ed;color:#f8eac3;font:700 13px system-ui;padding:4px 7px;border:2px solid;border-radius:7px;pointer-events:none;box-shadow:0 2px 6px #0008;margin-top:-12px}
+.mh-pin::after {content:"";position:absolute;bottom:-10px;left:calc(50% - 6px);border:6px solid transparent;border-top:10px solid #fae4ae;border-bottom:none}
+.mh-pin-attack {background:#612417ef}
+.mh-roads ellipse {fill:#9bffd80b;stroke:#c2ffdcbb;stroke-width:1.5;stroke-dasharray:6 4}
+.mh-roads :is(.mh-hostile-wagon,.mh-raided) ellipse {fill:#ff57220c;stroke:#ff9668da}
+.mh-tactics {margin-top:7px}
+.mh-post{background:#403620;border-color:#f6d88e}
+.mh-pin.mh-post,.mh:has(.mh-orders:not([hidden])) .mh-pin {margin-top:-60px}
+.mh-pin.mh-post::after,.mh:has(.mh-orders:not([hidden])) .mh-pin::after {height:47px;border-top:none;border-right:0;border-left:2px dashed #ffe199;left:50%;bottom:-49px}
+@media(min-width:740px){
+ .mh .mh-tracking{right:var(--mh-inset);left:auto;transform:none;max-width:calc(100% - 315px)}
+}
+@media(max-width:739px){
+ .mh .mh-tracking{top:calc(var(--sat) + 114px)}
+}
+@media(max-width:609px) and (min-height:481px){
+ .mh .mh-tracking{top:calc(var(--sat) + 150px)}
+}
+.mh .mh-how {text-decoration:underline;text-underline-offset:4px;padding-inline:6px;color:#ffe2a6}
+.mh-rules {grid-column:1/-1;color:#fff1d2;font:500 14px/1.4 system-ui;padding:9px;margin-bottom:7px;background:#0c1d1e;border-radius:6px}
