@@ -1,3 +1,4 @@
+import { leadArmy } from './sim/army-orders';
 import { duty } from './online-troops';
 import { fieldVisible } from './sim/field-sight';
 // A room replays accepted orders in host sequence, before the next fixed tick.
@@ -38,7 +39,7 @@ export type Order =
   | { kind: 'build'; type: BType; x: number; y: number }
   | { kind: 'train'; type: UType }
   | { kind: 'research'; id: string }
-  | { kind: 'troops'; ids: number[]; mode: 'move' | 'attack' | 'scout' | 'guard' | 'patrol' | 'hold' | 'recall'; x: number; y: number; px?:number; py?:number }
+  | { kind: 'troops'; ids: number[]; withGeneral?:true; mode: 'move' | 'attack' | 'scout' | 'guard' | 'patrol' | 'hold' | 'recall'; x: number; y: number; px?:number; py?:number }
   | { kind: 'general'; mode: 'move' | 'attack' | 'hold' | 'recall'; x: number; y: number }
   | FleetOrder | HeroOrder | TreatyOrder
   | { kind:'rally' }
@@ -134,13 +135,17 @@ export function applyOrder(s: State, seat: number, input: unknown): string {
       if (o.mode !== 'hold' && o.mode !== 'recall') return invalid;
       return commandOrder(s, seat, o.mode);
     }
-    case 'troops':
+    case 'troops': {
       if(!onMap(s,o.x,o.y))return invalid;
+      const flag=keys.includes('withGeneral');
+      if(flag&&o.withGeneral!==true)return invalid;
+      const required=['mode','x','y','ids',...(flag?['withGeneral']:[])];
       if(o.mode==='patrol'){
-        if(!fields('mode','x','y','ids','px','py')||
+        if(!fields(...required,'px','py')||
           !onMap(s,o.px!,o.py!)||o.px===o.x&&o.py===o.y)return invalid;
-      }else if(!fields('mode','x','y','ids'))return invalid;
+      }else if(!fields(...required))return invalid;
       return troops(s, k, o);
+    }
     case 'fleet': {
       // A successful pickup replaces Guard with a march to the barge.
       // Keep the reference in case an adjacent company boards immediately.
@@ -187,7 +192,7 @@ export function applyOrder(s: State, seat: number, input: unknown): string {
   }
 }
 
-function troops(s: State, k: Kingdom, { ids, mode, x, y, px, py }: Extract<Order, {kind: 'troops'}>): string {
+function troops(s: State, k: Kingdom, { ids, withGeneral, mode, x, y, px, py }: Extract<Order, {kind: 'troops'}>): string {
   if (!Array.isArray(ids) || !ids.length || ids.length > s.companies.length ||
       !ids.every(Number.isSafeInteger) || new Set(ids).size !== ids.length) return invalid;
   const cs = s.companies.filter(c => c.owner === k.id && c.hp > 0 && ids.includes(c.id));
@@ -205,6 +210,10 @@ function troops(s: State, k: Kingdom, { ids, mode, x, y, px, py }: Extract<Order
     if (!walkable(s, x, y) || !cs.every(c => canReach(s, c, x, y))) return 'Choose reachable land or a ford';
     if(far&&(!walkable(s,far.px,far.py)||!cs.every(c=>canReach(s,c,far.px,far.py))))
       return 'Choose reachable patrol points';
+  }
+  if(withGeneral){
+    const why=leadArmy(s,k.id,mode,x,y,cs[0]);
+    if(why)return 'General: '+why+'. Deselect the general in Group to send only troops.';
   }
   // Guard uses the same defensive stance as solo. A replacement order
   // releases the post only after every company and waypoint has passed.

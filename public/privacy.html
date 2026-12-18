@@ -19,7 +19,7 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <script>if (window.top !== window.self) document.documentElement.className = 'inapp';</script>
 <a class="back" href="./">‹ Back to the game</a>
 <h1>Privacy policy</h1>
-<p class="muted">Hearth &amp; Crown · effective 16 December 2026</p>
+<p class="muted">Hearth &amp; Crown · effective 18 December 2026</p>
 
 <p><b>Hearth &amp; Crown</b> saves progress locally. There is no account, no advertising, no analytics and no tracking, and the game sends no gameplay reports to us.</p>
 
@@ -46,6 +46,8 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <h2>Optional live multiplayer</h2>
 <p>Host or join a private skirmish to exchange a commander name, orders, simulation timing and connection information with the other players. The invitation is a private key. Anyone with it can attempt to take that seat. Invite only people you trust. Opening an invite lets you confirm before connecting. The key is in the link fragment and is never sent to the hosting service.</p>
 <p>WebRTC can disclose network addresses to peers. The game uses a Google STUN server for connection discovery and Vercel for signaling and encrypted fallback traffic. These services can receive IP addresses. The relay uses encrypted packets in an expiring cache with a 45-second lifetime per update. Players receive the match data and the host controls the match clock and validates orders. Matches do not transmit solo saves or create new local checkpoints.</p>
+<p>Match chat is optional. The host receives and forwards room and alliance text, including messages between allies. Room text is visible to opponents too. Messages stay in the current match and the game excludes them from saved campaigns.</p>
+<p>Room voice uses WebRTC. If you join and grant microphone permission, you can unmute to talk to everyone in voice, including opponents. Audio travels between participating browsers. Connection details pass through the host. Leave voice to release your microphone. The game does not record audio. Other participants can independently copy messages or record conversations. Share only what you are comfortable sharing with the group.</p>
 <h2>Optional Council letters</h2>
 <p>Sharing the story is optional. You choose whether to copy and send a link. It contains the current chapter, pledge and public story outcomes, plus one-use reply codes for an invitation. Anyone with an invitation can propose a choice. The host confirms it and can renew the invitation. An ending link is read-only.</p>
 <p>The game stores these details after the hash mark in the link. Browsers omit that part when requesting the page from the web server. Whoever receives the link and any service you use to send it can read it. The letter excludes your full game save, player-entered names and map seed.</p>
@@ -54,7 +56,7 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <p>The game contains no third-party advertising, analytics, crash-reporting or social SDKs. The native apps use Capacitor, an open-source runtime that shows the game and passes app events (such as going to the background) and vibration requests to it.</p>
 
 <h2>Permissions</h2>
-<p>The game asks for no permissions that reveal anything about you: no location, contacts, camera, microphone or photos. On phones the app may vibrate briefly when you select companies or give them orders, which you can turn off in Settings.</p>
+<p>The game requests microphone access only when you choose Join muted in multiplayer voice chat. You can deny access and keep playing or use text chat. You can revoke access in your browser or device settings. We do not request location, contacts, camera or photos. On phones the app may vibrate briefly when you select companies or give them orders, which you can turn off in Settings.</p>
 
 <h2>Children</h2>
 <p>We do not ask children to create profiles or provide contact details to play.</p>
@@ -64,7 +66,7 @@ p,li{margin:0 0 8px}ul{padding-left:20px;margin:0 0 8px}code{font:14px ui-monosp
 <p>Open <b>Settings</b> (on the title screen, or Menu › Settings in a game) and choose <b>Delete all save data</b>. This clears all local saves, recovery copies, records and preferences in this installation or browser profile. Copies in device backups, shared letters and other installations are separate. Check the backup settings on your device to manage those copies. Uninstalling the game may leave backups that can be restored later.</p>
 
 <h2>Changes</h2>
-<p>If the game ever starts collecting or sending data, this policy will be updated before that version is released, and the date above will change.</p>
+<p>We update this policy and its effective date before releasing changes to how the game handles your data.</p>
 
 <h2>Contact</h2>
 <p>Questions about this policy: email the developer at <a href="mailto:natelasko@gmail.com">natelasko@gmail.com</a>.</p>

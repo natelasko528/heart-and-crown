@@ -19,7 +19,7 @@ for (const seed of [1, 1739, 999999]) {
     }
   }
   assert.deepEqual(labels, new Set(['Dawn','Day','Dusk','Night']));
-  assert.deepEqual(weather, new Set(['Clear','Cloudy','Rain','Mist','Storm']));
+  assert.deepEqual(weather, new Set(['Clear','Cloudy','Rain','Mist','Storm','Snow']));
   const storm = skyAt(123, seed, { light: 'night', weather: 'storm' });
   assert.equal(storm.label, 'Night');
   assert.equal(storm.weather, 'Storm');

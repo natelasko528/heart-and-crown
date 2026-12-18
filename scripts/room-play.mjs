@@ -53,6 +53,35 @@ try{
  const all=fn=>Promise.all([h,g].map(p=>p.waitForFunction(fn)));
  await all(()=>__hc.app.s?.tick>=1);
  console.log('Joined',coop?'co-op':'versus',await g.evaluate(()=>__hc.app.s.kingdoms.length),'realms');
+ if(process.env.ARMY){
+   await tap(g,'army');
+   const mixed=()=>g.$eval('[data-stat="squad"]',label=>label.textContent.includes('General'));
+   assert(await mixed());
+   await tap(g,'group');await tap(g,'none');await tap(g,'all');
+   const included=()=>g.$eval('[data-match="with-general"]',b=>b.getAttribute('aria-pressed'));
+   assert.equal(await included(),'true');
+   await tap(g,'with-general');assert.equal(await included(),'false');
+   await tap(g,'lead');assert.equal(await mixed(),false);
+   await tap(g,'group');await tap(g,'all');await shot(g,'mixed-group');
+   await tap(g,'lead');assert(await mixed());await shot(g,'mixed-field');
+   const target=await g.evaluate(()=>{
+     const {app:{s},project,sim}=__hc,g=s.generals[1],c=s.companies.find(c=>c.owner===1);
+     for(let y=0;y<s.h;y++)for(let x=0;x<s.w;x++){
+       const [u,v]=project(x+.5,y+.5),d=Math.hypot(g.x-x-.5,g.y-y-.5);
+       if(u<30||u>360||v<185||v>605||s.terrain[y*s.w+x]>1||d<2.8||d>5||sim.bAtXY(s,x,y)||!sim.canReach(s,c,x,y))continue;
+       return [u,v];
+     }
+   });
+   assert(target);
+   await g.touchscreen.tap(...target);
+   await all(()=>__hc.app.s.generals[1].field?.kind==='move'&&
+     __hc.app.s.companies.some(c=>c.owner===1&&c.order.kind==='move'));
+   await tap(g,'hold');
+   await all(()=>!__hc.app.s.generals[1].field&&__hc.app.s.generals[1].order==='hold'&&
+     __hc.app.s.companies.some(c=>c.owner===1&&c.order.kind==='hold'));
+   console.log('Guest Army, Group All, manual toggles, synchronized march and hold passed');
+   await g.waitForSelector('.mh-dock [data-match="recruit"]',{visible:true,timeout:10000});
+ }
  await tap(g,'recruit');await tap(g,'train:militia');await tap(g,close);
  if(!process.env.FOCUS){
    await g.waitForSelector('.mh-dock [data-match="recruit"]',{visible:true});await tap(g,'quests');await g.waitForSelector('.mh-quests',{visible:true,timeout:4200});await shot(g,'quest');await tap(g,'quest-task');await g.waitForSelector('.mh-build,.mh-recruit,.mh-study');await tap(g,close);

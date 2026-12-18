@@ -69,8 +69,9 @@ export function shipPose(s:State,ship:Ship,now=battleTime(s)) {
 // Both renderers sample the same wind once per frame for the whole fleet.
 let sample:{seed:number;time:number;weather:string;sky:Sky}|undefined;
 export function riverWind(s:State,now:number){
-  if(!sample || sample.seed!==s.seed || sample.time!==now || sample.weather!==app.settings.weather)
-    sample={seed:s.seed,time:now,weather:app.settings.weather,sky:skyAt(now,s.seed,app.settings)};
+  const weather=s.multiplayer?'auto':app.settings.weather;
+  if(!sample || sample.seed!==s.seed || sample.time!==now || sample.weather!==weather)
+    sample={seed:s.seed,time:now,weather,sky:skyAt(now,s.seed,{weather})};
   return sample.sky;
 }
 

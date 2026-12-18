@@ -554,6 +554,8 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)la
 });
 addEventListener('keydown',e=>{
   if(!current)return;
+  if(room && (document.querySelector('.mh-communications[open]') ||
+      e.key==='Enter' || e.code==='KeyV'))return;
   e.stopImmediatePropagation();
   if(e.metaKey||e.altKey||e.ctrlKey)return;
   const code=e.key.toLowerCase();

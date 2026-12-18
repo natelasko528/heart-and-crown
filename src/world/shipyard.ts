@@ -1,3 +1,4 @@
+import type { SnowSurface } from './snow-surface';
 import * as THREE from 'three';
 import type { Passage } from './river-motion';
 import { CoverPass, SightLines } from './cover';
@@ -690,7 +691,7 @@ export class Shipyard{
   private breeze={value:1};
   private matrix=new THREE.Object3D();
   private color=new THREE.Color();
-  constructor(private scene:THREE.Scene,private timberAtlas:THREE.Texture,private sight=new SightLines()){}
+  constructor(private scene:THREE.Scene,private timberAtlas:THREE.Texture,private sight=new SightLines(),private snow?:SnowSurface){}
   begin(timeInSimSeconds:number,reducedMotion:boolean,wind=.25,direction=0,detail=true){
     this.detail=detail;
     this.weather.value.set(wind,direction);
@@ -715,6 +716,19 @@ export class Shipyard{
       flutter(shader,renderer);
       shader.uniforms.heraldry={value:house};
       shader.uniforms.timberAtlas={value:this.timberAtlas};
+      // The same cached shader serves vessels and wharves. Use a uniform
+      // to keep snow off moving hulls and animated foam.
+      if(this.snow){
+        this.snow.bind(shader);
+        shader.uniforms.isDock={value:type==='harbor'};
+        const varying='varying vec4 pier;\n';
+        shader.vertexShader=varying+shader.vertexShader.replace('#include <project_vertex>',`
+          #include <project_vertex>
+          pier=vec4(position.xz+instanceMatrix[3].xz,
+            abs(normal.y)*smoothstep(.08,.116,position.y),min(1.,instanceColor.b));
+        `);
+        shader.fragmentShader=varying+'uniform bool isDock;\n'+shader.fragmentShader;
+      }
       // Project the existing model atlas in local space. Uprights and
       // strakes follow the grain instead of sliding as the hull turns.
       shader.fragmentShader='varying vec3 grain;uniform sampler2D timberAtlas;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
@@ -730,6 +744,15 @@ export class Shipyard{
         if(grain.z>4.5)value=grain.z<5.5?.58+1.62*detail:.96;
         if(grain.z>6.5)diffuseColor.a*=.08+.91*smoothstep(.045,.24,detail);
         diffuseColor.rgb=mix(vec3(dot(tint,vec3(.27,.61,.12))),tint,.82)*value;
+        ${this.snow?`
+          if(isDock && snowPack>0. && grain.z<1.5){
+            vec3 layer=texture2D(powderMap,pier.xy*1.54).rgb;
+            // The slate roof keeps a deep cap, exposed boards get slush.
+            float depth=snowPack*(grain.z>.5?.70:.38);
+            float cap=smoothstep(.09,.49,depth+.44*(layer.r-.5)+.17*(detail-.3));
+            cap*=smoothstep(.22,.65,pier.z)*smoothstep(0.,.13,snowPack);
+            diffuseColor.rgb=mix(diffuseColor.rgb,snowLight(layer,.12*(detail-.43))*pier.w,cap);
+          }`:''}
       `).replace('#include <opaque_fragment>',`
         #if NUM_DIR_LIGHTS > 0
           if(abs(grain.z-5.)<.25){

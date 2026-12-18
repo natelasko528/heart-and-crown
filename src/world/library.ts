@@ -1,3 +1,4 @@
+import { modelSnow, type SnowSurface } from './snow-surface';
 import { relief } from './material-relief';
 import { canopy, flowers } from './canopy';
 import { software } from './quality';
@@ -26,7 +27,7 @@ function riverGrass() {
       for(const side of t===1?[0]:[-1,1]){
         points.push(r*x+side*z*width, t*height-.01, r*z-side*x*width);
         colours.push(tip.r*shade,tip.g*shade,tip.b*shade);
-        uv.push(2.5,0);
+        uv.push(2.75,0);
       }
     }
     faces.push(base,base+1,base+2,base+2,base+1,base+3,base+2,base+3,base+4);
@@ -112,14 +113,18 @@ export async function textures(renderer: THREE.WebGLRenderer) {
   }
   return maps;
 }
-export function paint(maps:THREE.Texture[], darkness={value:0}) {
+export function paint(maps:THREE.Texture[], darkness={value:0}, snow?:SnowSurface) {
   const mat = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true,side:THREE.DoubleSide});
   mat.onBeforeCompile = shader=>{
     shader.uniforms.walls = {value: maps[0]};
     shader.uniforms.darkness=darkness;
     shader.uniforms.wilds = {value: maps[1]};
-    const local='varying vec2 atlasUV;varying vec3 localPoint;\n';
+    const local='varying vec2 atlasUV;varying vec3 localPoint;\n'+(snow?'varying vec4 snowAnchor;\n':'');
     shader.vertexShader=local+shader.vertexShader.replace('#include <uv_vertex>', 'atlasUV=uv;localPoint=position;');
+    if(snow)shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
+      #include <project_vertex>
+      snowAnchor=vec4(instanceMatrix[3].xyz,instanceColor.r);
+    `);
     shader.fragmentShader=local+'uniform float darkness;uniform sampler2D walls;uniform sampler2D wilds;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 st=vec2(fract(atlasUV.x),atlasUV.y);
@@ -182,7 +187,9 @@ export function paint(maps:THREE.Texture[], darkness={value:0}) {
         // Known but unwatched buildings carry a dim paint multiplier.
         if(atlasUV.x>3.) totalEmissiveRadiance+=vec3(1.1,.46,.082)*darkness*smoothstep(.5,.75,pigment.r);
       }
+      ${snow?modelSnow:''}
     `).replace('#include <normal_fragment_maps>',relief);
+    snow?.bind(shader);
   };
   return mat;
 }

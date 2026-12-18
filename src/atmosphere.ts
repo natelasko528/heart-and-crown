@@ -331,6 +331,36 @@ function lightning(g: Pen, sky: Sky) {
   stroke(forks,'#d8e9ff', .92, light * .9);
   stroke(trunk,'#f9fdff', 1.57, light * 1.68);
 }
+// Wind carries three depths of flakes at different speeds. Use smooth
+// displacement, never time multiplied by a changing wind sample. Wrapping
+// outside the viewport keeps a gust from teleporting flakes across the field.
+function flurries(g:Pen,sky:Sky,t:number,still:boolean,sparse:boolean){
+  const {width,height}=view;
+  const w=width+48,h=height+48;
+  const front=sky.snow;
+  const gust=still?0:sky.wind*sky.direction;
+  const total=Math.min(sparse?200:530,Math.max(80,width*height/(sparse?1950:2250)));
+  g.fillStyle='#f1f7ff';
+  for(let layer=0;layer<3;layer++){
+    const n=Math.ceil(total*[.57,.32,.11][layer]);
+    const size=[.68,1.13,1.87][layer],drop=23+layer*24;
+    const drift=13+layer*13,tilt=-(.32+.51*gust);
+    g.beginPath();
+    for(let i=0;i<n;i++){
+      const key=sky.seed+layer*9877+i*23;
+      const r=hash(key+1),u=hash(key+2),wave=hash(key+3);
+      const dx=t*drift*(.6+.53*r)+Math.sin(t*(.4+wave*.4)+u*14)*drift*.84+gust*drift*(.46+r*.67);
+      const dy=t*drop*(.71+.56*u)+Math.sin(.82*t+r*21)*6;
+      const x=w*fract(hash(key+4)+dx/w)-24,y=h*fract(hash(key)+dy/h)-24;
+      const radius=size*(.68+.66*wave);
+      g.moveTo(x+radius,y);
+      g.ellipse(x,y,radius*.84,radius*(1.07+gust*.28),tilt,0,2*Math.PI);
+    }
+    g.globalAlpha=front*(.36+.2*layer)*(.76+.24*sky.daylight);
+    g.fill();
+  }
+}
+
 export function atmosphere(g: Pen, sky: Sky, t: number, snow = false, sparse = false) {
   const still = !!reduced && reduced.matches;
   // Freeze the drops and the gusts, including their opacity. A few crisp
@@ -344,16 +374,6 @@ export function atmosphere(g: Pen, sky: Sky, t: number, snow = false, sparse = f
     rainfall(g, sky, t, still || sparse, slant, still);
   }
   if (!still && !snow) lightning(g, sky);
-  if (!still && snow && view.world) {
-    // The flat renderer has its own world-space snowfall.
-    const {width, height} = view;
-    g.fillStyle = '#e3efff'; g.globalAlpha = .21; g.fillRect(0,0,width,height);
-    g.globalAlpha = .83;
-    for(let i=0;i<Math.min(226,width*height/3800);i++) {
-      const x=fract(hash(i+3)+(Math.sin(i+.74*t)*21+t*8)/width)*width;
-      const y=fract(hash(i+81)+t*(18+22*hash(i))/height)*height;
-      g.beginPath(); g.arc(x,y,.6+1.2*hash(7*i),0,Math.PI*2); g.fill();
-    }
-  }
+  if(sky.snow>.005)flurries(g,sky,t,still,sparse);
   g.restore();
 }

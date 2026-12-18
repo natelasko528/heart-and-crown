@@ -1,3 +1,7 @@
+import { snowTracks } from '../snow-tracks';
+import { SnowImprints } from './snow-imprints';
+import { visualSnowCover } from '../sim/snow';
+import { SnowSurface } from './snow-surface';
 import { drawFieldVeil } from '../render';
 import { sightOwners } from '../sim/field-sight';
 import { duel } from '../sim/duel';
@@ -81,6 +85,8 @@ export class World {
   private sun=light(this.scene);
   private phase={value:0};
   private darkness={value:0};
+  private snow=new SnowSurface();
+  private prints=new SnowImprints(this.scene);
   private riverSky={value:new THREE.Vector4()};
   private sky=skyAt(0,0);
   private sunAngle=0;
@@ -123,14 +129,14 @@ export class World {
   constructor(private renderer:THREE.WebGLRenderer, private lib:Library,private maps:THREE.Texture[]){
     this.cost=formationCosts(lib);
     this.cpu=software(renderer.getContext());
-    this.river=new RiverView(this.scene,maps[0],this.sight);
+    this.river=new RiverView(this.scene,maps[0],this.sight,this.snow);
     for(const [key,g] of lib)if(key.startsWith('flag')){
       const p=g.getAttribute('position'), rest=new Float32Array(p.count);
       for(let i=0;i<p.count;i++)rest[i]=p.getZ(i);
       this.fabric.set(key,rest);
     }
-    this.mat=paint(maps,this.darkness);this.coverPass=new CoverPass(paint(maps,this.darkness),this.sight);this.motion=new Motion(maps);
-    this.turf=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(maps[1]));
+    this.mat=paint(maps,this.darkness,this.snow);this.coverPass=new CoverPass(paint(maps,this.darkness,this.snow),this.sight);this.motion=new Motion(maps);
+    this.turf=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(maps[1],this.snow));
     this.water=new THREE.Mesh(new THREE.BufferGeometry(),waterMaterial(this.phase,maps[1],this.riverSky));
     this.water.position.y=RIVER_LEVEL;
     this.backdrop=new THREE.Mesh(new THREE.PlaneGeometry(200,200), mistMaterial(this.phase));
@@ -518,6 +524,7 @@ export class World {
     this.lastGeometry='';
     this.river.hide();
     this.map(land,-1);
+    this.snow.amount.value=0;this.prints.hide();
     this.illuminate(skyAt(0,0,{light:'day',weather:'clear'}));
     const wide=view.width>=900, yaw=.463+.176*Math.sin(this.clock*.135);
     const tilt=.597, scale=wide?Math.max(view.width/6.43,view.height/4.95):Math.max(view.width/3.12,view.height/6.08);
@@ -569,7 +576,8 @@ export class World {
       }
       this.updatedAt=time;this.lastGeometry=key;this.drawnTick=this.lastTick;
     } else this.lastGeometry='';
-    this.illuminate(skyAt(now,s.seed,app.settings,s.time<s.kingdoms[app.onlineSeat].famineUntil));
+    this.snow.amount.value=visualSnowCover(s,app.settings.weather);
+    this.illuminate(skyAt(now,s.seed,s.multiplayer?{light:app.settings.light}:app.settings,s.time<s.kingdoms[app.onlineSeat].famineUntil));
     this.tracked.clear();
     const {w,h}=field
       ?this.position(x,z,Math.max(view.width,view.height)/13,0,1.25,false)
@@ -694,6 +702,7 @@ export class World {
     this.river.draw(ctx,now,this.darkness.value,field&&!this.cpu
       ?(x,z)=>show(x,z)&&this.eyes!.sees(x,z,1.8):show,
       riverEye?{x:riverEye.x,z:riverEye.z,range:this.cpu?2.55:3.75}:undefined);
+    this.prints.draw(snowTracks(s),s.tick,this.surfaceHeight,this.sky.daylight);
     this.heroes.draw(s,ctx.visible,field?app.onlineSeat:-1);
     if(field)this.eyes!.poseHands(ctx,this.sky,reduce.matches);
     this.flush();
@@ -741,6 +750,7 @@ export class World {
   }
   dispose(){
     for(const batch of this.groups.values()){batch.front?.dispose();batch.mesh.dispose()}
+    this.prints.dispose();this.snow.dispose();
     this.contacts.dispose();
     this.heroes.dispose();this.eyes?.dispose();
     this.river.dispose();this.coverPass.dispose();

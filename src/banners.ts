@@ -2,6 +2,7 @@ import type { State, Company } from './sim/sim';
 import { shapes, bannerMembers } from './sim/banners';
 import { isFine, img } from './app';
 import './banners.css';
+import { generalMap } from './hero-view';
 
 export const bannerNames=['Wolf','Stag','Hawk'];
 const layout={
@@ -30,7 +31,7 @@ export function bannerSheet(s:State,sel:Company[]){
   const buttons=shapes.map(name=>`<button data-a="shape:${name}" aria-pressed="${name===current}">
     <svg aria-hidden="true" viewBox="0 0 36 30">${layout[name].map(([x,y])=>`<circle cx="${x*6}" cy="${y*6+3}" r="2.4"/>`).join('')}</svg>${name}</button>`).join('');
   return `<section id="banners">
-    <div class="banner-head"><b>${sel.length} selected</b><button data-a="bannerall">Select all</button></div>
+    <div class="banner-head"><b>${generalMap.army===s?'General + ':''}${sel.length} selected</b><button data-a="bannerall">Select all</button></div>
     <p>Save selected companies, then choose a banner to recall them. ${isFine()?'Shift + 4–6 saves. Press 4–6 to select.':''}</p>
     ${groups}
     <p aria-live="polite">${b?.join===undefined?'Choose Recruits to add newly trained troops to one banner.':'New troops join '+bannerNames[b.join]+'. Press Recruits again to stop.'}</p>

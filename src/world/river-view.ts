@@ -1,3 +1,4 @@
+import type { SnowSurface } from './snow-surface';
 import type { Ship } from '../sim/navy';
 import type { SightLines } from './cover';
 import type { Scene, Texture } from 'three';
@@ -18,7 +19,7 @@ export class RiverView {
   private yard: Shipyard;
   private close=false;
   private nearby=new WeakSet<Ship>();
-  constructor(scene: Scene, atlas: Texture, sight:SightLines) { this.yard=new Shipyard(scene,atlas,sight) }
+  constructor(scene: Scene, atlas: Texture, sight:SightLines, snow?:SnowSurface) { this.yard=new Shipyard(scene,atlas,sight,snow) }
 
   draw({s,visible}:DrawContext, now:number, night=0, show=onMap, eye?:{x:number;z:number;range:number}){
     const yard=this.yard;

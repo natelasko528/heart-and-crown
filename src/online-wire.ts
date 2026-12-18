@@ -10,14 +10,14 @@ export function parseKey(raw:string) {
   return /^[A-HJ-NP-Z2-9]{24}$/.test(code)?code:'';
 }
 const text=new TextEncoder(), decoder=new TextDecoder();
-const version=6;
+const version=7;
 const maxWire=18000;
 const maxPending=160;
 const grace=40000;
 const token=(v:unknown)=>typeof v==='string' && parseKey(v)===v && v.length===24;
 const direction=(host:boolean)=>host?'h':'g';
-type Hooks={message:(payload:unknown)=>void; failed:(why:string)=>void; ready:()=>void};
-type Packet={v:number;from:string;to:string;n:number;echo:number;ack:number;base:number;items:unknown[];sdp?:string;bye?:boolean;receiving?:boolean};
+type Hooks={message:(payload:unknown)=>void; chat?:(payload:unknown)=>void; failed:(why:string)=>void; ready:()=>void};
+type Packet={v:number;from:string;to:string;n:number;echo:number;ack:number;base:number;items:unknown[];chatBase?:number;chatAck?:number;chat?:unknown[];sdp?:string;bye?:boolean;receiving?:boolean};
 
 export class SeatLink {
   readonly code:string;
@@ -34,12 +34,18 @@ export class SeatLink {
   private deadline=0;
   private readonly finalize=()=>this.close();
   private queue:unknown[]=[];
+  private chatQueue:{item:unknown;size:number;received?:()=>void}[]=[];
+  private chatBase=0;
+  private chatRead=0;
   private address='';
   private key?:CryptoKey;
   private pc?:RTCPeerConnection;
   private channel?:RTCDataChannel;
   private description='';
   private negotiating=false;
+  private directFailed=false;
+  private remoteReady=false;
+  private publishTimer=0;
   private advertised=false;
   private busy=false;
   private due=0;
@@ -84,7 +90,7 @@ export class SeatLink {
   }
   // A direct data channel is an optimization. ICE failures must not prevent play.
   private async negotiate(remote?:string){
-    if(this.negotiating||this.stopped||typeof RTCPeerConnection==='undefined')return;
+    if(this.negotiating||this.stopped||this.directFailed||typeof RTCPeerConnection==='undefined')return;
     this.negotiating=true;
     try{
       if(!this.pc) {
@@ -96,19 +102,44 @@ export class SeatLink {
         ch.onclose=()=>{this.due=0};
         ch.onerror=()=>{this.due=0};
         pc.onicecandidate=e=>{if(!e.candidate)this.publishSDP()};
-        if(!this.host && remote)await pc.setRemoteDescription({type:'offer',sdp:remote});
+        if(!this.host && remote){
+          await pc.setRemoteDescription({type:'offer',sdp:remote});
+          this.remoteReady=true;
+        }
+        if(pc!==this.pc)return;
         await pc.setLocalDescription(this.host?await pc.createOffer():await pc.createAnswer());
+        if(pc!==this.pc||this.description)return;
         if(pc.iceGatheringState==='complete')this.publishSDP();
-        else window.setTimeout(()=>this.publishSDP(),2600);
-      } else if(this.host && remote && !this.pc.remoteDescription) {
+        else this.publishTimer=window.setTimeout(()=>this.publishSDP(),2600);
+      } else if(this.host && remote && !this.remoteReady) {
         await this.pc.setRemoteDescription({type:'answer',sdp:remote});
+        this.remoteReady=true;
       }
-    }catch{this.pc?.close();this.description='';}
+    }catch{this.releaseDirect()}
     finally{this.negotiating=false}
   }
+  // A host can close an unused invite while ICE is gathering. Firefox
+  // throws even on reading localDescription after close. Cancel both
+  // publication paths and never inspect a disposed peer on relay fallback.
+  private releaseDirect(){
+    clearTimeout(this.publishTimer);
+    this.directFailed=true;
+    this.description='';
+    this.channel=undefined;
+    const pc=this.pc;
+    this.pc=undefined;
+    if(pc){pc.onicecandidate=null;pc.close()}
+  }
   private publishSDP(){
-    const sdp=this.pc?.localDescription?.sdp;
-    if(sdp && sdp.length<=7000 && !this.description){this.description=sdp;this.due=0}
+    const pc=this.pc;
+    if(!pc||this.stopped||this.description||pc.signalingState==='closed')return;
+    try{
+      const sdp=pc.localDescription?.sdp;
+      if(sdp&&sdp.length<=7000){
+        clearTimeout(this.publishTimer);
+        this.description=sdp;this.due=0;
+      }
+    }catch{this.releaseDirect()}
   }
   send(data:unknown){
     if(this.stopped)return;
@@ -122,19 +153,40 @@ export class SeatLink {
     if(this.channel?.readyState==='open')this.transmit();
     else if(this.queue.length===1)this.due=Math.min(this.due,performance.now()+150);
   }
-  private packet(sdp:boolean,bye=false):Packet {
+  // A separate sequence gives orders first claim on every packet. Congested
+  // chat can refuse a new message but can never evict orders or close a room.
+  sendChat(item:unknown,received?:()=>void){
+    if(!this.connected||this.stalled||this.draining||this.chatQueue.length>=32)return false;
+    const size=text.encode(JSON.stringify(item)).length+1;
+    if(size>5200||size+this.chatQueue.reduce((n,v)=>n+v.size,0)>24000)return false;
+    this.chatQueue.push({item,size,received});
+    if(this.chatQueue.length===1&&this.direct)this.transmit(false,true);
+    return true;
+  }
+  private packet(sdp:boolean,bye=false,chat=true):Packet {
     const packet:Packet={v:version,from:this.me,to:this.peer,n:++this.serial,echo:this.last,ack:this.read,
       base:this.base,items:this.queue.slice(0,bye?maxPending:60)};
     packet.receiving=this.receiving;
     if(bye)packet.bye=true;
+    if(this.chatRead)packet.chatAck=this.chatRead;
     if(!bye && sdp && this.description)packet.sdp=this.description;
     while(packet.items.length && text.encode(JSON.stringify(packet)).length>maxWire-100)packet.items.pop();
+    if(chat&&!bye&&!this.draining&&this.chatQueue.length){
+      packet.chatBase=this.chatBase;
+      packet.chat=[];
+      let spare=maxWire-100-text.encode(JSON.stringify(packet)).length;
+      for(const {size,item} of this.chatQueue){
+        if(size>spare)break;
+        packet.chat.push(item);
+        spare-=size;
+      }
+    }
     return packet;
   }
-  private transmit(bye=false){
+  private transmit(bye=false,chat=false){
     const ch=this.channel;
     if(ch?.readyState==='open' && ch.bufferedAmount<60000){
-      try{ch.send(JSON.stringify(this.packet(false,bye)))}catch{this.due=0}
+      try{ch.send(JSON.stringify(this.packet(false,bye,chat)))}catch{this.due=0}
     }
   }
   private accept(p:Packet,direct=false){
@@ -155,13 +207,30 @@ export class SeatLink {
     }
     if(direct)this.directAt=this.heard;
     this.sending=p.receiving===true;
-    if(typeof p.sdp==='string' && p.sdp.length<=7000 && !this.pc?.remoteDescription)
+    if(typeof p.sdp==='string' && p.sdp.length<=7000 && !this.remoteReady)
       void this.negotiate(p.sdp);
     if(p.ack>this.base){this.queue.splice(0,p.ack-this.base);this.base=p.ack}
+    const ack=p.chatAck;
+    if(ack!==undefined&&Number.isSafeInteger(ack)&&ack>this.chatBase&&ack<=this.chatBase+this.chatQueue.length){
+      const delivered=this.chatQueue.splice(0,ack-this.chatBase);
+      this.chatBase=ack;
+      for(const item of delivered){
+        try{item.received?.()}catch{console.warn('Could not confirm chat delivery.')}
+      }
+    }
     if(p.to && !this.bound){this.bound=true;this.due=0;this.hooks.ready()}
     if(this.bound){
       for(let i=this.read-p.base;i<p.items.length && !this.stopped;i++){
         this.read++;this.hooks.message(p.items[i]);
+      }
+      const start=p.chatBase;
+      if(start!==undefined&&Number.isSafeInteger(start)&&start>=0&&start<=this.chatRead&&Array.isArray(p.chat)&&p.chat.length<=32){
+        for(let i=this.chatRead-start;i<p.chat.length&&!this.stopped;i++){
+          this.chatRead++;
+          // Keep an optional UI or media error out of the gameplay decoder.
+          try{this.hooks.chat?.(p.chat[i])}
+          catch{console.warn('Could not process a chat update.')}
+        }
       }
     }
     if(this.draining && !this.queue.length)this.close();
@@ -174,7 +243,7 @@ export class SeatLink {
       this.fail(this.host?'Invitation expired. Create another invite.':'No answer. Check the code or ask the host for another invite.');return
     }
     if(this.bound && now>this.loadingUntil && now-this.contact>grace){this.fail('Lost connection to the other player.');return}
-    this.transmit();
+    this.transmit(false,true);
     if(this.direct||this.busy||this.due>now)return;
     this.busy=true;
     this.due=now+(this.bound?this.relayInterval:this.peer?550:1100);
@@ -219,7 +288,7 @@ export class SeatLink {
   }
   close(announce=true){
     if(this.stopped)return;
-    this.stopped=true;clearInterval(this.timer);
+    this.stopped=true;clearInterval(this.timer);this.chatQueue.length=0;
     if(this.draining){
       clearTimeout(this.deadline);
       window.removeEventListener('pagehide',this.finalize);
@@ -229,6 +298,6 @@ export class SeatLink {
       this.transmit(true);
       void this.exchange(true).catch(()=>{});
     }
-    this.pc?.close();
+    this.releaseDirect();
   }
 }

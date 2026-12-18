@@ -342,3 +342,10 @@
   .mh .mh-squad-open img {display:none}
   .mh:has(.mh-squad-open:not([hidden])) [data-match=quests] {max-width:calc(100% - 2 * var(--mh-inset) - 79px)}
 }
+
+.mh .mh-company-tools .mh-pair:has([data-match=with-general]) {
+  display:grid;grid-template-columns:minmax(44px,.65fr) minmax(46px,.8fr) 1.2fr 1.3fr;gap:4px
+}
+.mh .mh-company-tools .mh-pair:has([data-match=with-general]) button {
+  padding-inline:2px;overflow-wrap:normal
+}

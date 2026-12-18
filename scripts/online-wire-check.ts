@@ -23,9 +23,9 @@ async function steps(n:number,h:any,g:any){
   while (h.busy||g.busy||!h.key||!g.key) await yieldNow();
  }
 }
-const code=inviteKey(); const msgs:any[]=[]; const fails:any[]=[];
+const code=inviteKey(); const msgs:any[]=[]; const fails:any[]=[]; const chat:unknown[]=[];
 let h:any=new SeatLink(true,code,{ready(){},failed(s){fails.push(['host',clock,s])},message(a){msgs.push(['host',a])}});
-let g:any=new SeatLink(false,code,{ready(){g.send('hello')},failed(s){fails.push(['guest',clock,s])},message(a){msgs.push(['guest',a])}});
+let g:any=new SeatLink(false,code,{ready(){g.send('hello')},failed(s){fails.push(['guest',clock,s])},message(a){msgs.push(['guest',a])},chat(a){chat.push(a)}});
 await steps(28,h,g);
 assert(h.connected && g.connected);
 assert.deepEqual(msgs,[['host','hello']]);msgs.length=0;
@@ -58,11 +58,20 @@ h.channel={readyState:'open',bufferedAmount:0,send(a:string){if(!dropH)g.accept(
 g.channel={readyState:'open',bufferedAmount:0,send(a:string){if(!dropG)h.accept(JSON.parse(a),true)}};
 await steps(8,h,g);assert(h.direct && g.direct);
 dropH=dropG=true;
+let confirmations=0;
+assert(h.sendChat('allies',()=>confirmations++));
+assert.equal(confirmations,0);
 h.send('retry');await steps(26,h,g);
+assert.deepEqual(chat,['allies']);
+assert.equal(confirmations,1);
 assert.equal(msgs[msgs.length-1][1],'retry');
 console.log('Symmetric direct outage relay fallback PASS');
 dropH=dropG=false;
 await steps(10,h,g);assert(h.direct && g.direct);
+assert(h.sendChat('room'));
+await steps(4,h,g);
+assert.deepEqual(chat,['allies','room']);
+assert.equal(confirmations,1);
 dropH=true; posts={h:0,g:0};h.send('asym');
 await steps(122,h,g);
 assert.equal(msgs.filter(m=>m[1]==='asym').length,1);
@@ -92,3 +101,71 @@ await steps(18,host,guest);
 assert.deepEqual(delivered,Array.from({length:73},(_,i)=>i));
 guest.close(false);
 console.log('Delivered all 73 pending messages on immediate page exit PASS');
+
+// Optional chat has a separate sequence. Fill that queue and force a gameplay
+// packet to use the whole remaining budget. Chat must drain behind the order,
+// without ever evicting it or turning a chat event into a simulation command.
+{
+  const key=inviteKey(), order={kind:'order',data:'a'.repeat(14300)};
+  const voice=(id:number)=>({kind:'voice',id,data:'b'.repeat(4750)});
+  const seen:unknown[]=[], reverse:unknown[]=[];
+  const a=new SeatLink(true,key,{ready(){},failed:assert.fail,message(){assert.fail('Unexpected gameplay packet')},chat(v){reverse.push(v)}});
+  const b=new SeatLink(false,key,{ready(){},failed(){},message(v){seen.push(v)},chat(v){seen.push(v)}});
+  await steps(25,a,b);
+  assert(a.connected&&b.connected);
+  relayDown=true;
+  for(let i=0;i<5;i++)assert(a.sendChat(voice(i)));
+  assert(!a.sendChat(voice(5)));
+  assert(!a.sendChat('c'.repeat(5200)));
+  a.send(order);
+  for(let i=0;i<32;i++)assert(b.sendChat(i));
+  assert(!b.sendChat(32));
+  await steps(36,a,b);
+  assert(a.stalled&&b.stalled&&!a.sendChat('later'));
+  assert.deepEqual(seen,[]);assert.deepEqual(reverse,[]);
+  relayDown=false;
+  await steps(48,a,b);
+  assert.deepEqual(seen,[order,...Array.from({length:5},(_,i)=>voice(i))]);
+  assert.deepEqual(reverse,Array.from({length:32},(_,i)=>i));
+  assert(a.connected&&b.connected&&a.sendChat('clear'));
+  await steps(10,a,b);
+  assert.equal(seen[6],'clear');
+  assert.equal(seen.length,7);
+  a.close(false);b.close(false);
+  console.log('Chat congestion, simultaneous traffic, gameplay priority and independent retry sequences passed.');
+}
+
+// A second invitation starts gathering ICE as soon as the first guest joins.
+// Starting the match closes that unused invitation before its timer can fire.
+// Model Firefox's throwing SDP getters and deliver a late ICE completion.
+{
+  const original=globalThis.RTCPeerConnection;
+  const peers:FakePeer[]=[];
+  class FakePeer {
+    signalingState='stable';
+    iceGatheringState='gathering';
+    onicecandidate:((e:{candidate:null})=>void)|null=null;
+    constructor(){peers.push(this)}
+    createDataChannel(){return {readyState:'connecting'}}
+    createOffer(){return Promise.resolve({type:'offer',sdp:'pending'})}
+    setLocalDescription(){return Promise.resolve()}
+    get localDescription(){
+      if(this.signalingState==='closed')throw new Error('Peer connection is closed');
+      return {sdp:'pending'};
+    }
+    close(){this.signalingState='closed'}
+  }
+  try{
+    (globalThis as any).RTCPeerConnection=FakePeer;
+    const unused=new SeatLink(true,inviteKey(),{ready(){},failed:assert.fail,message(){}});
+    await steps(2,unused,unused);
+    const peer=peers[0],late=peer.onicecandidate;
+    assert(late);
+    unused.close(false);
+    assert.equal(peer.signalingState,'closed');
+    assert.equal(peer.onicecandidate,null);
+    late({candidate:null});
+    assert.equal((unused as any).description,'');
+    console.log('Closing an unused invitation detaches ICE and ignores late SDP publication.');
+  }finally{globalThis.RTCPeerConnection=original}
+}

@@ -76,6 +76,7 @@ export interface State {
   ships?: Ship[];
   generals?: General[];
   founding?: Partial<Record<BType, number>>; // First paid worksites. Keep their ids after demolition.
+  snowMode?: 'snow'|'dry';
   v: number; seed: number; rng: number; tick: number; time: number; w: number; h: number; size: MapSize;
   terrain: number[]; bAt: number[]; buildings: Building[]; companies: Company[]; kingdoms: Kingdom[];
   war: number[][]; pact: number[][]; rel: number[][]; warSince: number[][]; truce: number[][];

@@ -1,3 +1,4 @@
+import { visualSnowCover } from '../sim/snow';
 import { drawGenerals } from '../general-markers';
 import { shipPose } from './river-motion';
 import { riverOverlay } from './river-overlay';
@@ -29,7 +30,7 @@ export function overlay(ctx:DrawContext) {
   const unit=density(), squash=Math.sin(view.pitch), lift=unit*Math.cos(view.pitch);
   const reduced=motion?.matches, t=reduced?0:battleTime(s), clock=performance.now();
   const winter=s.time<s.kingdoms[app.onlineSeat].famineUntil;
-  atmosphere(g,skyAt(battleTime(s),s.seed,app.settings,winter),t,winter,width<480);
+  atmosphere(g,skyAt(battleTime(s),s.seed,s.multiplayer?{light:app.settings.light}:app.settings,winter),t,winter,width<480);
   const crown=drawGenerals(s,g,visible,true);
   const compact=width<600 || unit<54;
   const {place,order,hover,lasso}=app;
@@ -208,6 +209,7 @@ export function overlay(ctx:DrawContext) {
   }
   // Keep insignia on the ground. Sparks and projectiles pass over the rings
   // while company and group health bars remain unobstructed above them.
+  const powder=visualSnowCover(s,app.settings.weather);
   const grouped=s.multiplayer && app.sel.length>1;
   const companies:{c:Company,x:number,y:number,sel:boolean,marked:boolean,scale:number,r:number}[]=[];
   for(const c of s.companies) {
@@ -231,8 +233,15 @@ export function overlay(ctx:DrawContext) {
       drawHouseArc(g,x,y,r,r*squash,owner(c.owner));
       continue;
     }
-    g.globalAlpha=sel?1:enemy?.90:.72;
-    ring(pos,r,ours?blue:enemy?red:parchment,!ours&&!enemy,enemy||sel?1.8:1.3);
+    // A deeper front arc anchors the feet on bright snow without
+    // painting over the standard, helmets or winter camouflage.
+    if(powder>.1&&ours){
+      g.globalAlpha=powder*.92;
+      g.beginPath();g.ellipse(x,y,r,r*squash,0,.13,Math.PI-.13);
+      stroke(owner(c.owner),3.6);
+    }
+    g.globalAlpha=sel?1:enemy?.90:ours?.72+.26*powder:.72;
+    ring(pos,r,ours?blue:enemy?red:parchment,!ours&&!enemy,enemy||sel?1.8:1.3+.57*powder);
     g.globalAlpha=1;
     if(sel)ring(pos,r+4,gold,false,2);
   }

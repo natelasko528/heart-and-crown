@@ -263,3 +263,39 @@ console.log('Private skirmishes passed seat, command, replay, conquest and prest
   assert.deepEqual(postParty(field,0,[island.id],far).reachable,[]);
   console.log('Split patrols checked on both shores and after losing the selected company.');
 }
+
+// Select All stays a single host-validated order, including when the local
+// general is recovering or a selected company belongs to another player.
+for (const mode of ['coop','versus'] as const) {
+  const host=createMatch({players:4,seed:81,mode}), guest=structuredClone(host), seat=3;
+  const k=host.kingdoms[seat], ids=companiesOf(host,seat).map(c=>c.id);
+  const post={kind:'troops',ids,mode:'move',x:k.hx,y:k.hy+1,withGeneral:true} as const;
+  const general=host.generals![seat], others=host.generals!.slice(0,seat);
+  const orders=structuredClone(others);
+  refuse(host,seat,{...post,withGeneral:1});
+  refuse(host,seat,{...post,withGeneral:false});
+  refuse(host,seat,{...post,owner:0});
+  refuse(host,seat,{...post,ids:[...ids,companiesOf(host,0)[0].id]});
+  refuse(host,seat,{...post,mode:'patrol',px:k.hx,py:-1});
+  const recovering=structuredClone(host);
+  recovering.generals![seat].hp=0;
+  refuse(recovering,seat,post);
+  const playing=structuredClone(host);
+  assert.equal(applyOrder(playing,seat,{kind:'hero',action:'enter'}),'');
+  refuse(playing,seat,post);
+  for(const order of ['move','attack','guard','hold','recall','scout','patrol'] as const){
+    const mixed=order==='patrol'?{...post,mode:order,px:k.hx,py:k.hy}:{...post,mode:order};
+    for(const field of [host,guest])assert.equal(applyOrder(field,seat,mixed),'');
+    assert.equal(matchDigest(host),matchDigest(guest));
+    assert.deepEqual(others,orders);
+    if(order==='hold'||order==='recall')assert.equal(general.order,order);
+    else if(order==='patrol'){
+      assert.equal(general.order,'follow');
+      assert.equal(general.guide,ids[0]);
+    }else assert.equal(general.field?.kind,order==='guard'?'move':order==='scout'?'explore':order);
+  }
+  for(let n=0;n<16;n++){tickMatch(host);tickMatch(guest)}
+  assert.equal(general.guide,ids[0]);
+  assert.equal(matchDigest(host),matchDigest(guest));
+}
+console.log('Joint army and general commands passed in four-seat Co-op and Versus, including invalid orders and replay.');

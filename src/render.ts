@@ -6,6 +6,9 @@ import { baseYield } from './sim/missions';
 import { view, active, homeZoom, unproject, project, anchor, centre, fail3D, updateCamera } from './world/view';
 import { miniature } from './world/sprites';
 import { castShadow, lightTerrain, terrainLayer, warmLandscape } from './world/flat-land';
+import { coatRevision, releaseSnow, snowGround, snowSprite, startCoats } from './world/flat-snow';
+import { visualSnowCover } from './sim/snow';
+import { drawTracks } from './snow-tracks';
 import { battleTime, launchFraction } from './world/time';
 import { drawFormation } from './world/flat-companies';
 import { drawHouseArc, drawPlates, placePlates, rankScale, ringRadius, spaceRanks } from './world/company-layout';
@@ -235,7 +238,7 @@ function sprImg(id: string, f: number[], w: number, source:HTMLImageElement): HT
   if (!c) { if (sprBytes > 24 * 1048576) { sprC.clear(); sprBytes = 0; } c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d')!; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(source, f[0], f[1], f[2], f[3], 0, 0, px, px); sprC.set(key, c); sprBytes += px * px * 4; }
   return c;
 }
-function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number } = {}) {
+function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number; snow?:number } = {}) {
   const art=miniature(id,cx,by,o.unit);
   const source=art?.img??atlas, f=art?.rect??frames[id]; if (!f || !source) { ctx.fillStyle = '#8a6a3c'; ctx.fillRect(cx - w / 3, by - w * 0.6, w / 1.5, w * 0.6); return; }
   const h = w; ctx.save(); ctx.translate(cx, by); if (o.alpha !== undefined) ctx.globalAlpha *= o.alpha;
@@ -252,6 +255,7 @@ function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; 
     }
   }
   else { const pre = sprImg(art?.key??id, f, w,source); if (pre) ctx.drawImage(pre, -w / 2, -h, w, h); else ctx.drawImage(source, f[0], f[1], f[2], f[3], -w / 2, -h, w, h); }
+  if(o.snow && cover>0) snowSprite(ctx,art?.key??id,source,f,w,cover*o.snow);
   ctx.restore();
 }
 // ---- soft-edged masks. Computed per pixel (the exact falloff a Gaussian blur gives a straight edge) because
@@ -471,7 +475,7 @@ interface Layer { c: HTMLCanvasElement | null; k: number; ox: number; oy: number
 // zoomed out (z <= 0.6) the trees, hills, fords and the light on the water are baked into the ground layer, still, instead of
 // being drawn (and swayed) one by one every frame: hundreds of sprites a frame on a slow phone, for detail too small to see move
 const OVERVIEW_ZOOM = .6;
-let farNow = false;
+let farNow = false, cover=0, snowStep=0;
 const groundL: Layer = { c: null, k: 0, ox: 0, oy: 0, sig: 0, ok: false, blank: false }, veilL: Layer = { c: null, k: 0, ox: 0, oy: 0, sig: 0, ok: false, blank: false };
 let sigDim = false;
 function regionSig(s: State, fog: boolean, k: number, ox: number, oy: number, vw: number, vh: number): number { // changes exactly when the picture would
@@ -484,6 +488,8 @@ function regionSig(s: State, fog: boolean, k: number, ox: number, oy: number, vw
     }
     h = (Math.imul(h, 31) + b + 1) | 0;
   }
+  // Keep the river and meadow chunks stable as the weather changes.
+  if(!fog)h=(Math.imul(h,67)+snowStep+(farNow&&snowStep?coatRevision*37:0))|0;
   return h;
 }
 function drawLayer(L: Layer, s: State, fog: boolean, camX: number, camY: number) {
@@ -501,6 +507,7 @@ function drawLayer(L: Layer, s: State, fog: boolean, camX: number, camY: number)
     const r = paintChunks(g, fog ? fChunks : gChunks, s, fog, k, rx + LM, ry + LM, w, h); L.ok = !r.pending; L.blank = r.drew === 0 && !(fog && dim);
     if (!fog) {
       L.far = farNow; L.baked = farNow && !r.pending && r.drew > 0;
+      if(snowStep&&!L.blank)snowGround(g,s,snowStep,k,rx+LM,ry+LM,TS);
       if (L.baked) bakeTerrain(g, s, k, rx + LM, ry + LM, w, h);
       if (!L.blank) paintBorders(g, s, k, rx + LM, ry + LM, w, h);
     } else if (!L.blank) paintMapEdge(g, s, k, rx + LM, ry + LM, w, h);
@@ -564,13 +571,13 @@ function terrainSprite(s: State, x: number, y: number, now: number, sway: boolea
     const v = r < 0.34 ? 'forest' : r < 0.6 ? 'forest_2' : r < 0.82 ? 'forest_3' : r < 0.93 ? 'forest_5' : 'forest_4';
     const xPos=cx+(h2(x,y,2)-.5)*8,width=TS*(1.3+r*.14);
     if(sway&&!lowFx)castShadow(ctx,v,xPos,by+3,width,1.07);
-    spr(frames[v] ? v : 'forest', xPos, by + 3, width, { skew: gust * .032 });
+    spr(frames[v] ? v : 'forest', xPos, by + 3, width, { skew: gust * .032, snow:.92 });
     return true;
   }
   if (t === T.HILL && !s.bAt[i]) {
     if (!lowFx) shadow(ctx, cx + 4, by - 10, 68, 25, .37);
     const v = r < .45 ? 'hill' : r < .85 ? 'hill_2' : 'hill_3';
-    spr(frames[v] ? v : 'hill', cx, by, TS * 1.22);return true;
+    spr(frames[v] ? v : 'hill', cx, by, TS * 1.22, {snow:1});return true;
   }
   if (t === T.FORD) {
     const vertical = verticalCrossing(s, x, y), cy = (y + .5) * TS;
@@ -582,7 +589,7 @@ function terrainSprite(s: State, x: number, y: number, now: number, sway: boolea
       ctx.translate(-cx, -cy);
     }
     const height = vertical ? 48 : 70;
-    spr('ford', cx, cy + height / 2, TS * 1.34, { sy: height / (TS * 1.34) });
+    spr('ford', cx, cy + height / 2, TS * 1.34, { sy: height / (TS * 1.34), snow:.44 });
     ctx.restore();
     return true;
   }
@@ -671,7 +678,7 @@ function changeRenderer(s:State,depth:boolean){
   cvis.clear();bvis.clear();visT=-1;previousTime=-1;
   cevSeen=s.cev?.length?s.cev[s.cev.length-1].t:0;
   if(depth){
-    dropChunks();sprC.clear();sprBytes=0;
+    dropChunks();sprC.clear();sprBytes=0;releaseSnow(s);
     for(const layer of [groundL,veilL]){
       if(layer.c)layer.c.width=layer.c.height=1;
       layer.c=null;
@@ -707,7 +714,12 @@ export function draw(dt: number, now: number) {
   // The wall clock still drives camera movement and UI acknowledgements.
   // Scenery and combat share the exact interpolated simulation clock.
   const time = battleTime(s);
-  const sky = skyAt(time, s.seed, app.settings, s.time < s.kingdoms[app.onlineSeat].famineUntil);
+  const winter = s.time < s.kingdoms[app.onlineSeat].famineUntil;
+  const prefs=s.multiplayer?{light:app.settings.light}:app.settings;
+  const sky = skyAt(time, s.seed, prefs, winter);
+  cover=visualSnowCover(s,s.multiplayer?undefined:app.settings.weather);
+  snowStep=Math.round(32*cover);
+  if(cover)startCoats();
   const elapsed = previousTime < 0 || !app.speed ? 0 : Math.max(0, Math.min(.35, time - previousTime));
   previousTime = time;
   const ambient = reduced ? 0 : time;
@@ -729,8 +741,6 @@ export function draw(dt: number, now: number) {
       if ((t === T.WATER || t === T.FORD) && ex(x, y)) riverLight(ctx, s, x, y, TS, ambient, sky);
     }
   }
-  // a hard winter whitens your valley (one fill, cheap); snow falls in front of the sprites below
-  const winter = s.kingdoms[0] && s.time < s.kingdoms[app.onlineSeat].famineUntil; if (winter) { ctx.fillStyle = 'rgba(232,242,255,0.34)'; ctx.fillRect(x0 * TS, y0 * TS, (x1 - x0 + 1) * TS, (y1 - y0 + 1) * TS); }
   ctx.lineDashOffset = 0; ctx.lineCap = 'round';
   // Placement hints under the sprites.
   if (app.place) drawPlacement(s, ambient);
@@ -857,6 +867,12 @@ export function draw(dt: number, now: number) {
       if (t) label(t, (p.x + .5) * TS, (p.y + .98) * TS + (p.kind === 'manuscript' ? 16 : ZONE * TS * .55 + 14), '#000');
     }
   }
+  if(cover){
+    ctx.save();
+    ctx.setTransform(dpr,0,0,dpr,sx*dpr,sy*dpr);
+    drawTracks(ctx,s,isVisible);
+    ctx.restore();
+  }
   // Keep the same draw order throughout an overlap, including across row boundaries.
   // The overview has static trees baked into the ground, underneath the entire army.
   for (const row of actors) if (row) {
@@ -864,28 +880,6 @@ export function draw(dt: number, now: number) {
     for (const actor of row) {
       if ('ship' in actor) drawShip(ctx, s, actor.ship);
       else drawCompany(s, actor, time, detail);
-    }
-  }
-  if (winter && detail && !reduced) {
-    // Repeat a world-space flurry in two depth layers. The pattern keeps its
-    // position through a pan or zoom, including when a new tile enters view.
-    for (let layer = 0; layer < (lowFx ? 1 : 2); layer++) {
-      const period = 512, count = layer ? 8 : 13, radius = layer ? 1.74 : 1.08;
-      ctx.fillStyle = layer ? '#ffffffda' : '#eff6ff99';
-      ctx.beginPath();
-      for (let i = 0; i < count; i++) {
-        const fx = h2(i, layer, 3) * period + Math.sin(time * .78 + i) * 15 + time * 8;
-        const fy = h2(i, layer, 5) * period + time * (21 + layer * 14 + 9 * h2(i, layer, 1));
-        const xStart = fx + Math.ceil((app.cam.x - radius - fx) / period) * period;
-        const yStart = fy + Math.ceil((app.cam.y - radius - fy) / period) * period;
-        for (let x = xStart; x < app.cam.x + W / z + radius; x += period) {
-          for (let y = yStart; y < app.cam.y + H / z + radius; y += period) {
-            ctx.moveTo(x + radius, y);
-            ctx.arc(x, y, radius, 0, Math.PI * 2);
-          }
-        }
-      }
-      ctx.fill();
     }
   }
   // Smoke and dust.
@@ -965,6 +959,8 @@ function drawDecor(s: State, x: number, y: number, t: number, r: number, now: nu
     } else if (q < .12) spr('decor_3', cx + ox, by + oy * .4, 30, { skew: wind(x,y,now) * .055 });
     return;
   }
+  // Grass and seed heads sink into deeper drifts. Animals remain visible.
+  if(cover && !(t===T.GRASS && q>=.085 && q<.132) && h2(x,y,41)<cover*.83)return;
   if(t===T.GRASS && q>.93){spr('decor_3',cx+ox,by+oy,29,{skew:wind(x,y,now)*.066});return}
   if (t === T.FERTILE) { if (q < 0.07) spr('decor_10', cx + ox, by + oy, 34); else if (q < 0.11) spr('decor_15', cx + ox, by + oy, 30, { skew: wind(x, y, now) * .055 }); return; }
   if (t !== T.GRASS || q >= .195) return;
@@ -1029,7 +1025,7 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
     drawHarbor(ctx, s, b);
     if (!done) bar(cx, by + 4, TS * .8, b.prog, '#d9a531');
   } else if (b.type === 'cathedral') {
-    spr(id, cx + jx, by, w);
+    spr(id, cx + jx, by, w, {snow:hurt<.6?.3:.96});
     if (b.stage < CATHEDRAL_STAGES) bar(cx, by + 4, w * .7, (b.stage + Math.max(0, b.prog)) / CATHEDRAL_STAGES, b.prog < 0 ? '#8d8468' : '#d9a531');
   } else if (!done) {
     v.progress += (b.prog - v.progress) * (reduced ? 1 : 1 - Math.exp(-dt * 12));
@@ -1037,7 +1033,7 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
     spr(id, cx, by, w, { clip: v.progress, alpha: .97 });
     bar(cx, by + 4, TS * .8, b.prog, '#d9a531');
   } else {
-    spr(id, cx + jx, by, w);
+    spr(id, cx + jx, by, w, {snow:hurt<.6?.3:.96});
     if (detail && hurt >= .6) {
       if ((b.type === 'cottage' || b.type === 'keep' || b.type === 'monastery' || b.type === 'infirmary' || b.type === 'university') && localTime % 1.45 < dt) {
         emit('fx_smoke', cx + w * .12, by - w * .68, { vx: 4, vy: -12, max: 2.85, size: 9, grow: 17, spin: .21, a: .49 });
@@ -1396,7 +1392,7 @@ function drawSite(s: State, v: Site, now: number) {
   const cx = (v.x + 0.5) * TS, by = (v.y + 0.98) * TS, pz = 1 / Math.max(0.55, app.cam.z);
   const col = v.sk === 'village' && v.friend !== undefined ? s.kingdoms[v.friend].color : '#ffd24a';
   ctx.strokeStyle = col; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([5, 4]); ctx.lineDashOffset = -now * 8; ctx.beginPath(); ctx.ellipse(cx, by - 8, TS * 0.62, TS * 0.3, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-  if (v.sk === 'village') { spr('cottage_1', cx - TS * 0.22, by - 4, TS * 0.9); spr('cottage_0', cx + TS * 0.26, by + 2, TS * 0.82);
+  if (v.sk === 'village') { spr('cottage_1', cx - TS * 0.22, by - 4, TS * 0.9,{snow:.96}); spr('cottage_0', cx + TS * 0.26, by + 2, TS * 0.82,{snow:.96});
     const px = cx - TS * 0.48, py = by - TS * 1.05, fl = Math.sin(now * 4 + v.id) * 3; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px, by - 6); ctx.lineTo(px, py); ctx.stroke();
     ctx.fillStyle = v.friend !== undefined ? s.kingdoms[v.friend].color : '#f4ecd8'; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 24, py + 8 + fl); ctx.lineTo(px, py + 18); ctx.closePath(); ctx.fill(); ctx.stroke(); }
   else if (v.sk === 'abbey') spr('decor_7', cx, by, TS * 1.35);
@@ -1434,7 +1430,7 @@ function drawCamp(s: State, cp: Camp, now: number, dt: number, detail: boolean) 
   ctx.fillStyle = '#1a141488'; ctx.strokeStyle = '#ff3b2e'; ctx.lineWidth = 2.5 * pz; ctx.beginPath(); ctx.ellipse(cx, by - 8, TS * 0.62, TS * 0.3, 0, 0, 7); ctx.fill(); ctx.stroke();
   if (eyed) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([6, 5]); ctx.lineDashOffset = now * 18; ctx.beginPath(); ctx.ellipse(cx, by - 8, TS * 0.72, TS * 0.38, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   if (cp.kind === 'ruin') spr('decor_8', cx, by, TS * 1.5);
-  else { spr('decor_12', cx - 6, by, TS * 1.25); const fl = firelight(ctx, cx + TS * .34, by - 2, 47, now + cp.id); spr('fire', cx + TS * .34, by - 2, TS * .42, { sy: .48 + .6 * fl }); if (detail && Math.random() < dt * 1.2) emit('fx_smoke', cx + TS * 0.34, by - TS * 0.4, { vy: -18, vx: 6, max: 2, size: 10, grow: 16, a: 0.5 }); }
+  else { spr('decor_12', cx - 6, by, TS * 1.25,{snow:.85}); const fl = firelight(ctx, cx + TS * .34, by - 2, 47, now + cp.id); spr('fire', cx + TS * .34, by - 2, TS * .42, { sy: .48 + .6 * fl }); if (detail && Math.random() < dt * 1.2) emit('fx_smoke', cx + TS * 0.34, by - TS * 0.4, { vy: -18, vx: 6, max: 2, size: 10, grow: 16, a: 0.5 }); }
   // the black banner
   const px = cx - TS * 0.42, py = by - TS * 0.95, fl = Math.sin(now * 5 + cp.id) * 3; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px, by - 6); ctx.lineTo(px, py); ctx.stroke();
   ctx.fillStyle = '#141010'; ctx.strokeStyle = '#e8e0d0'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 26, py + 9 + fl); ctx.lineTo(px, py + 20); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.arc(px + 9, py + 10 + fl * 0.3, 3, 0, 7); ctx.fill();

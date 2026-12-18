@@ -1,6 +1,7 @@
 import { bannerNames, bannerSheet } from './banners';
 import { shapes, standards, bannerMembers, type Shape } from './sim/banners';
 import { openGeneral } from './hero';
+import { canLeadArmy, leadArmy } from './sim/army-orders';
 import { firstPerson, generalMap } from './hero-view';
 import { generals, generalName, commandOrder, inspiredBy, rallyGeneral, unavailable } from './sim/generals';
 import { fieldLabel, issueFieldOrder, type FieldOrder } from './sim/general-orders';
@@ -12,7 +13,8 @@ import './worksites.css';
 import { practicalStudy, PRACTICE_BONUS } from './sim/studies';
 import { surveyPanel, measureTradePanels, clearShip, selectedShip, shipAt, fleetSheet, harborPanel, shipBar, vesselRow } from './fleet';
 import { SHIPS, claimSurvey, tradeRoute, exploreRiver, queueShip, orderShip, isWater, embark, landTroops, landingWhy } from './sim/navy';
-import { marchFactor, terrainSpeed } from './sim/terrain';
+import { marchFactor, landSpeed } from './sim/terrain';
+import { snowCover, snowTerrain } from './sim/snow';
 import './orders.css';
 import { glyph, skyReadout, syncHud, syncSheetControls, turnBuildingPage } from './mobile';
 import { project, anchor, pan, active, view, density } from './world/view';
@@ -392,7 +394,7 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
   trackPresses();
   $('float').addEventListener('pointerdown',()=>{floatTapAt=performance.now()});
   // "All in view" (a tap); a long press on it takes every company, wherever it is
-  { const sa = $('selall'); let lp = 0, fired = false; sa.addEventListener('pointerdown', () => { fired = false; clearTimeout(lp); lp = window.setTimeout(() => { const s = app.s; if (!s) return; const mine = companiesOf(s, 0); if (!mine.length) return; fired = true; setSel(mine.map(c => c.id)); sfx.muster(); say(`All ${mine.length} companies are under your command.`, 'info'); app.tab = ''; app.ui++; refresh(); }, 450); });
+  { const sa = $('selall'); let lp = 0, fired = false; sa.addEventListener('pointerdown', () => { fired = false; clearTimeout(lp); lp = window.setTimeout(() => { const s = app.s; if (!s) return; const mine = companiesOf(s, 0); if (!mine.length) return; fired = true; selectArmy(s); refresh(); }, 450); });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) sa.addEventListener(ev, () => clearTimeout(lp)); sa.addEventListener('click', e => { if (fired) { e.stopPropagation(); fired = false; } }, true); }
   // the sheet is not rebuilt under a finger that is scrolling it: a rebuild would cut the scroll short
   const shEl = $('sheet');
@@ -414,7 +416,7 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
     if (!directClick(ev) && (a === 'ev' || a === 'noticeok') && performance.now() - cardAt < 600) return; // the card has only just appeared: this tap was aimed at what it covered
     sfx.tap();
     switch (a) {
-      case 'bannerall': setSel(companiesOf(s,0).map(c=>c.id)); break;
+      case 'bannerall': setSel(companiesOf(s,0).map(c=>c.id),s); break;
       case 'bannerrally': closeSheet(); setSel([]); app.selE=0; app.boxNext=addMode=false; app.order={kind:'rally'}; break;
       case 'bannersave': case 'bannerpick': bannerKey(s,+arg,a==='bannersave'); return;
       case 'bannerjoin': {
@@ -618,7 +620,7 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
       case 'unitgo': { const w = unitPath(s, k, arg as UType); if (w) { sfx.tap(); goUnitPath(w); } break; }
       case 'arms': { const r = buyArms(s, k, arg); if (r) { sfx.deny(); say(needText(k, armsCost(k, arg), r), 'warn'); } else { sfx.done(); say(`${ARMS[arg].name}: tier ${armsTier(k, arg)} for the whole army.`, 'good'); } break; }
       case 'rq': { if (queueStudy(k, arg)) { sfx.place(); k.chosen = true; const lf = TECH[arg].final ? D.leagueForecast(s) : ''; if (lf) say(`The Flowering is queued. Beware: ${lf}`, 'bad'); } else if ((k.rq ?? []).length >= RQ_MAX && !(k.rq ?? []).includes(arg)) { sfx.deny(); say(`The queue holds ${RQ_MAX} studies after the current one.`, 'warn'); } else sfx.tap(); break; }
-      case 'selc': { const mine = companiesOf(s, 0); if (+arg === -1) setSel(app.sel.length === mine.length ? [] : mine.map(c => c.id)); else { const on = app.sel.includes(+arg); setSel(on ? app.sel.filter(i => i !== +arg) : [...app.sel, +arg]); const c = mine.find(c => c.id === +arg); if (c && !on) centreTile(Math.floor(c.x), Math.floor(c.y)); } app.order = null; break; }
+      case 'selc': { const mine = companiesOf(s, 0); if (+arg === -1) setSel(wholeArmy(s,mine.length) ? [] : mine.map(c => c.id),s); else { const on = app.sel.includes(+arg); setSel(on ? app.sel.filter(i => i !== +arg) : [...app.sel, +arg]); const c = mine.find(c => c.id === +arg); if (c && !on) centreTile(Math.floor(c.x), Math.floor(c.y)); } app.order = null; break; }
       case 'cmd': command(s, arg); break;
       case 'desel': app.boxNext = false; setSel([]); app.order = null; app.selE = 0; addMode = false; break;
       case 'addmode': addMode = !addMode; app.boxNext = false; orderPanel = ''; break;
@@ -626,6 +628,9 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
       case 'askyes': if (app.ask && performance.now() - app.ask.at > 500) confirmWar(s); break;
       case 'askno': app.ask = null; break;
       case 'selarmy': selectArmy(s); break;
+      case 'commander-toggle':
+        generalMap.army=generalMap.army===s||!app.sel.length||!canLeadArmy(s,0)?null:s;
+        break;
       case 'raidsend': { const [rx, ry] = (el.dataset.a!.split(':')[1] ?? '').split(',').map(Number); selectArmy(s); if (Number.isFinite(rx)) centreTile(rx, ry); say('Your army is ready. Tap the raiders to attack them.', 'info'); break; }
       case 'nextidle': nextIdle(s); return;
       case 'selidle': { const ids = idleCos(s).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
@@ -735,7 +740,17 @@ const SELHINT = 'hc_selhint'; let selHintUntil = 0;
 /** Once, the first time the player takes command outside the tutorial: a line over the command bar on how to take more than one company. */
 function selHint() { const s = app.s; if (!s || s.tut >= 0) return; try { if (localStorage.getItem(SELHINT)) return; localStorage.setItem(SELHINT, '1'); } catch { return; } selHintUntil = performance.now() + SEL_HINT_MS; }
 const selHintLine = () => performance.now() < selHintUntil && app.sel.length === 1 ? `<div id="selhint">${isFine() ? 'Shift+click adds troops. Drag with Shift to select.' : 'Tap the portrait for groups and tactics.'}</div>` : '';
-export function setSel(ids: number[]) { generalMap.select(null); clearShip(); orderPanel = ''; if (ids.length) { haptic(8); selHint(); } selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
+function wholeArmy(s:State,n:number) {
+  return n>0&&app.sel.length===n&&(generalMap.army===s||!canLeadArmy(s,0));
+}
+function marchLeader(s:State,mode:Parameters<typeof leadArmy>[2],x=0,y=0,guide?:Company,preferred?:FieldOrder['target']){
+  if(generalMap.army!==s)return;
+  const why=leadArmy(s,0,mode,x,y,guide,preferred);
+  if(why)warnTarget('General stayed behind. '+why);
+}
+export function setSel(ids: number[],army?:State) {
+  generalMap.army=army&&ids.length&&canLeadArmy(army,0)?army:null;
+  generalMap.select(null); clearShip(); orderPanel = ''; if (ids.length) { haptic(8); selHint(); } selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
 export function bannerKey(s:State,i:number,save:boolean) {
   const k=s.kingdoms[0], name=bannerNames[i];
   if (!name || s.over || firstPerson(s)) return;
@@ -758,12 +773,34 @@ export function bannerKey(s:State,i:number,save:boolean) {
   app.ui++; refresh();
 }
 const scr = (c: { x: number; y: number }) => project(c.x,c.y);
-function inView(s: State) { const f = freeWindow(); return companiesOf(s, 0).filter(c => { const [x, y] = scr(c); return x > 0 && x < f.w && y > f.top - 6 && y < f.bottom + 6; }); }
-function selectInView(s: State) {
-  const mine = companiesOf(s, 0); if (!mine.length) { sfx.deny(); say('You have no companies yet. Raise some in the Army tab.', 'warn'); return; }
-  const v = inView(s); if (v.length) { setSel(v.map(c => c.id)); sfx.muster(); } else { setSel(mine.map(c => c.id)); sfx.muster(); say(`None of your companies are in view, so all ${mine.length} are selected.`, 'info'); } app.tab = ''; app.selB = 0;
+function visibleInField(c:{x:number;y:number},f:ReturnType<typeof freeWindow>){
+  const [x,y]=scr(c);
+  return x>0&&x<f.w&&y>f.top-6&&y<f.bottom+6;
 }
-export function selectArmy(s: State) { const ids = companiesOf(s, 0).map(c => c.id); if (ids.length) { setSel(ids); app.tab = ''; app.selB = 0; sfx.muster(); } else { sfx.deny(); say('You have no companies yet. Raise some in the Army tab.', 'warn'); } }
+function inView(s:State){
+  const frame=freeWindow();
+  return companiesOf(s,0).filter(c=>visibleInField(c,frame));
+}
+function selectInView(s: State) {
+  const visible=inView(s);
+  const lead=canLeadArmy(s,0)&&visibleInField(generals(s)[0],freeWindow());
+  if(!visible.length){
+    if(lead)selectGeneral(s);
+    else {selectArmy(s);say('No units in view. Selected the whole army.','info')}
+    return;
+  }
+  setSel(visible.map(c=>c.id),lead?s:undefined);
+  sfx.muster();app.tab='';app.selB=0;
+}
+export function selectArmy(s: State) {
+  const ids=companiesOf(s,0).map(c=>c.id);
+  if(!ids.length){
+    if(canLeadArmy(s,0))selectGeneral(s);
+    else {sfx.deny();say('No companies ready. The general is recovering.','warn')}
+    return;
+  }
+  closeSheet();setSel(ids,s);app.boxNext=addMode=false;sfx.muster();
+}
 /** Drag-box from a long press: every company of yours inside it. */
 export function boxSelect(s: State, x0: number, y0: number, x1: number, y1: number) {
   const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
@@ -773,6 +810,7 @@ export function boxSelect(s: State, x0: number, y0: number, x1: number, y1: numb
 const realmOf = (s: State, owner: number) => owner < 0 ? 'Outlaws' : s.kingdoms[owner].name;
 function attackCompany(s: State, sel: Company[], e: Company) {
   for (const c of sel) orderCompany(s, c, { kind: 'attack', tx: Math.floor(e.x), ty: Math.floor(e.y), k: e.owner, id: e.id, tt: 'c' });
+  marchLeader(s,'attack',Math.floor(e.x),Math.floor(e.y),undefined,{type:'company',id:e.id});
   orderMark(e.x, e.y, 'atk'); sfx.muster();
 }
 function attackCompanyOrAsk(s: State, sel: Company[], e: Company) { if (hostile(s, 0, e.owner)) attackCompany(s, sel, e); else { app.ask = { k: e.owner, what: 'c', id: e.id, at: performance.now() }; sfx.warn(); } }
@@ -806,6 +844,7 @@ function attackCamp(s: State, sel: Company[], cp: Camp, select=false) {
   if (!army.length) { sfx.deny(); warnTarget('No land route. Land troops on the camp’s side first.'); return; }
   if (select) setSel(army.map(c=>c.id));
   for (const c of army) orderCompany(s, c, { kind: 'attack', tx: cp.x, ty: cp.y, k: -1, id: cp.id, tt: 'camp' });
+  marchLeader(s,'attack',cp.x,cp.y,undefined,cp.kind==='camp'?{type:'camp',id:cp.id}:undefined);
   orderMark(cp.x+.5, cp.y+.5, 'atk'); sfx.muster();
   if (army.length<sel.length) say(army.length+' of '+sel.length+' companies can reach the target.', 'warn');
   else say(cp.kind === 'camp' ? 'Your troops will clear the guards and destroy the camp.' : 'Take the ruins. Defeat the brigands to claim the hoard.', 'info');
@@ -839,6 +878,7 @@ function attackBuilding(s: State, sel: Company[], b: Building, force = false) {
     if (f.ratio < 0.85 && !force) { if (!app.sel.length) setSel(sel.map(c => c.id)); app.selB = 0; app.tab = ''; siegeAsk = { id: b.id, at: performance.now(), plan: f.plan, text: `<b>This assault will likely fail.</b>${numTxt}${f.plan.length ? '' : planTxt}${awayTxt}` }; sfx.warn(); return; }
     odds = (f.ratio >= 1.5 ? ` The odds look good (${num(f.ratio)}).` : f.ratio >= 0.85 ? ` It will be close (${num(f.ratio)}${help ? `; ${help} to make sure` : ''}).` : ` Against the odds (${num(f.ratio)}).`) + awayTxt.replace(/<[^>]+>/g, ''); }
   siegeAsk = null; for (const c of sel) orderCompany(s, c, { kind: keep ? 'assault' : 'raid', tx: b.x, ty: b.y, k: b.owner, ...(keep ? {} : { id: b.id }) }); keepTogether(sel, b.x + 0.5, b.y + 0.5); // they march as one body, at the pace of the slowest
+  marchLeader(s,'attack',b.x,b.y);
   const engines = sel.filter(c => c.type === 'siege').length;
   orderMark(b.x + 0.5, b.y + 0.5, 'atk'); sfx.horn(); say(keep ? `Your banners march on the keep of ${s.kingdoms[b.owner].name}${engines ? `, keeping pace with the trebuchets. They form up ${COMBAT.formUp} tiles out until the engines are in place, then storm it together.` : '. Without trebuchets they will barely scratch its walls.'}${odds}` : `Your men ride to burn that ${B[b.type].name}.`, keep && !engines ? 'warn' : 'info');
 }
@@ -916,6 +956,7 @@ function command(s: State, kind: string) {
   if (kind === 'amove' || kind === 'patrol') { app.order = { kind }; return; }
   app.order = null;
   if (kind === 'stop' || kind === 'brace') {
+    marchLeader(s,'hold');
     for (const c of sel) {
       if (kind === 'brace') {
         if (!canBrace(s, c)) continue;
@@ -928,6 +969,7 @@ function command(s: State, kind: string) {
     for (const c of sel) if (c.type !== 'siege') orderCompany(s, c, { kind: 'scout', tx: -1, ty: -1, k: -1 });
     const scout = sel.find(c => c.order.kind === 'scout');
     if (scout) {
+      marchLeader(s,'scout',-1,-1);
       // An early scouting order is already a march. Leave the company
       // selected so the next lesson can direct it to the bandit.
       if (s.tut===TUT_MARCH) app.flags.marched=true;
@@ -935,6 +977,7 @@ function command(s: State, kind: string) {
     }
     sfx.muster();
   } else if (kind === 'recall') {
+    marchLeader(s,'recall');
     for (const c of sel) orderCompany(s, c, { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 });
     orderMark(k.hx + 0.5, k.hy + 1.5, 'guard');
     sfx.muster();
@@ -943,6 +986,7 @@ function command(s: State, kind: string) {
 export function sendAll(s: State, kind: 'raid' | 'assault', x: number, y: number, target: number) {
   let mine = selected(s); if (!mine.length) mine = companiesOf(s, 0); if (!mine.length) { say('You have no companies. Train some in the Army tab.', 'warn'); return; }
   const tk = s.kingdoms[target]; { const kb = kind === 'assault' ? getB(s, tk.keepId) : undefined; if (kb) { app.order = null; attackBuilding(s, mine, kb); return; } } /* an assault is forecast first */ for (const c of mine) orderCompany(s, c, { kind, tx: kind === 'assault' ? tk.hx : x, ty: kind === 'assault' ? tk.hy : y, k: target }); keepTogether(mine, (kind === 'assault' ? tk.hx : x) + 0.5, (kind === 'assault' ? tk.hy : y) + 0.5); sfx.horn();
+  marchLeader(s,'attack',kind==='assault'?tk.hx:x,kind==='assault'?tk.hy:y);
   say(kind === 'assault' ? `Your banners march on the keep of ${tk.name}.` : `Your companies ride to raid ${tk.name}.`, 'info'); app.order = null;
 }
 // a tap on the map while a command waits for its place (attack-move, patrol, rally point). None of these can start a war.
@@ -958,10 +1002,13 @@ export function orderTap(s: State, tx: number, ty: number): boolean {
   if (!sel.length) { app.order = null; return true; }
   if (o.kind === 'volley') { let n = 0, far = 0; for (const c of sel) if (ABIL[c.type]?.id === 'volley' && !abilityWhy(s, c)) { const r = useAbility(s, c, tx + 0.5, ty + 0.5); if (!r) n++; else if (r === 'Too far') far++; }
     if (n) { orderMark(tx + 0.5, ty + 0.5, 'atk'); sfx.arrows(); app.order = null; } else { sfx.deny(); say(far ? `Too far: a volley reaches about ${VOLLEY.reach} tiles (further from a hill).` : 'No archers ready to loose a volley.', 'warn'); } return true; }
-  if (o.kind === 'amove') { if (!sel.some(c => canReach(s, c, x, y))) { sfx.deny(); say('They cannot reach that place.', 'warn'); return true; } orderGroup(s, sel, 'amove', tx, ty); orderMark(tx + 0.5, ty + 0.5, 'atk'); sfx.muster(); app.flags.marched = true; app.order = null; return true; }
+  if (o.kind === 'amove') { if (!sel.some(c => canReach(s, c, x, y))) { sfx.deny(); say('They cannot reach that place.', 'warn'); return true; } orderGroup(s, sel, 'amove', tx, ty); marchLeader(s,'attack',x,y); orderMark(tx + 0.5, ty + 0.5, 'atk'); sfx.muster(); app.flags.marched = true; app.order = null; return true; }
   if (o.kind === 'patrol') {
     if (o.x === undefined) { o.x = x; o.y = y; orderMark(x + 0.5, y + 0.5, 'move'); sfx.place(); return true; }
-    orderGroup(s, sel, 'patrol', o.x, o.y!, { px: x, py: y }); orderMark(x + 0.5, y + 0.5, 'move'); sfx.muster(); /* the marker on the map says it; no toast */ app.order = null; return true;
+    orderGroup(s, sel, 'patrol', o.x, o.y!, { px: x, py: y });
+    const guide=sel.find(c=>c.order.kind==='patrol');
+    if(guide)marchLeader(s,'patrol',o.x,o.y!,guide);
+    orderMark(x + 0.5, y + 0.5, 'move'); sfx.muster(); /* the marker on the map says it; no toast */ app.order = null; return true;
   }
   app.order = null; return true;
 }
@@ -1015,8 +1062,8 @@ export function hoverAt(s: State, fx: number, fy: number): { tip: string; cur: s
   if (hit.b) { const b = hit.b; app.hover = { x: b.x, y: b.y, ok: true }; const mine = b.owner === 0; const built = !isDone(b) ? 'under construction' : `${Math.round(b.hp / b.maxHp * 100)}% sound`;
     return { tip: `<b>${B[b.type].name}</b>${mine ? '' : ' · ' + esc(realmOf(s, b.owner))} · ${built}<br>${mine ? (sel.length ? (b.type === 'keep' ? 'Right click to send the selection home' : 'Right click to guard it') : 'Click for details') : sel.length ? 'Click or right click to attack' : 'Click for details'}`, cur: 'pointer' }; }
   if(sel.length && s.explored[ty*s.w+tx]){
-    const t=s.terrain[ty*s.w+tx], pace=Math.min(...sel.map(c=>terrainSpeed(c.type,t)));
-    if(pace<1)return {tip:pace?terrainLabel(t,pace):'Deep water · Cross at a ford',cur:'default'};
+    const t=s.terrain[ty*s.w+tx], pace=Math.min(...sel.map(c=>landSpeed(c.type,t,snowCover(s))));
+    if(pace<1)return {tip:pace?terrainLabel(t,pace,snowCover(s)):'Deep water · Cross at a ford',cur:'default'};
   }
   return { tip: '', cur: sel.length ? 'default' : '' };
 }
@@ -1032,7 +1079,7 @@ let lastOwnTap = { id: 0, at: 0 };
 export function mapTap(s: State, fx: number, fy: number, cmd = false, add = false) { // cmd: a right click, which orders the selection and never selects; add: Shift held, which adds to the selection
   orderPanel = '';
   const am = addMode || add;
-  const tx = Math.floor(fx), ty = Math.floor(fy); const sel = selected(s); if (sel.length !== app.sel.length) setSel(sel.map(c => c.id)); // the fallen leave the selection
+  const tx = Math.floor(fx), ty = Math.floor(fy); const sel = selected(s); if (sel.length !== app.sel.length) setSel(sel.map(c => c.id),generalMap.army===s?s:undefined); // the fallen leave the selection
   if (app.order) { orderTap(s, tx, ty); return; }
   const ship=selectedShip(s);
   if(ship||(!sel.length&&!cmd)){
@@ -1072,12 +1119,12 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
     if (hit.camp) { attackCamp(s, sel, hit.camp); return; }
     if (hit.b && hit.b.owner !== 0) { if (s.war[0][hit.b.owner]) attackBuilding(s, sel, hit.b); else { app.ask = { k: hit.b.owner, what: 'b', id: hit.b.id, at: now }; sfx.warn(); } return; }
     if (hit.b) { const b = hit.b, k = s.kingdoms[0];
-      if (b.type === 'keep') { for (const c of sel) orderCompany(s, c, { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 }); orderMark(b.x + 0.5, b.y + 0.5, 'guard'); sfx.muster(); /* the marker on the map says it; no toast */ }
-      else { orderGroup(s, sel, 'guard', b.x, b.y, { id: b.id }); orderMark(b.x + 0.5, b.y + 0.5, 'guard'); sfx.place(); /* the marker on the map says it; no toast */ }
+      if (b.type === 'keep') { marchLeader(s,'recall'); for (const c of sel) orderCompany(s, c, { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 }); orderMark(b.x + 0.5, b.y + 0.5, 'guard'); sfx.muster(); /* the marker on the map says it; no toast */ }
+      else { orderGroup(s, sel, 'guard', b.x, b.y, { id: b.id }); marchLeader(s,'guard',b.x,b.y); orderMark(b.x + 0.5, b.y + 0.5, 'guard'); sfx.place(); /* the marker on the map says it; no toast */ }
       return; }
     const slot = formationSlots(s, tx, ty, 1)[0];
     if (Math.hypot(slot[0] - tx, slot[1] - ty) > 2.5 || !sel.some(c => canReach(s, c, slot[0], slot[1]))) { sfx.deny(); say('They cannot reach that place.', 'warn'); return; }
-    orderGroup(s, sel, 'move', tx, ty); orderMark(tx + 0.5, ty + 0.5, 'move'); sfx.place(); app.flags.marched = true; return;
+    orderGroup(s, sel, 'move', tx, ty); marchLeader(s,'move',slot[0],slot[1]); orderMark(tx + 0.5, ty + 0.5, 'move'); sfx.place(); app.flags.marched = true; return;
   }
   if (!hit.seen) return;
   if (hit.other) { app.selE = hit.other.id; app.selB = 0; app.tab = ''; app.breakdown = ''; return; }
@@ -1215,12 +1262,14 @@ function fieldReport(s: State, sel: Company[], kinds: UType[]) {
     <div>Morale ${morale} · Cohesion ${cohesion} · ${support ? `${support} supported` : 'Isolated'}</div>${exchange}
     <div>${paceLabel(s,sel)}</div><div class="order-note">${hint}</div></div>${kindChips(s, sel)}`;
 }
-function terrainLabel(t:number,pace:number) {
-  return `${t===T.HILL?'Highlands':t===T.FOREST?'Forest':t===T.FORD?'Ford':'Open land'} · ${Math.round(100*pace)}% pace`;
+function terrainLabel(t:number,pace:number,cover:number) {
+  const depth=cover*snowTerrain(t);
+  if(depth>.74)return 'Deep snow · Hills · '+Math.round(100*pace)+'% pace';
+  return `${depth>.03?'Snow · ':''}${t===T.HILL?'Highlands':t===T.FOREST?'Forest':t===T.FORD?'Ford':'Open land'} · ${Math.round(100*pace)}% pace`;
 }
 function paceLabel(s:State,sel:Company[]) {
   const c=sel.reduce((a,b)=>marchFactor(s,a)<=marchFactor(s,b)?a:b);
-  return terrainLabel(terrainOf(s,c),marchFactor(s,c));
+  return terrainLabel(terrainOf(s,c),marchFactor(s,c),snowCover(s));
 }
 function formationStatus(s: State, sel: Company[], st: number) {
   if (addMode) return 'Tap troops to add';
@@ -1240,7 +1289,7 @@ function formationStatus(s: State, sel: Company[], st: number) {
   if (sel.some(c => (c.mor ?? 100) < 50)) return 'Shaken';
   const fighting = sel.some(c => c.swing || (c.fight > 0 && s.time - c.fight < 2));
   if (!fighting && scoutView && scoutView.selection === app.sel && scoutView.unit.order.kind === 'scout') return 'Following scout';
-  if(!fighting && sel.some(c=>c.order.kind!=='hold' && marchFactor(s,c)<1))return paceLabel(s,sel);
+  if(!fighting && sel.some(c=>marchFactor(s,c)<1 && (c.order.kind!=='hold'||snowCover(s)*snowTerrain(terrainOf(s,c))>.03)))return paceLabel(s,sel);
   const doing = fighting ? 'In combat' : sel.every(c => c.order.kind === sel[0].order.kind) ? shortOrders[sel[0].order.kind] : 'Mixed orders';
   return st >= 0 && doing !== 'Mixed orders' ? `${doing} · ${stanceNames[st]}` : doing;
 }
@@ -1248,7 +1297,7 @@ function formationBar(s: State, sel: Company[]) {
   const kinds = UNIT_ORDER.filter(t => sel.some(c => c.type === t));
   const st = stanceIndex(sel);
   const hp = Math.max(0, Math.round(100 * sel.reduce((a, c) => a + c.hp, 0) / sel.reduce((a, c) => a + c.maxHp, 0)));
-  const title = sel.length === 1 ? U[sel[0].type].name : `${sel.length} selected`;
+  const title = generalMap.army===s ? `General + ${sel.length}` : sel.length === 1 ? U[sel[0].type].name : `${sel.length} selected`;
   const detail = formationStatus(s, sel, st);
   const compact = !!(app.tab || app.breakdown || app.selB || cardForced);
   if (compact || (orderPanel === 'skills' && kinds.length < 2)) orderPanel = '';
@@ -1336,7 +1385,8 @@ function kindChips(s: State, sel: Company[]): string {
   if (!isFine()) chips.push(`<button data-a="addmode" id="seladd" class="kchip${addMode ? ' on' : ''}" aria-pressed="${addMode}">+ Add</button>`);
   if (!isFine()) chips.push(`<button data-a="selbox" id="selbox" class="kchip${app.boxNext ? ' on' : ''}" aria-pressed="${app.boxNext}">▢ Box</button>`);
   chips.push(`<button data-a="cmd:speedcycle" id="cmd-speedcycle" class="kchip" title="Change speed (1, 2 or 3)">Speed ${app.speed || lastSpeed}×</button>`);
-  if (mine.length > sel.length) chips.push(`<button data-a="selarmy" id="selarmy" class="kchip">All army <i>${mine.length}</i></button>`);
+  if(canLeadArmy(s,0))chips.push(`<button data-a="commander-toggle" id="cmd-leader" aria-pressed="${generalMap.army===s}" class="kchip">${generalMap.army===s?'Remove general':'Add general'}</button>`);
+  if (!wholeArmy(s,mine.length)) chips.push(`<button data-a="selarmy" id="selarmy" class="kchip">All army <i>${mine.length+Number(canLeadArmy(s,0))}</i></button>`);
   const idle = idleCos(s); if (idle.some(c => !app.sel.includes(c.id))) chips.push(`<button data-a="selidle" id="selidle" class="kchip">Idle <i>${idle.length}</i></button>`);
   if (idle.length > 1) chips.push(`<button data-a="nextidle" id="cmd-nextidle" class="kchip" title="Find the next idle company (I)" aria-keyshortcuts="I">Next idle ›</button>`);
   if (Object.keys(all).length > 1) for (const t of kinds) chips.push(`<button data-a="selkind:${t}" id="selkind-${t}" class="kchip">All ${esc(U[t].name.toLowerCase())} <i>${all[t]}</i></button>`);
@@ -1613,6 +1663,7 @@ export function refresh() {
   }
   if(app.ship&&!selectedShip(s))clearShip();
   if(app.sail==='land'&&!selectedShip(s)?.passenger)app.sail='';
+  if(generalMap.army&&(generalMap.army!==s||!app.sel.length||!canLeadArmy(s,0)))generalMap.army=null;
   if(generalMap.realm && (generalMap.realm!==s || busy || app.sel.length || app.ship || app.selE || app.ask || s.over || generals(s)[0].hp<=0))
     generalMap.select(null);
   const troops = app.sel.length > 0 || !!app.ship || generalMap.realm===s;
@@ -1717,7 +1768,8 @@ export function refresh() {
   { const sk = app.sel.join(','); if (sk !== selKey && performance.now() - selAt > 520) { // after a pause, so a double tap is not spoilt by the camera moving under it
     selKey = sk; const cs = selected(s); if (cs.length) keepTileVisible(Math.floor(cs.reduce((a, c) => a + c.x, 0) / cs.length), Math.floor(cs.reduce((a, c) => a + c.y, 0) / cs.length)); } } // the bar that just appeared must not hide the troops it commands
   { const n = companiesOf(s, 0).length, show = n > 0 && !troops, sa = $('selall'); if (sa.hidden === show) sa.hidden = !show;
-    const aa = $('armyall'), bq = $('boxq'); if (aa.hidden === show) aa.hidden = !show; if (aa.dataset.n !== String(n)) { aa.dataset.n = String(n); aa.querySelector('i')!.textContent = 'All army ' + n; }
+    const aa = $('armyall'), bq = $('boxq'), total=n+Number(canLeadArmy(s,0));
+    if (aa.hidden === show) aa.hidden = !show; if (aa.dataset.n !== String(total)) { aa.dataset.n = String(total); aa.querySelector('i')!.textContent = 'All army ' + total; }
     const showBox = show && !isFine(); if (bq.hidden === showBox) bq.hidden = !showBox; bq.classList.toggle('on', app.boxNext); }
   // the sheet: keep each card row where the finger left it, and start a different sheet from its top
   const sh = $('sheet'); const row = sh.querySelector('.cards') as HTMLElement | null; if (row && row.id) rowX[row.id] = row.scrollLeft;
@@ -1766,7 +1818,7 @@ export function resetUI() { clearShip(); shelfView=undefined;
   targetHint = null;
   lastSpeed = app.speed || 1; volleySpeed = 0;
   addMode = false; orderPanel = '';
-  generalMap.select(null);
+  generalMap.select(null);generalMap.army=null;
   app.sel = []; app.selE = 0; app.boxNext = false; siegeAsk = null; app.ask = null; app.lasso = null;
   tutB = false; tutFocus = -1; tutSeen = -2; tutFold = false; resetMissionUI();
   // A new realm reuses company and message IDs and starts its clock over at zero.
@@ -2126,7 +2178,7 @@ function unitPath(s: State, k: Kingdom, t: UType): UnitPath | null {
 function goUnitPath(w: UnitPath) { goWhere({ tab: w.tab, sel: w.sel }, w.text); }
 const ORDER_TEXT: Record<string, string> = { hold: 'Holding ground', scout: 'Scouting', raid: 'Raiding', assault: 'Assaulting a keep', recall: 'Marching home' };
 function armySheet(s: State, k: Kingdom): string {
-  const mine = companiesOf(s, 0), roster = armyRoster(s, 0), cap = k.rates.capCompanies; const selAll = mine.length > 0 && app.sel.length === mine.length; const sel = mine.some(c => app.sel.includes(c.id));
+  const mine = companiesOf(s, 0), roster = armyRoster(s, 0), cap = k.rates.capCompanies; const selAll = wholeArmy(s,mine.length); const sel = mine.some(c => app.sel.includes(c.id));
   let paths = UNIT_ORDER.map(t => ({ t, w: unitPath(s, k, t) })).filter(x => x.w) as { t: UType; w: UnitPath }[];
   { const bar = paths.filter(x => x.w.tab === 'build'); if (bar.length > 1) paths = [...paths.filter(x => x.w.tab !== 'build'), { t: bar[0].t, w: { ...bar[0].w, text: `${bar.map(x => U[x.t].name).join(', ')}: build a barracks (timber and stone).` } }]; } /* one row for the barracks, not one per unit */
   const train = UNIT_ORDER.map(t => { const d = U[t], un = unlockedU(k, t), c = costOfU(k, t); const needB = d.barracks && countOf(s, 0, 'barracks', true) === 0; const lock = !un || needB;
@@ -2149,9 +2201,10 @@ function armySheet(s: State, k: Kingdom): string {
   const arms = ARMS_ORDER.map(id => { const d = ARMS[id], t = armsTier(k, id), c = armsCost(k, id), why = armsWhy(k, id); const pips = d.tiers.map((_, i) => i < t ? '●' : '○').join('');
     return `<button class="item${why && why !== 'Not enough resources' ? ' lock' : ''}" data-a="arms:${id}" id="arms-${id}" ${why ? 'disabled' : ''}><span class="t"><b>${d.name} <span class="pips">${pips}</span></b>${d.desc} ${t ? `Now +${Math.round(d.per * t * 100)}%${id === 'mail' ? ' less harm' : ''}.` : `+${Math.round(d.per * 100)}% a tier.`}${why && why !== 'Not enough resources' ? `<br><i>${esc(why)}</i>` : ''}</span>${c ? costHtml(k, c) : ''}</button>`; }).join('');
   const idle = idleCos(s).length;
-  const allButton = mine.length > 1 ? `<button data-a="selc:-1" id="selall-sheet" class="${selAll ? 'on' : ''}">${selAll ? 'Deselect all' : `Select all ${mine.length}`}</button>` : '';
+  const allButton = mine.length ? `<button data-a="selc:-1" id="selall-sheet" class="${selAll ? 'on' : ''}">${selAll ? 'Deselect all' : `Select all ${mine.length+Number(canLeadArmy(s,0))}`}</button>` : '';
   const idleButton = idle ? `<button data-a="nextidle" id="army-nextidle" aria-keyshortcuts="I" title="Find the next idle company (I)">${idle === 1 ? 'Find idle company' : `Next idle · ${idle}`}${isFine() ? ' (I)' : ''}</button>` : '';
-  const selection = allButton || idleButton ? `<div class="tabs">${allButton}${idleButton}</div>` : '';
+  const leaderButton=sel&&canLeadArmy(s,0)?`<button id="army-leader" data-a="commander-toggle" aria-pressed="${generalMap.army===s}" class="${generalMap.army===s?'on':''}">${generalMap.army===s?'− General':'+ General'}</button>`:'';
+  const selection = allButton || idleButton ? `<div class="tabs">${allButton}${leaderButton}${idleButton}</div>` : '';
   const info = '<button data-a="general" id="general-open" aria-keyshortcuts="J" title="Command your general (J)">General</button><button class="fleet-open" id="fleet-open" data-a="tab:fleet">Fleet</button><button class="army-info" data-a="armyinfo" aria-controls="sheet"><span>Details ↓</span><span>Train ↑</span></button>';
   return head(`Army ${ai.raised + ai.training}/${cap}`, 'ui_army', info, true) + `${capBox}<div class="cards fit" id="traincards">${train}</div>${selection}<button data-a="tab:banners" id="army-banners"><img src="${img('banner_0')}" alt="">Banners · Groups &amp; formations</button>${aboard}${why}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div><label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div>${capacity}<p class="note">Braced spearmen counter knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Tap <b>More</b> to choose a stance. <b>Brace</b> stops spearmen on dry ground. After ${FORMATION.brace}s they resist charges if cohesion is at least ${FORMATION.braceMin}. Keep allies within ${FORMATION.support} tiles to restore cohesion. Moving interrupts an attack in progress.</p>`;
 }

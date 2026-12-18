@@ -583,9 +583,9 @@ export class Engine {
         else if (hardship) { key = 'calamity'; wind = 1; }
         else { key = 'peace'; level = clamp(Math.floor(s.era ?? 0), 0, 3); wind = 0.5; birds = 1; }
         if (app.s) {
-          const sky = skyAt(battleTime(app.s), app.s.seed, app.settings);
+          const sky = skyAt(battleTime(app.s), app.s.seed, app.s.multiplayer?{}:app.settings,app.s.time<(app.s.kingdoms?.[0]?.famineUntil??0));
           night ??= sky.label === 'Night';
-          snow = app.s.time < (app.s.kingdoms?.[0]?.famineUntil ?? 0);
+          snow = sky.snow>.12;
           direction = sky.direction;
           strike = sky.strike;
           rain = snow ? 0 : sky.rain;

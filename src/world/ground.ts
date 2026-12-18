@@ -1,3 +1,5 @@
+import { snowTerrain } from '../sim/snow';
+import { landSnow, type SnowSurface } from './snow-surface';
 import { relief } from './material-relief';
 import { heightSampler } from './company-ground';
 import * as T3 from 'three';
@@ -30,6 +32,8 @@ function noise(x:number,z:number,seed:number){
 export type Scenery={x:number;z:number;id:string;v:number;size:number;angle:number;y?:number;stretch?:number};
 export function landscape(s:MapData) {
   const bases=new Int32Array(s.w*s.h).fill(-1);
+  const settling:number[]=[];
+  const openDepth=snowTerrain(T.GRASS),hillDepth=snowTerrain(T.HILL),woodDepth=snowTerrain(T.FOREST);
   const pos:number[]=[],colours:number[]=[],weights:number[]=[],faces:number[]=[];
   const waterPos:number[]=[],current:number[]=[],surface:number[]=[],banks:Scenery[]=[];
   const known=(x:number,y:number)=>x>=0&&y>=0&&x<s.w&&y<s.h&&s.explored[x+y*s.w];
@@ -137,6 +141,9 @@ export function landscape(s:MapData) {
       const l=(.92+.21*noise(px*.71,pz*.71,s.seed+151)+.07*oy+.14*grain)*(1-.43*woods-shade)*(1-.62*contact);
       pos.push(px,h,pz);
       colours.push(l*(1+field*.61),l*(1-field*.12),l*(1-field*.23));
+      // Snow capacity uses the same terrain weighting as the simulation,
+      // smoothed at tile boundaries, with one byte per terrain vertex.
+      settling.push(Math.round(255*(openDepth+(hillDepth-openDepth)*hill+(woodDepth-openDepth)*woods)));
       weights.push(path,clamp(hill*.84+edge*edge),edge,cut);
       if(shore){
         const depth=RIVER_LEVEL-bed;
@@ -165,6 +172,7 @@ export function landscape(s:MapData) {
   const ground=new T3.BufferGeometry();
   ground.setAttribute('position',new T3.Float32BufferAttribute(pos,3));
   ground.setAttribute('color',new T3.Float32BufferAttribute(colours,3));
+  ground.setAttribute('settling',new T3.Uint8BufferAttribute(settling,1,true));
   ground.setAttribute('weights',new T3.Float32BufferAttribute(weights,4));
   ground.setIndex(faces);ground.computeVertexNormals();
   const water=new T3.BufferGeometry();
@@ -173,17 +181,17 @@ export function landscape(s:MapData) {
   water.setIndex(surface);water.computeVertexNormals();
   return {ground,water,banks,heightAt:heightSampler(s.w,bases,fine,ground.getAttribute('position'))};
 }
-export function groundMaterial(map:T3.Texture) {
+export function groundMaterial(map:T3.Texture,snow?:SnowSurface) {
   const mat=new T3.MeshLambertMaterial({vertexColors:true});
   mat.onBeforeCompile=shader=>{
     shader.uniforms.earth={value:map};
-    shader.vertexShader='attribute vec4 weights; varying vec4 ground; varying vec2 coords;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader='attribute float settling;varying float capacity;attribute vec4 weights; varying vec4 ground; varying vec2 coords;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       coords=position.xz;
-      ground=weights;
+      ground=weights;capacity=settling;
     `);
     shader.fragmentShader=`
-      varying vec4 ground;varying vec2 coords;
+      varying float capacity;varying vec4 ground;varying vec2 coords;
       uniform sampler2D earth;
       vec2 wrap(vec2 p){return .018+.464*abs(fract(p*.5)*2.-1.);}
       `+shader.fragmentShader.replace('#include <color_fragment>',`
@@ -207,7 +215,9 @@ export function groundMaterial(map:T3.Texture) {
         float heightDetail=dot(floorTone,vec3(.25,.62,.13))*mix(.008,.016,ground.y)*(1.-bank);
         diffuseColor.rgb=mix(diffuseColor.rgb*floorTone,shingle,bank);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.106,.138,.15),ground.z*ground.z);
+        ${snow?landSnow:''}
       `).replace('#include <normal_fragment_maps>',relief);
+    snow?.bind(shader);
   };
   return mat;
 }

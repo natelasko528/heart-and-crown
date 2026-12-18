@@ -11,9 +11,12 @@ export const pov = {
 export function firstPerson(s:State) { return pov.realm === s; }
 
 export const generalMap = {
+  // Mixed selection keeps the formation toolbar and its command bindings.
+  army: null as State | null,
   realm: null as State | null,
   attack: false, focus: false,
   select(s:State|null, focus=false){
+    if(s)this.army=null;
     this.realm=s;this.attack=false;this.focus=focus;
   }
 };

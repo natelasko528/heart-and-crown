@@ -136,3 +136,10 @@
  .mh .mh-instruction button.mh-command-label {font-size:12px;padding-right:14px}
  .mh .mh-guidance {column-gap:5px}
 }
+
+.mh .mh-tactics [data-match=tactic-help] {flex:0 0 44px;font:700 19px Georgia,serif;color:var(--mh-brass)}
+.mh .mh-tactics button {padding-inline:3px;line-height:1.18}
+.mh-tips {padding:4px 10px;margin-block:6px;background:#091b1b99;border-left:2px solid var(--mh-brass)}
+.mh .mh-tips p {margin:6px 0;font:500 14px/1.4 system-ui}
+.mh-tips b {color:var(--mh-brass)}
+.mh-group:has(.ms-editor:not([hidden])) .mh-tips {display:none}

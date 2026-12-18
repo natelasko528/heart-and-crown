@@ -1,3 +1,4 @@
+import { setSoloSnow } from './sim/snow';
 // Settings, the About page and "delete all save data". Player data lives in localStorage under hc_*
 // keys on this device (see public/privacy.html); nothing is sent anywhere.
 import { clearPadConfig } from './pad-state';
@@ -10,7 +11,7 @@ export const APP_VERSION = typeof __HC_APP_VERSION__ !== 'undefined' ? __HC_APP_
 
 export const KEYS = { save: 'hc_save_v1', settings: 'hc_settings', tutorial: 'hc_tut_done' };
 const LIGHT = { cycle: 'Day cycle', dawn: 'Dawn', day: 'Day', dusk: 'Dusk', night: 'Night' };
-const WEATHER = { auto: 'Automatic', clear: 'Clear', cloudy: 'Cloudy', mist: 'Mist', rain: 'Rain', storm: 'Storm' };
+const WEATHER = { auto: 'Automatic', clear: 'Clear', cloudy: 'Cloudy', mist: 'Mist', rain: 'Rain', storm: 'Storm', snow: 'Snow' };
 export type LightSetting = keyof typeof LIGHT;
 export type WeatherSetting = keyof typeof WEATHER;
 
@@ -23,6 +24,7 @@ export function changeSky(select: HTMLSelectElement) {
   if (select.id === 'set-light') st.light = choice(LIGHT, select.value, st.light);
   else if (select.id === 'set-weather') st.weather = choice(WEATHER, select.value, st.weather);
   else return;
+  if(app.s)setSoloSnow(app.s,st.weather);
   saveSettings();
   app.ui++;
 }
@@ -100,6 +102,7 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
     <div class="preferences parch">
       ${o.note ? `<p role="status">${esc(o.note)}</p>` : ''}
       <div class="sky-pickers">${skyPicker('light')}${skyPicker('weather')}</div>
+      <small>Snow slows marches, especially on hills. Private matches share automatic weather.</small>
       <section>
         <h2>View &amp; controls</h2>
         <button class="pref-toggle" data-s="controller" id="set-controller"><span><b>Controller</b>Connect, remap buttons and adjust sticks.</span><span aria-hidden="true">›</span></button>

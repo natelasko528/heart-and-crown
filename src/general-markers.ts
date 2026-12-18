@@ -302,7 +302,7 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
     const h=leaders[owner],p=generalPose(s,h,owner,visible,depth);
     if(!p)continue;
     const local=!!s.multiplayer&&owner===app.onlineSeat;
-    const selected=owner===app.onlineSeat && generalMap.realm===s;
+    const selected=owner===app.onlineSeat && (generalMap.realm===s || generalMap.army===s);
     if(selected)drawCommand(g,s,h,p,depth);
     const {x,ground,size,scale:badge,badgeY,radius:r,squash,named}=anchor(p,depth,unit,local);
     if(x<-unit-48||x>view.width+unit+48||ground<-unit||ground>view.height+unit+48)continue;

@@ -1,3 +1,4 @@
+import { setSoloSnow } from './sim/snow';
 import { pollPad, suspendPad } from './pad-state';
 import { mapPad, type MapHooks } from './pad-map';
 import { openPadSettings, closePadSettings, padSettingsOpen, updatePadSettings } from './pad-settings';
@@ -406,6 +407,7 @@ function start(s: Save, continued = false) {
   // Input is session-only. A mid-march autosave reopens on the map
   // with the general and the escort holding their saved positions.
   if(continued && s.generals?.[0]?.guards.length)commandOrder(s,0,'hold');
+  setSoloSnow(s,app.settings.weather);
   app.s = s; endShown = false; saveError = ''; saveT = acc = 0;
   app.speed = continued ? savedSpeed(snapshot?.speed) : 1;
   closeSheet(); resetVisuals(); resetUI();

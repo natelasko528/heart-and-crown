@@ -1,3 +1,4 @@
+import {snowCover,snowSpeed} from './snow';
 // Land movement uses the same travel times for planning and for every tick.
 import { T, TACT, type UType } from './data';
 import type { Company, State } from './sim';
@@ -25,8 +26,12 @@ export function terrainSpeed(type: UType, terrain: number): number {
     default: return 1;
   }
 }
+export function landSpeed(type:UType,tile:number,cover:number){
+  const pace=terrainSpeed(type,tile);
+  return cover>0?pace*snowSpeed(cover,tile):pace;
+}
 export function marchFactor(s: State, c: Company) {
-  return terrainSpeed(c.type, s.terrain[Math.floor(c.y) * s.w + Math.floor(c.x)]);
+  return landSpeed(c.type,s.terrain[Math.floor(c.y)*s.w+Math.floor(c.x)],snowCover(s));
 }
 
 export function walkable(s: State, x: number, y: number) {
@@ -49,9 +54,10 @@ export function advanceLand(s: State, c: { x: number; y: number; type?: UType },
   const ux = dx / length, uy = dy / length;
   let crossX = ux === 0 ? Infinity : ((ux > 0 ? x + 1 : x) - c.x) / ux;
   let crossY = uy === 0 ? Infinity : ((uy > 0 ? y + 1 : y) - c.y) / uy;
+  const snow=snowCover(s);
   let travelled = 0;
   for (;;) {
-    const speed = terrainSpeed(c.type ?? 'militia', s.terrain[y * s.w + x]);
+    const speed = landSpeed(c.type ?? 'militia', s.terrain[y * s.w + x],snow);
     const next = Math.min(length, crossX, crossY);
     if (!speed || travelled + budget * speed < next) {
       travelled += budget * speed;
@@ -105,6 +111,7 @@ export function landPath(s: State, sx: number, sy: number, tx: number, ty: numbe
     }
     return best;
   }
+  const snow=snowCover(s);
   while (heap.length) {
     const {tile, cost} = pop();
     if (cost !== dist[tile]) continue;
@@ -114,12 +121,12 @@ export function landPath(s: State, sx: number, sy: number, tx: number, ty: numbe
       for (let i = tile; i !== start; i = prev[i]) path.push(i);
       return path.reverse();
     }
-    const from = 1 / terrainSpeed(type, s.terrain[tile]);
+    const from = 1 / landSpeed(type, s.terrain[tile],snow);
     for (const [dx, dy] of N8) {
       const nx = x + dx, ny = y + dy, j = ny * w + nx;
       if (!canStep(s, x, y, nx, ny) || dist[j] <= cost) continue;
       // A centre-to-centre step spends half its length on each terrain.
-      const step = (from + 1 / terrainSpeed(type, s.terrain[j])) * (dx && dy ? Math.SQRT1_2 : .5);
+      const step = (from + 1 / landSpeed(type, s.terrain[j],snow)) * (dx && dy ? Math.SQRT1_2 : .5);
       const next = cost + step + (s.bAt[j] ? buildingCost(s.bAt[j]) : 0);
       if (next >= dist[j]) continue;
       prev[j] = tile; dist[j] = next; push(j, next, nx, ny);

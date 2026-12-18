@@ -102,7 +102,7 @@ export function squadShortcut(e:KeyboardEvent) {
 
 const button=(action:string,body:string)=>`<button type="button" data-squad="${action}">${body}</button>`;
 const markup=`<section class="mh-squads" aria-label="Squads for this match">
-  <b class="ms-title">Squads · This match</b>
+  <b class="ms-title">Squads · Companies only</b>
   <small class="ms-keys">Shift + 1–3 saves. Press 1–3 to select, twice to center.</small>
   <div class="ms-quick">${names.map((_,i)=>button('pick:'+(i+1),'<b></b><small></small>')).join('')}
     ${button('edit','Edit')}</div>

@@ -379,7 +379,8 @@ function lead(s: State, g: General, k: Kingdom) {
   }
   if (g.order === 'follow' || (ai && g.order === 'hold')) {
     let guide = g.guide === undefined ? undefined : s.companies.find(c => c.id === g.guide && c.owner === k.id);
-    if (!guide || s.tick % 5 === k.id % 5) guide = chooseGuide(s, g, ai);
+    const onPatrol = !ai && guide?.order.kind === 'patrol' && guide.hp > 0 && guide.route === undefined;
+    if (!guide || (!onPatrol && s.tick % 5 === k.id % 5)) guide = chooseGuide(s, g, ai);
     if (guide) {
       g.order = 'follow';
       g.guide = guide.id;

@@ -3,6 +3,8 @@ import { escapeText as esc } from './court';
 import { defaultMinutes, defaults, validRules, type MatchRules, createMatch, tickMatch, applyOrder, matchDigest, type Order } from './online-match';
 import { MatchPlayback, renderRemainder } from './online-time';
 import { matchHud } from './online-hud';
+import { chatProtocol } from './chat-protocol';
+import { roomChat } from './online-chat';
 import { SeatLink, inviteKey, parseKey } from './online-wire';
 import { resetVisuals } from './render';
 import { setAngles } from './world/view';
@@ -28,6 +30,7 @@ export function openOnline(exit:()=>void,code=''){
   let closed=false,host=false,name='',state:ReturnType<typeof createMatch>|undefined;
   let hud:ReturnType<typeof matchHud>|undefined, invite:SeatLink|undefined;
   let players:Seat[]=[], names:string[]=[], tickTimer=0;
+  let chat:ReturnType<typeof chatProtocol>|undefined;
   let durationChosen=false;
   let rules:MatchRules={...defaults};
   let playback = new MatchPlayback();
@@ -57,6 +60,7 @@ export function openOnline(exit:()=>void,code=''){
     root.querySelector('.lodging')!.scrollTop=0;
   }
   function reset(){
+    chat?.destroy();chat=undefined;
     playback = new MatchPlayback(); hostTickAt = Infinity; advanceHost = undefined;
     clearInterval(tickTimer);invite?.close();invite=undefined;
     for(const p of players){
@@ -79,7 +83,7 @@ export function openOnline(exit:()=>void,code=''){
       (code?'':'<div class="room-actions">'+button('host','Host a match',true)+'</div>')+
       '<label>Invitation'+clean(code)+'</label>'+button('join','Join match',!!code)+
       (code?button('clear','Host a different match'):'')+
-      '<p class="room-fine">Live matches have no save slots. The host must stay in the game. WebRTC can share your network address with players. Play with trusted friends. Each device simulates the whole map, including hidden troops. The host receives all signals.</p>'+
+      '<p class="room-fine">Live matches have no save slots. The host must stay in the game. WebRTC can share your network address with players. Play with trusted friends. Each device simulates the whole map, including hidden troops. The host relays all text, including ally messages, and voice invitations. Voice is optional and connects directly to other participants.</p>'+
       button('exit','Back to title'));
     root.querySelector('.room-card')!.classList.add('room-home');
     note(info);
@@ -136,6 +140,7 @@ export function openOnline(exit:()=>void,code=''){
     const wire=invite=seat.wire=new SeatLink(true,key,{
       ready:()=>{},
       message:data=>receive(seat,data),
+      chat:data=>{if(players.includes(seat)&&seat.ready)chat?.receive(seat.seat,data)},
       failed:why=>{
         if(invite===wire){invite=undefined;entry.innerHTML=button('rotate','Create new invite');note(why)}
         else lost(seat);
@@ -180,6 +185,7 @@ export function openOnline(exit:()=>void,code=''){
     players.push(seat);
     seat.wire=new SeatLink(false,key,{
       ready:()=>{seat.wire.send({t:'hello',name});},
+      chat:data=>{if(players.includes(seat))chat?.receive(0,data)},
       message:data=>receive(seat,data),
       failed:why=>{
         // The last packet can contain both the result and a goodbye.
@@ -213,6 +219,12 @@ export function openOnline(exit:()=>void,code=''){
     state=createMatch({seed,players:names.length,...rules});phase='match';
     app.onlineSeat=seat;app.s=state;app.speed=1;
     setAngles();resetVisuals();root.replaceChildren();
+    const current=state;
+    chat=chatProtocol(current,seat,(to,data,received)=>{
+      if(current!==state||current.over)return false;
+      const peer=host?players[to-1]:players[0];
+      return peer?.seat===to&&peer.wire.sendChat(data,received);
+    },out=>roomChat(root,current,seat,names,out));
     hud=matchHud(root,state,seat,(order,reply)=>{
       if(host){
         const ok=commit(0,order);
@@ -401,9 +413,11 @@ export function openOnline(exit:()=>void,code=''){
       return renderRemainder(now,hostTickAt);
     },
     frame(){
+      if(state?.over&&chat){chat.destroy();chat=undefined}
       hud?.update();
       if(performance.now()-refreshed<500)return;
       refreshed=performance.now();
+      chat?.update();
       players.forEach((p,i)=>{
         const span=root.querySelector('[data-peer="'+i+'"]');
         if(span)span.textContent=wireName(p.wire);
@@ -424,6 +438,6 @@ export function openOnline(exit:()=>void,code=''){
         }else if(host&&players.some(p=>p.wire.connected&&!p.ready))hud?.notice('Waiting for players to load…',750);
       }
     },
-    back(){if(hud)hud.back();else if(phase==='home'||phase==='closed')leave();else home()}
+    back(){if(chat?.back())return;if(hud)hud.back();else if(phase==='home'||phase==='closed')leave();else home()}
   };
 }

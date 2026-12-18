@@ -62,7 +62,7 @@ export function flowers(seed:number){
   const petal=new THREE.Color([0xe8be62,0xf1eee5,0xb23e29,0x957ab0,0xd19e38,0xc56f8a][seed]);
   const leaf=new THREE.Color(0x617835),pollen=new THREE.Color(0xc99234);
   const vertex=(x:number,y:number,z:number,c:THREE.Color,tone=1)=>{
-    uv.push(2.5,0);pos.push(x,y,z);tint.push(c.r*tone,c.g*tone,c.b*tone,1);
+    uv.push(2.75,0);pos.push(x,y,z);tint.push(c.r*tone,c.g*tone,c.b*tone,1);
     return pos.length/3-1;
   };
   for(let i=0;i<8;i++){
