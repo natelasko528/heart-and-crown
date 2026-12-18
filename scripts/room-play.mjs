@@ -179,10 +179,21 @@ try{
    assert.deepEqual(await g.evaluate(()=>__hc.app.sel),[expected]);
    assert(await g.$eval('.mh-post',el=>!el.hidden));
    await shot(g,'signal-resume');
+   await tap(g,'chart');
+   await g.waitForSelector('.mh-chart canvas',{visible:true});
+   assert.match(await g.$eval('.mh-chart-list button',b=>b.textContent),/Guarding|Bracing|Braced/);
+   await tap(g,'view-unit:'+expected);
+   assert(await g.$eval('.mh-post',el=>!el.hidden));
+   assert.deepEqual(await g.evaluate(()=>__hc.app.sel),[expected]);
    console.log('Shared a field signal with the ally, squad and patrol start retained');
  }
  await g.touchscreen.tap(252,388);
  await all(()=>__hc.app.s.companies.filter(c=>c.owner===1).at(-1).order.kind==='patrol');
+ if(process.env.FOCUS){
+   await tap(g,'chart');
+   assert.match(await g.$eval('.mh-chart-list button',b=>b.textContent),/Patrolling/);
+   await tap(g,close);
+ }
  const route=await g.evaluate(id=>{
    const p=__hc.app.s.companies.find(c=>c.id===id).order;
    return [[p.tx,p.ty],[p.px,p.py]];
@@ -195,10 +206,68 @@ try{
  assert.match(await g.$eval('[data-stat="squad"]',el=>el.textContent),/Spearmen/);
  await shot(g,'guard-both');
  await g.touchscreen.tap(195,388);
- await all(()=>__hc.app.s.companies.filter(c=>c.owner===1&&c.order.kind==='guard').length===2);
+ await all(()=>__hc.app.s.companies.filter(c=>c.owner===1&&c.order.kind==='guard'&&c.stance===1).length===2);
  await tap(g,'hold');
  await all(()=>__hc.app.s.companies.filter(c=>c.owner===1&&c.order.kind==='hold').length===2);
  console.log('Group cleared, restored and ordered');
+ if(process.env.FOCUS){
+  await tap(g,'army');
+  const both=await g.evaluate(()=>__hc.app.sel);
+  await g.keyboard.down('Shift');await g.keyboard.press('3');await g.keyboard.up('Shift');
+  await tap(g,'slot:1');
+  assert.deepEqual(await g.evaluate(()=>__hc.app.sel),[expected]);
+  await tap(g,'slot:3');
+  assert.deepEqual(await g.evaluate(()=>__hc.app.sel),both);
+  await tap(g,'guard');
+  const seen=[];
+  for(let i=0;i<2;i++){
+   await tap(g,'locate');
+   const info=await g.evaluate(()=>({
+    label:document.querySelector('.mh-toast').textContent,
+    guard:document.querySelector('[data-match=guard]').getAttribute('aria-pressed'),
+    ids:__hc.app.sel,
+    held:__hc.app.s.companies.filter(c=>c.owner===1).every(c=>c.order.kind==='hold')
+   }));
+   assert.deepEqual(info.ids,both);assert.equal(info.guard,'true');assert(info.held);
+   seen.push(Number(info.label.match(/#(\d+)/)?.[1]));
+  }
+  assert.deepEqual(new Set(seen),new Set(both));
+  console.log('Switched squads and found each company. Guard mode, group and existing orders retained');
+  if(visual)for(const [w,h] of [[320,568],[844,390],[390,844]]){
+   await size(g,w,h);await wait(260);
+   await tap(g,'slot:3');await tap(g,'guard');
+   await shot(g,'field-'+w);
+   if(w===320){
+     const initial=await g.$eval('.mh-fieldslots',b=>b.getBoundingClientRect().top);
+     await tap(g,'fold');await shot(g,'compact');
+     assert((await g.$eval('.mh-fieldslots',b=>b.getBoundingClientRect().top))>=initial+90);
+     assert.deepEqual(await g.evaluate(()=>__hc.app.sel),both);
+     await tap(g,'fold');
+     assert.equal(await g.$eval('[data-match=guard]',b=>b.getAttribute('aria-pressed')),'true');
+   }
+   await tap(g,'chart');await shot(g,'chart-'+w);
+   const target=await g.$eval('.mh-chart-list button',b=>b.dataset.match);
+   assert.equal(await g.$$eval('.mh-chart-list button',bs=>bs.length),2);
+   await tap(g,target);
+   assert.deepEqual(await g.evaluate(()=>__hc.app.sel),both);
+   assert.equal(await g.$eval('[data-match=guard]',b=>b.getAttribute('aria-pressed')),'true');
+   await tap(g,'slot:3');await tap(g,'guard');
+   const geometry=await g.evaluate(()=>{
+    const rect=sel=>document.querySelector(sel).getBoundingClientRect();
+    const occupied=Array.from(document.querySelectorAll('.mh-fieldslots button:not([hidden]), .mh-orders .mh-dock button'),b=>b.getBoundingClientRect());
+    const top=rect('[data-match=quests]').bottom,end=rect('.mh-fieldslots').top;
+    return {targets:occupied.every(r=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth),
+      cue:rect('[data-stat=cue]').height,
+      framed:__hc.app.s.companies.filter(c=>c.owner===1).every(c=>{
+       const [x,y]=__hc.project(c.x,c.y);
+       return x>0&&x<innerWidth&&y>top&&y<end;
+      })};
+   });
+   console.log(w+'px HUD',geometry);
+   assert(geometry.targets && geometry.cue<23 && geometry.framed,w+'px '+JSON.stringify(geometry));
+  }
+  await tap(g,'.mh-orders [data-match="close"]');
+ }
  if(process.env.FOCUS){
   await size(g,1320,820);await wait(450);
   const marker=await g.evaluate(()=>{
@@ -220,9 +289,29 @@ try{
   assert(await g.$eval('[data-match="guard"]',b=>b.getAttribute('aria-pressed')==='true'));
   assert(await g.evaluate(()=>__hc.app.s.companies.filter(c=>c.owner===1).every(c=>c.order.kind==='hold')));
   console.log('Finding a hostile keep preserved selection, Guard mode and standing orders');
+  await g.waitForFunction(()=>document.querySelector('[data-match=locate] small')?.textContent==='1 offscreen',{timeout:6000});
+  await shot(g,'distant');
+  await tap(g,'locate');
+  await g.waitForFunction(()=>!document.querySelector('[data-match=locate] small')?.textContent);
+  assert.deepEqual(await g.evaluate(()=>__hc.app.sel),[expected]);
+  assert(await g.$eval('[data-match="guard"]',b=>b.getAttribute('aria-pressed')==='true'));
+  console.log('Offscreen warning and camera return left Guard targeting active');
+  await g.keyboard.press('m');
+  await g.waitForSelector('.mh-chart',{visible:true});await shot(g,'chart-desktop');
+  const camera=await g.evaluate(()=>[__hc.app.cam.x,__hc.app.cam.y]);
+  await tap(g,'.mh-chart canvas');
+  assert.notDeepEqual(await g.evaluate(()=>[__hc.app.cam.x,__hc.app.cam.y]),camera);
+  assert.deepEqual(await g.evaluate(()=>__hc.app.sel),[expected]);
+  assert(await g.evaluate(()=>__hc.app.s.companies.filter(c=>c.owner===1).every(c=>c.order.kind==='hold')));
+  console.log('Map and unit jump kept selection, standing orders and patrol waypoint');
   await tap(g,'.mh-orders [data-match="close"]');
   await size(g,390,844);
   console.log('Desktop-sized field pick and mouse squad selection passed');
+  await tap(g,'menu');await shot(g,'field-help');await tap(g,'.mh-menu [data-match="chart"]');
+  await g.waitForSelector('.mh-chart canvas',{visible:true});
+  assert.equal(await g.$$eval('.mh-chart-list button',rows=>rows.length),2);
+  await tap(g,close);assert.deepEqual(await g.evaluate(()=>__hc.app.sel),[]);
+  console.log('Menu opens the field map without selecting troops');
  }
  await tap(h,'general');await shot(h,'general');await tap(h,'rally');
  await all(()=>__hc.app.s.generals[0].rallyUntil>0);

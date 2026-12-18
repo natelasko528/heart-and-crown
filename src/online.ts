@@ -31,7 +31,7 @@ export function openOnline(exit:()=>void,code=''){
   let durationChosen=false;
   let rules:MatchRules={...defaults};
   let playback = new MatchPlayback();
-  // Only the most recent two-point order may change the local patrol tool.
+  // Only the most recent Guard or Patrol reply may update the field controls.
   // Correlation stays outside the replayed order and never identifies a seat.
   let serial=0, pending:{id:number; reply:(ok:boolean)=>void}|undefined;
   function acknowledge(id:unknown,ok:boolean){
@@ -301,7 +301,7 @@ export function openOnline(exit:()=>void,code=''){
         const request=typeof m.request==='number'&&Number.isSafeInteger(m.request)?m.request:undefined;
         if((m.order as Partial<Order>|null)?.kind==='surrender')commit(p.seat,m.order);
         else if(p.allow>=1){p.allow--;commit(p.seat,m.order,request)}
-        // A pending patrol must receive a definite outcome even in a burst.
+        // A pending post order must receive a definite outcome even in a burst.
         // Never infer rejection from a timeout while replay is catching up.
         else if(request!==undefined||!p.warned||now-p.warned>1000){
           p.warned=now;

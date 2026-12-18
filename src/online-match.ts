@@ -141,7 +141,14 @@ export function applyOrder(s: State, seat: number, input: unknown): string {
           !onMap(s,o.px!,o.py!)||o.px===o.x&&o.py===o.y)return invalid;
       }else if(!fields('mode','x','y','ids'))return invalid;
       return troops(s, k, o);
-    case 'fleet': return applyFleetOrder(s,seat,o);
+    case 'fleet': {
+      // A successful pickup replaces Guard with a march to the barge.
+      // Keep the reference in case an adjacent company boards immediately.
+      const passenger=o.action==='load'?s.companies.find(c=>c.id===o.company):undefined;
+      const why=applyFleetOrder(s,seat,o);
+      if(!why && passenger?.stance===1)delete passenger.stance;
+      return why;
+    }
     case 'hero': return applyHero(s,seat,o);
     case 'treaty':
       return applyTreaty(s,seat,o);
@@ -191,18 +198,27 @@ function troops(s: State, k: Kingdom, { ids, mode, x, y, px, py }: Extract<Order
     if(status==='Boarding')return 'Boarding in progress. Hold the barge to cancel pickup.';
     if(status)return 'Company on assignment';
   }
-  if (mode === 'hold' || mode === 'recall') {
+  const stationary=mode==='hold'||mode==='recall';
+  const far=mode==='patrol'&&px!==undefined&&py!==undefined?{px,py}:undefined;
+  if(!stationary){
+    if (mode !== 'attack' && mode !== 'move' && mode !== 'scout' && mode!=='patrol' && mode!=='guard') return invalid;
+    if (!walkable(s, x, y) || !cs.every(c => canReach(s, c, x, y))) return 'Choose reachable land or a ford';
+    if(far&&(!walkable(s,far.px,far.py)||!cs.every(c=>canReach(s,c,far.px,far.py))))
+      return 'Choose reachable patrol points';
+  }
+  // Guard uses the same defensive stance as solo. A replacement order
+  // releases the post only after every company and waypoint has passed.
+  for (const c of cs) {
+    if(mode==='guard')c.stance=1;
+    else if(c.stance===1)delete c.stance;
+  }
+  if (stationary) {
     for (const c of cs) orderCompany(s, c, { kind: mode, k: -1,
       tx: mode === 'hold' ? Math.floor(c.x) : k.hx, ty: mode === 'hold' ? Math.floor(c.y) : k.hy + 1 });
     return '';
   }
-  if (mode !== 'attack' && mode !== 'move' && mode !== 'scout' && mode!=='patrol' && mode!=='guard') return invalid;
-  if (!walkable(s, x, y) || !cs.every(c => canReach(s, c, x, y))) return 'Choose reachable land or a ford';
   if(mode==='guard'||mode==='patrol'){
     const previous=cs.map(c=>c.order);
-    const far=px!==undefined&&py!==undefined?{px,py}:undefined;
-    if(far&&(!walkable(s,far.px,far.py)||!cs.every(c=>canReach(s,c,far.px,far.py))))
-      return 'Choose reachable patrol points';
     orderGroup(s,cs,mode,x,y,far);
     cs.forEach((c,i)=>{
       if(c.order===previous[i])orderCompany(s,c,{kind:mode,tx:x,ty:y,k:-1,...far});

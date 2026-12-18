@@ -29,19 +29,34 @@ export function ringRadius(radius:number,unit:number,gap=Infinity) {
   return Math.min(radius,Math.max(5,unit*gap*.5-2));
 }
 
+// The local house has a silver-edged standard at the feet. Leave the
+// upper half open for weapons and use CSS-sized strokes at overview zoom.
+export function drawHouseArc(g:CanvasRenderingContext2D,x:number,y:number,rx:number,ry:number,colour:string,z=1) {
+  const px=Math.min(1,rx*z/11)/z;
+  g.beginPath();
+  g.ellipse(x,y,rx,ry,0,-.14,Math.PI+.14);
+  g.strokeStyle='#160f0b';g.lineWidth=5*px;g.stroke();
+  g.strokeStyle='#d4f0ff';g.lineWidth=3*px;g.stroke();
+  g.strokeStyle=colour;g.lineWidth=1.4*px;g.stroke();
+}
+
+export type MarkerBox={cx:number;cy:number;w:number;h:number};
 type PlateAnchor={c:Company; x:number; y:number; foot:number};
-type Plate=PlateAnchor & {cx:number; cy:number; w:number; h:number; side:number};
+type Plate=PlateAnchor & MarkerBox & {side:number};
 const shifts=new WeakMap<Company,{dx:number;dy:number}>();
 
 // Keep each number attached to its own HP and morale. Work in CSS pixels,
 // including at overview zoom. Stable roster order avoids exchanging badges
 // as companies pass each other. Ease displaced badges home when space opens.
-export function placePlates(anchors:PlateAnchor[],width:number,dt:number,reduced:boolean) {
+export function placePlates(anchors:PlateAnchor[],width:number,dt:number,reduced:boolean,crown?:MarkerBox) {
   const plates:Plate[]=[];
+  const occupied:MarkerBox[]=crown?[crown]:plates;
+  // Include both dark strokes and a sliver of terrain between neighbours.
+  const gap=5;
   const retain=reduced?0:Math.exp(-19*dt);
   for(const {c,x,y:head,foot} of anchors.sort((a,b)=>a.c.id-b.c.id)){
     if(x<0||x>width)continue;
-    const w=Math.max(30,18+9*String(c.id).length),h=(c.mor??100)<99?28:24;
+    const w=Math.max(42,30+9*String(c.id).length),h=(c.mor??100)<99?28:24;
     const inset=w/2+2;
     // In a column, a plaque above the front rank would cover the troops
     // behind it. Use the clear side of the formation for the front line.
@@ -52,27 +67,29 @@ export function placePlates(anchors:PlateAnchor[],width:number,dt:number,reduced
     let cx=Math.max(inset,Math.min(width-inset,x)),cy=y*side-h/2;
     // A lateral nudge keeps neighbours on one line. When a post is shared
     // by several ranks, use the next clear line out from the formation.
-    for(let row=0;row<plates.length;row++){
+    for(let row=0;row<occupied.length;row++){
       let left=cx,right=cx,above=cy;
-      for(const p of plates){
-        const dy=(p.h+h)/2+2;
+      for(const p of occupied){
+        const dy=(p.h+h)/2+gap;
         if(Math.abs(side*p.cy-cy)>=dy)continue;
-        const dx=(p.w+w)/2+3;
+        const dx=(p.w+w)/2+gap;
         if(Math.abs(p.cx-cx)<dx){
           left=Math.min(left,p.cx-dx);right=Math.max(right,p.cx+dx);
           above=Math.min(above,side*p.cy-dy);
         }
       }
       if(above===cy)break;
-      const clear=(u:number)=>u>=inset && u<=width-inset && !plates.some(p=>
-        Math.abs(side*p.cy-cy)<(p.h+h)/2+2 && Math.abs(p.cx-u)<(p.w+w)/2+3);
+      const clear=(u:number)=>u>=inset && u<=width-inset && !occupied.some(p=>
+        Math.abs(side*p.cy-cy)<(p.h+h)/2+gap && Math.abs(p.cx-u)<(p.w+w)/2+gap);
       const first=cx-left<right-cx?left:right,second=first===left?right:left;
-      if(Math.abs(first-x)<w+4 && clear(first)){cx=first;break}
-      if(Math.abs(second-x)<w+4 && clear(second)){cx=second;break}
+      if(Math.abs(first-x)<w+gap+1 && clear(first)){cx=first;break}
+      if(Math.abs(second-x)<w+gap+1 && clear(second)){cx=second;break}
       cy=above;
     }
 
-    plates.push({c,x,y:head,foot,cx,cy:side*cy,w,h,side});
+    const plate={c,x,y:head,foot,cx,cy:side*cy,w,h,side};
+    plates.push(plate);
+    if(crown)occupied.push(plate);
   }
   // Resolve every destination independently of previous frames. Feeding
   // interpolated offsets back into the packing can make an idle stack drift.
@@ -85,7 +102,7 @@ export function placePlates(anchors:PlateAnchor[],width:number,dt:number,reduced
       for(let factor=retain;factor>.05;factor*=.5){
         const nx=p.cx+dx*factor,ny=p.cy+dy*factor;
         if(nx<p.w/2+1||nx>width-p.w/2-1)continue;
-        if(plates.some(q=>q!==p && Math.abs(nx-q.cx)<(p.w+q.w)/2+2 && Math.abs(ny-q.cy)<(p.h+q.h)/2+2))continue;
+        if(occupied.some(q=>q!==p && Math.abs(nx-q.cx)<(p.w+q.w)/2+gap && Math.abs(ny-q.cy)<(p.h+q.h)/2+gap))continue;
         p.cx=nx;p.cy=ny;break;
       }
     }
@@ -95,7 +112,7 @@ export function placePlates(anchors:PlateAnchor[],width:number,dt:number,reduced
   return plates;
 }
 
-export function drawPlates(g:CanvasRenderingContext2D,plates:Plate[]) {
+export function drawPlates(g:CanvasRenderingContext2D,plates:Plate[],house:string) {
   g.save();
   g.lineJoin='round';g.lineCap='round';
   g.font='bold 14px system-ui,sans-serif';
@@ -115,7 +132,12 @@ export function drawPlates(g:CanvasRenderingContext2D,plates:Plate[]) {
     g.fillStyle='#1f1914';g.fill();
     g.strokeStyle='#1a1109dc';g.lineWidth=3;g.stroke();
     g.strokeStyle='#ebc070';g.lineWidth=1;g.stroke();
-    g.fillStyle='#fff2d2';g.fillText('#'+c.id,left+w/2,top+9,w-4);
+    // Repeat the commander's colours at a fixed screen size. Cloth
+    // standards are only a few pixels wide in the overview.
+    g.beginPath();g.moveTo(left+4,top+4);g.lineTo(left+14,top+4);
+    g.lineTo(left+13,top+11);g.lineTo(left+9,top+14);g.lineTo(left+5,top+11);g.closePath();
+    g.fillStyle=house;g.fill();g.strokeStyle='#fce1ae';g.lineWidth=1.2;g.stroke();
+    g.fillStyle='#fff2d2';g.fillText('#'+c.id,left+w/2+6,top+9,w-18);
     const hp=Math.max(0,Math.min(1,c.hp/c.maxHp));
     g.fillStyle='#52322a';g.fillRect(left+3,top+17,w-6,4);
     g.fillStyle=hp>.5?'#99e395':hp>.25?'#ffc15b':'#ff735d';

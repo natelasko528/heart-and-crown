@@ -57,7 +57,7 @@ export function squadBook(s:Field, seat:number) {
     cancel();
     if (!touch && m.ids.length) last={i,time:now};
     const message=m.name+' · '+(m.total ? detail(m,m.ids.length?'selected':'ready') : 'Empty');
-    return {ids:m.ids, focus, message};
+    return {ids:m.ids, focus, message, complete:!!m.total && m.ids.length===m.total};
   }
   function edit(i:number, action:'save'|'key'|'clear'|'confirm', selected:Iterable<number>, now=performance.now()) {
     const {name,ids}=slots[i], prior=prompt;
@@ -134,9 +134,9 @@ export function matchSquads(s:Field, seat:number, selection:()=>Iterable<number>
   let root:HTMLElement|undefined;
   let previous='',undoStatus='';
   function recall(i:number,touch:boolean) {
-    const {ids,focus,message}=book.recall(i,touch);
+    const {ids,focus,message,complete}=book.recall(i,touch);
     if(ids.length) select(ids,focus,i);
-    notice(message);
+    if(!complete)notice(message);
   }
   function update() {
     if (!root?.isConnected) return;
@@ -239,5 +239,27 @@ export function matchSquads(s:Field, seat:number, selection:()=>Iterable<number>
     const full=matching.filter(m=>m.total===ids.length&&same(ids,m.ids));
     return full.length===1?full[0].name:'';
   }
-  return {sheet:()=>markup, label, refresh, hotkey, hasSaved:book.hasSaved, hasUndo:()=>!!book.undoName()};
+  // Field shortcuts share the same read/recall rules as the roster. Update
+  // existing buttons in place so a tick cannot swallow a press.
+  function field(bar:HTMLElement,preferred:number|undefined) {
+    const selected=book.members(selection()).ids;
+    const slots=names.map((_,i)=>book.read(i));
+    const matching=slots.filter(m=>m.total===selected.length&&same(m.ids,selected));
+    let any=false;
+    bar.querySelectorAll<HTMLButtonElement>('[data-match^="slot:"]').forEach((btn,i)=>{
+      const m=slots[i];
+      if(btn.hidden!==!m.total)btn.hidden=!m.total;
+      if(!m.total)return;
+      any=true;
+      const text=btn.querySelector('span')!;
+      if(text.textContent!==m.name)text.textContent=m.name;
+      const active=!!selected.length&&same(m.ids,selected)&&(i===preferred||matching.length===1&&matching[0]===m);
+      if(btn.getAttribute('aria-pressed')!==String(active))btn.setAttribute('aria-pressed',String(active));
+      const label='Squad '+(i+1)+' · '+m.name+' · '+detail(m);
+      if(btn.title!==label){btn.title=label;btn.setAttribute('aria-label',label)}
+      btn.classList.toggle('ms-unavailable',!m.ids.length);
+    });
+    return any;
+  }
+  return {sheet:()=>markup, label, refresh, hotkey, field, recall, hasSaved:book.hasSaved, hasUndo:()=>!!book.undoName()};
 }

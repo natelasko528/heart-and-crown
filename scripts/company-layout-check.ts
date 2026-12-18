@@ -29,7 +29,7 @@ assert.deepEqual(plates,placePlates(anchors.slice().reverse(),320,1/60,true),'st
 for(const a of plates){
   assert.ok(a.cx-a.w/2>=0 && a.cx+a.w/2<=320);
   for(const b of plates)if(a!==b){
-    assert.ok(Math.abs(a.cx-b.cx)>=(a.w+b.w)/2+2 || Math.abs(a.cy-b.cy)>=(a.h+b.h)/2+2,
+    assert.ok(Math.abs(a.cx-b.cx)>=(a.w+b.w)/2+5 || Math.abs(a.cy-b.cy)>=(a.h+b.h)/2+5,
       'health and morale must remain visible at the same post');
   }
 }
@@ -49,7 +49,19 @@ console.log('Compact ranks, gold rims, stable company numbers and stacked HP at 
 for(const reduced of [false,true])for(const fps of [15,30,60,120]){
   for(let i=-60;i<=60;i++){
     const [a,b]=placePlates(pair.map((p,j)=>({...p,x:160+(j?i:-i),y:200,foot:260})),320,1/fps,reduced);
-    assert.ok(Math.abs(a.cx-b.cx)>=(a.w+b.w)/2+2||Math.abs(a.cy-b.cy)>=(a.h+b.h)/2+2,
+    assert.ok(Math.abs(a.cx-b.cx)>=(a.w+b.w)/2+5||Math.abs(a.cy-b.cy)>=(a.h+b.h)/2+5,
       'crossing badges stay clear at '+fps+' fps');
+  }
+}
+
+// Pass directly under the general at overview and close zoom. Neither the
+// crown nor its widened title may be covered by easing company numbers.
+for(const crown of [{cx:160,cy:188,w:38,h:26},{cx:160,cy:195,w:128,h:48}]){
+  for(const reduced of [true,false])for(let i=-90;i<=90;i+=2){
+    const crowded=pair.map((p,j)=>({...p,x:160+(j?i:-i),y:200,foot:260}));
+    for(const p of placePlates(crowded,320,1/60,reduced,crown)){
+      assert.ok(Math.abs(p.cx-crown.cx)>=(p.w+crown.w)/2+5 ||
+        Math.abs(p.cy-crown.cy)>=(p.h+crown.h)/2+5,'general insignia stays visible');
+    }
   }
 }

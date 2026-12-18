@@ -87,9 +87,9 @@
 .mh-realm strong { margin-left:auto;font-size:17px }
 .mh-realm>span { min-width:0;overflow-wrap:anywhere }
 .mh-result .mh-scroll>img { width:100%;object-fit:cover;height:clamp(60px,16vh,140px);border-radius:6px }
-.mh .mh-primary,.mh .mh-danger,.mh [data-match=view] { width:100%;margin-top:7px;padding:6px 12px;border:var(--mh-rim);
+.mh .mh-primary,.mh .mh-danger,.mh [data-match=view],.mh .mh-menu [data-match=chart] { width:100%;margin-top:7px;padding:6px 12px;border:var(--mh-rim);
   background:linear-gradient(#edd396,#d8ac5a);color:#2d200d;font-weight:750 }
-.mh [data-match=view] { background:#20493f;color:var(--mh-text) }
+.mh [data-match=view],.mh .mh-menu [data-match=chart] { background:#20493f;color:var(--mh-text) }
 .mh .mh-danger { background:#572b24;color:var(--mh-text) }
 .mh-place .mh-primary { width:auto;margin:0;flex:none }
 @media(max-width:890px) {
@@ -314,7 +314,17 @@
   .mh-orders .mh-dock:has([data-match=patrol]) img {width:24px;height:24px}
 }
 .mh-command-label {min-width:0;overflow-wrap:anywhere;padding-block:4px}
-.mh-command-label b:not(:empty) {display:block;color:var(--mh-text);line-height:1.16;margin-bottom:2px}
+.mh-command-label b {display:block;color:var(--mh-text);line-height:1.16}
+.mh-command-label b:has(span:not(:empty)) {margin-bottom:2px}
+.mh-command-label [data-stat=squad]:not(:empty)+[data-stat=identity]:not(:empty)::before {content:" · "}
+.mh-guidance {display:flex;flex-wrap:wrap;column-gap:9px}
+.mh-guidance [data-stat=selected] {color:#d0dbcf}
+.mh-guidance [data-stat=cue] {font-weight:700}
+.mh-instruction .mh-shortcut {flex:none}
+@media(max-width:359px) {
+  .mh-instruction:has(.mh-command-label) {padding-inline:6px 0;gap:2px}
+  .mh .mh-instruction .mh-shortcut {padding-inline:5px}
+}
 .mh:has(.mh-many) :is(.mh-top,.mh-bottom) {visibility:hidden}
 .mh-heading .mh-cancel {width:auto;padding-inline:10px;font:600 14px system-ui}
 @media(max-height:720px) {

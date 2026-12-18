@@ -61,7 +61,7 @@ export function formationBrace(c:Company, time:number, passive:number, reduced:b
 
 export function drawFormation(g:Pen, seed:number, c:Company,
   v:{walk:number; moving:number; brace:number; face:number; hurt?:number},
-  attack:BattleState, time:number, x:number, y:number, colour:string, reduced:boolean, detail:boolean){
+  attack:BattleState, time:number, x:number, y:number, colour:string, reduced:boolean, detail:boolean, gap=Infinity){
   const src=poseSheet('companies'), key=c.type;
   if(!src)return false;
   const variation=variant(seed,c.id,37);
@@ -86,7 +86,10 @@ export function drawFormation(g:Pen, seed:number, c:Company,
     const step=pace*Math.cos(2*cycle+(horse?.35:0));
     const lift=engine ? .22*step : 0;
     const breath=reduced||engine ? 0 : (1-pace)*.34*Math.sin(now*2.7+cycle);
-    const mx=m.x*spacing, my=m.y*spacing;
+    // Tighten adjacent ranks into files without stretching their sprites.
+    const file=siege?0:Math.min(1,Math.max(0,(.65-gap)/.42));
+    const mx=m.x*spacing*(1-.56*file), my=m.y*spacing+(j-(members.length-1)/2)*file*6;
+
     if(detail)shadow(g,mx+1,my+1,engine?37:horse?30:16,horse?9:6,.45);
     const ground=my-lift-breath;
     if(m.banner)pennon(g,mx-3,ground-m.scale*spacing*(horse?.32:.22),colour,now+delay,pace);

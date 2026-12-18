@@ -1,0 +1,54 @@
+.mh .mh-chart {width:min(795px,100%)}
+.mh-chart .mh-scroll {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(202px,34%);gap:16px;align-items:center;
+  background:radial-gradient(ellipse at 18% 40%,#4660514d,transparent 76%);padding:14px
+}
+.mh-chart canvas {
+  position:static;inset:auto;display:block;width:100%;height:auto;max-width:calc(60dvh * var(--chart-aspect));justify-self:center;align-self:center;touch-action:pan-y;cursor:crosshair;
+  border-radius:5px;outline:1px solid #f8d49099;box-shadow:0 3px 9px #07140f99
+}
+.mh-chart .mh-guide>b {font:700 19px Georgia,serif;color:var(--mh-brass)}
+.mh-chart .mh-guide>p {font-size:14px;margin:6px 0 12px}
+.mh-chart .mh-guide button {border:var(--mh-rim);width:100%;background:#19312e}
+.mh-chart-list {display:grid;gap:6px}
+.mh-chart-list button {font-size:14px}
+.mh-chart .mh-guide .mh-shortcut {margin:7px 0;color:var(--mh-brass)}
+.mh .mh-instruction .mh-shortcut+.mh-shortcut {margin-left:1px}
+.mh .mh-instruction .mh-shortcut {min-width:44px}
+.mh-fieldslots [data-match=locate] small {grid-column:1/-1}
+.mh-fieldslots [data-match=locate] i {
+  display:block;width:12px;height:12px;background:#fff3bf;margin-inline:3px;
+  clip-path:polygon(0 40%,62% 40%,40% 16%,55% 0,100% 50%,55% 100%,40% 84%,62% 60%,0 60%)
+}
+
+.mh:has(.mh-chart) :is(.mh-top,.mh-bottom) {visibility:hidden}
+.mh-layer:has(.mh-chart) {padding-block:calc(var(--sat) + 5px) calc(var(--sab) + 5px)}
+@media(max-width:609px) and (min-height:481px){
+ .mh-chart .mh-scroll {display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:10px}
+ .mh-chart canvas {flex:none}
+ .mh-chart .mh-guide>b {font-size:17px}
+ .mh-chart .mh-guide p {font-size:13px;margin-bottom:7px}
+}
+@media(max-height:480px) and (min-width:480px){
+ .mh-chart .mh-scroll {grid-template-columns:1fr 1fr;align-items:start;padding:9px;gap:12px}
+ .mh-chart canvas {max-width:calc((100dvh - 92px - var(--sat) - var(--sab)) * var(--chart-aspect));position:sticky;align-self:start;top:0}
+ .mh-chart .mh-guide>b {font-size:16px}
+ .mh-chart .mh-guide p {font-size:13px}
+}
+
+@media(max-width:359px) and (min-height:481px) {
+ .mh-chart canvas {max-width:calc((100dvh - 330px) * var(--chart-aspect))}
+ .mh-chart .mh-guide>p {font-size:12px;margin:3px 0 6px}
+ .mh-chart .mh-guide>b {font-size:15px}
+ .mh-chart .mh-scroll {padding:7px;gap:6px}
+}
+.mh-map-key {display:grid;grid-template-columns:1fr 1.25fr;gap:5px;font-size:13px;margin:8px 0 12px}
+.mh-map-key span {display:flex;align-items:center;gap:7px}
+.mh-map-key span::before {content:'';width:9px;height:9px;border-radius:50%;background:#fff6de}
+.mh-map-key span:first-child::before {border:2px solid #ffcf54;background:none}
+.mh-map-key span:nth-child(3)::before {border-radius:0;background:#5aefeb}
+.mh-map-key span:nth-child(4)::before {border-radius:0;background:#ff806d;clip-path:polygon(50% 0,100% 100%,0 100%)}
+
+@media(max-height:480px) and (min-width:545px) {
+  .mh .mh-menu:has([data-match=chart]) .mh-primary {grid-column:auto}
+}

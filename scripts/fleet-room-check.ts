@@ -76,7 +76,11 @@ assert.equal(barge.order.kind,'hold');
 refused(1,{...load,company:companiesOf(host,0)[0].id});
 refused(1,{...load,company:-1});
 assert.equal(nearestPassenger(host,barge),party);
+accepted(1,{kind:'troops',ids:[party.id],mode:'guard',x:Math.floor(party.x),y:Math.floor(party.y)});
+assert.equal(party.stance,1);
+refused(1,{...load,ship:-1});
 accepted(1,load);
+assert.equal(party.stance,undefined);
 assert.equal(barge.pickup,party.id);
 for(const mode of ['guard','hold','recall','move','attack','scout','patrol']){
   refused(1,{kind:'troops',ids:[party.id],mode,x:Math.floor(party.x),y:Math.floor(party.y),

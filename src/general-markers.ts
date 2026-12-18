@@ -9,6 +9,7 @@ import { uniforms, runCycle, runningHip, marshalAction, marshalCell, marshalCrop
 import { shadow } from './world/flat-motion';
 import { battleTime } from './world/time';
 import { active, density, project, view } from './world/view';
+import type { MarkerBox } from './world/company-layout';
 
 type General = ReturnType<typeof generals>[number];
 type Pen = CanvasRenderingContext2D;
@@ -85,10 +86,10 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
   return p;
 }
 
-function anchor(p:Pose,depth:boolean,unit:number){
+function anchor(p:Pose,depth:boolean,unit:number,local=false){
   const [x,y]=project(p.x,p.y,depth?p.height:0);
   const ground=depth?y:y+.15*unit,size=Math.max(26,unit*.76);
-  const scale=Math.max(.68,Math.min(1.04,unit/110));
+  const scale=Math.max(local?.94:.68,Math.min(1.04,unit/110));
   const lift=depth?unit*(.56*Math.cos(view.pitch)+.085*Math.sin(view.pitch)):size*.9;
   const radius=Math.max(8,unit*(depth?.216:.324));
   const squash=depth?Math.sin(view.pitch):.46;
@@ -103,7 +104,7 @@ export function hitGeneral(s:State,px:number,py:number,owner=0):boolean{
   if(!h||!s.kingdoms[owner]?.alive||h.hp<=0||h.downUntil>s.time)return false;
   const pose=poses.get(h);
   if(!pose)return false;
-  const {x,ground,badgeY,radius,squash,named}=anchor(pose,active(),density());
+  const {x,ground,badgeY,radius,squash,named}=anchor(pose,active(),density(),s.multiplayer&&owner===app.onlineSeat);
   const dx=Math.abs(px-x);
   // Leave enough room for a finger on the crown and on the raised nameplate.
   if(dx<=22 && Math.abs(py-badgeY)<=22)return true;
@@ -295,21 +296,23 @@ function drawCommand(g:Pen,s:State,h:General,p:Pose,depth:boolean) {
 export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwner=-1){
   const unit=density();
   const leaders=generals(s);
+  let crown:MarkerBox|undefined;
   for(let owner=0;owner<leaders.length;owner++){
     if(owner===povOwner)continue;
     const h=leaders[owner],p=generalPose(s,h,owner,visible,depth);
     if(!p)continue;
+    const local=!!s.multiplayer&&owner===app.onlineSeat;
     const selected=owner===app.onlineSeat && generalMap.realm===s;
     if(selected)drawCommand(g,s,h,p,depth);
-    const {x,ground,size,scale:badge,badgeY,radius:r,squash,named}=anchor(p,depth,unit);
+    const {x,ground,size,scale:badge,badgeY,radius:r,squash,named}=anchor(p,depth,unit,local);
     if(x<-unit-48||x>view.width+unit+48||ground<-unit||ground>view.height+unit+48)continue;
     const k=s.kingdoms[owner],rally=h.rallyUntil>s.time;
     g.save();g.translate(x,ground);
     g.lineJoin='round';g.lineCap='round';g.setLineDash([]);
     g.beginPath();
     g.ellipse(0,0,r,r*squash,0,depth?-.32:0,depth?Math.PI+.32:tau);
-    g.lineWidth=3.3;g.strokeStyle='#241611bb';g.stroke();
-    g.lineWidth=selected?3:1.65;g.strokeStyle=selected?'#9cffe4':rally?light:gilt;g.stroke();
+    g.lineWidth=local?4.5:3.3;g.strokeStyle=local?'#241611dd':'#241611bb';g.stroke();
+    g.lineWidth=selected?3:local?2.3:1.65;g.strokeStyle=selected?'#9cffe4':rally?light:local?'#82e8dc':gilt;g.stroke();
     if(rally){
       // In the opening second, show exactly how far this command reaches.
       if(owner===app.onlineSeat && p.signal>0 && p.signal<1.3){
@@ -338,6 +341,14 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
       g.fill();g.strokeStyle='#e3b972aa';g.lineWidth=1;g.stroke();
       g.fillStyle='#fff0d1';g.fillText(title,0,-18.5,w-9);
     }
+    // Keep the local crown, title and health clear of company numbers.
+    // Reserve the actual hit position instead of shifting the touch target.
+    if(local){
+      const top=named?-29:-11*badge;
+      const start=h.hp<h.maxHp?(named?-35:-12*badge-7):top;
+      const end=12*badge;
+      crown={cx:x,cy:badgeY+(start+end)/2,w:named?128:39*badge,h:end-start};
+    }
     insignia(g,k.color,badge);
     if(h.hp<h.maxHp){
       const w=Math.max(23,badge*36),f=clamp(h.hp/h.maxHp);
@@ -348,4 +359,5 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
     }
     g.restore();
   }
+  return crown;
 }

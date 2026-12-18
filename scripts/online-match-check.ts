@@ -1,3 +1,4 @@
+import { postParty } from "../src/online-troops";
 import assert from 'node:assert/strict';
 // Register the actual browser simulation hooks to catch accidental solo steps.
 import '../src/sim/ai';
@@ -5,7 +6,7 @@ import '../src/sim/projects';
 import '../src/sim/sites';
 import '../src/sim/missions';
 import { applyOrder, createMatch, matchDigest, MATCH_SECONDS, tickMatch, type Order } from '../src/online-match';
-import { DT, T } from '../src/sim/data';
+import { DT, FORMATION, T } from '../src/sim/data';
 import { battleEvents, battleState, companiesOf, getB, hurtBuilding, newGame, prestige, reveal, spawnCompany, type State } from '../src/sim/sim';
 import { fieldBattles } from '../src/battle-report';
 
@@ -115,6 +116,21 @@ function advance(n: number) {
   assert.deepEqual(host, guest);
 }
 const [a, b] = host.kingdoms;
+// The same Guard command braces spears on both simulations. Failed
+// replacements must leave the defenders ready and the post intact.
+const spear=companiesOf(host,1)[0];
+const guard:Order={kind:'troops',ids:[spear.id],mode:'guard',x:b.hx,y:b.hy+1};
+accept(1,guard);
+advance(Math.round(FORMATION.brace/DT)-1);
+assert(!battleState(host,spear).braced);
+advance(1);
+assert(battleState(host,spear).braced);
+const lake=host.terrain.indexOf(T.WATER);
+refuse(host,1,{...guard,mode:'patrol',px:lake%host.w,py:Math.floor(lake/host.w)});
+assert(battleState(host,spear).braced);
+accept(1,{...guard,mode:'hold'});
+assert.equal(spear.stance,undefined);
+assert(!battleState(host,spear).braced);
 const beforeFarm = prestige(host, b);
 accept(1, { kind: 'build', type: 'farm', x: b.hx - 1, y: b.hy });
 assert.equal(prestige(host, b), beforeFarm, 'unfinished sites cannot swing the score at the deadline');
@@ -138,7 +154,7 @@ refuse(host,1,{...patrol,px:-1});
 refuse(host,1,{...patrol,mode:'move'});
 refuse(host,1,{...patrol,py:patrol.y,px:patrol.x});
 accept(1,patrol);
-assert.ok(companiesOf(host,1).every(c=>c.order.kind==='patrol'&&c.order.px!==undefined&&c.order.py!==undefined));
+assert.ok(companiesOf(host,1).every(c=>c.stance===undefined&&c.order.kind==='patrol'&&c.order.px!==undefined&&c.order.py!==undefined));
 accept(1, { kind: 'troops', ids, mode: 'attack', x: a.hx, y: a.hy });
 assert.ok(companiesOf(host, 1).every(c => c.order.kind === 'assault' && c.order.k === a.id));
 accept(1, { kind: 'general', mode: 'attack', x: a.hx, y: a.hy });
@@ -216,3 +232,34 @@ refuse(solo, 0, resign);
 hurtBuilding(solo, getB(solo, solo.kingdoms[0].keepId)!, 100000, 1);
 assert.equal(solo.over?.winner, 1);
 console.log('Private skirmishes passed seat, command, replay, conquest and prestige checks.');
+
+// Preview a split group on disconnected shores, then make the chosen
+// defender unavailable before confirmation. No preview can issue orders.
+{
+  const field=createMatch({players:2,seed:71});
+  const post=companiesOf(field,0)[0], island=spawnCompany(field,field.kingdoms[0],'militia');
+  island.x=1.5;island.y=1.5;
+  for(let y=0;y<=2;y++)for(let x=0;x<=2;x++)field.terrain[y*field.w+x]=T.WATER;
+  field.terrain[field.w+1]=T.GRASS;
+  const home={x:Math.floor(post.x),y:Math.floor(post.y)},far={x:1,y:1};
+  const ids=[post.id,island.id], before=matchDigest(field);
+  assert.deepEqual(postParty(field,0,ids,home).reachable,[post.id]);
+  assert.deepEqual(postParty(field,0,ids,far).reachable,[island.id]);
+  assert.deepEqual(postParty(field,0,ids,far,home).reachable,[]);
+  assert.equal(matchDigest(field),before);
+  // The host rejects the entire order across the channel. Only an
+  // explicit subset can move. A changed duty cancels that subset too.
+  const order={kind:'troops',mode:'guard',ids,...home} as const;
+  refuse(field,0,order);
+  assert.equal(applyOrder(field,0,{...order,ids:[post.id]}),'');
+  assert.equal(post.stance,1);
+  assert.equal(island.stance,undefined);
+  assert.equal(island.order.kind,'hold');
+  island.route=field.time+5;
+  assert.deepEqual(postParty(field,0,ids,far).reachable,[]);
+  refuse(field,0,{...order,ids:[island.id],...far});
+  delete island.route;
+  island.hp=0;
+  assert.deepEqual(postParty(field,0,[island.id],far).reachable,[]);
+  console.log('Split patrols checked on both shores and after losing the selected company.');
+}

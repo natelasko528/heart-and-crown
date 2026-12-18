@@ -12,7 +12,7 @@ import { altitude } from './ground';
 import { battleFx } from './battle-fx';
 import { battleTime } from './time';
 import { density, project, view, type DrawContext } from './view';
-import { drawPlates, placePlates, rankScale, ringRadius } from './company-layout';
+import { drawHouseArc, drawPlates, placePlates, rankScale, ringRadius } from './company-layout';
 
 type Point = [number,number];
 const gold = '#ffda80', parchment = '#fff3d4', red = '#ff745e', green = '#aceda0', blue = '#83bcff';
@@ -30,7 +30,7 @@ export function overlay(ctx:DrawContext) {
   const reduced=motion?.matches, t=reduced?0:battleTime(s), clock=performance.now();
   const winter=s.time<s.kingdoms[app.onlineSeat].famineUntil;
   atmosphere(g,skyAt(battleTime(s),s.seed,app.settings,winter),t,winter,width<480);
-  drawGenerals(s,g,visible,true);
+  const crown=drawGenerals(s,g,visible,true);
   const compact=width<600 || unit<54;
   const {place,order,hover,lasso}=app;
   const top=app.hudTop;
@@ -43,6 +43,7 @@ export function overlay(ctx:DrawContext) {
   const onscreen=([x,y]:Point,r=unit)=>x>=-r && x<=width+r && y>=top-r && y<=height+r;
   const owner=(id:number)=>s.kingdoms[id]?.color??'#291e1b';
   const reserved:[number,number,number,number][]=[];
+  if(crown)reserved.push([crown.cx,crown.cy,crown.w,crown.h]);
   // Leave the selected hull and its flag legible even beside a ruin.
   const hull=app.ship && s.ships?.find(v=>v.id===app.ship && v.owner===app.onlineSeat);
   if(hull){
@@ -143,6 +144,7 @@ export function overlay(ctx:DrawContext) {
         [x,y+.51*unit*squash+13],bounty ? gold : '#ffd6c9');
     }
   }
+  const keepCrests:{x:number,y:number,owner:number}[]=[];
   for(const b of s.buildings) {
     if(!known(b.x,b.y))continue;
     const pos=tile(b.x,b.y),[x,y]=pos;
@@ -152,7 +154,10 @@ export function overlay(ctx:DrawContext) {
     const foot=y+unit*.39*squash, above=y-lift*(keep||b.type==='cathedral'?1.21:.73)-10;
     if(sel)square(pos,gold,'#ffe08d11',2.6);
     if(!place && (keep || !our || sel)) {
-      crest(x-Math.min(.35*unit,48),foot,b.owner,keep?9:5,keep);
+      const bx=x-Math.min(.35*unit,48);
+      if(s.multiplayer&&keep)keepCrests.push({x,y,owner:b.owner});
+      else if(!crown || Math.abs(bx-crown.cx)>crown.w/2+11 || Math.abs(foot-crown.cy)>crown.h/2+12)
+        crest(bx,foot,b.owner,keep?9:5,keep);
       if(keep && !our) label(s.kingdoms[b.owner].name,[x,foot+17]);
     }
     if(!our && !visible(s,b.x,b.y))continue;
@@ -222,6 +227,10 @@ export function overlay(ctx:DrawContext) {
       g.beginPath();g.ellipse(x,y,r,r*squash,0,-.32,Math.PI+.32);stroke('#ffdc74',3.5);
       continue;
     }
+    if(s.multiplayer&&ours&&!sel){
+      drawHouseArc(g,x,y,r,r*squash,owner(c.owner));
+      continue;
+    }
     g.globalAlpha=sel?1:enemy?.90:.72;
     ring(pos,r,ours?blue:enemy?red:parchment,!ours&&!enemy,enemy||sel?1.8:1.3);
     g.globalAlpha=1;
@@ -232,8 +241,9 @@ export function overlay(ctx:DrawContext) {
   // cross, stack their bars in depth order and keep both readable.
   const plates=grouped?placePlates(companies.filter(u=>u.marked).map(({c,x,y,scale,r})=>({
     c,x,y:y-scale*(.53*lift+.15*unit*squash)-4,foot:y+r*squash+6
-  })),width,ctx.dt,!!reduced):[];
+  })),width,ctx.dt,!!reduced,crown):[];
   const bars=plates.map(({cx,cy,w,h})=>({x:cx,y:cy-h/2,w,h}));
+  if(crown)bars.push({x:crown.cx,y:crown.cy-crown.h/2,w:crown.w,h:crown.h});
   for(const {cx,cy,w,h} of plates)reserved.push([cx,cy,w,h]);
   const lines=companies.sort((a,b)=>b.y-a.y || a.c.id-b.c.id).map(u=>{
     const {c,x,y,sel}=u;
@@ -249,6 +259,20 @@ export function overlay(ctx:DrawContext) {
     }
     return {...u,y0:row,shown,nerve};
   });
+  // Reserve the keep's roof for its crest. At a packed gate, troops,
+  // command markers and number plates take priority over a repeated shield.
+  for(const {x,y,owner} of keepCrests){
+    const cy=y-lift*.86;
+    for(const dx of [0,-.39,.39]){
+      const cx=x+unit*dx;
+      if(cx<12||cx>width-12||cy<top+12)continue;
+      if(reserved.some(([a,b,w,h])=>Math.abs(cx-a)<w/2+14&&Math.abs(cy-b)<h/2+14))continue;
+      if(companies.some(u=>Math.abs(cx-u.x)<u.r+12&&cy>u.y-.66*lift-17&&cy<u.y+u.r*squash+14))continue;
+      crest(cx,cy,owner,9,true);
+      reserved.push([cx,cy,22,24]);
+      break;
+    }
+  }
   for(const {c,x,y0,sel,shown,nerve} of lines){
     const ours=c.owner===app.onlineSeat,fighting=s.time-c.fight<3;
     if(!ours && (!compact || sel || !fighting))crest(x+clamp(.36*unit,19,37),y0,c.owner,compact?5:6);
@@ -277,7 +301,7 @@ export function overlay(ctx:DrawContext) {
     }
   }
 
-  if(plates.length)drawPlates(g,plates);
+  if(plates.length)drawPlates(g,plates,s.kingdoms[app.onlineSeat].color);
   if(place && sites) {
     const goal=app.goal?.type===place.type && app.goal.within<99?app.goal:null;
     const show=!!B[place.type].out||place.type==='cottage';

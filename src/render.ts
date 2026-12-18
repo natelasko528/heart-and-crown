@@ -8,7 +8,7 @@ import { miniature } from './world/sprites';
 import { castShadow, lightTerrain, terrainLayer, warmLandscape } from './world/flat-land';
 import { battleTime, launchFraction } from './world/time';
 import { drawFormation } from './world/flat-companies';
-import { drawPlates, placePlates, rankScale, ringRadius, spaceRanks } from './world/company-layout';
+import { drawHouseArc, drawPlates, placePlates, rankScale, ringRadius, spaceRanks } from './world/company-layout';
 import { poseSheet } from './world/pose-atlas';
 import { atmosphere, flatLighting, glow } from './atmosphere';
 import { skyAt } from './sky';
@@ -172,7 +172,14 @@ export function clampCam() {
     return;
   }
   const mw = s.w * TS, mh = s.h * TS, vw = W / c.z, vh = H / c.z, pad = 3 * TS;
-  const pw = big ? panelW() / c.z : 0; c.x = Math.max(-pad, Math.min(mw - vw + pad + pw, c.x)); c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
+  // Private matches have a bottom rail, with no desktop side panel.
+  // Leave room for a plate near each edge without exposing three empty
+  // columns of scenery when jumping to a corner keep.
+  const rail=s.multiplayer && big;
+  const margin=rail?Math.min(pad,TS*.55+24/c.z):pad;
+  const pw = big && !rail ? panelW() / c.z : 0;
+  c.x = rail&&vw>mw ? (mw-vw)/2 : Math.max(-margin,Math.min(mw-vw+margin+pw,c.x));
+  c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
   if (big) { const [x0, y0, x1, y1] = knownRect(s), mx = vw * 0.18, my = vh * 0.18; /* the explored land always keeps a good part of the view: at most 18% of it may be unexplored on each side */ if (x1 >= x0) { const lx = (x0 - 1) * TS - mx, hx = (x1 + 2) * TS + mx - vw + pw, ly = (y0 - 1) * TS - my, hy = (y1 + 2) * TS + my - vh; c.x = hx >= lx ? Math.max(lx, Math.min(hx, c.x)) : (lx + hx) / 2; c.y = hy >= ly ? Math.max(ly, Math.min(hy, c.y)) : (ly + hy) / 2; } }
 }
 const h2 = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 668265263 + k * 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -818,10 +825,11 @@ export function draw(dt: number, now: number) {
   }
   ctx.save();
   ctx.setTransform(dpr,0,0,dpr,sx*dpr,sy*dpr);
-  drawGenerals(s,ctx,isVisible,false);
+  const crown=drawGenerals(s,ctx,isVisible,false);
   ctx.setTransform(dpr,0,0,dpr,0,0);
   atmosphere(ctx, sky, time, winter, lowFx);
   ctx.restore();
+  const homeCrests:{x:number,y:number,alpha:number,color:string}[]=[];
   // Heraldry is a navigation aid. Keep its house colour and crown distinct
   // from the night tint, while respecting foreground troops and the fog.
   for (const row of Object.values(byRow)) for (const b of row) {
@@ -831,7 +839,15 @@ export function draw(dt: number, now: number) {
     ctx.globalAlpha=coverOpacity(actors,b.x,b.y,SIZE.keep??1.3);
     // At small scales the name plate is almost a full tile wide. Leave a
     // gap above it for the crest, including on a rival's keep.
-    keepShield((b.x+.14)*TS,(b.y+(nameKeep(b.owner === app.onlineSeat) ? .42 : .86))*TS,k.color);
+    const bx=(b.x+.14)*TS, by=(b.y+(nameKeep(b.owner === app.onlineSeat) ? .42 : .86))*TS;
+    if(s.multiplayer){
+      homeCrests.push({x:(b.x+.5)*TS,y:(b.y+.05)*TS,alpha:ctx.globalAlpha,color:k.color});
+      ctx.globalAlpha=1;
+      continue;
+    }
+    const radius=14*Math.max(.85*z,1.15);
+    if(!crown || Math.abs((bx-app.cam.x)*z-crown.cx)>crown.w/2+radius ||
+        Math.abs((by-app.cam.y)*z-crown.cy)>crown.h/2+radius) keepShield(bx,by,k.color);
     ctx.globalAlpha=1;
   }
   if (!app.place) {
@@ -888,16 +904,30 @@ export function draw(dt: number, now: number) {
   const plates = s.multiplayer && app.sel.length > 1
     ? placePlates(companyBadges.filter(b => b.sel).map(({c,v,size,ry}) => ({
       c, x:(v.x-app.cam.x)*z, y:(v.y-app.cam.y-size*.74)*z-4, foot:(v.y-app.cam.y+8+ry)*z+6
-    })), W, dt, reduced) : [];
-  if (plates.length) {
+    })), W, dt, reduced, crown) : [];
+  if (plates.length || crown) {
     labelFrame = frameNo;
     labelBoxes = plates.map(({cx,cy,w,h}) => [cx/z+app.cam.x, cy/z+app.cam.y, (w+4)/z, (h+4)/z]);
+    if(crown)labelBoxes.push([crown.cx/z+app.cam.x,crown.cy/z+app.cam.y,(crown.w+4)/z,(crown.h+4)/z]);
+  }
+  // Resolve the shield after company plates, and leave the front gate clear.
+  for(const {x,y,alpha,color} of homeCrests){
+    const pad=16*Math.min(1.6,Math.max(.85,1.15/z));
+    for(const offset of [0,-.44,.44]){
+      const bx=x+offset*TS;
+      if(labelFrame===frameNo&&labelBoxes.some(([px,py,w,h])=>Math.abs(px-bx)<w/2+pad&&Math.abs(py-y)<h/2+pad))continue;
+      if(companyBadges.some(b=>Math.abs(b.v.x-bx)<b.rx+pad&&y>b.v.y-b.size-pad&&y<b.v.y+b.ry+pad))continue;
+      ctx.globalAlpha=alpha;
+      keepShield(bx,y,color);
+      ctx.globalAlpha=1;
+      break;
+    }
   }
   for (const badge of companyBadges) drawBadge(s, badge, ambient);
   if (plates.length) {
     ctx.save();
     ctx.setTransform(dpr,0,0,dpr,sx*dpr,sy*dpr);
-    drawPlates(ctx, plates);
+    drawPlates(ctx, plates, s.kingdoms[app.onlineSeat].color);
     ctx.restore();
   }
   if (app.place) drawPlacement(s, ambient, true);
@@ -1047,7 +1077,13 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
     ctx.fillStyle = '#f3c95a'; ctx.strokeStyle = '#5b3d12'; ctx.lineWidth = 2 * z; ctx.beginPath(); ctx.arc(ux, uy, 9 * z, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#3b2708'; ctx.beginPath(); ctx.moveTo(ux, uy - 6 * z); ctx.lineTo(ux + 5 * z, uy); ctx.lineTo(ux + 2 * z, uy); ctx.lineTo(ux + 2 * z, uy + 5 * z); ctx.lineTo(ux - 2 * z, uy + 5 * z); ctx.lineTo(ux - 2 * z, uy); ctx.lineTo(ux - 5 * z, uy); ctx.closePath(); ctx.fill(); }
   if (b.type !== 'keep' && (b.owner !== app.onlineSeat || app.cam.z < .9 || app.selB === b.id)) { ctx.fillStyle = k.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx - TS * 0.36, by - TS * 0.12, 4.5, 0, 7); ctx.fill(); ctx.stroke(); }
-  if (b.type === 'keep' && nameKeep(b.owner === app.onlineSeat)) label(b.owner === app.onlineSeat ? 'Your keep' : k.name, cx, by + 14, k.color);
+  if (b.type === 'keep' && nameKeep(b.owner === app.onlineSeat)) {
+    // At overview zoom the name can sit directly across the defenders.
+    // The shield above the gate remains available for orientation.
+    const crowded=s.multiplayer && app.sel.length && s.companies.some(c=>
+      c.owner===app.onlineSeat && Math.abs(c.x-b.x-.5)<1.8 && Math.abs(c.y-b.y-1)<1.1 && app.sel.includes(c.id));
+    if(!crowded)label(b.owner === app.onlineSeat ? 'Your keep' : k.name, cx, by + 14, k.color);
+  }
 }
 function nameKeep(human: boolean) { return !human || (!app.place && app.cam.z < .6); }
 function keepShield(x: number, y: number, color: string) {
@@ -1180,13 +1216,19 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
   const ry = sel && !grouped ? size*.25 : rx*(.2/.42);
   if (sel && def0(c).range > 1.5) { const rg = rangeOf(s, c); ctx.strokeStyle = '#ffffff40'; ctx.lineWidth = 1.5 * pz; ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rg * TS, rg * TS * 0.86, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); } // bowshot, faintly
   ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx, ry, 0, 0, 7);
+  // Company flags retain the house colour. Selection uses the same blue
+  // and gold on every seat, including the one with red heraldry.
   if (grouped) {
-    ctx.fillStyle = k!.color + 'bb'; ctx.fill();
+    ctx.fillStyle = '#113f59c9'; ctx.fill();
     ctx.strokeStyle = '#211103'; ctx.lineWidth = 5/z; ctx.stroke();
     ctx.strokeStyle = '#ffd967'; ctx.lineWidth = 3.5/z; ctx.stroke();
     ctx.strokeStyle = '#fff9dc'; ctx.lineWidth = 1.8/z; ctx.stroke();
   }
-  else if (c.owner === app.onlineSeat) { ctx.fillStyle = k!.color + (sel ? 'ee' : '99'); ctx.fill(); ctx.strokeStyle = sel ? '#fff' : '#0006'; ctx.lineWidth = sel ? 3.5 * pz : 1.5; ctx.stroke(); if (sel) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 4 * pz, ry + 3 * pz, 0, 0, 7); ctx.stroke(); } }
+  else if (s.multiplayer && c.owner === app.onlineSeat && !sel) {
+    ctx.fillStyle = '#152f3db0'; ctx.fill();
+    drawHouseArc(ctx,v.x,v.y+8,rx,ry,k!.color,z);
+  }
+  else if (c.owner === app.onlineSeat) { ctx.fillStyle = s.multiplayer ? '#145573ce' : k!.color + (sel ? 'ee' : '99'); ctx.fill(); ctx.strokeStyle = sel ? '#fff' : '#0006'; ctx.lineWidth = sel ? 3.5 * pz : 1.5; ctx.stroke(); if (sel) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 4 * pz, ry + 3 * pz, 0, 0, 7); ctx.stroke(); } }
   else if (foeOfMine) { ctx.fillStyle = out ? '#1a1414cc' : k!.color + 'aa'; ctx.fill(); ctx.strokeStyle = '#ff3b2e'; ctx.lineWidth = 3 * pz; ctx.stroke(); }
   else { ctx.fillStyle = k!.color + '55'; ctx.fill(); ctx.strokeStyle = '#f4f0e6'; ctx.lineWidth = 2 * pz; ctx.setLineDash([5 * pz, 4 * pz]); ctx.stroke(); ctx.setLineDash([]); }
   if (eyed) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([6, 5]); ctx.lineDashOffset = now * 18; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 7 * pz, ry + 5 * pz, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
@@ -1198,7 +1240,7 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
     ctx.scale(scale,scale);
   }
   if (detail && !lowFx) shadow(ctx, v.x + lx + 2, v.y + ly + 5, size * .9, size * .37, .45);
-  if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx)) {
+  if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx, actor.gap)) {
     if (out) sprDark(sprite, v.x + lx, v.y + 14 - bob + ly, size, v.face, sqy, rot, c.id);
     else spr(sprite, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot, unit:c.id });
   }
@@ -1216,7 +1258,12 @@ function drawBadge(s: State, badge: Badge, now: number) {
     ctx.fillStyle = out ? '#141010' : foeOfMine ? '#e2352a' : '#fbf8ee'; ctx.strokeStyle = out ? '#e8e0d0' : '#2a1c12'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py - h * 0.6); ctx.lineTo(px + w, py - h * 0.35 + fl); ctx.lineTo(px, py - h * 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();
     if (out) { ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.arc(px + w * 0.33, py - h * 0.35 + fl * 0.3, 2.2, 0, 7); ctx.fill(); } }
   // health: on every company in a fight (or hurt, or selected), thick enough to read on a phone; yours green to red, theirs gold to red
-  const hf = c.hp / c.maxHp; if (!crowded && (hf < 0.999 || sel || s.time - c.fight < 4)) { const bw = size * (compact ? .59 : .72), bh = (compact ? 4.2 : 5.6) * pz, bx = v.x - bw / 2, byy = v.y - size * .84;
+  const hf = c.hp / c.maxHp;
+  if (!crowded && (hf < 0.999 || sel || s.time - c.fight < 4)) {
+    const bw = size * (compact ? .59 : .72), bh = (compact ? 4.2 : 5.6) * pz, bx = v.x - bw / 2;
+    const row=v.y-size*.84;
+    const byy=s.multiplayer && labelFrame===frameNo
+      ? labelSpot(v.x,row+bh,bw+4*pz,bh+9*pz)-bh : row;
     ctx.fillStyle = '#000c'; ctx.fillRect(bx - 1.5, byy - 1.5, bw + 3, bh + 3); ctx.fillStyle = c.owner === app.onlineSeat ? (hf > 0.5 ? '#5fbf4f' : hf > 0.25 ? '#e0a92e' : '#e2352a') : (hf > 0.5 ? '#e0c04a' : '#e2352a'); ctx.fillRect(bx, byy, bw * Math.max(0, Math.min(1, hf)), bh);
     if (hurt) { ctx.fillStyle = '#fff8'; ctx.fillRect(bx + bw * hf, byy, Math.min(bw * (1 - hf), 6), bh); }
     // nerve: a thin pale bar under the health bar while it is shaken
