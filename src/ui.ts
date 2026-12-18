@@ -113,7 +113,7 @@ export function resumeSpeed() { return lastSpeed; }
 const rowX: Record<string, number> = {}; // scroll position of each card row
 // the part of the screen where the map can be seen and touched (canvas pixels)
 export const isWide = () => document.documentElement.classList.contains('wide'); // 900 px and wider: sheets are a side panel on the right (index.html)
-function freeWindow() { const a = $('app').getBoundingClientRect(), tut = $('tut'); let top = $('top').getBoundingClientRect().bottom;
+export function freeWindow() { const a = $('app').getBoundingClientRect(), tut = $('tut'); let top = $('top').getBoundingClientRect().bottom;
   if (isWide()) { const col = $('bottom').getBoundingClientRect().left - a.left, open = $('sheet').childElementCount > 0 || $('cmd').childElementCount > 0 || $('event').style.display !== 'none'; return { top: top - a.top + 6, bottom: a.height - 6, w: open ? col : a.width }; } // the map beside the panel
   // In short landscape the mission and clock flank an open strip of map.
   // Frame the suggested plot in the centre gap between those controls.
@@ -1013,10 +1013,14 @@ export function orderTap(s: State, tx: number, ty: number): boolean {
   app.order = null; return true;
 }
 // what lies under the finger
-function pickAt(s: State, fx: number, fy: number) {
+function pickAt(s: State, fx: number, fy: number, exact=false) {
   const tx = Math.floor(fx), ty = Math.floor(fy), px = 1 / density(); let own: Company | undefined, other: Company | undefined; // round 14: a finger finds the nearest company within PICK.own css pixels (foes PICK.foe), however far out the map is zoomed
   const rOwn = Math.max(0.85, (app.sel.length ? PICK.ownSel : PICK.own) * px), rOther = Math.max(0.85, PICK.foe * px); let dOwn = rOwn, dOther = rOther;
-  for (const c of s.companies) { const d = Math.hypot(c.x - fx, c.y - (active() ? 0 : 0.2) - fy); if (c.owner === 0) { if (d < dOwn) { dOwn = d; own = c; } continue; } if (d >= dOther) continue; const cx = Math.floor(c.x), cy = Math.floor(c.y); if (!(cx >= 0 && cy >= 0 && cx < s.w && cy < s.h && isVisible(s, cx, cy))) continue; dOther = d; other = c; }
+  for (const c of s.companies) {
+    // A minimap pin designates a tile. The battlefield camera's zoom and
+    // portrait offsets must never turn a nearby unit into its target.
+    if(exact&&(Math.floor(c.x)!==tx||Math.floor(c.y)!==ty))continue;
+    const d = Math.hypot(c.x - fx, c.y - (exact||active() ? 0 : 0.2) - fy); if (c.owner === 0) { if (d < dOwn) { dOwn = d; own = c; } continue; } if (d >= dOther) continue; const cx = Math.floor(c.x), cy = Math.floor(c.y); if (!(cx >= 0 && cy >= 0 && cx < s.w && cy < s.h && isVisible(s, cx, cy))) continue; dOther = d; other = c; }
   const seen = tx >= 0 && ty >= 0 && tx < s.w && ty < s.h && !!s.explored[ty * s.w + tx];
   const camp = seen && s.camps ? s.camps.find(c => s.explored[c.y*s.w+c.x] && Math.hypot(c.x + 0.5 - fx, c.y + 0.4 - fy) < 0.75) : undefined;
   const b = seen && s.bAt[ty * s.w + tx] ? getB(s, s.bAt[ty * s.w + tx]) : undefined;
@@ -1076,7 +1080,7 @@ function chooseShip(s:State, id:number, focus=false) {
 }
 let lastOwnTap = { id: 0, at: 0 };
 /** Every tap on the map that is not placing a building comes here. */
-export function mapTap(s: State, fx: number, fy: number, cmd = false, add = false) { // cmd: a right click, which orders the selection and never selects; add: Shift held, which adds to the selection
+export function mapTap(s: State, fx: number, fy: number, cmd = false, add = false, exact = false) { // cmd: a right click, which orders the selection and never selects; add: Shift held, which adds to the selection
   orderPanel = '';
   const am = addMode || add;
   const tx = Math.floor(fx), ty = Math.floor(fy); const sel = selected(s); if (sel.length !== app.sel.length) setSel(sel.map(c => c.id),generalMap.army===s?s:undefined); // the fallen leave the selection
@@ -1105,7 +1109,7 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
       return;
     }
   }
-  const hit = pickAt(s, fx, fy), now = performance.now(); app.ask = null;
+  const hit = pickAt(s, fx, fy, exact), now = performance.now(); app.ask = null;
   if (hit.own && !(cmd && sel.length)) { const c = hit.own;
     if (lastOwnTap.id === c.id && now - lastOwnTap.at < 480) { const same = inView(s).filter(o => o.type === c.type); setSel([...new Set([c.id, ...same.map(o => o.id)])]); sfx.muster(); lastOwnTap = { id: 0, at: 0 }; } // double tap: all of that kind in view
     else if (!am && app.sel.length === 1 && (() => { const cur = s.companies.find(o => o.id === app.sel[0]); return !!cur && Math.hypot(cur.x - c.x, cur.y - c.y) < 0.7; })()) { // tapping a pile again steps through every company in it (from the one now selected, whichever the tap landed nearest)
@@ -1134,7 +1138,7 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
   else closeSheet();
 }
 let keysOpen = false;
-const KEYS_HELP = '<span class="keys">Space: pause or resume<br>1 2 3: game speed<br>Shift + 4–6 saves a banner, 4–6 selects it<br>B Build, T Army, L Learn, R Realm, M Menu<br>J opens your general and first-person controls.<br>K opens the story.<br>I selects the next idle company<br>Esc: close the sheet, cancel, deselect (then opens the menu)<br>Arrow keys or W A S D: pan (hold Shift for faster)<br>+ and -: zoom, H: home, G: survey the map<br>In 3D, Q and E rotate, V tilts, 0 resets the camera.<br>Alt+drag or middle drag to orbit and tilt.<br>Enter: confirm a placement, or the steward\'s Go on<br>Click: select, place, order. Drag: pan. Right click: order the selected companies<br>Shift+drag: box-select, Shift+click: add. Wheel: zoom</span>';
+const KEYS_HELP = '<span class="keys">Space: pause or resume<br>1 2 3: game speed<br>Shift + 4–6 saves a banner, 4–6 selects it<br>B Build, T Army, L Learn, R Realm, M Menu<br>J opens your general and first-person controls.<br>K opens the story.<br>I selects the next idle company<br>Esc: close the sheet, cancel, deselect (then opens the menu)<br>Arrow keys or W A S D: pan (hold Shift for faster)<br>+ and -: zoom, H: home, G: survey the map, N: live minimap<br>In 3D, Q and E rotate, V tilts, 0 resets the camera.<br>Alt+drag or middle drag to orbit and tilt.<br>Enter: confirm a placement, or the steward\'s Go on<br>Click: select, place, order. Drag: pan. Right click: order the selected companies<br>Shift+drag: box-select, Shift+click: add. Wheel: zoom</span>';
 const CMD_TIP: Record<string, string> = {
   amove: 'March to a spot and fight foes along the way', stop: 'Stop and hold this ground',
   scout: 'Follow the scouts into the fog. Drag the map to stop following.', patrol: 'Patrol between two points',

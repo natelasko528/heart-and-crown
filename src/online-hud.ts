@@ -1,3 +1,4 @@
+import { liveMap } from './minimap';
 import { snowDepth } from './sim/snow';
 import { marchFactor } from './sim/terrain';
 import { duty, postParty } from './online-troops';
@@ -854,7 +855,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     else orderMark(x+.5,y+.5,order === 'attack' ? 'atk' : 'move');
   }
   function back() {
-    if(hero.back())return;
+    if(mini.back()||hero.back())return;
     if(following>=0)return unfollow();
     if(!panel&&marking){marking='';commandBar();return}
     if(!panel&&mode==='patrol'&&firstPost){clearPosts();commandBar();notice('Patrol start cleared.');return}
@@ -1163,8 +1164,23 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     clampCam();
   };
 
+  const mini=liveMap(root,s,seat,{
+    bounds(){const {start,end}=fieldBounds();return {top:start+6,bottom:end,w:view.width}},
+    pan:unfollow,
+    order:()=>fleet.active()?'Order ship':!commanding()?'':mode==='move'?(commander?'Send general':'Move selection'):
+      ({guard:'Guard',patrol:'Patrol',attack:'Attack',scout:'Scout'})[mode],
+    send(kind,x,y){
+      unfollow();
+      if(kind==='army'||kind==='general')handle(kind);
+      if(fleet.active()){
+        if(!app.sail)app.sail='move';
+        fleet.aim(x,y);commandBar();
+      }else if(commanding())issue(mode,x,y);
+    }
+  });
   function update() {
-    if(hero.update())return;
+    if(hero.update()){mini.update(false);return}
+    mini.update(!panel&&!app.place&&!marking&&!hud.querySelector('dialog[open]'));
     if(fleet.update())commandBar();
     const hideQuest=!!(s.over||panel||!me.alive||!!marking||!!app.place||fleet.active());
     if(questButton.hidden!==hideQuest)questButton.hidden=hideQuest;
@@ -1196,7 +1212,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   return { update, notice, back, destroy() {
     realmObserver?.disconnect();
     window.removeEventListener('keydown',shortcuts,true);
-    clearTimeout(timer); hero.destroy(); reset(); hud.remove();
+    clearTimeout(timer); mini.destroy(); hero.destroy(); reset(); hud.remove();
     if(app.settings.three!==originalView){
       app.settings.three=originalView;
       void prepare3D();

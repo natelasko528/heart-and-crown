@@ -161,7 +161,7 @@ function activate(layer:HTMLElement,game:boolean,r:DOMRect,hooks:MapHooks){
     }
     return;
   }
-  if(target?.closest('#survey')){
+  if(target?.closest('#survey,#minimap .mm-large')){
     target.dispatchEvent(new MouseEvent('click',{clientX:x,clientY:y,bubbles:true}));
   }else if(game&&target?.matches('#c,#valley')){
     const px=x-r.left,py=y-r.top;

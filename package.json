@@ -23,6 +23,7 @@
     "models": "blender -b -noaudio --factory-startup --python-exit-code 1 --python art/valley.py",
     "sprites": "node scripts/workshop.mjs",
     "test:art": "tsx scripts/art-check.ts",
+    "test:minimap": "tsx scripts/miniature-check.ts && VIEW=2d VW=390 VH=844 DPR=1 SIZES=1 node scripts/qa.mjs scripts/minimap-play.mjs && node scripts/minimap-room.mjs",
     "test:camera": "tsx scripts/framing-check.ts && tsx scripts/camera-check.ts && tsx scripts/cover-check.ts",
     "test:terrain": "tsx scripts/snow-check.ts && tsx scripts/terrain-check.ts && tsx scripts/waterways-check.ts && tsx scripts/coasts-check.ts && tsx scripts/grand-check.ts && tsx scripts/riverbed-check.ts && tsx scripts/straits-check.ts",
     "test:navy": "tsx scripts/navy-check.ts",

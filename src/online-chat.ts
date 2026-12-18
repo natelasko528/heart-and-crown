@@ -336,7 +336,7 @@ export function roomChat(root:HTMLElement,s:State,seat:number,names:string[],out
     if(e.code==='KeyV'&&voice.state().joined){
       e.preventDefault();voice.toggleMic();return;
     }
-    if(e.key!=='Enter'||root.querySelector('.mh-layer:not([hidden]),.mh-field-wait[open]')||
+    if(e.key!=='Enter'||root.querySelector('.mh-layer:not([hidden]),.mh-field-wait[open],.mm-pop[open]')||
         (e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible')))return;
     e.preventDefault();show(true);
   }

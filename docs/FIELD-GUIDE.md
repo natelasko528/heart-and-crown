@@ -8,6 +8,12 @@ On a phone, tap the compass to reveal the 3D camera buttons. Twist with two fing
 
 The castle returns to your keep without changing the camera angle. A gold pointer on it shows which way home lies. During an order, a separate Keep marker can appear at the map edge.
 
+The **minimap** stays north-up as you rotate the camera. The pale blue outline marks your view. Tap or drag to look around without changing your selection. Use the minus button to fold the map away and the map icon to reopen it. On short screens the icon opens the larger map directly.
+
+Tap the diagonal arrows or press **N** to open the battle map. The clock keeps its current speed. Pick a destination, then choose **View** to look there or use the order button to send your selection. With nothing selected you can send your general or muster the army. On desktop you can also right-click the compact map to give a selected unit an order. In the enlarged map, the arrow keys adjust the destination by one tile and **Esc** closes the map.
+
+A gold crown marks your general. When symbols are close, a fine line connects the symbol to its position. In solo play, exploring reveals terrain. You can look anywhere, but a minimap order needs a charted destination. A last-known marker updates when you regain sight. In multiplayer, everyone has the terrain chart. In both modes, you need current sight to see opposing troops.
+
 Tap a resource for its breakdown. The clock pauses play. Tap the speed control to choose a pace. The line under **Learn** tracks the current study. The study name, age and remaining time appear in Learn. Tap the mission chevron to see objectives, or open **Menu → Your mission** for the complete plan.
 
 On phones, swipe through **Build** or use the arrows beside the page count. A dimmed arrow marks the end of the list. In long panels, **More ↓** scrolls down and **Top ↑** returns to the beginning.

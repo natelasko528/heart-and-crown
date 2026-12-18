@@ -1,3 +1,4 @@
+import { liveMap } from './minimap';
 import { setSoloSnow } from './sim/snow';
 import { pollPad, suspendPad } from './pad-state';
 import { mapPad, type MapHooks } from './pad-map';
@@ -31,7 +32,7 @@ import { canResume, looksLikeSave } from './sim/checkpoint';
 import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { bannerKey, campAtPointer, campTap, commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
+import { freeWindow, bannerKey, campAtPointer, campTap, commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway, buildingAudio } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, goWhere, setMissionPage, roadAsk } from './missionui';
@@ -1033,7 +1034,32 @@ function onScreen(s: State, x: number, y: number) {
 }
 let frameErrs = 0;
 function frame(t: number) { requestAnimationFrame(frame); try { frameBody(t); frameErrs = 0; } catch (e) { if (frameErrs++ < 5) console.error(e); } }
+let soloMap:ReturnType<typeof liveMap>|undefined,mapState:State|null=null;
+function updateMap(s:State|null,show:boolean){
+  if(s!==mapState){
+    soloMap?.destroy();soloMap=undefined;mapState=s;
+  }
+  if(!s)return;
+  if(show&&!soloMap){
+    soloMap=liveMap($('app'),s,0,{
+      bounds:freeWindow,
+      order:()=>generalMap.realm===s?(generalMap.attack?'Attack':'Send general'):
+        app.order?({assault:'Assault',hold:'Hold',raid:'Raid',amove:'Advance',patrol:'Patrol',rally:'Rally',volley:'Volley'})[app.order.kind]:
+        app.ship?'Order ship':app.sel.length?'Order selection':'',
+      send(kind,x,y){
+        if(kind==='army')selectArmy(s);
+        if(kind==='general')selectGeneral(s);
+        if(generalMap.realm===s)fieldTarget(s,x,y);
+        else if(app.sel.length||app.order||app.ship)mapTap(s,x+.5,y+.5,true,false,true);
+        else return;
+        app.ui++;refresh();
+      }
+    });
+  }
+  soloMap?.update(show);
+}
 function frameBody(t: number) {
+  if(soloMap&&(online||!app.s))updateMap(null,false);
   const dt = lastT ? Math.min(active() ? .3 : .1, (t - lastT) / 1000) : 0; lastT = t;
   if(online){
     const remainder=online.remainder();
@@ -1065,6 +1091,8 @@ function frameBody(t: number) {
   }
   if (s && screen.classList.contains('on') && screen.querySelector('[data-s="mis-close"]')) { const ck = cardNow(); if (ck && ck !== pageCard) backToRealm(); }   // a decision card or notice arrived behind the mission page: bring the map and the card back
   else if (!s && screen.querySelector('.court')) paintTitle(t/1000);
+  updateMap(s,!!s&&!commander&&!screen.classList.contains('on')&&!app.tab&&!app.place&&!app.breakdown&&!app.selB&&
+    !$('app').matches('.hudoff,.camera-open,.cardup')&&!document.querySelector('dialog[open]:not(.mm-pop)'));
   if (s) keepArrow(s, screen.classList.contains('on') || !!s.over);
   if (s) {
     uiT += dt; saveT += dt; musT += dt;
@@ -1091,6 +1119,7 @@ initLifecycle({
 });
 /** Android back: close whatever is open, step back through pages, open the menu on the bare map. Never leaves a realm. */
 function androidBack(): boolean {
+  if(soloMap?.back())return true;
   if(online){online.back();return true}
   const letter = document.getElementById('saga-letter');
   if (letter instanceof HTMLDialogElement && letter.open) { letter.close(); return true; }

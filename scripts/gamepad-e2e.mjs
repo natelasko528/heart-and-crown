@@ -95,10 +95,14 @@ export default async function gamepad({page,evalJs,tapSel,state,rect,viewMode,sh
   await sample();
   await press(9,4);
   assert.equal((await state()).speed,0,'Holding Options only pauses once');
+  // Release each stick before the browser round trip to read the cursor.
+  // Otherwise extra rightward frames can mask the next leftward step.
   await sample(-1,[.65,0,0,0]);
+  await sample();
   const cursor=await rect('#pad-pointer');
   assert.ok(cursor,'Left stick reveals cursor');
   await sample(-1,[-.65,0,0,0]);
+  await sample();
   assert.ok((await rect('#pad-pointer')).x<cursor.x,'Left stick moves cursor');
   const cam=(await state()).cam;
   await sample(-1,[0,0,.8,0],4);
@@ -107,6 +111,13 @@ export default async function gamepad({page,evalJs,tapSel,state,rect,viewMode,sh
   await press(6,3);
   assert.ok((await state()).cam.z<cam.z,'L2 zooms out');
   await shot('pad-map');
+  await tap('.mm-expand');
+  await sample(-1,[.3,0,0,0]);
+  await press(0);
+  assert.ok(await evalJs(()=>document.querySelector('.mm-pop[open] .mm-look:enabled')!==null),'Controller can pin a map destination');
+  await press(1);
+  assert.equal(await rect('.mm-large'),null,'Controller closes the minimap');
+  console.log('PASS controller map pin and back');
   await press(2);
   assert.equal((await state()).tab,'build');
   await press(1);

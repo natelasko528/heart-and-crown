@@ -29,6 +29,8 @@ Open **Army → Fleet** to build a waterfront harbor, launch cutters and trade o
 
 Read the [field guide](docs/FIELD-GUIDE.md) for camera controls, formations, combat timing and reduced motion. Tap **More** for tactical orders or the portrait for morale and cohesion.
 
+Tap or drag the upper-right **minimap** to move the camera during solo or multiplayer battles. Expand it with the diagonal arrows or press **N**. Pick a spot and choose **View**, **Send general**, **Send army**, or the order for your current selection. The match keeps running at its current speed.
+
 Open **Realm → Survey the map** (G) to pause and jump to a general, company, ship, harbor, keep or discovered site. Select **Send general** beside a discovery to march there. Visit a village to negotiate, collect supplies at a cache or claim a shrine. An abbey finishes your current study or pays 90 gold if you have none in progress.
 Use **Menu → Recent news** to revisit messages. A finished game goes into **Hall of Reigns**
 on the title screen. Replay opens setup with that map and its original rules.
