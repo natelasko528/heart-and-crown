@@ -43,7 +43,7 @@ function skyPicker(key: 'weather' | 'light') {
   </label>`;
 }
 
-const DEFAULTS = () => ({ three:true, light: 'cycle' as const, weather: 'auto' as const, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: !reducedMotion() });
+const DEFAULTS = () => ({ three:true, clarity:false, light: 'cycle' as const, weather: 'auto' as const, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: !reducedMotion() });
 function reducedMotion() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } }
 
 /** Read hc_settings over the defaults. A damaged or odd value falls back to its default, never throws. */
@@ -54,6 +54,7 @@ export function loadSettings() {
   const vol = (v: unknown, dv: number) => typeof v === 'number' && v >= 0 && v <= 1 ? v : dv;
   const bool = (v: unknown, dv: boolean) => typeof v === 'boolean' ? v : dv;
   st.three = bool(saved.three,d.three);
+  st.clarity = bool(saved.clarity,d.clarity);
   st.light = choice(LIGHT, saved.light, d.light);
   st.weather = choice(WEATHER, saved.weather, d.weather);
   st.sound = bool(saved.sound, d.sound); st.music = vol(saved.music, d.music); st.sfxVol = vol(saved.sfxVol, d.sfxVol);
@@ -107,6 +108,7 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
         <h2>View &amp; controls</h2>
         <button class="pref-toggle" data-s="controller" id="set-controller"><span><b>Controller</b>Connect, remap buttons and adjust sticks.</span><span aria-hidden="true">›</span></button>
         ${view.failed ? '<p>3D could not start on this device. Playing in 2D.</p>' : toggle('three', '3D valley', 'Rotate with the camera controls or Q and E. Switch off for 2D.', st.three)}
+        ${toggle('clarity', 'Clearer battlefield', 'Reduce haze and brighten nights. Scouting range stays the same.', st.clarity)}
         ${toggle('shake', 'Screen shake', 'Shake the view when your keep takes a hit.', st.shake !== false)}
         ${hasVib ? toggle('haptics', 'Vibration', 'Feel a pulse when selecting troops or giving orders.', st.haptics !== false) : ''}
       </section>

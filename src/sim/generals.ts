@@ -180,7 +180,7 @@ export function rallyGeneral(s: State, owner: number): string {
   return '';
 }
 
-function wound(s: State, g: General, damage: number) {
+export function wound(s: State, g: General, damage: number) {
   g.hp = Math.max(0, g.hp - damage);
   g.hurtAt = s.time;
   if (g.hp > 0) return;
@@ -418,6 +418,9 @@ function pressure(s: State, g: General) {
   const session=incoming(s,g.owner), threats=session?.hero===g?session:undefined;
   const cover = s.terrain[tile(s, g)] === T.FOREST;
   for (const c of s.companies) {
+    // A deliberate strike owns a full attack cycle. Paying automatic
+    // pressure on the same ticks would double the hit before it lands.
+    if(c.order.tt==='general'||c.swing?.target.kind==='general')continue;
     if ((c.tut && c.awaitingOrder && s.tut>=0) || !hostile(s, g.owner, c.owner) || c.route !== undefined || c.hp <= 0 ||
         (c.owner >= 0 && c.stance === 2 && c.order.kind !== 'attack')) continue;
     if (Math.abs(c.x - g.x) > 6 || Math.abs(c.y - g.y) > 6) continue;

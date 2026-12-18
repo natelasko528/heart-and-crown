@@ -42,16 +42,19 @@ function kingdom(k: Kingdom) {
       Array.isArray(p) && typeof p[0] === 'string' && Number.isFinite(p[1])));
 }
 
-function order(o: Order) {
+function order(o: Order, seats:number) {
   return o && ['hold', 'scout', 'raid', 'assault', 'recall', 'move', 'amove', 'attack', 'patrol', 'guard'].includes(o.kind)
     && [o.tx, o.ty, o.k].every(Number.isSafeInteger)
+    && (o.tt!=='general'||(o.kind==='attack'&&o.id===o.k&&o.k>=0&&o.k<seats))
     && (o.kind !== 'patrol' || (Number.isSafeInteger(o.px) && Number.isSafeInteger(o.py)));
 }
 
-function attack(a?: Attack) {
+function attack(a?: Attack, seats=0) {
   return a === undefined || (a && a.target && [a.started, a.impact, a.ready, a.target.x, a.target.y].every(Number.isFinite)
     && Number.isSafeInteger(a.target.id) && Number.isInteger(a.target.owner)
-    && ['company', 'building', 'camp', 'ship'].includes(a.target.kind));
+    && (a.target.kind==='general'
+      ? a.target.id===a.target.owner&&a.target.id>=0&&a.target.id<seats
+      : ['company', 'building', 'camp', 'ship'].includes(a.target.kind)));
 }
 
 /** Older realms may predate whole systems. If a collection is present, every
@@ -154,10 +157,10 @@ export function looksLikeSave(s: State): boolean {
     && (v.receipt === undefined || (v.receipt && [v.receipt.time, v.receipt.stone, v.receipt.gold].every(Number.isFinite)))
     && v.maxHp > 0 && path(v.path) && v.order && Number.isInteger(v.order.tx) && Number.isInteger(v.order.ty)
     && ['move', 'patrol', 'trade', 'hold', 'return'].includes(v.order.kind)))) return false;
-  const company = (c: Company) => onMap(c) && register(c.id) && order(c.order) && path(c.path)
+  const company = (c: Company) => onMap(c) && register(c.id) && order(c.order,ks.length) && path(c.path)
     && [c.hp, c.maxHp, c.fight, c.repath].every(Number.isFinite) && c.maxHp > 0
-    && [c.pace, c.mor, c.cohesion].every(optionalNumber) && attack(c.swing)
-    && (c.resume === undefined || order(c.resume)) && (c.then === undefined || order(c.then))
+    && [c.pace, c.mor, c.cohesion].every(optionalNumber) && attack(c.swing,ks.length)
+    && (c.resume === undefined || order(c.resume,ks.length)) && (c.then === undefined || order(c.then,ks.length))
     && (c.owner === -1 || owns(c.owner)) && known(U, c.type);
   if (!Array.isArray(s.companies) || !s.companies.every(company) || !validThreats(s)) return false;
   if (s.ships?.some(v => v.passenger !== undefined || v.pickup !== undefined || v.meeting !== undefined || v.landing !== undefined)) {

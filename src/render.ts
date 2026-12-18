@@ -1,4 +1,6 @@
+import { FieldVeil } from './field-veil';
 import { sightOwners } from './sim/field-sight';
+import { StructureChart } from './structure-chart';
 import { drawGenerals } from './general-markers';
 import { previewStudy, type StudyPreview } from './sim/studies';
 import { marketNeighbors } from './sim/district';
@@ -224,6 +226,7 @@ interface CompanyPose {
 const cvis = new Map<number, CompanyPose>();
 const bvis = new Map<number, { done: boolean; progress: number; hp: number; hit: number }>();
 let previousTime = -1;
+const chart=new StructureChart();
 let vis = new Uint8Array(0), terr = new Int8Array(0), visT = -1, lastN = -1;
 type PlaceTile = { x: number; y: number; v: number; ok: boolean; recommended?: boolean; district?: 'local'|'frontier'; market?: ReturnType<typeof marketNeighbors> } & StudyPreview;
 let placeCache: { key: string; list: PlaceTile[]; best: number } = { key: '', list: [], best: 0 };
@@ -231,9 +234,9 @@ export let shake = 0; export const addShake = (v: number) => { if (app.settings.
 
 // ---- sprites pre-scaled to the current zoom: drawing a big atlas frame scaled down, ~150 times a frame, was most of a battle frame's cost.
 //      Each sprite is drawn once at its on-screen pixel size and then blitted nearly 1:1. Rebuilt lazily after the zoom has been still for a moment.
-const sprC = new Map<string, HTMLCanvasElement>(); let sprK = 0, sprKAt = 0, sprBytes = 0;
+const sprC = new Map<string, HTMLCanvasElement>(); let sprK = 0, sprKAt = 0, sprBytes = 0, spriteTime = 0;
 function sprImg(id: string, f: number[], w: number, source:HTMLImageElement): HTMLCanvasElement | null {
-  const k = app.cam.z * dpr, now = performance.now(); if (Math.abs(k - sprK) > 1e-6) { sprK = k; sprKAt = now; sprC.clear(); sprBytes = 0; return null; } if (now - sprKAt < 250) return null; // pinching: draw straight from the atlas
+  const k = app.cam.z * dpr, now = spriteTime; if (Math.abs(k - sprK) > 1e-6) { sprK = k; sprKAt = now; sprC.clear(); sprBytes = 0; return null; } if (now - sprKAt < 250) return null; // pinching: draw straight from the atlas
   const px = Math.max(8, Math.round(w * k / 2) * 2); if (px > f[2]) return null; const key = id + '|' + px; let c = sprC.get(key);
   if (!c) { if (sprBytes > 24 * 1048576) { sprC.clear(); sprBytes = 0; } c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d')!; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(source, f[0], f[1], f[2], f[3], 0, 0, px, px); sprC.set(key, c); sprBytes += px * px * 4; }
   return c;
@@ -241,7 +244,12 @@ function sprImg(id: string, f: number[], w: number, source:HTMLImageElement): HT
 function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number; snow?:number } = {}) {
   const art=miniature(id,cx,by,o.unit);
   const source=art?.img??atlas, f=art?.rect??frames[id]; if (!f || !source) { ctx.fillStyle = '#8a6a3c'; ctx.fillRect(cx - w / 3, by - w * 0.6, w / 1.5, w * 0.6); return; }
-  const h = w; ctx.save(); ctx.translate(cx, by); if (o.alpha !== undefined) ctx.globalAlpha *= o.alpha;
+  // Plain sprites already inherit the world matrix and the canopy's
+  // alpha. Avoid pushing a full canvas state for each house and stone.
+  const h = w;
+  const local = !!(o.rot || o.skew || o.sx || o.sy || o.alpha !== undefined || o.clip !== undefined || (cover && o.snow));
+  if (local) { ctx.save(); ctx.translate(cx, by); }
+  if (o.alpha !== undefined) ctx.globalAlpha *= o.alpha;
   if (o.rot) ctx.rotate(o.rot); if (o.skew) ctx.transform(1, 0, o.skew, 1, 0, 0); if (o.sx || o.sy) ctx.scale(o.sx ?? 1, o.sy ?? 1);
   if (o.clip !== undefined) {
     // Feather just the top courses. The rest stays one atlas blit.
@@ -254,9 +262,14 @@ function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; 
       ctx.drawImage(source, f[0], f[1] + f[3] * (1 - top), f[2], f[3] * fade / 5, -w / 2, -h * top, w, h * fade / 5);
     }
   }
-  else { const pre = sprImg(art?.key??id, f, w,source); if (pre) ctx.drawImage(pre, -w / 2, -h, w, h); else ctx.drawImage(source, f[0], f[1], f[2], f[3], -w / 2, -h, w, h); }
+  else {
+    const pre = sprImg(art?.key??id,f,w,source);
+    const x=(local?0:cx)-w/2, y=(local?0:by)-h;
+    if (pre) ctx.drawImage(pre,x,y,w,h);
+    else ctx.drawImage(source,f[0],f[1],f[2],f[3],x,y,w,h);
+  }
   if(o.snow && cover>0) snowSprite(ctx,art?.key??id,source,f,w,cover*o.snow);
-  ctx.restore();
+  if (local) ctx.restore();
 }
 // ---- soft-edged masks. Computed per pixel (the exact falloff a Gaussian blur gives a straight edge) because
 //      ctx.filter does nothing in WebKit, which left every iPhone with hard-edged squares. Same result in every engine.
@@ -305,7 +318,7 @@ function chunkKey(s: State, cx: number, cy: number, fog: boolean): number { // c
   for (let y = cy * CT - m; y < cy * CT + CT + m; y++) for (let x = cx * CT - m; x < cx * CT + CT + m; x++) {
     const inside = x >= 0 && y >= 0 && x < s.w && y < s.h, i = y * s.w + x, e = inside && s.explored[i] === 1; if (inside) any = true; if (e) none = false;
     if (!e && x >= cx * CT - 1 && x <= cx * CT + CT && y >= cy * CT - 1 && y <= cy * CT + CT) all = false;
-    h = (Math.imul(h, 31) + (e ? 1 : 0) + (!fog && inside && s.bAt[i] ? 2 : 0)) | 0;
+    h = (Math.imul(h, 31) + (e ? 1 : 0) + (!fog && inside && chart.footprints[i] ? 2 : 0)) | 0;
   }
   keyEmpty = fog ? all : !any; keyFull = fog && none; return h; // full: nothing known anywhere near, the chunk is solid parchment
 }
@@ -349,7 +362,7 @@ function starterGround(g:CanvasRenderingContext2D,s:State,cx:number,cy:number) {
     else if (t === T.HILL) layers[2].push([x, y, 'tex_hill']);
     else if (t === T.FOREST) layers[3].push([x, y, 'tex_forest']);
     else { const rg = region(x, y, 3); if (rg < 0.4) layers[0].push([x, y, 'tex_grass2']); else if (rg > 0.62) layers[0].push([x, y, 'tex_grass3']); }
-    if (s.bAt[i] && t !== T.HILL) layers[4].push([x, y, 'tex_dirt']);
+    if (chart.footprints[i] && t !== T.HILL) layers[4].push([x, y, 'tex_dirt']);
   }
   layers.forEach((layer, li) => { g.globalAlpha = li === 0 ? 0.55 : li === 1 ? 0.92 : 1; for (const [x, y, id] of layer) { const c = splat(id, x, y); if (c) g.drawImage(c, x * TS - off + (h2(x, y, 11) - 0.5) * 14, y * TS - off + (h2(x, y, 12) - 0.5) * 14, SP, SP); } });
 }
@@ -484,7 +497,7 @@ function regionSig(s: State, fog: boolean, k: number, ox: number, oy: number, vw
     const i = y * s.w + x, e = s.explored[i] === 1; let b = e ? 1 : 0; if (fog) { if (e && !vis[i]) { b |= 2; sigDim = true; } } else {
       // Ownership changes redraw the border, even when the building stays.
       b |= terr[i] << 3;
-      if (s.bAt[i]) b |= 4;
+      if (chart.footprints[i]) b |= 4;
     }
     h = (Math.imul(h, 31) + b + 1) | 0;
   }
@@ -559,7 +572,7 @@ function bakeTerrain(g: CanvasRenderingContext2D, s: State, k: number, ox: numbe
   const x0 = Math.max(0, Math.floor(-ox / k / TS) - 1), x1 = Math.min(s.w - 1, Math.floor((vw - ox) / k / TS) + 1), y0 = Math.max(0, Math.floor(-oy / k / TS) - 1), y1 = Math.min(s.h - 1, Math.floor((vh - oy) / k / TS) + 2);
   const keep = ctx; ctx = g; g.setTransform(k, 0, 0, k, ox, oy); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'medium';
   try {
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (s.explored[y * s.w + x] === 1 && !terrainSprite(s, x, y, 0, false) && !s.bAt[y * s.w + x] && app.cam.z > 0.5) drawDecor(s, x, y, s.terrain[y * s.w + x], h2(x, y, 1), 0); // the tufts, stones and flowers too (still)
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (s.explored[y * s.w + x] === 1 && !terrainSprite(s, x, y, 0, false) && !chart.footprints[y * s.w + x] && app.cam.z > 0.5) drawDecor(s, x, y, s.terrain[y * s.w + x], h2(x, y, 1), 0); // the tufts, stones and flowers too (still)
   } finally { ctx = keep; g.setTransform(1, 0, 0, 1, 0, 0); }
 }
 // a tree, hill or ford standing on tile (x, y); false when the tile has none
@@ -574,7 +587,7 @@ function terrainSprite(s: State, x: number, y: number, now: number, sway: boolea
     spr(frames[v] ? v : 'forest', xPos, by + 3, width, { skew: gust * .032, snow:.92 });
     return true;
   }
-  if (t === T.HILL && !s.bAt[i]) {
+  if (t === T.HILL && !chart.footprints[i]) {
     if (!lowFx) shadow(ctx, cx + 4, by - 10, 68, 25, .37);
     const v = r < .45 ? 'hill' : r < .85 ? 'hill_2' : 'hill_3';
     spr(frames[v] ? v : 'hill', cx, by, TS * 1.22, {snow:1});return true;
@@ -598,12 +611,16 @@ function terrainSprite(s: State, x: number, y: number, now: number, sway: boolea
 function dropChunks() { warm = 8; groundL.ok = veilL.ok = false; groundL.at = veilL.at = -Infinity; for (const m of [gChunks, fChunks]) { for (const ch of m.values()) freeChunk(ch); m.clear(); } }
 // known-but-unwatched land: two pixels a tile, stretched with smoothing, gives one soft-edged veil in a single draw
 let dimC: HTMLCanvasElement | null = null, dimAny = false;
+let memory:FieldVeil|undefined;
 function buildDim(s: State) {
-  const w = s.w * 2, h = s.h * 2; if (!dimC) dimC = document.createElement('canvas'); if (dimC.width !== w || dimC.height !== h) { dimC.width = w; dimC.height = h; }
-  const g = dimC.getContext('2d')!, im = g.createImageData(w, h), d = im.data; dimAny = false;
-  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const i = y * s.w + x, on = s.explored[i] === 1 && !vis[i]; if (on) dimAny = true;
-    for (let q = 0; q < 4; q++) { const j = ((y * 2 + (q >> 1)) * w + x * 2 + (q & 1)) * 4; d[j] = 20; d[j + 1] = 13; d[j + 2] = 6; d[j + 3] = on ? (s.multiplayer ? 65 : 104) : 0; } }
-  g.putImageData(im, 0, 0);
+  if(!dimC)dimC=document.createElement('canvas');
+  if(!memory||dimC.width!==2*s.w||dimC.height!==2*s.h){
+    memory=new FieldVeil(s.w,s.h);
+    dimC.width=2*s.w;dimC.height=2*s.h;
+  }
+  const changed=memory.update(s.explored,vis,app.settings.clarity?42:s.multiplayer?58:76);
+  dimAny=memory.any;
+  if(changed)dimC.getContext('2d')!.putImageData(memory.pixels,0,0);
 }
 // Project the same soft veil onto the orthographic map before drawing labels.
 export function drawFieldVeil(s: State, g: CanvasRenderingContext2D) {
@@ -616,14 +633,20 @@ export function drawFieldVeil(s: State, g: CanvasRenderingContext2D) {
   g.restore();
 }
 
-let viewMask = -1, viewSeat = -1;
+let viewMask = -1, viewSeat = -1, clearView=false;
 function refreshVis(s: State) {
   const seat = app.onlineSeat, mask = sightOwners(s,seat);
+  if(clearView!==app.settings.clarity){
+    clearView=app.settings.clarity;
+    // Refresh the cached dimming while paused, including the 2D veil.
+    veilL.ok=false;veilL.at=-Infinity;visT=-1;
+  }
   if (visT===s.tick && lastN===s.buildings.length && viewMask===mask && viewSeat===seat) return;
   viewMask=mask; viewSeat=seat; visT=s.tick; lastN=s.buildings.length;
   const n = s.w * s.h; if (vis.length !== n) { vis = new Uint8Array(n); terr = new Int8Array(n); }
   vis.fill(0); terr.fill(0);
   reveal(s, vis, seat);
+  chart.update(s,seat,vis);
   if (s.multiplayer) {
     // Drop concealed interpolated positions and accumulated damage immediately.
     for (const c of s.companies) if (c.owner !== seat && !isVisible(s,Math.floor(c.x),Math.floor(c.y))) cvis.delete(c.id);
@@ -631,7 +654,7 @@ function refreshVis(s: State) {
     veilL.at=-Infinity;
     battleT=-1;
   }
-  for (const b of s.buildings) {
+  for (const b of chart.buildings) {
     for (let y = Math.max(0, b.y - 2); y <= Math.min(s.h - 1, b.y + 2); y++) for (let x = Math.max(0, b.x - 2); x <= Math.min(s.w - 1, b.x + 2); x++) { const i = y * s.w + x; if (!terr[i]) terr[i] = b.owner + 1; }
   }
   if(s.multiplayer || !active())buildDim(s);
@@ -697,7 +720,7 @@ export function draw(dt: number, now: number) {
       ctx.clearRect(0,0,W,H);
       ctx.save();
       try {
-        view.world!.game({s,g:ctx,time:now,dt,visible:isVisible,upgrade:upMark,sprite:buildingSprite,ping:pingAt,texts:floats,marks,sites:app.place?placeTiles(s,app.place.type):null});
+        view.world!.game({s,chart,g:ctx,time:now,dt,visible:isVisible,upgrade:upMark,sprite:buildingSprite,ping:pingAt,texts:floats,marks,sites:app.place?placeTiles(s,app.place.type):null});
       } finally {ctx.restore()}
       return;
     } catch(e){fail3D(e)}
@@ -707,7 +730,7 @@ export function draw(dt: number, now: number) {
   // density, then again when adaptive scaling kicks in). The HUD stays native.
   const overview = autoScale && s.buildings.length > 80 && app.cam.z <= (denseOverview ? .68 : OVERVIEW_ZOOM);
   if (overview !== denseOverview) { denseOverview = overview; resize(); }
-  watchFrameTime(dt); frameNo++; buildUntil = performance.now() + (warm-- > 0 ? 60 : 7) /* the first frames of a realm may paint more, but never stall for long: chunks arrive over a few frames */; // the first frames of a realm may paint everything in view
+  watchFrameTime(dt); frameNo++; spriteTime = performance.now(); buildUntil = spriteTime + (warm-- > 0 ? 60 : 7) /* the first frames of a realm may paint more, but never stall for long: chunks arrive over a few frames */; // the first frames of a realm may paint everything in view
   refreshVis(s);
   reduced = !!motionQuery?.matches;
   if (reduced) parts.length = 0;
@@ -758,7 +781,7 @@ export function draw(dt: number, now: number) {
     for (const id of cvis.keys()) if (!companies.has(id)) cvis.delete(id);
     for (const id of bvis.keys()) if (!buildings.has(id)) bvis.delete(id);
   }
-  for (const b of s.buildings) if (b.y >= y0 && b.y <= y1 && b.x >= x0 - 1 && b.x <= x1 + 1 && ex(b.x, b.y)) (byRow[b.y] ??= []).push(b);
+  for (const b of chart.buildings) if (b.y >= y0 && b.y <= y1 && b.x >= x0 - 1 && b.x <= x1 + 1 && ex(b.x, b.y)) (byRow[b.y] ??= []).push(b);
   // Cull before computing cover. A hidden patrol must never give away its position.
   const inView = (unit: Company | Ship) => {
     const tx = Math.floor(unit.x), ty = Math.floor(unit.y);
@@ -780,7 +803,7 @@ export function draw(dt: number, now: number) {
   for (const cp of s.camps ?? []) if (cp.y >= y0 && cp.y <= y1 && cp.x >= x0 && cp.x <= x1 && ex(cp.x, cp.y)) (byRow[cp.y] ??= []).push(cp);
   for (const st of s.sites ?? []) if (st.y >= y0 && st.y <= y1 && st.x >= x0 && st.x <= x1 && ex(st.x, st.y)) (byRow[st.y] ??= []).push(st);
   for (const r of s.rubble) {
-    if (r.x < x0 || r.x > x1 || r.y < y0 || r.y > y1 || !ex(r.x, r.y) || s.bAt[r.y * s.w + r.x]) continue;
+    if (!isVisible(s,r.x,r.y) || r.x < x0 || r.x > x1 || r.y < y0 || r.y > y1 || !ex(r.x, r.y) || chart.footprints[r.y * s.w + r.x]) continue;
     const age = time - r.t;
     if (age >= 90) continue;
     spr('rubble', (r.x + .5) * TS, (r.y + .95) * TS, TS * 1.1, { alpha: Math.min(1, (90 - age) / 30) });
@@ -801,7 +824,7 @@ export function draw(dt: number, now: number) {
         terrainSprite(s, x, y, ambient, false);
         ctx.globalAlpha=1;
       }
-      else if (!s.bAt[i] && detail) drawDecor(s, x, y, t, h2(x, y, 1), ambient, elapsed, 1 - sky.daylight);
+      else if (!chart.footprints[i] && detail) drawDecor(s, x, y, t, h2(x, y, 1), ambient, elapsed, 1 - sky.daylight);
     }
     const row = byRow[y]; if (!row) continue;
     for (const e of row) {
@@ -835,7 +858,7 @@ export function draw(dt: number, now: number) {
   }
   ctx.save();
   ctx.setTransform(dpr,0,0,dpr,sx*dpr,sy*dpr);
-  const crown=drawGenerals(s,ctx,isVisible,false);
+  const crown=drawGenerals(s,ctx,isVisible,false,-1,1-sky.daylight);
   ctx.setTransform(dpr,0,0,dpr,0,0);
   atmosphere(ctx, sky, time, winter, lowFx);
   ctx.restore();
@@ -879,7 +902,7 @@ export function draw(dt: number, now: number) {
     row.sort((a, b) => a.y - b.y);
     for (const actor of row) {
       if ('ship' in actor) drawShip(ctx, s, actor.ship);
-      else drawCompany(s, actor, time, detail);
+      else drawCompany(s, actor, time, detail,1-sky.daylight);
     }
   }
   // Smoke and dust.
@@ -994,6 +1017,13 @@ function upMark(s: State, b: Building) {
 }
 function drawBuilding(s: State, b: Building, now: number, dt: number, detail: boolean) {
   const cx = (b.x + 0.5) * TS, by = (b.y + 0.98) * TS; const k = s.kingdoms[b.owner]; const w = TS * (SIZE[b.type] ?? 1.3);
+  if(b.owner!==app.onlineSeat&&!isVisible(s,b.x,b.y)){
+    bvis.delete(b.id);
+    if(b.type==='harbor')drawHarbor(ctx,s,b);
+    else spr(buildingSprite(s,b),cx,by,w,{alpha:.82});
+    if(b.type==='keep'&&nameKeep(false))label(k.name,cx,by+14,k.color);
+    return;
+  }
   const done = b.type === 'cathedral' || b.prog >= 1;
   const working = !done || b.up !== undefined || (b.type === 'cathedral' && b.stage < CATHEDRAL_STAGES && b.prog >= 0);
   let v = bvis.get(b.id);
@@ -1162,7 +1192,7 @@ function prepareCompany(s: State, c: Company, time: number, dt: number, detail: 
   }
   return { c, v, attack, mounted, siege, x: v.x / TS, y: v.y / TS, gap: Infinity };
 }
-function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: number, detail: boolean) {
+function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: number, detail: boolean, night:number) {
   const { c, v, attack, mounted, siege } = actor;
   const now = reduced ? 0 : time;
   const hurt = !reduced && app.cam.z >= .5 && v.hurt !== undefined && time - v.hurt < .18;
@@ -1220,7 +1250,7 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
     ctx.strokeStyle = '#ffd967'; ctx.lineWidth = 3.5/z; ctx.stroke();
     ctx.strokeStyle = '#fff9dc'; ctx.lineWidth = 1.8/z; ctx.stroke();
   }
-  else if (s.multiplayer && c.owner === app.onlineSeat && !sel) {
+  else if ((s.multiplayer||night>.38) && c.owner === app.onlineSeat && !sel) {
     ctx.fillStyle = '#152f3db0'; ctx.fill();
     drawHouseArc(ctx,v.x,v.y+8,rx,ry,k!.color,z);
   }
@@ -1236,7 +1266,7 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
     ctx.scale(scale,scale);
   }
   if (detail && !lowFx) shadow(ctx, v.x + lx + 2, v.y + ly + 5, size * .9, size * .37, .45);
-  if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx, actor.gap)) {
+  if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx, actor.gap, z*dpr<=1.2)) {
     if (out) sprDark(sprite, v.x + lx, v.y + 14 - bob + ly, size, v.face, sqy, rot, c.id);
     else spr(sprite, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot, unit:c.id });
   }
@@ -1619,6 +1649,7 @@ function drawOverlays(s: State, now: number) {
     if (o.kind === 'recall') { gx = (s.kingdoms[app.onlineSeat].hx + 0.5) * TS; gy = (s.kingdoms[app.onlineSeat].hy + 1.5) * TS; }
     const col = red ? '#ff4a3a' : blue ? '#6ab8ff' : o.kind === 'patrol' ? '#ffe27a' : '#7dff6a'; const far = Math.hypot(gx - v.x, gy - v.y) > TS * 0.45;
     if (o.kind === 'hold' && !far) continue;
+    if (o.tt==='general' && Math.hypot(gx-v.x,gy-v.y)<TS*1.12) continue;
     if (far) { ctx.setLineDash([8 * pz, 7 * pz]); ctx.lineDashOffset = -now * 30; ctx.strokeStyle = '#0008'; ctx.lineWidth = 5 * pz; ctx.beginPath(); ctx.moveTo(v.x, v.y + 6);
       // the road they will take: along the found path when there is one
       const pts: number[] = c.path.length > 1 && c.path.length < 80 && c.tgt === undefined ? c.path : []; for (let i = 1; i < pts.length - 1; i += 2) ctx.lineTo((pts[i] % s.w + 0.5) * TS, (Math.floor(pts[i] / s.w) + 0.5) * TS);

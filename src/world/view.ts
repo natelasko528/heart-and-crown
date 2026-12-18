@@ -145,6 +145,7 @@ export function paintTitle(time:number) {
   } catch(e){fail3D(e)}
 }
 export type DrawContext = {
+  chart:import('../structure-chart').StructureChart;
   s:State; g:CanvasRenderingContext2D; time:number;dt:number;
   visible:(s:State,x:number,y:number)=>boolean;
   sprite:(s:State,b:State['buildings'][number])=>string;

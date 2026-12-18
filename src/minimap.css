@@ -60,3 +60,17 @@
  #minimap .mm-tools{flex-direction:column;box-shadow:inset -1px 0 #af895ca3}
  #minimap .mm-tools button+button{border-left:none;border-top:1px solid #917751b3}
 }
+
+#minimap .mm-foe {border:1px solid #c59867;border-radius:6px;background:#522925;color:#ffead4;min-width:76px}
+#minimap .mm-foe:not([hidden])+.mm-north {display:none}
+#minimap .mm-general.aimed {background:#763d30}
+@media(max-width:359px),(max-height:520px) and (max-width:655px){
+ #minimap .mm-pop header {gap:4px}
+ #minimap .mm-pop header>svg {display:none}
+ #minimap .mm-pop strong {font-size:18px}
+}
+
+/* Give field reports their own space beside the live map. */
+html:not(.wide) #app:not(.toastlow):has(>#minimap:not([hidden])) #toasts {
+  right:calc(var(--map-clearance,0px) + max(14px,env(safe-area-inset-right) + 6px));
+}

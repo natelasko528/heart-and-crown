@@ -2,7 +2,9 @@ import { app } from './app';
 import { MiniatureMap } from './miniature-map';
 import { anchor, unproject, view } from './world/view';
 import { clampCam } from './render';
-import type { State } from './sim/sim';
+import { hostile, type State } from './sim/sim';
+import { generalName } from './sim/generals';
+import { visibleLeader } from './rival';
 import { canLeadArmy } from './sim/army-orders';
 import { T } from './sim/data';
 import './minimap.css';
@@ -13,7 +15,8 @@ type Dispatch='selection'|'army'|'general';
 type Hooks={
   bounds:()=>Bounds;
   order:()=>string;
-  send:(kind:Dispatch,x:number,y:number)=>void;
+  send:(kind:Dispatch,x:number,y:number,preferredOwner?:number)=>void;
+  canFocus:()=>boolean;
   pan?:()=>void;
 };
 const icon=(d:string)=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+d+'"/></svg>';
@@ -30,7 +33,7 @@ const markup=`
   </div>
   <button hidden class="mm-restore" aria-label="Show minimap" title="Show minimap">${mapIcon}</button>
   <dialog class="mm-pop" aria-label="Live battle map">
-    <header>${mapIcon}<strong>Battle map</strong><span class="mm-north">↑ North</span><button class="mm-close" title="Close" aria-label="Close battle map">${closeIcon}</button></header>
+    <header>${mapIcon}<strong>Battle map</strong><button hidden class="mm-foe" title="Cycle visible enemy generals (F)">Find foe</button><span class="mm-north">↑ North</span><button class="mm-close" title="Close" aria-label="Close battle map">${closeIcon}</button></header>
     <canvas class="mm-large" tabindex="0" aria-label="Choose a destination by tapping the map or using arrow keys"></canvas>
     <div class="mm-details">
       <div class="mm-legend"><span>● Yours</span><span>■ Ally</span><span>▲ Foe</span><span>◆ Site</span>
@@ -60,6 +63,22 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
   const dial=find<HTMLCanvasElement>('dial'),large=find<HTMLCanvasElement>('large');
   const send=find<HTMLButtonElement>('send'),army=find<HTMLButtonElement>('army'),leader=find<HTMLButtonElement>('general');
   const look=find<HTMLButtonElement>('look'),pin=find('pin');
+  const foes=find<HTMLButtonElement>('foe');
+  let tracking:number|undefined,lost=false;
+  const candidates=()=>hook.canFocus()?(s.generals??[]).filter(g=>hostile(s,seat,g.owner)&&visibleLeader(s,seat,g.owner)):[];
+  function follow(){
+    if(tracking===undefined)return;
+    const g=hook.canFocus()&&hostile(s,seat,tracking)&&visibleLeader(s,seat,tracking);
+    if(g)point={x:Math.floor(g.x),y:Math.floor(g.y)};
+    else {tracking=undefined;point=undefined;lost=true}
+  }
+  function cycle(){
+    const options=candidates();
+    if(!options.length)return;
+    tracking=options[(options.findIndex(g=>g.owner===tracking)+1)%options.length].owner;
+    lost=false;paint();
+  }
+  foes.onclick=cycle;
   const art=new MiniatureMap();
   if(s.multiplayer)art.prepare(s,seat);
   let point:Target|undefined,pointTime=0,paintAt=0,layoutAt=0,small=false;
@@ -92,12 +111,23 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
       root.style.top=Math.max(4,Math.ceil(start))+'px';
       tray.hidden=folded||small;
       restore.hidden=!tray.hidden;
+      if(!s.multiplayer)parent.style.setProperty("--map-clearance",(tray.hidden?46:size+8)+"px");
       restore.ariaLabel=small?'Open battle map':'Show minimap';
       paintAt=0;
     }
   }
   function describe(){
-    const caption=hook.order();
+    const count=candidates().length;
+    foes.hidden=!count;
+    const text=tracking===undefined?'Find foe':count>1?'Next foe':'Located';
+    if(foes.textContent!==text)foes.textContent=text;
+    const focus=tracking!==undefined;
+    const caption=focus&&hook.order()?'Attack general':hook.order();
+    if(focus!==leader.classList.contains('aimed')){
+      leader.classList.toggle('aimed',focus);
+      leader.textContent=focus?'Attack with general':'Send general';
+      army.textContent=focus?'Attack with army':'Send army';
+    }
     const available=!!s.generals?.[seat]&&canLeadArmy(s,seat);
     const id=point?point.y*s.w+point.x:-1;
     const charted=id>=0&&!!s.explored[id];
@@ -110,19 +140,20 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
     army.disabled=!point||!any||!land;
     send.disabled=!charted;
     look.disabled=!point;
-    let label='Choose a spot to view or give orders';
+    let label=lost?'Target lost · Choose another spot':'Choose a spot to view or give orders';
     if(point){
-      const here=(p:Target)=>p.y*s.w+p.x===id;
       let region='Unexplored · Scout first';
       if(s.explored[id]){
         region=art.label(id)||
           ['Grassland','Fertile land','Forest','Highlands','Water','Ford'][s.terrain[id]];
       }
-      label=region+' · '+point.x+', '+point.y;
+      label=tracking===undefined?region+' · '+point.x+', '+point.y:
+        generalName(s,tracking)+' · '+Math.ceil(s.generals![tracking].hp)+' HP';
     }
     if(pin.textContent!==label)pin.textContent=label;
   }
   function paint(){
+    if(dialog.open)follow();
     const map=dialog.open?large:dial;
     if(!dialog.open&&tray.hidden)return;
     const w=map.clientWidth;
@@ -141,7 +172,7 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
   }
   function close(){
     if(dialog.open)dialog.close();
-    point=undefined;layoutAt=paintAt=0;
+    tracking=undefined;lost=false;point=undefined;layoutAt=paintAt=0;
   }
   function open(){
     if(root.hidden||dialog.open||!s.kingdoms[seat].alive||s.over||document.querySelector('dialog[open]'))return;
@@ -150,13 +181,15 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
     dialog.showModal();large.focus({preventScroll:true});paint();
   }
   function dispatch(kind:Dispatch){
+    follow();
+    if(lost){paint();return}
     if(!point||s.over||!s.kingdoms[seat].alive||root.hidden)return;
-    const {x,y}=point;
+    const {x,y}=point,owner=tracking;
     // Even a rejected order can disclose unseen terrain. Keep View available
     // and show the same scouting hint for mouse, controller and touch.
     if(!s.explored[y*s.w+x]){if(!dialog.open)open();else describe();return}
     close();
-    hook.send(kind,x,y);
+    hook.send(kind,x,y,owner);
     point={x,y};pointTime=performance.now();
   }
   function pick(e:PointerEvent|MouseEvent,map:HTMLCanvasElement,pan:boolean){
@@ -164,6 +197,7 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
     if(!b.width||!b.height)return;
     const x=Math.min(s.w-.001,Math.max(0,(e.clientX-b.left)*s.w/b.width));
     const y=Math.min(s.h-.001,Math.max(0,(e.clientY-b.top)*s.h/b.height));
+    tracking=undefined;lost=false;
     point={x:Math.floor(x),y:Math.floor(y)};pointTime=performance.now();
     if(pan)move(x,y);
     paintAt=0;
@@ -199,7 +233,7 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
     const r=dialog.getBoundingClientRect();
     if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();
   };
-  look.onclick=()=>{if(point){move(point.x+.5,point.y+.5);close()}};
+  look.onclick=()=>{follow();if(point){move(point.x+.5,point.y+.5);close()}};
   send.onclick=()=>dispatch('selection');
   leader.onclick=()=>dispatch('general');
   army.onclick=()=>dispatch('army');
@@ -215,7 +249,10 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
     e.stopImmediatePropagation();
     if(e.key==='Escape'||e.code==='KeyN'){
       e.preventDefault();if(!e.repeat)close();
+    }else if(e.code==='KeyF'){
+      e.preventDefault();if(!e.repeat)cycle();
     }else if(e.key.startsWith('Arrow')){
+      tracking=undefined;lost=false;
       e.preventDefault();
       const [x,y]=unproject(box.w/2,(box.top+box.bottom)/2);
       const p=point??{x:Math.floor(x),y:Math.floor(y)};
@@ -238,5 +275,6 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
   }
   return {back,update,destroy(){
     window.removeEventListener('keydown',key,true);close();art.reset();root.remove();
+    if(!s.multiplayer)parent.style.removeProperty("--map-clearance");
   }};
 }

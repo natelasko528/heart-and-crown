@@ -77,6 +77,9 @@ export function finishes(armour=false){
         vec3 sky=mix(vec3(.48,.41,.29),vec3(1.18,1.37,1.56),smoothstep(-.18,.18,h));
         float glint=.16+.66*(1.-smoothstep(.0,.42,abs(h-.32)));
         outgoingLight*=mix(vec3(1.),sky+vec3(glint+.24*rim*rim),gloss);
+        // Reflected sky at the silhouette gives the cloth and armour
+        // separation against dark trees, including at tactical distance.
+        outgoingLight+=vec3(.105,.119,.136)*rim*rim*rim;
         #include <opaque_fragment>
       `);
     }
@@ -521,16 +524,28 @@ export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery)
   for(const y of [68,243,295,493,590])gem(bronze,96+y*.031,y,-64,6,7,6);
   fine=false;
   loft(bronze,115,[[598,4,4,-64],[604,6,6,-64],[610,8,8,-64],[619,4,4,-64],[623,1,1,-64]],12);
-  // Cross-cut silk. Only the free edge turns, keeping it on the staff.
+  // Woven heraldry follows the actual folds and weights of the standard.
+  // Warp the existing seam lines to outline the lozenge without adding any
+  // faces at either distance. The hoist and the fork keep their silhouettes.
   bone=fly;
-  function silk(i:number,v:number):Point{
-    const t=i/18,notch=Math.max(0,2*t-1)*(1-Math.abs(2*v-1))*cut;
-    return [113+155*t-notch,583-84*v-20*t+6*Math.sin(t*6),-64+t*49+16*Math.sin(t*8+v*.4)*Math.min(1,t*4)];
+  function silk(i:number,v:number,c:string){
+    const mid=1-Math.abs(2*v-1);
+    const offset=i-6,weight=Math.max(0,1-Math.abs(offset)/6);
+    const t=(i+offset*weight*(mid-.48)*2)/18;
+    const notch=Math.max(0,2*t-1)*mid*cut;
+    const ripple=t*8+v*.4;
+    const satin=.8+.18*Math.cos(ripple)+.11*(1-v);
+    return vertex([113+155*t-notch,583-84*v-20*t+6*Math.sin(t*6),
+      -64+t*49+16*Math.sin(ripple)*Math.min(1,t*4)],c,satin);
   }
   for(const [a,b] of [[0,.04],[.04,.22],[.22,.44],[.44,.51],[.51,.73],[.73,.96],[.96,1]]){
     for(let i=0;i<18;i++){
-      const c=a===0||b===1||i===0?bronze:a===.44?gold:a>.44?trim:cloth;
-      quad(vertex(silk(i,a),c),vertex(silk(i+1,a),c),vertex(silk(i+1,b),c,.85),vertex(silk(i,b),c,.85));
+      const inlay=i>=4&&i<8;
+      const rim=i===4||i===7||a<.22||b>.73;
+      const c=a===0||b===1?gold:i===0||i===17?bronze:
+        inlay?(rim?gilt:a===.44?gold:velvet):
+        a===.44?gold:a>.44?trim:cloth;
+      quad(silk(i,a,c),silk(i+1,a,c),silk(i+1,b,c),silk(i,b,c));
     }
   }
 
@@ -693,7 +708,11 @@ export class GeneralModels {
     this.contacts.mesh.visible=false;
     for(const {model} of this.models.values())model.visible=false;
   }
-  draw(s:State,visible:(s:State,x:number,y:number)=>boolean,povOwner:number){
+  draw(s:State,visible:(s:State,x:number,y:number)=>boolean,povOwner:number,night=0){
+    // Retain colour in the folds of the mantle and put a cool reflection
+    // on the plates without lifting the surrounding trees and ground.
+    this.finish.material.color.setScalar(1+night*.62);
+    this.finish.material.emissive.setRGB(.022*night,.032*night,.049*night);
     this.hide();
     const leaders=generals(s);
     this.contacts.reset(leaders.length);

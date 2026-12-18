@@ -2,13 +2,14 @@
 // keyed by realm so replaying or loading a save never replays old effects.
 import { CADENCE, DT, FORMATION, T, type UType } from './data';
 import type { Building, Camp, Company, State } from './sim';
+import type { General } from './generals';
 import type { Ship } from './navy';
 
 type Source = Company | Building;
-type Target = Company | Building | Camp | Ship;
+type Target = Company | Building | Camp | Ship | General;
 type SourceType = UType | 'keep' | 'tower';
 export type BattleTarget = Readonly<{
-  id: number; kind: 'company' | 'building' | 'camp' | 'ship'; owner: number; x: number; y: number;
+  id: number; kind: 'company' | 'building' | 'camp' | 'ship' | 'general'; owner: number; x: number; y: number;
 }>;
 export interface Attack {
   started: number; impact: number; ready: number;
@@ -39,6 +40,7 @@ function sourceType(c: Source): SourceType {
   throw new Error('Only a company or fort can attack');
 }
 function lock(t: Target): BattleTarget {
+  if ('downUntil' in t) return {id:t.owner,kind:'general',owner:t.owner,x:t.x,y:t.y};
   if ('order' in t) return {id: t.id, kind: 'home' in t ? 'ship' : 'company', owner: t.owner, x: t.x, y: t.y};
   return {id: t.id, kind: 'owner' in t ? 'building' : 'camp', owner: 'owner' in t ? t.owner : -1,
     x: t.x + .5, y: t.y + .5};
@@ -51,7 +53,7 @@ export function recordHit(s: State, c: Source | Ship, t: Target, before: number,
   const { hits } = events;
   while (hits.length && (hits.length >= 192 || hits[0].t < s.time - 2)) hits.shift();
   hits.push({ id: ++events.serial, t: s.time, source: c.id, owner: c.owner, type: 'home' in c ? 'cutter' : sourceType(c),
-    x: c.x + offset, y: c.y + offset, target: t.id, targetOwner: to.owner, kind: to.kind, tx: to.x, ty: to.y,
+    x: c.x + offset, y: c.y + offset, target: to.id, targetOwner: to.owner, kind: to.kind, tx: to.x, ty: to.y,
     damage: Math.max(0, before - Math.max(0, t.hp)), result: t.hp <= 0 ? 'kill' : result });
 }
 

@@ -1,3 +1,4 @@
+import { writeInstance, uploadInstances } from './instance-stream';
 import * as THREE from 'three';
 import { companyFinish } from './company-finish';
 import { paint } from './library';
@@ -166,8 +167,11 @@ export class Motion {
     if(mesh.material!==this.colour&&mesh.material!==this.company.material)return;
     for(const attr of ['legs','arms','detail','balance','hind'] as const){
       const buffer=mesh.geometry.getAttribute(attr) as THREE.InstancedBufferAttribute;
-      for(let i=0;i<items.length;i++)buffer.array.set((items[i].pose??still)[attr],4*i);
-      buffer.needsUpdate=true;
+      let first=items.length,last=-1;
+      for(let i=0;i<items.length;i++){
+        if(writeInstance(buffer,i,(items[i].pose??still)[attr])){first=Math.min(first,i);last=i}
+      }
+      uploadInstances(buffer,first,last);
     }
   }
   dispose(){this.company.tile.dispose();this.company.material.dispose();this.colour.dispose();this.depth.dispose()}

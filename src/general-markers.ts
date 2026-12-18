@@ -4,12 +4,12 @@ import { DT } from './sim/data';
 import { generalMap } from './hero-view';
 import { officerBonus } from './sim/officers';
 import { generals, generalName, inspiredBy, GENERAL } from './sim/generals';
-import type { State } from './sim/sim';
+import { hostile, type State } from './sim/sim';
 import { uniforms, runCycle, runningHip, marshalAction, marshalCell, marshalCrop, marshalLeft, plantedLeg, type Livery } from './world/marshal-motion';
 import { shadow } from './world/flat-motion';
 import { battleTime } from './world/time';
 import { active, density, project, view } from './world/view';
-import type { MarkerBox } from './world/company-layout';
+import { spreadCrowns, type MarkerBox } from './world/company-layout';
 
 type General = ReturnType<typeof generals>[number];
 type Pen = CanvasRenderingContext2D;
@@ -94,7 +94,19 @@ function anchor(p:Pose,depth:boolean,unit:number,local=false){
   const radius=Math.max(8,unit*(depth?.216:.324));
   const squash=depth?Math.sin(view.pitch):.46;
   const named=!app.place && unit>=(depth?145:102) && view.width>=500;
-  return {x,ground,size,scale,badgeY:ground-lift-13*scale,radius,squash,named};
+  return {x,ground,size,scale,badgeX:x,badgeY:ground-lift-13*scale,radius,squash,named};
+}
+
+const rendered=new WeakMap<General,ReturnType<typeof anchor>>();
+
+/** Resolve overlapping touch regions against the two visual anchors,
+ * without looking up a new pose or revealing an out-of-sight rival. */
+export function generalPointerDistance(s:State,px:number,py:number,owner:number){
+  const h=s.generals?.[owner];
+  const pose=h&&poses.get(h);
+  if(!h||!pose||!s.kingdoms[owner]?.alive||h.hp<=0||h.downUntil>s.time)return Infinity;
+  const {x,ground,badgeX,badgeY}=rendered.get(h)??anchor(pose,active(),density(),!!s.multiplayer&&owner===app.onlineSeat);
+  return Math.min(Math.hypot(px-x,py-ground),Math.hypot(px-badgeX,py-badgeY));
 }
 
 /** Use the same interpolated position and screen geometry as the artwork.
@@ -104,11 +116,11 @@ export function hitGeneral(s:State,px:number,py:number,owner=0):boolean{
   if(!h||!s.kingdoms[owner]?.alive||h.hp<=0||h.downUntil>s.time)return false;
   const pose=poses.get(h);
   if(!pose)return false;
-  const {x,ground,badgeY,radius,squash,named}=anchor(pose,active(),density(),s.multiplayer&&owner===app.onlineSeat);
+  const {x,ground,badgeX,badgeY,radius,squash,named}=rendered.get(h)??anchor(pose,active(),density(),s.multiplayer&&owner===app.onlineSeat);
   const dx=Math.abs(px-x);
   // Leave enough room for a finger on the crown and on the raised nameplate.
-  if(dx<=22 && Math.abs(py-badgeY)<=22)return true;
-  if(named && dx<=Math.min(68,14+generalName(s,owner).length*4.5) && py>=badgeY-34 && py<=badgeY)return true;
+  if(Math.abs(px-badgeX)<=22 && Math.abs(py-badgeY)<=22)return true;
+  if(named && Math.abs(px-badgeX)<=(hostile(s,app.onlineSeat,owner)?62:Math.min(68,14+generalName(s,owner).length*4.5)) && py>=badgeY-34 && py<=badgeY)return true;
   // Include the shoulders and shield, then follow the footprint of the ring.
   if(py>=badgeY && py<=ground && dx<=Math.max(18,radius*.84))return true;
   return Math.hypot(dx/(radius+5),(py-ground)/(radius*squash+5))<=1;
@@ -142,7 +154,7 @@ function officerImage(owner:number,p:Pose){
   strip.used=now;
   return strip.image.complete && strip.image.naturalWidth?strip.image:undefined;
 }
-function drawOfficer(g:Pen,p:Pose,colour:string,owner:number){
+function drawOfficer(g:Pen,p:Pose,colour:string,owner:number,night:number){
   const strip=officerImage(owner,p);
   // A complete vector pose remains selectable even during a slow load.
   if(!strip){miniature(g,p,colour);return}
@@ -157,7 +169,12 @@ function drawOfficer(g:Pen,p:Pose,colour:string,owner:number){
     g.rotate(-.065*flinch-.02*guard+.045*raise-.09*windup);
   }
   g.imageSmoothingEnabled=true;
-  g.drawImage(strip,(i%columns)*size,Math.floor(i/columns)*size,size,size,marshalLeft(i)*scale,-top*scale,144,144);
+  const draw=()=>g.drawImage(strip,(i%columns)*size,Math.floor(i/columns)*size,size,size,marshalLeft(i)*scale,-top*scale,144,144);
+  draw();
+  if(night>.05){
+    g.globalCompositeOperation='lighter';g.globalAlpha*=night*(app.settings.clarity?.48:.32);
+    draw();
+  }
   g.restore();
 }
 
@@ -240,22 +257,64 @@ function miniature(g:Pen,p:Pose,colour:string){
   g.restore();
 }
 
-// A winged crown has a different silhouette from a keep's shield, even
-// at overview scale. The lower point stays directly above the helmet.
-function insignia(g:Pen,colour:string,scale:number){
+// Keep house enamel on the shield. The silhouette is the allegiance cue:
+// gilt wings in peace, crossed steel behind a hostile officer's crown.
+const warning='#ff926b';
+function insignia(g:Pen,colour:string,scale:number,foe:boolean,inspected:boolean){
   g.save();g.scale(scale,scale);
+  const metal=g.createLinearGradient(-5,-9,2,10);
+  metal.addColorStop(0,foe?'#ffd5a1':'#fff3bb');
+  metal.addColorStop(.4,foe?'#fb7147':gilt);
+  metal.addColorStop(.75,foe?'#aa331f':'#a96a2a');
+  metal.addColorStop(1,foe?'#ffc597':light);
   for(const side of [-1,1]){
     g.save();g.scale(side,1);
-    path(g,[6,4,7,-4,18,-6,15,-2,11,-1,14,-1,11,2,7,3]);
-    g.closePath();g.lineWidth=2.4;g.strokeStyle=ink;g.stroke();
-    g.fillStyle=gilt;g.fill();g.restore();
+    if(foe){
+      path(g,[-13,10,15,-12,19,-12,18,-8,-11,13]);
+      g.closePath();g.strokeStyle=ink;g.lineWidth=2.8;g.stroke();
+      g.fillStyle='#f5eee0';g.fill();
+      path(g,[-7,12,-15,3]);g.lineWidth=5;g.stroke();
+      g.strokeStyle=warning;g.lineWidth=2;g.stroke();
+    }else {
+      path(g,[6,4,7,-4,18,-6,15,-2,11,-1,14,-1,11,2,7,3]);
+      g.closePath();g.lineWidth=2.4;g.strokeStyle=ink;g.stroke();
+      g.fillStyle=metal;g.fill();
+    }
+    g.restore();
   }
   path(g,[-10,-7,0,-10,10,-7,9,3,0,11,-9,3]);g.closePath();
-  g.fillStyle=colour;g.fill();g.strokeStyle=ink;g.lineWidth=4;g.stroke();
-  g.strokeStyle=gilt;g.lineWidth=1.55;g.stroke();
+  g.fillStyle=colour;g.fill();g.strokeStyle=ink;g.lineWidth=4.5;g.stroke();
+  g.strokeStyle=inspected?'#fffef0':metal;g.lineWidth=2;g.stroke();
   path(g,[-6,-4,-2,-1,0,-6,2,-1,6,-4,4,3,-4,3]);g.closePath();
-  g.strokeStyle='#301600af';g.lineWidth=1.5;g.stroke();g.fillStyle=light;g.fill();
+  g.strokeStyle='#301600d9';g.lineWidth=1.6;g.stroke();g.fillStyle=light;g.fill();
   g.restore();
+}
+
+function targeted(s:State,owner:number){
+  const seat=app.onlineSeat;
+  const q=s.generals?.[seat]?.field;
+  if(q?.kind==='attack'&&q.target?.type==='general'&&q.target.id===owner)return true;
+  return s.companies.some(c=>c.owner===seat&&c.hp>0&&c.order.kind==='attack'&&
+    c.order.tt==='general'&&c.order.id===owner);
+}
+
+// Solid inward pointers indicate a committed attack. Inspection alone
+// uses four small ivory pips, including with reduced motion enabled.
+function focusRing(g:Pen,r:number,squash:number,attack:boolean,scale:number){
+  for(const side of [-1,1]){
+    if(attack){
+      const edge=(r+3)*side;
+      path(g,[edge,0,edge+side*9*scale,-5*scale,edge+side*9*scale,5*scale]);
+      g.closePath();
+    }else{
+      g.beginPath();g.arc(side*(r+3),0,2.7*scale,0,tau);
+    }
+    g.lineWidth=2.8;g.strokeStyle=ink;g.stroke();
+    g.fillStyle=attack?warning:light;g.fill();
+    if(!attack){
+      g.beginPath();g.arc(0,side*(r*squash+3),2.7*scale,0,tau);g.stroke();g.fill();
+    }
+  }
 }
 
 function drawCommand(g:Pen,s:State,h:General,p:Pose,depth:boolean) {
@@ -270,6 +329,9 @@ function drawCommand(g:Pen,s:State,h:General,p:Pose,depth:boolean) {
     g.setLineDash([]);
     for(const c of s.companies){
       if(!inspiredBy(h,c,radius))continue;
+      // At the point of contact the combatants already have distinct
+      // crown markers. Leave weapon contact and the front rank visible.
+      if(c.order.tt==='general'&&Math.hypot(c.x-h.x,c.y-h.y)<1.1)continue;
       const [u,v]=project(c.x,c.y),r=Math.max(11,unit*.26);
       g.beginPath();g.ellipse(u,v,r,r*squash,0,0,tau);
       g.strokeStyle='#16372c';g.lineWidth=4;g.stroke();
@@ -277,7 +339,7 @@ function drawCommand(g:Pen,s:State,h:General,p:Pose,depth:boolean) {
     }
   }
   const q=h.field;
-  if(q){
+  if(q&&!(q.target?.type==='general'&&Math.hypot(p.x-q.x-.5,p.y-q.y-.5)<1.12)){
     const [tx,ty]=project(q.x+.5,q.y+.5);
     const colour=q.kind==='attack'?'#ff9c72':'#ffdf84';
     g.beginPath();g.moveTo(x,y);
@@ -293,26 +355,45 @@ function drawCommand(g:Pen,s:State,h:General,p:Pose,depth:boolean) {
   g.restore();
 }
 
-export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwner=-1){
+export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwner=-1,night=0){
   const unit=density();
   const leaders=generals(s);
   let crown:MarkerBox|undefined;
-  for(let owner=0;owner<leaders.length;owner++){
+  const visibleLeaders=[];
+  for(const h of leaders){
+    const owner=h.owner;
     if(owner===povOwner)continue;
-    const h=leaders[owner],p=generalPose(s,h,owner,visible,depth);
-    if(!p)continue;
+    const p=generalPose(s,h,owner,visible,depth);
+    if(!p){rendered.delete(h);continue}
     const local=!!s.multiplayer&&owner===app.onlineSeat;
+    const geometry=anchor(p,depth,unit,local);
+    // Give isolated enemies a readable, tappable title even before the
+    // player has a selection. Crowded fights use separate crests instead.
+    if(!app.place&&unit>=44&&geometry.x>=62&&geometry.x<=view.width-62&&
+       geometry.badgeY>=46&&hostile(s,app.onlineSeat,owner))geometry.named=true;
+    rendered.set(h,geometry);
+    if(geometry.x>=-unit-48&&geometry.x<=view.width+unit+48&&geometry.ground>=-unit&&geometry.ground<=view.height+unit+48)
+      visibleLeaders.push({h,owner,p,local,geometry});
+  }
+  if(visibleLeaders.length>1)spreadCrowns(visibleLeaders.map(a=>a.geometry),view.width);
+  for(const {h,owner,p,local,geometry} of visibleLeaders){
     const selected=owner===app.onlineSeat && (generalMap.realm===s || generalMap.army===s);
     if(selected)drawCommand(g,s,h,p,depth);
-    const {x,ground,size,scale:badge,badgeY,radius:r,squash,named}=anchor(p,depth,unit,local);
-    if(x<-unit-48||x>view.width+unit+48||ground<-unit||ground>view.height+unit+48)continue;
+    const {x,ground,size,scale:badge,badgeX,badgeY,radius:r,squash,named}=geometry;
     const k=s.kingdoms[owner],rally=h.rallyUntil>s.time;
+    const foe=hostile(s,app.onlineSeat,owner);
+    const inspected=!s.multiplayer&&owner>0&&app.selE===-owner;
+    const attack=foe&&targeted(s,owner);
+    const crest=foe||inspected?Math.max(1,badge):badge;
     g.save();g.translate(x,ground);
     g.lineJoin='round';g.lineCap='round';g.setLineDash([]);
     g.beginPath();
-    g.ellipse(0,0,r,r*squash,0,depth?-.32:0,depth?Math.PI+.32:tau);
+    if(badgeX!==x)g.ellipse(0,0,r,r*squash,0,.32,Math.PI-.32);
+    else g.ellipse(0,0,r,r*squash,0,depth?-.32:0,depth?Math.PI+.32:tau);
     g.lineWidth=local?4.5:3.3;g.strokeStyle=local?'#241611dd':'#241611bb';g.stroke();
-    g.lineWidth=selected?3:local?2.3:1.65;g.strokeStyle=selected?'#9cffe4':rally?light:local?'#82e8dc':gilt;g.stroke();
+    g.lineWidth=selected||attack?3:local||foe?2.3:1.65;
+    g.strokeStyle=selected?'#9cffe4':foe?warning:rally?light:local?'#82e8dc':gilt;g.stroke();
+    if(attack||inspected)focusRing(g,r,squash,attack,crest);
     if(rally){
       // In the opening second, show exactly how far this command reaches.
       if(owner===app.onlineSeat && p.signal>0 && p.signal<1.3){
@@ -329,16 +410,22 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
     }
     if(!depth){
       g.save();g.scale(size*.01,size*.01);
-      drawOfficer(g,p,k.color,owner);g.restore();
+      if(foe){g.shadowColor='#ffce8bc9';g.shadowBlur=2.6}
+      drawOfficer(g,p,k.color,owner,night);g.restore();
     }
-    g.translate(0,badgeY-ground);
+    if(badgeX!==x){
+      g.beginPath();g.moveTo(0,-size*.46);g.lineTo(badgeX-x,badgeY-ground);
+      g.strokeStyle=ink;g.lineWidth=3;g.stroke();
+      g.strokeStyle=foe?warning:light;g.lineWidth=1.4;g.stroke();
+    }
+    g.translate(badgeX-x,badgeY-ground);
     if(named){
       g.font='600 12px system-ui,sans-serif';
       g.textAlign='center';g.textBaseline='middle';
-      const title=generalName(s,owner),w=Math.min(126,g.measureText(title).width+14);
-      g.fillStyle='#23170fee';g.beginPath();
+      const title=foe?'Enemy general':generalName(s,owner),w=Math.min(126,g.measureText(title).width+14);
+      g.fillStyle=foe?'#471e17f5':'#23170fee';g.beginPath();
       if(g.roundRect)g.roundRect(-w/2,-28,w,19,5);else g.rect(-w/2,-28,w,19);
-      g.fill();g.strokeStyle='#e3b972aa';g.lineWidth=1;g.stroke();
+      g.fill();g.strokeStyle=foe?'#edab72':'#e3b972aa';g.lineWidth=1;g.stroke();
       g.fillStyle='#fff0d1';g.fillText(title,0,-18.5,w-9);
     }
     // Keep the local crown, title and health clear of company numbers.
@@ -347,14 +434,14 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
       const top=named?-29:-11*badge;
       const start=h.hp<h.maxHp?(named?-35:-12*badge-7):top;
       const end=12*badge;
-      crown={cx:x,cy:badgeY+(start+end)/2,w:named?128:39*badge,h:end-start};
+      crown={cx:badgeX,cy:badgeY+(start+end)/2,w:named?128:39*badge,h:end-start};
     }
-    insignia(g,k.color,badge);
-    if(h.hp<h.maxHp){
-      const w=Math.max(23,badge*36),f=clamp(h.hp/h.maxHp);
-      const row=named?-34:-12*badge-6;
+    insignia(g,k.color,crest,foe,inspected);
+    if(h.hp<h.maxHp||attack||inspected){
+      const w=named&&foe?88:Math.max(23,crest*36),f=clamp(h.hp/h.maxHp);
+      const row=named?-34:-13*crest-6;
       g.fillStyle=ink;g.fillRect(-w/2-1,row-1,w+2,5);
-      g.fillStyle=f<.33?'#ff745e':owner===app.onlineSeat?'#aceda0':gilt;
+      g.fillStyle=f<.33?'#ff745e':foe?warning:owner===app.onlineSeat?'#aceda0':gilt;
       g.fillRect(-w/2,row,w*f,3);
     }
     g.restore();

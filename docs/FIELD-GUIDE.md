@@ -20,6 +20,14 @@ On phones, swipe through **Build** or use the arrows beside the page count. A di
 
 **Army → Details** reveals more of the roster, training requirements and armoury. Tap **Train** to return. When a company is selected, **More** opens stances and tactical orders. Tap the company portrait to see morale, cohesion, recent contacts and group selection tools.
 
+## Targeting generals
+
+Tap a visible rival’s crown, body or feet. With no troops selected you can inspect their health, then choose **Attack with army** or **Attack with general**. If you have already selected troops or your general, tap the enemy to order pursuit directly. Use **Stop** to disengage. In solo play you must confirm a declaration of war before attacking a peaceful ruler. In a private match you cannot attack an ally.
+
+In a crowded battle, expand the map with **N** or the diagonal arrows. Use **Find foe** or **F** to locate a visible enemy general. Cycle among visible rivals with **Next foe**. Check the name and health before giving the order. When your scouts lose contact, the live pin disappears and companies can only search the last known position.
+
+For stronger night lighting and less foreground mist, turn on **Clearer battlefield** under **Settings → View & controls**. This changes what the weather looks like on your device. Scouting rules, terrain, sound and combat stay the same.
+
 ## The scout’s supplies
 
 At the end of the guided opening, choose **15 stone** toward a watchtower or **20 timber** toward a company. Excess goods convert to gold when storage is full. The starting chapter pays when the last objective is credited, even during the tutorial. Later, the tower beside your keep must finish construction to count.

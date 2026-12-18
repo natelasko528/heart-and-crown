@@ -123,7 +123,7 @@ Object.assign(app.cam,{x:0,y:0,z:2.2});
 const ships=Array.from({length:20},(_,i):Ship=>({...lead,id:100+i,type:i%2?'barge':'cutter',
   x:i<2?2+i*2:20+i*2,y:i<2?2:26}));
 const fleet={time:0,seed:7,buildings:[],ships} as unknown as State;
-const context={s:fleet,visible:()=>false} as unknown as DrawContext;
+const context={s:fleet,chart:{buildings:fleet.buildings},visible:()=>false} as unknown as DrawContext;
 function submitted(){
   const draws=water.children.filter((child):child is InstancedMesh=>child.visible&&child instanceof InstancedMesh);
   const hulls=draws.filter(m=>!m.name.includes('foam'));

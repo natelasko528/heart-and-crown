@@ -8,7 +8,8 @@ import { MAP_SIZES, type MapSize, B, BType, U, UType, TECH, RES, ResKey, Cost, T
 import { tickSaga, sagaDiplomacy } from './saga';
 import { tickNavy, CUTTER_SIGHT, type Ship, type Launch } from './navy';
 import { sightOwners } from './field-sight';
-import { GENERAL, generals, meleeLane, setOrder, tickGenerals, type General } from './generals';
+import { duel } from './duel';
+import { GENERAL, generals, wound, meleeLane, setOrder, tickGenerals, type General } from './generals';
 import { harborSite } from './waterways';
 import { genMap, mulberry } from './mapgen';
 import { practicalStudy, PRACTICE_BONUS } from './studies';
@@ -20,7 +21,7 @@ export interface Building { launch?: Launch; id: number; type: BType; owner: num
   gateAt?: number /* a keep: when the first blow fell on it whole */; tier?: number; up?: number; upTo?: number; sick?: number; rest?: boolean; evAt?: number; evLast?: string; /* a cathedral: when its next site decision comes, and the last one */ }
 // Orders. move: go there even under fire. amove: go there, fighting anything hostile on the way. attack: a chosen company
 // (tt 'c') or outlaw lair (tt 'camp'), by id. patrol: walk between (tx,ty) and (px,py). guard: stand by a friendly building (id).
-export interface Order { kind: 'hold' | 'scout' | 'raid' | 'assault' | 'recall' | 'move' | 'amove' | 'attack' | 'patrol' | 'guard'; tx: number; ty: number; k: number; id?: number; tt?: 'c' | 'camp'; px?: number; py?: number; leg?: number; regroupUntil?: number; }
+export interface Order { kind: 'hold' | 'scout' | 'raid' | 'assault' | 'recall' | 'move' | 'amove' | 'attack' | 'patrol' | 'guard'; tx: number; ty: number; k: number; id?: number; tt?: 'c' | 'camp' | 'general'; px?: number; py?: number; leg?: number; regroupUntil?: number; }
 // Outlaw lairs: bandit camps send raids at every realm; ruins hold loot guarded by brigands. They belong to no realm (owner -1).
 export interface CombatEvent { id?: number; by?: number; source?: number; byGeneral?: true; t: number; k: 'flank' | 'route' | 'rally' | 'wall' | 'volley' | 'charge' | 'pots' | 'kill' | 'shock'; o: number; ty: UType; x: number; y: number }
 export interface Camp { id: number; kind: 'camp' | 'ruin'; x: number; y: number; hp: number; maxHp: number; next: number; gar: number; dmgBy?: Record<number, number>; }
@@ -1637,12 +1638,46 @@ function finishWithdrawal(s: State, c: Company, tx?: number, ty?: number) {
 const fortMemo = new WeakMap<State, { tick: number; f: Building[] }>();
 function nearFort(s: State, c: { x: number; y: number }): boolean { let m = fortMemo.get(s); if (!m || m.tick !== s.tick) { m = { tick: s.tick, f: s.buildings.filter(b => (b.type === 'keep' || b.type === 'tower') && isDone(b)) }; fortMemo.set(s, m); }
   for (const b of m.f) if (Math.abs(b.x + 0.5 - c.x) < 4.6 && Math.abs(b.y + 0.5 - c.y) < 4.6 && Math.hypot(b.x + 0.5 - c.x, b.y + 0.5 - c.y) < 4.6) return true; return false; }
+// The leader is identified by seat, including seat zero. Never infer a
+// target from a company ID, screen-space hit radius or last-known tile.
+function resolveGeneralHit(s:State,c:Company,a:Attack) {
+  const g=s.generals?.[a.target.id];
+  if(!g||g.owner!==a.target.owner||!s.kingdoms[g.owner].alive||g.hp<=0||g.downUntil>s.time||
+      !hostile(s,c.owner,g.owner)||c.route!==undefined||!spots(s,c,g)||
+      c.order.tt!=='general'||c.order.id!==g.owner){
+    cancelWindup(c);return;
+  }
+  if(!attackDue(s,a))return;
+  a.resolved=true;c.fight=s.time;
+  const {x,y,hp}=g, range=rangeOf(s,c), ranged=range>1.5;
+  // Like other projectiles, an arrow or stone is committed to the point
+  // of release. A sprint across the firing line can evade the strike.
+  const evaded=ranged&&Math.hypot(x-a.target.x,y-a.target.y)>(c.type==='siege'?.9:1.15);
+  if(evaded||Math.hypot(c.x-x,c.y-y)>range+1e-7||(!ranged&&!meleeLane(s,c,g))){
+    recordHit(s,c,g,hp,'miss');return;
+  }
+  const k=s.kingdoms[c.owner];
+  const damage=U[c.type].atk*COMBAT.dmg*vigor(c)*strengthFactor(c)*atkMul(k)*armsAtk(k,c.type)*
+    (a.ready-a.started)*(onHillRanged(s,c)?TACT.hillDmg:1)*
+    (ranged&&terrainOf(s,g)===T.FOREST?TACT.forestCover:1);
+  const d=duel(s,g.owner);
+  const received=d?.hero===g?d.receive(s.time,c,damage):damage;
+  if(received>0)wound(s,g,received);
+  // Falling back teleports the leader to the gate. Resolve the impact
+  // where the strike happened, never at an unseen recovery location.
+  recordHit(s,c,g.hp>0?g:{...g,x,y},hp,received<damage?'block':'hit');
+}
 // Resolve once, after movement. Never substitute the current nearest target
 // for the one shown by the windup. Orders, death, a rout and peace can cancel it.
 function resolveAttack(s: State, source: Company | Building) {
   const a = source.swing;
   if (!a || a.resolved) return;
   if (a.target.kind === "ship") return; // Resolved against the fleet in tickNavy.
+  if (a.target.kind === 'general') {
+    if ('order' in source) resolveGeneralHit(s, source, a);
+    else cancelWindup(source);
+    return;
+  }
   const id = a.target.id;
   const target = a.target.kind === 'company' ? s.companies.find(c => c.id === id)
     : a.target.kind === 'building' ? getB(s, id) : s.camps?.find(c => c.id === id);
@@ -1767,9 +1802,7 @@ function knownCamp(s: State, k: Kingdom, cp: Camp) {
 function spots(s: State, c: Company, e: {x:number; y:number}) {
   const x=Math.floor(e.x),y=Math.floor(e.y);
   if(c.owner<0 || (x-Math.floor(c.x))**2 + (y-Math.floor(c.y))**2 <= COMPANY_SIGHT**2+1)return true;
-  const sight=new Uint8Array(s.w*s.h);
-  reveal(s,sight,c.owner);
-  return !!sight[x+y*s.w];
+  return seesTile(s,c.owner,x,y);
 }
 function chargeTarget(s: State, c: Company) {
   // The order is available immediately. Contact (c.tgt) updates on the next
@@ -2012,6 +2045,36 @@ function desertion(s: State, c: Company, k: Kingdom) {
   }
   return false;
 }
+function pursueGeneral(s:State,c:Company) {
+  const o=c.order, g=s.generals?.[o.k];
+  if(!g||g.owner!==o.id||!s.kingdoms[g.owner].alive||!hostile(s,c.owner,g.owner)||
+      g.hp<=0||g.downUntil>s.time||c.route!==undefined){
+    cancelWindup(c);holdHere(c);return;
+  }
+  if(!spots(s,c,g)){
+    // Losing the scout must sever the tracking link and any strike in
+    // flight. Search only the last tile that was actually seen.
+    orderCompany(s,c,{kind:'move',tx:o.tx,ty:o.ty,k:-1});
+    return;
+  }
+  o.tx=Math.floor(g.x);o.ty=Math.floor(g.y);
+  if(c.swing&&!c.swing.resolved)return;
+  // A formed line can physically shield its leader from a charge. Keep
+  // the original order so opening a gap restores the pursuit.
+  const screen=screeningLine(s,c,g.x,g.y);
+  if(screen){engage(s,c,screen);return}
+  c.tgt=undefined;
+  const range=rangeOf(s,c);
+  if(Math.hypot(c.x-g.x,c.y-g.y)<=range&&(range>1.5||meleeLane(s,c,g))){
+    beginAttack(s,c,g);return;
+  }
+  if(!walled(s,c)){
+    moveToward(s,c,g.x,g.y);
+    // A changing shoreline or new wall may sever a route after dispatch.
+    if(c.pathTo===o.ty*s.w+o.tx&&!c.path.length&&
+        (Math.floor(c.x)!==o.tx||Math.floor(c.y)!==o.ty))holdHere(c);
+  }
+}
 function tickCompany(s: State, c: Company) {
   abilities(s, c); nerve(s, c, c.owner >= 0 ? s.kingdoms[c.owner] : null); // tactics: a volley lands, abilities run out, nerve returns
   expireAttack(s, c);
@@ -2046,11 +2109,12 @@ function tickCompany(s: State, c: Company) {
   // after the grace period for hand orders ends.
   const marching = c.order.kind === 'move' || c.order.kind === 'recall';
   const regrouping = (c.order.regroupUntil ?? 0) > s.time;
-  if (!marching && !regrouping) {
+  if (!marching && !regrouping && c.order.tt!=='general') {
     if (!k.human || s.headless) aiAbility(s, c);
     else if (autoSkills(s, k)) aiAbility(s, c, true);
   }
   const o = c.order;
+  if(o.kind==='attack'&&o.tt==='general')return pursueGeneral(s,c);
   if (c.swing && !c.swing.resolved) {
     if (c.route !== undefined || (c.swing.target.kind === 'company' && (marching || (c.stance === 2 && o.kind !== 'attack')))) cancelWindup(c);
     else return;
@@ -2952,18 +3016,30 @@ export function reveal(s: State, target: number[] | Uint8Array = s.explored, own
     target.fill(1);
     return;
   }
+  const mark = (cx: number, cy: number, r: number) => { for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(s.h - 1, cy + r); y++) for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(s.w - 1, cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) target[y * s.w + x] = 1; };
+  lookouts(s,owner,mark);
+}
+
+// Pursuit checks one tile at a time. Share the same source radii as
+// reveal(), but skip the full map allocation and stop at the first scout.
+// No cross-order cache: a treaty can be ratified in the middle of a tick.
+export function seesTile(s:State,owner:number,x:number,y:number){
+  if(x<0||y<0||x>=s.w||y>=s.h)return false;
+  return lookouts(s,owner,(cx,cy,r)=>(x-cx)**2+(y-cy)**2<=r*r+1);
+}
+function lookouts(s:State,owner:number,visit:(x:number,y:number,r:number)=>boolean|void){
   const mask = sightOwners(s, owner);
   const shares = (u: {owner: number; hp: number}) => s.multiplayer
     ? u.owner >= 0 && (mask & (1 << u.owner)) && u.hp > 0
     : u.owner === owner;
-  const mark = (cx: number, cy: number, r: number) => { for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(s.h - 1, cy + r); y++) for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(s.w - 1, cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) target[y * s.w + x] = 1; };
-  for (const b of s.buildings) if (shares(b)) mark(b.x, b.y, b.type === 'tower' ? 6 : b.type === 'keep' ? 5 : 3);
-  for (const v of s.ships ?? []) if (shares(v)) mark(Math.floor(v.x), Math.floor(v.y), v.type === 'cutter' ? CUTTER_SIGHT : 3);
-  for (const c of s.companies) if (shares(c)) mark(Math.floor(c.x), Math.floor(c.y), COMPANY_SIGHT);
+  for (const b of s.buildings) if (shares(b) && visit(b.x, b.y, b.type === 'tower' ? 6 : b.type === 'keep' ? 5 : 3)) return true;
+  for (const v of s.ships ?? []) if (shares(v) && visit(Math.floor(v.x), Math.floor(v.y), v.type === 'cutter' ? CUTTER_SIGHT : 3)) return true;
+  for (const c of s.companies) if (shares(c) && visit(Math.floor(c.x), Math.floor(c.y), COMPANY_SIGHT)) return true;
   for (const g of s.multiplayer ? s.generals ?? [] : generals(s)) {
-    if (shares(g) && g.hp > 0 && s.kingdoms[g.owner].alive && (!s.multiplayer || g.downUntil <= s.time))
-      mark(Math.floor(g.x), Math.floor(g.y), GENERAL.sight);
+    if (shares(g) && g.hp > 0 && s.kingdoms[g.owner].alive && (!s.multiplayer || g.downUntil <= s.time) &&
+        visit(Math.floor(g.x), Math.floor(g.y), GENERAL.sight)) return true;
   }
+  return false;
 }
 function endReign(s: State, k: Kingdom, type: string, why: string) {
   s.over = { winner: k.id, type, time: s.time, why };

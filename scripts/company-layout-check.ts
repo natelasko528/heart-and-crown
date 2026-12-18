@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Company } from '../src/sim/sim';
-import { placePlates, rankScale, ringRadius, spaceRanks } from '../src/world/company-layout';
+import { spreadCrowns, placePlates, rankScale, ringRadius, spaceRanks } from '../src/world/company-layout';
 
 const ranks=[{x:6,y:4,gap:1},{x:3.5,y:4,gap:1},{x:3.8,y:4.4,gap:1}];
 spaceRanks(ranks,r=>r.y);
@@ -65,3 +65,12 @@ for(const crown of [{cx:160,cy:188,w:38,h:26},{cx:160,cy:195,w:128,h:48}]){
     }
   }
 }
+for(const x of [2,160,318])for(const count of [2,4,8]){
+  const flags=Array.from({length:count},()=>({x,badgeX:x,badgeY:62,named:true}));
+  spreadCrowns(flags,320);
+  for(const [i,a] of flags.entries()){
+    assert(!a.named&&a.badgeX>=24&&a.badgeX<=296&&a.badgeY>=22);
+    for(const b of flags.slice(i+1))assert(Math.abs(a.badgeX-b.badgeX)>=46||Math.abs(a.badgeY-b.badgeY)>=44);
+  }
+}
+console.log('Shared general positions keep separate crowns and hit regions at both edges.');

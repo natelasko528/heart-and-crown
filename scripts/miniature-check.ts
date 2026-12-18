@@ -8,6 +8,7 @@ import { applyTreaty, tickTreaties, TERMS } from '../src/online-treaties';
 import { newGame, type State } from '../src/sim/sim';
 
 const calls:unknown[]=[];
+let uploads=0;
 class Pixels {
   data:Uint8ClampedArray;
   constructor(w:number,h:number){this.data=new Uint8ClampedArray(w*h*4)}
@@ -15,7 +16,7 @@ class Pixels {
 class Buffer {
   digest='';
   getContext(){
-    return {putImageData:(image:Pixels)=>{this.digest=createHash('sha256').update(image.data).digest('hex')}};
+    return {putImageData:(image:Pixels)=>{uploads++;this.digest=createHash('sha256').update(image.data).digest('hex')}};
   }
 }
 Object.assign(globalThis,{ImageData:Pixels,document:{createElement:()=>new Buffer()}});
@@ -38,6 +39,9 @@ for(const size of ['small','medium','large','grand'] as const){
   // Simulate an older save which didn't include generals.
   delete s.generals;
   const first=paint(s);
+  const frozen=uploads;
+  assert.equal(paint(s),first);
+  assert.equal(uploads,frozen,'camera-only redraws reuse terrain and sight bitmaps');
   const known=s.terrain.slice();
   for(let i=0;i<s.terrain.length;i++)if(!s.explored[i])s.terrain[i]=(known[i]+3)%6;
   painter.reset();
@@ -146,3 +150,24 @@ Object.assign(patrol,originTile);
 paint(siege,1);
 assert.equal(painter.label(castleIndex),'Fallen keep (last known)');
 console.log('Charted keeps remember a siege only after observation.');
+
+// Two generals can meet at the same crossing. Keep both crowns distinct
+// from each other as well as the company and keep beneath them.
+{
+  const match=createMatch({players:2,seed:724});
+  const [a,b]=match.generals!;
+  b.x=a.x;b.y=a.y;
+  paint(match);
+  const centers:number[][]=[];
+  let path:number[][]=[];
+  for(const [key,...args] of calls as [string,...number[]][]){
+    if(key==='beginPath')path=[];
+    if(key==='lineTo')path.push(args);
+    if(key==='fill'&&path.length===7)centers.push([0,1].map(i=>
+      (Math.min(...path.map(p=>p[i]))+Math.max(...path.map(p=>p[i])))/2));
+  }
+  assert.equal(centers.length,2);
+  const gap=Math.hypot(centers[0][0]-centers[1][0],centers[0][1]-centers[1][1])/2;
+  assert(gap>=15,'Crowns overlap at contact');
+  console.log('Overlapping generals resolved to distinct map pins',gap.toFixed(1),'CSS px apart.');
+}

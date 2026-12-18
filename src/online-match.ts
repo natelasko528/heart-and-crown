@@ -1,3 +1,4 @@
+import { issueGeneralAttack } from './sim/target-general';
 import { leadArmy } from './sim/army-orders';
 import { duty } from './online-troops';
 import { fieldVisible } from './sim/field-sight';
@@ -40,6 +41,7 @@ export type Order =
   | { kind: 'train'; type: UType }
   | { kind: 'research'; id: string }
   | { kind: 'troops'; ids: number[]; withGeneral?:true; mode: 'move' | 'attack' | 'scout' | 'guard' | 'patrol' | 'hold' | 'recall'; x: number; y: number; px?:number; py?:number }
+  | { kind:'focus'; enemy:number; ids:number[]; withGeneral:boolean }
   | { kind: 'general'; mode: 'move' | 'attack' | 'hold' | 'recall'; x: number; y: number }
   | FleetOrder | HeroOrder | TreatyOrder
   | { kind:'rally' }
@@ -129,6 +131,12 @@ export function applyOrder(s: State, seat: number, input: unknown): string {
     case 'research':
       if (!fields('id') || typeof o.id !== 'string') return invalid;
       return setResearch(s, k, o.id) ? '' : 'That study is unavailable';
+    // Coordinates can already be stale when a guest's tap arrives. Resolve
+    // the targeted commander and validate sight on the authoritative tick.
+    case 'focus': {
+      if(!fields('ids','enemy','withGeneral')||!Number.isSafeInteger(o.enemy))return invalid;
+      return issueGeneralAttack(s,seat,o.ids,o.enemy,o.withGeneral);
+    }
     case 'general': {
       if (!fields('mode', 'x', 'y') || !onMap(s, o.x, o.y)) return invalid;
       if (o.mode === 'move' || o.mode === 'attack') return issueFieldOrder(s, seat, o.mode, o.x, o.y);

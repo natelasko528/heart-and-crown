@@ -30,7 +30,9 @@ export function overlay(ctx:DrawContext) {
   const unit=density(), squash=Math.sin(view.pitch), lift=unit*Math.cos(view.pitch);
   const reduced=motion?.matches, t=reduced?0:battleTime(s), clock=performance.now();
   const winter=s.time<s.kingdoms[app.onlineSeat].famineUntil;
-  atmosphere(g,skyAt(battleTime(s),s.seed,s.multiplayer?{light:app.settings.light}:app.settings,winter),t,winter,width<480);
+  const sky=skyAt(battleTime(s),s.seed,s.multiplayer?{light:app.settings.light}:app.settings,winter);
+  const dusk=1-sky.daylight;
+  atmosphere(g,sky,t,winter,width<480);
   const crown=drawGenerals(s,g,visible,true);
   const compact=width<600 || unit<54;
   const {place,order,hover,lasso}=app;
@@ -146,7 +148,7 @@ export function overlay(ctx:DrawContext) {
     }
   }
   const keepCrests:{x:number,y:number,owner:number}[]=[];
-  for(const b of s.buildings) {
+  for(const b of ctx.chart.buildings) {
     if(!known(b.x,b.y))continue;
     const pos=tile(b.x,b.y),[x,y]=pos;
     if(!onscreen(pos,unit*1.4))continue;
@@ -179,6 +181,7 @@ export function overlay(ctx:DrawContext) {
   function drawOrder(c:Company) {
     const o=c.order;
     if(o.tx<0 || o.kind==='hold' && Math.hypot(c.x-o.tx-.5,c.y-o.ty-.5)<.45)return;
+    if(o.tt==='general'&&Math.hypot(c.x-o.tx-.5,c.y-o.ty-.5)<1.12)return;
     const home=s.kingdoms[app.onlineSeat];
     const target=o.kind==='attack' && o.tt==='c'?s.companies.find(d=>d.id===o.id):null;
     if(target && !seen(target))return;
@@ -224,12 +227,12 @@ export function overlay(ctx:DrawContext) {
     const marked=!!(grouped&&ours&&sel);
     const r=ringRadius(Math.max(12,unit*(c.type==='knights'?.42:.37)),unit,gap);
     companies.push({c,x,y,sel,marked,scale:rankScale(gap),r});
-    if(marked){
+    if(marked||(sel&&c.order.tt==='general'&&Math.hypot(c.x-c.order.tx-.5,c.y-c.order.ty-.5)<1.12)){
       // A front arc keeps the weapons and standard visible across a tilt.
       g.beginPath();g.ellipse(x,y,r,r*squash,0,-.32,Math.PI+.32);stroke('#ffdc74',3.5);
       continue;
     }
-    if(s.multiplayer&&ours&&!sel){
+    if((s.multiplayer||dusk>.38)&&ours&&!sel){
       drawHouseArc(g,x,y,r,r*squash,owner(c.owner));
       continue;
     }

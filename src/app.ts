@@ -16,14 +16,14 @@ export const app = {
   tradePin: null as null | {ship:number; x:number; y:number; radius:number; tx:number; ty:number},
   tradePanels: [] as {left:number; right:number; top:number; bottom:number}[], // floating controls in map coordinates
   boxNext: false, // touch: the next drag on the map draws a selection box at once (the Box chip), no long press needed
-  selE: 0, // a foreign company or an outlaw lair being looked at
-  ask: null as null | { k: number; what: 'c' | 'b'; id: number; at: number }, // an attack that would start a war, waiting for a deliberate yes
+  selE: 0, // inspected company or camp id, or negative rival seat in solo play
+  ask: null as null | { k: number; what: 'c' | 'b' | 'general'; id: number; at: number; force?: 'army'|'leader'|'selection' }, // an attack that would start a war, waiting for a deliberate yes
   lasso: null as null | { x0: number; y0: number; x1: number; y1: number }, // drag-box after a long press, in canvas pixels
   order: null as null | { kind: 'hold' | 'raid' | 'assault' | 'amove' | 'patrol' | 'rally' | 'volley'; x?: number; y?: number }, // a command waiting for a tap on the map
   hover: null as null | { x: number; y: number; ok: boolean }, // mouse only: the tile under the pointer (outlined on the map)
   goal: null as null | { type: BType; near: [number, number]; within: number; label: string }, // while placing: the tiles that satisfy the objective (within `within` tiles of `near`) are lit gold
   breakdown: '',
-  settings: { three:true, light: 'cycle' as LightSetting, weather: 'auto' as WeatherSetting, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: true }, // saved as hc_settings (src/settings.ts)
+  settings: { three:true, clarity:false, light: 'cycle' as LightSetting, weather: 'auto' as WeatherSetting, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: true }, // saved as hc_settings (src/settings.ts)
   flags: { moved: 0, breakdown: false, realm: false } as { moved: number; breakdown: boolean; realm: boolean; marched?: boolean },
   ui: 0, // bump to force a UI refresh
 };

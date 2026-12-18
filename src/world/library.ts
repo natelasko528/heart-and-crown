@@ -74,7 +74,7 @@ export async function library(): Promise<Library> {
           if(Math.abs(paint.getY(i)/red-.52)<.05 && Math.abs(paint.getZ(i)/red-.03)<.012)uv.setX(i,3.5);
         }
       }
-      if (/^(oak|fir|hedge)\d/.test(obj.name)) canopy(obj.name,g);
+      if (/^(oak|fir|hedge)\d/.test(obj.name)) models.set(obj.name+'-horizon',canopy(obj.name,g));
       if (/^flowers\d/.test(obj.name)) {
         models.set(obj.name,flowers(Number(obj.name.slice(-1))));
         g.dispose();

@@ -6,6 +6,7 @@ export function canopy(key:string, geo:THREE.BufferGeometry) {
   const fir=key.startsWith('fir'), hedge=key.startsWith('hedge');
   const p=geo.getAttribute('position'), uv=geo.getAttribute('uv'), c=geo.getAttribute('color');
   const index=geo.index!;
+  const distant:number[]=[];
   const points:number[]=[], colours:number[]=[], coords:number[]=[], triangles:number[]=[];
   for(let i=0;i<p.count;i++){
     points.push(p.getX(i),p.getY(i),p.getZ(i));
@@ -18,6 +19,7 @@ export function canopy(key:string, geo:THREE.BufferGeometry) {
   for(let i=0;i<index.count;i+=3){
     const first=index.getX(i),second=index.getX(i+1),third=index.getX(i+2);
     triangles.push(first,second,third);
+    distant.push(first,second,third);
     // The foliage tile excludes the timber beneath the crown.
     if(uv.getX(first)<1.5 || uv.getX(first)>2 || uv.getY(first)<.5)continue;
     a.fromBufferAttribute(p,first);b.fromBufferAttribute(p,second);d.fromBufferAttribute(p,third);
@@ -46,6 +48,9 @@ export function canopy(key:string, geo:THREE.BufferGeometry) {
         coords.push(1.75,.75);
       }
       triangles.push(start,start+1,start+3,start,start+3,start+2);
+      // Below a pixel of spray width the folded side needles largely
+      // overlap the centre spray. Keep every branch and its outer tip.
+      if(j===0)distant.push(start,start+1,start+3,start,start+3,start+2);
     }
   }
   geo.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
@@ -53,6 +58,8 @@ export function canopy(key:string, geo:THREE.BufferGeometry) {
   geo.setAttribute('uv',new THREE.Float32BufferAttribute(coords,2));
   geo.setIndex(triangles);
   geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
+  // Same colour, UV, normal and bounds. Only the face list changes.
+  return new THREE.BufferGeometry().copy(geo).setIndex(distant);
 }
 
 // Wildflowers use individual petals, bent stems and a tiny raised heart.

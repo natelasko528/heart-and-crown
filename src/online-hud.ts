@@ -1,3 +1,5 @@
+import { enemyAtTile, generalAtPointer, visibleLeader } from './rival';
+import { generalName } from './sim/generals';
 import { liveMap } from './minimap';
 import { snowDepth } from './sim/snow';
 import { marchFactor } from './sim/terrain';
@@ -161,6 +163,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   let panel: Panel = '',exchangeOrigin:Panel='';
   let folded=false;
   let commander = false, mode: Mode = 'move', lastTick = -1, seenEnd = '', timer = 0;
+  let rival:number|undefined,focusRequest=0;
   const commanding = () => commander || !!app.sel.length;
   const set = (key: string, value: string | number) => {
     const node = hud.querySelector(`[data-stat="${key}"]`);
@@ -242,6 +245,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     if(squads.hotkey(e))e.preventDefault();
   }
   function reset() {
+    rival=undefined;focusRequest++;
     fleet.reset();
     marking='';clearPosts();
     nextLocated=lastLocated=squadSlot=undefined;
@@ -256,13 +260,21 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   function commandBar() {
     const placing = app.place?.type;
     if(toast.hasAttribute('data-receipt'))toast.hidden=true;
-    dock.hidden = !!marking || !!placing || commanding() || fleet.active();
+    dock.hidden = rival!==undefined || !!marking || !!placing || commanding() || fleet.active();
     orders.hidden = !dock.hidden;
     map.classList.toggle('mh-aim', dock.hidden);
     if(marking){
       orders.innerHTML=`<div class="mh-instruction">${inputText('Tap a location to signal allies')}${close}</div>
         <div class="mh-pair">${button('mark:attack','Attack')}${button('mark:defend','Defend')}</div>`;
       find('[data-match="mark:'+marking+'"]').setAttribute('aria-pressed','true');
+    } else if(rival!==undefined){
+      const portrait=s.kingdoms[rival].human?picture('banner_'+rival):picture('ui_war');
+      orders.innerHTML=`<div class="mh-rival">
+        <div class="mh-instruction">${portrait}<div><b>${escapeText(generalName(s,rival))}</b>
+        <small>${stat('relation')} · ${player(rival)}</small></div>
+        <span class="mh-rival-hp">${stat('rival-hp')}<i aria-hidden="true"></i></span>${close}</div>
+        <div class="mh-pair">${button('focus-army','Attack with army','mh-primary')}${button('focus-leader','Attack with general')}</div>
+      </div>`;
     } else if (placing) {
       orders.innerHTML = `<div class="mh-instruction"><span><b>${B[placing].name}</b> · ${inputText('Tap a lit site')}</span>${close}</div>
         <div class="mh-place"><div class="mh-cost">${costs(costOfB(s,me,placing))}</div>${button('confirm', 'Build here','mh-primary')}</div>`;
@@ -459,6 +471,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       title = 'Private match';
       body = `<p>${goal}</p><p>${inputText('Drag to pan. Pinch or scroll to zoom. Tap Army or General to give orders. Your banner finds your keep. Tap resources to check income and loyalty.')}</p>
         <p><b>Army</b> selects troops and your general. Use Group to leave the general behind. <b>Squads (G)</b> saves companies only. Tap the squad name above its orders to hide or show the controls.</p>
+        <p>${inputText('Tap an enemy general to inspect them. With troops selected, tap the enemy to pursue. Losing sight ends the pursuit.')}</p>
         <p><b>Field map (M)</b> lets you jump to any listed company or location. The clock keeps running.</p>
         ${button('close', 'Return to battle','mh-primary')}
         ${me.alive?button('chart','Open field map'):''}
@@ -516,7 +529,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   // Update counters and costs in place so a tick never replaces a pressed button.
   let previousTechs = '';
   function fieldShortcuts() {
-    const hide=!!(panel||marking||app.place||fleet.active()||commander||s.over||!me.alive||following>=0);
+    const hide=!!(rival!==undefined||panel||marking||app.place||fleet.active()||commander||s.over||!me.alive||following>=0);
     let show=false;
     if(!hide){
       show=squads.field(shortcutsBar,squadSlot);
@@ -677,6 +690,19 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       signalOpen.disabled=!!left;
       set('call',left?'Signal '+left+'s':'Signal');
     }
+    if(rival!==undefined){
+      const opponent=visibleLeader(s,seat,rival);
+      if(!opponent){
+        reset();commandBar();notice('General no longer in sight.');return;
+      }
+      const hostile=!!s.war[seat][rival];
+      set('relation',hostile?'Enemy general':'At peace');
+      set('rival-hp',Math.ceil(opponent.hp)+' HP');
+      find('.mh-rival-hp i').style.setProperty('--health',Math.ceil(100*opponent.hp/opponent.maxHp)+'%');
+      find('.mh-rival .mh-pair').hidden=!hostile;
+      (find('[data-match=focus-leader]') as HTMLButtonElement).disabled=!canLeadArmy(s,seat);
+      (find('[data-match=focus-army]') as HTMLButtonElement).disabled=!units().some(c=>!duty(s,c));
+    }
     if (commanding()) {
       const g = general(), selected = units().filter(c => app.sel.includes(c.id));
       if(leaderSelected()&&!canLeadArmy(s,seat))generalMap.army=null;
@@ -709,8 +735,14 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       const cue=blocked?'Check Group':mode==='move'?'Tap to move':mode==='attack'?'Tap to attack'
         :mode==='guard'?'Tap to guard':mode==='scout'?'Tap to scout'
         :secondPost?.pending?'Sending patrol…':firstPost?'Tap patrol end':'Tap patrol start';
+      // The host, rather than the outgoing tap, determines the current
+      // target. Suppress live health immediately when the target leaves sight.
+      const target=g?.field?.target;
+      const focusId=commander&&target?.type==='general'?target.id:
+        available.find(c=>c.order.tt==='general'&&c.order.kind==='attack')?.order.id;
+      const focused=focusId!==undefined&&s.war[seat][focusId]&&(mode==='move'||mode==='attack')&&visibleLeader(s,seat,focusId);
       set('selected',who);
-      set('cue',inputText(cue));
+      set('cue',focused?'Target '+Math.ceil(focused.hp)+' HP':inputText(cue));
     }
     if (panel === 'scores' || panel === 'result') {
       if(s.coop){
@@ -801,7 +833,22 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     frameCompanies(leaderSelected()&&leader?[...members,leader]:members,start,end,clampCam);
     updateLocator();
   }
+  // Resolve against the latest visible position on the host. Only mark the
+  // confirmed target if the player hasn't switched tools or issued a new order.
+  function focusEnemy(enemy:number){
+    if(!visibleLeader(s,seat,enemy))return notice('General no longer in sight.');
+    if(!s.war[seat][enemy])return notice('At peace with this general.');
+    const ids=units().filter(c=>app.sel.includes(c.id)&&!duty(s,c)).map(c=>c.id);
+    if(!commander&&!ids.length)return notice('No companies ready. Check Group for their status.');
+    const request=++focusRequest;
+    send({kind:'focus',enemy,ids,withGeneral:commander||leaderSelected()},accepted=>{
+      if(!accepted||request!==focusRequest)return;
+      const g=visibleLeader(s,seat,enemy);
+      if(g&&s.war[seat][enemy])orderMark(g.x,g.y,'atk');
+    });
+  }
   function issue(order: Mode | 'recall' | 'hold', x = 0, y = 0, retry?:number[]) {
+    focusRequest++;
     if (commander) {
       if (order === 'scout'||order==='guard'||order==='patrol') return;
       send({kind:'general',mode:order,x,y});
@@ -862,7 +909,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     if(panel==='exchange')open(exchangeOrigin);
     else if(panel==='treaty')open('scores');
     else if (panel) open('');
-    else if (commanding() || fleet.active() || app.place) { reset(); commandBar(); }
+    else if (rival!==undefined || commanding() || fleet.active() || app.place) { reset(); commandBar(); }
     else open(s.over ? 'result' : 'menu');
   }
   const originalView=app.settings.three;
@@ -1062,6 +1109,17 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         }
         break;
       }
+      case 'focus-leader': case 'focus-army': {
+        if(rival===undefined)return;
+        const enemy=rival;
+        if(!visibleLeader(s,seat,enemy)||!s.war[seat][enemy])return refresh();
+        const lead=id==='focus-leader';
+        const ids=lead?[]:units().filter(c=>!duty(s,c)).map(c=>c.id);
+        if(lead?!canLeadArmy(s,seat):!ids.length)return refresh();
+        // Preserve the view of the opponent instead of jumping home.
+        select(lead,ids,false,undefined,!lead);
+        return focusEnemy(enemy);
+      }
       case 'army':
         if(!units().some(c=>!duty(s,c))&&canLeadArmy(s,seat))select(true,[],true);
         else if(!units().length&&(squads.hasSaved()||squads.hasUndo())){group.clear();groupLeader=false;open('group')}
@@ -1071,7 +1129,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       case 'retry':
         if(mode==='patrol'&&secondPost&&!secondPost.pending)issue(mode,secondPost.x,secondPost.y,secondPost.ids);
         break;
-      case 'guard': case 'patrol': case 'move': case 'attack': case 'scout': clearPosts();mode = id; commandBar(); break;
+      case 'guard': case 'patrol': case 'move': case 'attack': case 'scout': focusRequest++;clearPosts();mode = id; commandBar(); break;
       case 'hold': case 'recall': issue(id); break;
     }
   }
@@ -1088,6 +1146,14 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   });
   function tap(px: number, py: number) {
     if (s.over || !me.alive || panel) return;
+    if(!marking&&!app.place&&!fleet.active()&&(mode==='attack'||mode==='move')){
+      const enemy=generalAtPointer(s,px,py,seat);
+      if(enemy!==undefined){
+        if(commanding())return focusEnemy(enemy);
+        reset();rival=enemy;toast.hidden=true;commandBar();return;
+      }
+      if(rival!==undefined){reset();commandBar()}
+    }
     const [fx,fy] = marking || app.place || commanding() && mode !== 'attack' ? screenToTile(px,py) : pick(px,py);
     const x = Math.floor(fx), y = Math.floor(fy);
     if(marking){
@@ -1169,13 +1235,18 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     pan:unfollow,
     order:()=>fleet.active()?'Order ship':!commanding()?'':mode==='move'?(commander?'Send general':'Move selection'):
       ({guard:'Guard',patrol:'Patrol',attack:'Attack',scout:'Scout'})[mode],
-    send(kind,x,y){
+    canFocus:()=>!fleet.active()&&(!commanding()||mode==='attack'||mode==='move'),
+    send(kind,x,y,preferredOwner){
       unfollow();
       if(kind==='army'||kind==='general')handle(kind);
       if(fleet.active()){
         if(!app.sail)app.sail='move';
         fleet.aim(x,y);commandBar();
-      }else if(commanding())issue(mode,x,y);
+      }else if(commanding()){
+        const enemy=mode==='move'||mode==='attack'?(preferredOwner??enemyAtTile(s,seat,x,y)):undefined;
+        if(enemy!==undefined)focusEnemy(enemy);
+        else issue(mode,x,y);
+      }
     }
   });
   function update() {

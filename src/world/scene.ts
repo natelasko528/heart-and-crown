@@ -1,3 +1,5 @@
+import { writeInstance, uploadInstances } from './instance-stream';
+import { groundWindow, SceneryWindow, type GroundWindow } from './terrain-window';
 import { snowTracks } from '../snow-tracks';
 import { SnowImprints } from './snow-imprints';
 import { visualSnowCover } from '../sim/snow';
@@ -62,6 +64,7 @@ type Batch={mesh:THREE.InstancedMesh;front?:THREE.InstancedMesh;items:Instance[]
 export class World {
   private scene=new THREE.Scene();
   private contacts=new CompanyGround(this.scene);
+  private cropTerrain?:(area?:GroundWindow)=>void;
   private surfaceHeight: (x:number,z:number)=>number=()=>0;
   private footHeight=(x:number,z:number)=>{
     const land=this.lastMap!;
@@ -98,6 +101,7 @@ export class World {
   private cover=frontispiece();
   private groups=new Map<string,Batch>();
   private tileList:Scenery[]=[];
+  private sceneryWindow=new SceneryWindow<Scenery>();
   private lastMap:MapData|null=null;
   private lastTick=-1;
   private lastSignature=0;
@@ -118,6 +122,7 @@ export class World {
   private clock=0;
   private hitList:THREE.InstancedMesh[]=[];
   private scratch=new THREE.Color();
+  private tint=new Float32Array(3);
   private cpu:boolean;
   private lastGeometry='';
   private updatedAt=0;
@@ -165,22 +170,25 @@ export class World {
     this.leaveField();
     this.river.hide();
     this.positions.clear();this.sites.clear();this.tracked.clear();
+    this.sceneryWindow.clear();this.cropTerrain=undefined;
     this.lastMap=null;this.lastGeometry='';
     this.hitList.length=this.trees.length=this.tileList.length=0;
     this.sight.reset(0,1);
   }
-  private map(land:MapData,tick:number){
-    const count=land===app.s?app.s.buildings.length:0;
-    if(this.lastMap===land&&this.lastTick===tick&&this.lastBuildings===count)return;
+  private map(source:MapData,tick:number,chart?:DrawContext['chart']){
+    const count=chart?.revision??0;
+    if(this.lastMap===source&&this.lastTick===tick&&this.lastBuildings===count)return;
+    const land=chart?{...source,bAt:chart.footprints}:source;
     this.lastBuildings=count;
     this.lastTick=tick;
     let hash=17;
     for(let i=0;i<land.w*land.h;i++)if(land.explored[i])hash=(Math.imul(hash,31)+i+land.bAt[i]*103)|0;
-    if(this.lastMap===land&&hash===this.lastSignature)return;
-    if(this.lastMap!==land){this.positions.clear();this.sites.clear();this.lastGeometry=''}
-    this.lastMap=land;this.lastSignature=hash;this.shadowKey='';
+    if(this.lastMap===source&&hash===this.lastSignature)return;
+    if(this.lastMap!==source){this.positions.clear();this.sites.clear();this.lastGeometry=''}
+    this.lastMap=source;this.lastSignature=hash;this.shadowKey='';
     this.turf.geometry.dispose();this.water.geometry.dispose();
     const terrain=landscape(land);
+    this.cropTerrain=terrain.crop;
     this.turf.geometry=terrain.ground;
     this.surfaceHeight=terrain.heightAt;
     this.water.geometry=terrain.water;
@@ -252,7 +260,9 @@ export class World {
       const outlaw=action?.type==='bandits'||action?.type==='brigands';
       const key=standard&&house!==undefined?'flag'+house:outlaw?action.type:p.key;
       const unit=companyModel.test(key);
-      const batch=this.batch(unit&&!close?key+(member?.overview?'-overview':'-far'):key);
+      const farTree=!this.inField&&this.cameraPose.scale<68&&/^(fir|oak|hedge)\d/.test(key);
+      const batchKey=unit&&!close?key+(member?.overview?'-overview':'-far'):farTree?key+'-horizon':key;
+      const batch=this.batch(batchKey);
       const part:Instance={
         x:x+k*(p.x*c+p.z*s),z:z+k*(p.z*c-p.x*s),y:y+k*sy*p.y,
         yaw:yaw+p.yaw,size:k*p.scale,stretch:sy*p.sy,roll:0,tone:key==='tuft'?tone*1.26:key==='bridge'?tone*(1.09+.94*this.darkness.value):tone,hit,
@@ -352,7 +362,7 @@ export class World {
         if(part.alpha<1&&key==='bridge')part.baseAlpha=this.sight.opacity(part.x,part.z,base,radius,height,true);
       }
       if(/^(fir|oak)[0-9]/.test(key))this.trees.push(part);
-      const target=part.alpha!==undefined&&part.alpha<1?this.batch(key,true):batch;
+      const target=part.alpha!==undefined&&part.alpha<1?this.batch(batchKey,true):batch;
       target.items.push(part);
     }
   }
@@ -367,13 +377,15 @@ export class World {
     // Cool sky fill keeps terrain and unit silhouettes legible in moonlight.
     sun.color.setHex(0xffe8c8).lerp(shade.setHex(0x97bcff),night)
       .lerp(shade.setHex(hour>12?0xff8c42:0xffab75),gold);
-    sun.intensity=(1.48+1.54*daylight)*(1-.79*cloud)*(1-.37*mist);
+    // Separate the directional moonlight from the grey weather wash so
+    // terrain relief, armour and roofs still catch light in a valley mist.
+    sun.intensity=(1.73+1.29*daylight)*(1-.79*cloud)*(1-.24*mist);
     sky.color.setHex(0xd7e6ff).lerp(shade.setHex(0x95b7ee),storm)
       .lerp(shade.setHex(0x779be0),night).lerp(shade.setHex(0xe89c91),gold*.42);
     sky.groundColor.setHex(0xc2a599).lerp(shade.setHex(0x595781),night);
-    sky.intensity=(1.39-.04*night)*(1+cloud*.19);
+    sky.intensity=(1.39+.08*night)*(1+cloud*.19);
     rim.color.setHex(0xffe3b7).lerp(shade.setHex(0x96c4ff),night).lerp(shade.setHex(0xe88053),gold);
-    rim.intensity=(.69+.72*night)*(1-.66*cloud);
+    rim.intensity=(.69+.95*night)*(1-.66*cloud);
     // The rain scatters cool light back onto exposed leaf and roof edges.
     // Keep the shadowed faces readable as the storm obscures the sun.
     if(storm){
@@ -382,18 +394,26 @@ export class World {
     }
     if(!reduce.matches&&current.flash>.001){
       rim.color.lerp(shade.setHex(0xc6daff),current.flash);
-      rim.intensity+=2.4*current.flash;
-      sky.intensity+=.57*current.flash;
+      const flash=current.flash*(app.settings.clarity ? .46 : 1);
+      rim.intensity+=2.4*flash;
+      sky.intensity+=.57*flash;
     }
     this.haze.color.setHex(0xc8d4cc).lerp(shade.setHex(0x45587c),night).lerp(shade.setHex(0xffb47e),gold*.64);
-    this.haze.near=49.5-5*mist;this.haze.far=73-14*mist;
+    const clear=app.settings.clarity;
+    this.haze.near=clear?59:49.5-2.4*mist;this.haze.far=clear?85:73-8*mist;
+    if(clear){
+      // Preserve moonlight colour, window glow and the actual weather.
+      sun.intensity+=night*.48+mist*.45;
+      sky.intensity+=night*.42+mist*.08;
+      rim.intensity+=night*.38;
+    }
     // Quantize the solar arc to reuse the shadow texture for nearby frames.
     this.sunAngle=Math.round(48*Math.sin((hour-12)*Math.PI/12));
   }
   private position(x:number,z:number,scale:number,yaw:number,pitch:number,demo:boolean) {
     const w=view.width,h=view.height;
     const budget=this.cpu?(demo?900000:this.inField?147456:410000):(demo?1800000:2050000);
-    const quality=demo||this.inField||!app.s?.multiplayer?1:this.resolution.scale;
+    const quality=demo?1:this.resolution.factor(!!app.s?.multiplayer,this.inField);
     const gpuScale=quality*Math.min(devicePixelRatio||1,2,Math.sqrt(budget/(w*h)));
     if(this.lastScale!==gpuScale||this.renderer.domElement.width!==Math.round(w*gpuScale)||this.renderer.domElement.height!==Math.round(h*gpuScale)){
       this.lastScale=gpuScale;
@@ -403,6 +423,8 @@ export class World {
     const cam=this.camera;
     this.contacts.begin();
     const dx=w/(2*scale),dy=h/(2*scale);
+    const land=this.lastMap!;
+    this.cropTerrain?.(this.inField?undefined:groundWindow(x,z,dx,dy/Math.sin(pitch),yaw,land.w,land.h));
     Object.assign(cam,{left:-dx,right:dx,top:dy,bottom:-dy});
     cam.position.set(x+Math.sin(yaw)*Math.cos(pitch)*48,48*Math.sin(pitch),z+Math.cos(yaw)*Math.cos(pitch)*48);
     cam.lookAt(x,0,z);cam.updateProjectionMatrix();cam.updateMatrixWorld();
@@ -428,15 +450,13 @@ export class World {
   private scenery(ctx?:DrawContext){
     const land=this.lastMap!;
     const {x:cx,z:cz,scale,yaw,pitch}=this.cameraPose;
-    const c=Math.cos(yaw),s=Math.sin(yaw);
-    const dx=view.width/scale*.5+1.3,dz=view.height/scale*.5/Math.sin(pitch)+1.68;
-    for(const t of this.tileList) {
-      const x=t.x-cx,z=t.z-cz;
+    const items=this.inField?this.tileList:this.sceneryWindow.select(this.tileList,cx,cz,scale,yaw,pitch,view.width,view.height);
+    for(const t of items) {
       if(this.inField){
+        const x=t.x-cx,z=t.z-cz;
         if(x*x+z*z>(t.id==='tuft'?16:64))continue;
         if(this.cpu&&!this.eyes!.sees(t.x,t.z,1.35))continue;
-      }else if(Math.abs(c*x-s*z)>dx||Math.abs(s*x+c*z)>dz)continue;
-      if(!this.inField&&scale<62&&(t.id==='tuft'||t.size<.49))continue;
+      }
       const known=!ctx||ctx.visible(ctx.s,Math.floor(t.x),Math.floor(t.z));
       const height=t.y??altitude(land,t.x,t.z);
       this.place(t.id,t.v,t.x,t.z,height,t.size,t.angle,known?1:ctx?.s.multiplayer?.78:.375,t.stretch);
@@ -467,6 +487,9 @@ export class World {
       if(!n)continue;
       this.motion.update(mesh,b.items);
       let pickable=false;
+      if(!mesh.instanceColor)mesh.setColorAt(0,this.scratch.setScalar(1));
+      const colors=mesh.instanceColor!;
+      let start=n,end=-1,paintStart=n,paintEnd=-1,left=-1,right=-1;
       const wind=reduce.matches?0:/^(fir|oak)[0-9]/.test(mesh.name)?.026:/^(flowers|tuft)/.test(mesh.name)?.151:0;
       for(let i=0;i<n;i++){
         const p=b.items[i];
@@ -482,12 +505,18 @@ export class World {
           obj.matrix.elements[4]+=bend;
           obj.matrix.elements[6]+=bend*.37;
         }
-        mesh.setMatrixAt(i,obj.matrix);
-        mesh.setColorAt(i,b.front?this.scratch.setRGB(p.tone,p.alpha!,p.baseAlpha??p.alpha!):this.scratch.setScalar(p.tone));
+        if(writeInstance(mesh.instanceMatrix,i,obj.matrix.elements)){
+          if(end>=0&&i-end>right-left){left=end;right=i}
+          start=Math.min(start,i);end=i;
+        }
+        this.tint[0]=p.tone;
+        this.tint[1]=b.front?p.alpha!:p.tone;
+        this.tint[2]=b.front?p.baseAlpha??p.alpha!:p.tone;
+        if(writeInstance(colors,i,this.tint)){paintStart=Math.min(paintStart,i);paintEnd=i}
         if(p.hit)pickable=true;
       }
-      mesh.instanceMatrix.needsUpdate=true;
-      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+      uploadInstances(mesh.instanceMatrix,start,end,left,right);
+      uploadInstances(colors,paintStart,paintEnd);
       if(pickable){mesh.boundingSphere=null;this.hitList.push(mesh)}
     }
     // A travelling wave moves the free edge of each banner. Keep every
@@ -538,10 +567,10 @@ export class World {
   private pausedField='';
   game(ctx:DrawContext) {
     const {s,time}=ctx, now=battleTime(s);
-    if(s.multiplayer && this.adaptive && !s.over && !document.hidden && !reduce.matches)
+    if(this.adaptive && app.speed && !s.over && !document.hidden)
       this.resolution.sample(ctx.dt);
     this.phase.value=this.clock=reduce.matches?0:now;
-    this.map(s,s.tick);
+    this.map(s,s.tick,ctx.chart);
     const sightKey=s.multiplayer ? app.onlineSeat+'/'+s.tick+'/'+sightOwners(s,app.onlineSeat) : '';
     const drawLabels=()=>{ drawFieldVeil(s,ctx.g); overlay(ctx); };
     const field=firstPerson(s), leaders=generals(s), leader=leaders[app.onlineSeat];
@@ -552,7 +581,7 @@ export class World {
     if(!field)this.eyes?.hide();
     if(field&&!app.speed&&this.eyes){
       const key=[sightKey,pov.session,now,view.width,view.height,pov.yaw,pov.pitch,
-        this.lastSignature,app.settings.weather,app.settings.light,reduce.matches].join('/');
+        this.lastSignature,app.settings.weather,app.settings.light,app.settings.clarity,reduce.matches].join('/');
       if(key===this.pausedField){
         this.eyes.overlay(ctx,this.sky,reduce.matches);
         return;
@@ -564,7 +593,7 @@ export class World {
       // Keep pointer feedback and the simulation independent of costly CPU
       // rasterization. Any change of framing or placement redraws at once.
       const key=[sightKey,view.width,view.height,x,z,density(),view.yaw,view.pitch,this.lastSignature,leaders[0]?.officer?.id,leaders[0]?.rallyUntil,
-        app.settings.weather,app.settings.light,s.buildings.length,s.companies.length,s.ships?.length,app.place?.type,app.place?.x,app.place?.y,app.speed,reduce.matches].join('/');
+        app.settings.weather,app.settings.light,app.settings.clarity,s.buildings.length,s.companies.length,s.ships?.length,app.place?.type,app.place?.x,app.place?.y,app.speed,reduce.matches].join('/');
       const busy=leaders.some(g=>g.hp>0&&(g.owner===app.onlineSeat||ctx.visible(s,Math.floor(g.x),Math.floor(g.y)))&&
           (g.field || g.order!=='hold' || g.rallyUntil>now || g.strikeAt>now || now-g.hurtAt<.5))||
         s.companies.some(c=>c.owner===app.onlineSeat||ctx.visible(s,Math.floor(c.x),Math.floor(c.y)))||
@@ -637,7 +666,7 @@ export class World {
       this.sight.watch(h.x,h.y,this.footHeight(h.x,h.y),.2,.54);
     }
     this.scenery(ctx);
-    for(const b of s.buildings){
+    for(const b of ctx.chart.buildings){
       if(b.type==='harbor'||!seen(b.x,b.y)) continue;
       const h=altitude(s,b.x,b.y),k=b.type==='keep'?1.12:b.type==='wall'?1:.937;
       const x=b.x+.5,z=b.y+.5,v=variant(s.seed,b.x,b.y);
@@ -650,7 +679,7 @@ export class World {
       const level=building?.17+.83*Math.max(0,progress):1;
       this.sites.set(b.id,{prog:b.prog,from,tick:s.tick});
       this.tracked.add(b.id);
-      const horizontal=b.type==='wall'&&(s.bAt[b.x-1+b.y*s.w]||s.bAt[b.x+1+b.y*s.w]);
+      const horizontal=b.type==='wall'&&(ctx.chart.footprints[b.x-1+b.y*s.w]||ctx.chart.footprints[b.x+1+b.y*s.w]);
       const yaw=b.type==='wall'&&!horizontal?Math.PI/2:0;
       this.place(ctx.sprite(s,b),v,x,z,h,k,yaw,lit,level,[x,z]);
       if(building){
@@ -681,7 +710,7 @@ export class World {
     for(const p of s.sites??[])prop(({village:'cottage_1',abbey:'monastery',shrine:'decor_9',cache:'casks'})[p.sk],p.x,p.y,.88);
     for(const p of s.camps??[])prop(p.kind==='camp'?'decor_12':'decor_8',p.x,p.y,1.04);
     for(const p of s.proj??[])prop(p.kind==='hold'?'tower_e1':p.kind==='marble'?'quarry_e3':'shrine',p.x,p.y,1.04);
-    for(const r of s.rubble)if(s.time-r.t<90&&!s.bAt[r.y*s.w+r.x])prop('rubble',r.x,r.y);
+    for(const r of s.rubble)if(s.time-r.t<90&&ctx.visible(s,r.x,r.y)&&!ctx.chart.footprints[r.y*s.w+r.x])prop('rubble',r.x,r.y);
     if(app.place&&app.place.type!=='harbor'&&app.place.x>=0){
       const p=app.place;
       this.place(ctx.sprite(s,{...s.buildings[0],type:p.type,owner:app.onlineSeat,tier:1,stage:1}),variant(s.seed,p.x,p.y),p.x+.5,p.y+.5,altitude(s,p.x,p.y),.83,0,1.5);
@@ -692,18 +721,18 @@ export class World {
       const size=s.multiplayer&&!field?rankScale(item.gap):1;
       this.place(id,formation,
         item.x+Math.sin(item.angle)*shift,item.z+Math.cos(item.angle)*shift,
-        y,.976*size,item.angle,(c.owner<0?.88:1.18)*(1+.77*this.darkness.value),1,[c.x,c.y],c.owner<0?4:[1,0,2,3][c.owner]??0,motion,c.id);
+        y,.976*size,item.angle,(c.owner<0?.88:1.18)*(1+(app.settings.clarity?1.62:1.24)*this.darkness.value),1,[c.x,c.y],c.owner<0?4:[1,0,2,3][c.owner]??0,motion,c.id);
     }
     for(const id of this.sites.keys())if(!this.tracked.has(id))this.sites.delete(id);
     for(const id of this.positions.keys())if(!this.tracked.has(id))this.positions.delete(id);
-    const shadowInterval=this.cpu ? 1.8 : s.multiplayer && this.resolution.scale<1 ? .5 : .25;
+    const shadowInterval=this.cpu ? 1.8 : this.resolution.scale<1 ? .5 : .25;
     if(time-this.frame>shadowInterval){this.renderer.shadowMap.needsUpdate=true;this.frame=time}
     const riverEye=field?this.eyes!.camera.position:undefined;
     this.river.draw(ctx,now,this.darkness.value,field&&!this.cpu
       ?(x,z)=>show(x,z)&&this.eyes!.sees(x,z,1.8):show,
       riverEye?{x:riverEye.x,z:riverEye.z,range:this.cpu?2.55:3.75}:undefined);
     this.prints.draw(snowTracks(s),s.tick,this.surfaceHeight,this.sky.daylight);
-    this.heroes.draw(s,ctx.visible,field?app.onlineSeat:-1);
+    this.heroes.draw(s,ctx.visible,field?app.onlineSeat:-1,this.darkness.value);
     if(field)this.eyes!.poseHands(ctx,this.sky,reduce.matches);
     this.flush();
     if(field)this.eyes!.overlay(ctx,this.sky,reduce.matches);

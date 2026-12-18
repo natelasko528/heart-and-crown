@@ -1,4 +1,5 @@
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
+import { app } from './app';
 import { hash, type Sky } from './sky';
 import { active, project, view } from './world/view';
 import { miniature } from './world/sprites';
@@ -78,7 +79,7 @@ function squall(g: Pen, sky: Sky, time: number, slant: number) {
   const shift = span * fract(hash(sky.seed) + drift / span);
   const tilt = Math.max(.3, slant * .8), overhang = tilt * height;
   g.save();
-  g.globalAlpha = sky.storm * (.21 + sky.daylight * .065);
+  g.globalAlpha = sky.storm * (.21 + sky.daylight * .065) * (app.settings.clarity ? .62 : 1);
   g.fillStyle = curtain;
   g.transform(1, 0, tilt, 1, shift - overhang / 2, 0);
   g.scale(span / stripWidth, height / stripHeight);
@@ -91,14 +92,17 @@ function haze(g: Pen, sky: Sky, time: number, sparse: boolean) {
   const { width, height } = view;
   // The flat map already has cloud shadows and a cool, overcast tint.
   // Let the storm curtain carry the colour without veiling the sprites twice.
-  const opacity = active() ? 1 : 1 - .36 * sky.storm;
+  // Mist belongs on the horizon. The shared camera can put a whole army
+  // under two banks, so cap each contribution before layering the clouds.
+  const opacity = (active() ? 1 : 1 - .36 * sky.storm) * (1 - .48 * sky.mist);
   const veil = sky.mist * (.25 + .75 * sky.daylight) * (1 - .66 * sky.rain);
   if (veil > .003) {
     const distance = g.createLinearGradient(0, 0, 0, height);
     distance.addColorStop(0, '#dde6eb');
-    distance.addColorStop(.7, '#b5c5d545');
+    distance.addColorStop(.26, '#cad9e271');
+    distance.addColorStop(.54, '#aec8db1c');
     distance.addColorStop(1, '#bdd2e170');
-    g.globalAlpha = opacity * veil * .36;
+    g.globalAlpha = opacity * veil * .31;
     g.fillStyle = distance;
     g.fillRect(0, 0, width, height);
   }
@@ -116,14 +120,17 @@ function haze(g: Pen, sky: Sky, time: number, sparse: boolean) {
     const phase = (time * (14 + 4.8 * i) + surge + x * (.12 + i * .032)) / (width + 1.3 * span) + hash(k);
     const pass = Math.floor(phase), rand = hash(k + pass * 379 + 65);
     const variant = (i + pass) & 1;
-    const layer = banks[variant] ??= cloudTexture(variant);
     const w = span * (.61 + .46 * rand), h = w * (.35 + .14 * hash(k + 27));
     const left = fract(phase) * (width + 1.3 * span) - .65 * span - w / 2;
     const drift = Math.sin(time * .1 + i * 18.3) * height * .05;
     const top = ((i + .5) / 5 + (rand - .5) * .42) * height - h / 2 + drift + y * .006;
-    g.globalAlpha = opacity * coverage * (.11 + .21 * sky.daylight + .14 * sky.storm);
+    if(left+w*1.045<0||left>width||top+h*1.26<0||top>height)continue;
+    const layer = banks[variant] ??= cloudTexture(variant);
+    const distance = clamp(Math.abs((top+h*.5)/height-.51)*2);
+    const bankOpacity = opacity * (1 - .36*sky.mist*(1-distance));
+    g.globalAlpha = bankOpacity * coverage * (.11 + .21 * sky.daylight + .14 * sky.storm);
     g.drawImage(layer.shadow, left + w * .045, top + h * .26, w, h);
-    g.globalAlpha = (opacity * (.122 * sky.cloud + .28 * veil) + (reduced && reduced.matches ? 0 : .22 * sky.flash)) * (.44 + .56 * sky.daylight);
+    g.globalAlpha = (bankOpacity * (.11 * sky.cloud + .235 * veil) + (reduced && reduced.matches ? 0 : .22 * sky.flash)) * (.44 + .56 * sky.daylight);
     g.drawImage(layer.clouds, left, top, w, h);
   }
 }
@@ -134,11 +141,11 @@ export function flatLighting(g: Pen, sky: Sky) {
   g.save();
   const { width, height } = view;
   const warm = sky.warmth * (1 - sky.cloud * .72);
-  const dark = (1 - sky.daylight) * (1 - warm * .58);
+  const dark = (1 - sky.daylight) * (1 - warm * .58) * (app.settings.clarity ? .64 : 1);
   g.globalCompositeOperation = 'multiply';
   if (dark > .002) {
     g.globalAlpha = dark;
-    g.fillStyle = '#6a8dbf';
+    g.fillStyle = '#779fd3';
     g.fillRect(0, 0, width, height);
   }
   if (warm > .002) {
@@ -151,13 +158,13 @@ export function flatLighting(g: Pen, sky: Sky) {
     g.fillRect(0, 0, width, height);
   }
   if (sky.cloud > .07) {
-    g.globalAlpha = (sky.cloud - .07) * (.43 + sky.daylight * .44);
+    g.globalAlpha = (sky.cloud - .07) * (.43 + sky.daylight * .44) * (app.settings.clarity ? .65 : 1);
     g.fillStyle = '#889fc0';
     g.fillRect(0, 0, width, height);
   }
   g.globalCompositeOperation = 'source-over';
   if (dark > .002) {
-    g.globalAlpha = dark * .18;
+    g.globalAlpha = dark * .125;
     g.fillStyle = '#294578';
     g.fillRect(0, 0, width, height);
   }
@@ -233,7 +240,7 @@ export function glow(g: Pen, id: string, cx: number, by: number, width: number, 
 function rainfall(g: Pen, sky: Sky, time: number, sparse: boolean, gust: number, still: boolean) {
   const { width, height } = view;
   const [x, y] = project(0, 0);
-  const area = Math.min(1.8e6, width * height);
+  const area = Math.min(app.settings.clarity ? 7.2e5 : 1.8e6, width * height);
   const density = sparse ? (1 + .76 * sky.storm) / 2600 : (1 + .35 * sky.storm) / 1960;
   // On narrow 3D views keep the nearer, more legible streaks against
   // detailed terrain. The gale already stretches and brightens the drops.
@@ -293,7 +300,7 @@ function lightning(g: Pen, sky: Sky) {
   const {width, height} = view;
   const x = strike.x * width, y = strike.y * height;
   const scale = Math.min(1.55, Math.max(.8, height / 760));
-  const light = sky.flash;
+  const light = sky.flash * (app.settings.clarity ? .46 : 1);
   const glow = (px: number, py: number, r: number, alpha: number) => {
     const halo = g.createRadialGradient(px, py, 0, px, py, r);
     halo.addColorStop(0, '#f4faff'); halo.addColorStop(.23, '#b5ccff99'); halo.addColorStop(1, '#8194ef00');
@@ -363,11 +370,17 @@ function flurries(g:Pen,sky:Sky,t:number,still:boolean,sparse:boolean){
 
 export function atmosphere(g: Pen, sky: Sky, t: number, snow = false, sparse = false) {
   const still = !!reduced && reduced.matches;
+  // Preserve each weather cue while capping foreground particles on wide
+  // screens. The local option never changes snow cover or troop speed.
+  const clarity=app.settings.clarity;
+  sparse ||= clarity;
   // Freeze the drops and the gusts, including their opacity. A few crisp
   // streaks show rain even when lightning, movement and sound are all off.
   if (still) { t = 0; sky = {...sky, rain:sky.precipitation}; }
   g.save();
-  haze(g, sky, t, sparse);
+  // A local presentation choice. Rain, snow and lightning remain legible,
+  // while the overlay needs no extra cloud textures or full-screen passes.
+  if(!clarity)haze(g, sky, t, sparse);
   if (!snow && sky.rain > .01) {
     const slant = still ? .8 : rainSlant(sky);
     if (sky.storm > .001) squall(g, sky, t, slant);

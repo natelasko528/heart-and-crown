@@ -1,3 +1,4 @@
+import { surfaceWindow, type GroundWindow } from './terrain-window';
 import { snowTerrain } from '../sim/snow';
 import { landSnow, type SnowSurface } from './snow-surface';
 import { relief } from './material-relief';
@@ -59,8 +60,10 @@ export function landscape(s:MapData) {
     dx[x+z*s.w]=xx>=zz?1:slope;
     dz[x+z*s.w]=xx>=zz?slope:1;
   }
+  const floorStarts=new Uint32Array(s.w*s.h+1),riverStarts=new Uint32Array(s.w*s.h+1);
   const detailed=(x:number,z:number)=>known(x,z)&&fine[x+z*s.w]===1;
   for(let z=0;z<s.h;z++)for(let x=0;x<s.w;x++){
+    floorStarts[x+z*s.w]=faces.length;riverStarts[x+z*s.w]=surface.length;
     if(!known(x,z))continue;
     const base=pos.length/3,riverBase=waterPos.length/3;
     bases[x+z*s.w]=base;
@@ -179,7 +182,10 @@ export function landscape(s:MapData) {
   water.setAttribute('position',new T3.Float32BufferAttribute(waterPos,3));
   water.setAttribute('current',new T3.Float32BufferAttribute(current,4));
   water.setIndex(surface);water.computeVertexNormals();
-  return {ground,water,banks,heightAt:heightSampler(s.w,bases,fine,ground.getAttribute('position'))};
+  floorStarts[s.w*s.h]=faces.length;riverStarts[s.w*s.h]=surface.length;
+  const floor=surfaceWindow(ground,floorStarts,s.w),river=surfaceWindow(water,riverStarts,s.w);
+  const crop=(area?:GroundWindow)=>{floor(area);river(area)};
+  return {ground,water,banks,crop,heightAt:heightSampler(s.w,bases,fine,ground.getAttribute('position'))};
 }
 export function groundMaterial(map:T3.Texture,snow?:SnowSurface) {
   const mat=new T3.MeshLambertMaterial({vertexColors:true});

@@ -1,3 +1,5 @@
+import { visibleLeader } from './rival';
+import { issueGeneralAttack } from './sim/target-general';
 import { bannerNames, bannerSheet } from './banners';
 import { shapes, standards, bannerMembers, type Shape } from './sim/banners';
 import { openGeneral } from './hero';
@@ -341,8 +343,10 @@ function fieldBar(s:State){
   const wait=Math.max(0,Math.ceil(h.readyAt-s.time-.00001)),buff=Math.max(0,Math.ceil(h.rallyUntil-s.time-.00001));
   const name=esc(generalName(s,0)),intent=generalMap.attack;
   const target=h.field?.target;
+  const rival=target?.type==='general'&&visibleLeader(s,0,target.id);
   const camp=target?.type==='camp' && knownCamp(s,target.id);
-  const line=intent?'Tap a foe, camp or land':camp?'Bandit camp · '+Math.ceil(camp.hp)+' / '+camp.maxHp+' HP':
+  const line=intent?'Tap a foe, camp or land':rival?
+    'Attacking '+esc(generalName(s,rival.owner))+' · '+Math.ceil(rival.hp)+' HP':camp?'Bandit camp · '+Math.ceil(camp.hp)+' / '+camp.maxHp+' HP':
     h.field||h.order!=='hold'?fieldLabel(h)+' · Tap land to redirect':'Tap land to move or a foe to attack';
   const btn=(id:string,label:string,attrs='')=>`<button id="field-${id}" data-a="field:${id}" ${attrs}>${label}</button>`;
   return `<section class="orders general-orders" aria-label="General orders">
@@ -664,6 +668,9 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
         break;
       }
       case 'atkall': { const e = s.companies.find(c => c.id === app.selE), cp = s.camps?.find(c => c.id === app.selE); const mine = companiesOf(s, 0); if (!mine.length) { sfx.deny(); say('You have no companies. Raise some in the Army tab.', 'warn'); break; } setSel(mine.map(c => c.id)); if (e) attackCompanyOrAsk(s, mine, e); else if (cp) attackCamp(s, mine, cp); app.selE = 0; break; }
+      case 'rival':
+        if(app.selE<0 && (arg==='army'||arg==='leader'))attackLeader(s,-app.selE,arg);
+        break;
       case 'eclose': app.selE = 0; break;
       case 'rally': app.order = app.order?.kind === 'rally' ? null : { kind: 'rally' }; app.selB = 0; break;
       case 'rallyclr': k.rally = undefined; say('New companies will muster at the keep again.', 'info'); break;
@@ -883,8 +890,60 @@ function attackBuilding(s: State, sel: Company[], b: Building, force = false) {
   orderMark(b.x + 0.5, b.y + 0.5, 'atk'); sfx.horn(); say(keep ? `Your banners march on the keep of ${s.kingdoms[b.owner].name}${engines ? `, keeping pace with the trebuchets. They form up ${COMBAT.formUp} tiles out until the engines are in place, then storm it together.` : '. Without trebuchets they will barely scratch its walls.'}${odds}` : `Your men ride to burn that ${B[b.type].name}.`, keep && !engines ? 'warn' : 'info');
 }
 // the one place a war can start from the map: the player has read the realm's name and pressed the red button
+type Force='leader'|'army'|'selection';
+function attackLeader(s:State,owner:number,force:Force){
+  const target=visibleLeader(s,0,owner);
+  if(!target){app.selE=0;warnTarget('General out of sight');return}
+  if(!hostile(s,0,owner)){
+    app.ask={what:'general',k:owner,id:owner,force,at:performance.now()};
+    sfx.warn();return;
+  }
+  const all=force==='army';
+  const ids=force==='leader'?[]:all?companiesOf(s,0).map(c=>c.id):app.sel;
+  const lead=force==='leader'||(all?canLeadArmy(s,0):generalMap.army===s);
+  const why=issueGeneralAttack(s,0,ids,owner,lead);
+  if(why){warnTarget(why);sfx.deny();return}
+  if(all)selectArmy(s);
+  else if(force==='leader'&&generalMap.realm!==s)selectGeneral(s);
+  generalMap.attack=false;app.selE=0;app.ask=null;app.flags.marched=true;
+  dismissTargetHint();orderMark(target.x,target.y,'atk');sfx.horn();
+}
+
+export function rivalTap(s:State,owner:number){
+  if(!visibleLeader(s,0,owner)||cardForced||s.over)return;
+  if(generalMap.realm===s||app.sel.length)attackLeader(s,owner,app.sel.length?'selection':'leader');
+  else {closeSheet();app.selE=-owner;app.ask=null;app.hover=null}
+  app.ui++;refresh();
+}
+
+function rivalBar(s:State,owner:number){
+  const target=visibleLeader(s,0,owner);
+  if(!target){app.selE=0;return ''}
+  const atWar=hostile(s,0,owner),health=Math.ceil(target.hp/target.maxHp*100);
+  const canLead=canLeadArmy(s,0),army=companiesOf(s,0).length;
+  return `<section class="orders rival-orders" aria-label="Rival general">
+    <div class="rival-head">
+      <img src="${img('ui_war')}" alt="">
+      <div><b>${esc(generalName(s,owner))}</b><small>${esc(s.kingdoms[owner].name)} · ${atWar?'Enemy general':'At peace'}</small></div>
+      <span>${health}% HP</span>
+      <button data-a="eclose" id="e-close" aria-label="Deselect rival general">${orderIcon('x')}</button>
+    </div>
+    <div class="rival-actions">
+      <button data-a="rival:army" id="rival-army" ${army?'':'disabled'}>${army?(atWar?'Attack with army':'Send army…'):'No army'}</button>
+      <button data-a="rival:leader" id="rival-leader" ${canLead?'':'disabled'}>${canLead?(atWar?'Attack with general':'Send general…'):'Recovering'}</button>
+    </div>
+  </section>`;
+}
+
 function confirmWar(s: State) {
   const a = app.ask; app.ask = null; if (!a) return; let sel = selected(s); if (!sel.length) sel = companiesOf(s, 0);
+  if(a.what==='general'){
+    if(!a.force || !visibleLeader(s,0,a.k) || performance.now()-a.at>6000){
+      warnTarget('Target lost. No war declared.');return;
+    }
+    declareWar(s,0,a.k);
+    attackLeader(s,a.k,a.force);return;
+  }
   declareWar(s, 0, a.k); // the sim announces it (and the torn-up pact)
   if (a.what === 'c') { const e = s.companies.find(c => c.id === a.id); if (e && sel.length) attackCompany(s, sel, e); else sfx.horn(); }
   else { const b = getB(s, a.id); if (b && sel.length) attackBuilding(s, sel, b); else sfx.horn(); }
@@ -1152,10 +1211,12 @@ function cmdBar(s: State): string {
   const ship=selectedShip(s);
   if(ship)return app.tab||app.breakdown||app.selB?'':shipBar(s,ship,orderIcon);
   if (app.ask) { const a = app.ask, o = s.kingdoms[a.k]; const e = a.what === 'c' ? s.companies.find(c => c.id === a.id) : undefined, b = a.what === 'b' ? getB(s, a.id) : undefined;
-    if (!o || !o.alive || s.war[0][a.k] || (!e && !b) || performance.now() - a.at > 6000 /* unanswered, the question goes away after six seconds */) { app.ask = null; } else return `<div class="inf wrap">You are <b>at peace</b> with <b>${esc(o.name)}</b>. Attacking ${e ? `their ${U[e.type].name}` : `their ${B[b!.type].name}`} means <b>war with ${esc(o.name)}</b>${s.pact[0][a.k] ? ', tears up your trade pact, and every court will trust you less' : ''}.</div><div class="bts"><button data-a="askno" id="ask-no" class="calm">Stay at peace</button><button data-a="askyes" id="ask-yes" class="war">Declare war on ${esc(o.name)}</button></div>`; }
+    const leader=a.what==='general'&&visibleLeader(s,0,a.k);
+    if (!o || !o.alive || s.war[0][a.k] || (!e && !b && !leader) || performance.now() - a.at > 6000 /* unanswered, the question goes away after six seconds */) { app.ask = null; } else return `<div class="inf wrap">You are <b>at peace</b> with <b>${esc(o.name)}</b>. Attacking ${leader ? 'their general' : e ? `their ${U[e.type].name}` : `their ${B[b!.type].name}`} means <b>war with ${esc(o.name)}</b>${s.pact[0][a.k] ? ', tears up your trade pact, and every court will trust you less' : ''}.</div><div class="bts"><button data-a="askno" id="ask-no" class="calm">Stay at peace</button><button data-a="askyes" id="ask-yes" class="war">Declare war on ${esc(o.name)}</button></div>`; }
   if (siegeAsk) { const b = getB(s, siegeAsk.id); if (!b || !selected(s).length || performance.now() - siegeAsk.at > 20000) siegeAsk = null; else return `<div class="inf wrap">${siegeAsk.text}${siegeAsk.plan.length ? `<span class="plan">Plan, tap a step to do it:</span>${siegeAsk.plan.map((p, i) => `<button class="planb" data-a="plan:${i}" id="plan-${i}">${i + 1}. ${p.step} <em>odds ${p.ratio.toFixed(1)}${p.ratio < 1.5 && i === siegeAsk!.plan.length - 1 ? (p.ratio < 0.85 ? ', still short' : ', still close') : ''}</em> ›</button>`).join('')}` : ''}</div><div class="bts"><button data-a="sieno" id="siege-no" class="calm">Not yet</button><button data-a="sieyes" id="siege-yes" class="war">Storm it anyway</button></div>`; }
   const sel = selected(s);
   if (sel.length && !app.order) return formationBar(s, sel);
+  if(app.selE<0&&!sel.length)return rivalBar(s,-app.selE);
   if (app.selE && !sel.length) {
     const e = s.companies.find(c => c.id === app.selE), cp = s.camps?.find(c => c.id === app.selE);
     const n = companiesOf(s, 0).length;
@@ -1281,6 +1342,11 @@ function formationStatus(s: State, sel: Company[], st: number) {
   if (sel.some(c => c.route !== undefined)) return 'Routing';
   if (sel.some(c => c.rest !== undefined)) return 'Recovering';
   const order=sel[0].order;
+  if(order.kind==='attack' && order.tt==='general' && order.id!==undefined &&
+    sel.every(c=>c.order.tt==='general'&&c.order.id===order.id)){
+    const rival=visibleLeader(s,0,order.id);
+    return rival?'Enemy general · '+Math.ceil(rival.hp)+' HP':'Last known position';
+  }
   if(order.kind==='attack' && order.tt==='camp' && sel.every(c=>c.order.id===order.id)) {
     const target=knownCamp(s,order.id);
     if (target) return 'Camp · '+Math.ceil(target.hp)+' HP';
@@ -1665,6 +1731,7 @@ export function refresh() {
           (app.order?.kind === 'volley' && !survivors.some(c => c.type === 'archers'))) app.order = null;
     }
   }
+  if(app.selE<0&&(busy||app.ship||app.sel.length||s.over))app.selE=0;
   if(app.ship&&!selectedShip(s))clearShip();
   if(app.sail==='land'&&!selectedShip(s)?.passenger)app.sail='';
   if(generalMap.army&&(generalMap.army!==s||!app.sel.length||!canLeadArmy(s,0)))generalMap.army=null;

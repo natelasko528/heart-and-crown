@@ -349,3 +349,14 @@
 .mh .mh-company-tools .mh-pair:has([data-match=with-general]) button {
   padding-inline:2px;overflow-wrap:normal
 }
+
+/* Keep the opponent visible while choosing a response. */
+.mh-rival .mh-instruction {gap:10px;padding:3px 0 5px 7px}
+.mh-rival img {flex:none;width:40px;height:40px;border-radius:50%;box-shadow:0 0 0 1px #bd9555;object-fit:cover}
+.mh-rival .mh-instruction>div {flex:1;min-width:0}
+.mh-rival b,.mh-rival small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mh-rival b {font:700 17px Georgia,serif;color:var(--mh-text)}
+.mh-rival .mh-rival-hp {color:#ffdbb1;white-space:nowrap}
+.mh-rival-hp i {display:block;border-radius:3px;border:1px solid #bf9061;margin-top:4px;height:6px;
+  background:linear-gradient(to right,#f69472 var(--health),#0c1717 var(--health))}
+.mh .mh-rival .mh-pair button {font-size:clamp(13px,4vw,16px);padding-inline:2px;margin:0}

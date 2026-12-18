@@ -24,6 +24,7 @@ class Survey {
   private readonly dirty:Uint8Array;
   private readonly pixels:ImageData;
   private readonly shade:ImageData;
+  private uploadedVeil=false;
   private readonly step:number;
   private snow=-1;
   readonly keeps=new Map<number,boolean>();
@@ -39,6 +40,8 @@ class Survey {
     this.veil.width=w;this.veil.height=h;
     this.pixels=new ImageData(this.map.width,this.map.height);
     this.shade=new ImageData(w,h);
+    const shadow=this.shade.data;
+    for(let j=0;j<shadow.length;j+=4){shadow[j+1]=17;shadow[j+2]=26}
     // Multiplayer starts with a public chart of the original landmarks.
     // Take a value snapshot before the first tick, never a live reference.
     if(state.multiplayer&&state.tick===0)this.remember(true);
@@ -83,11 +86,14 @@ class Survey {
     sight.fill(0);
     reveal(s.generals||s.multiplayer?s:{...s,generals:[]},sight,this.seat);
     this.remember();
+    // Recompute sight every update, including diplomacy and movement
+    // within a tick. Only send a new canvas bitmap when a texel changed.
     const shadow=this.shade.data;
+    let veilChanged=!this.uploadedVeil;
     for(let i=0;i<land.length;i++){
       const t=s.explored[i]?s.terrain[i]:-1;
-      shadow[i*4+1]=17;shadow[i*4+2]=26;
-      shadow[i*4+3]=t<0||sight[i]?0:91;
+      const alpha=t<0||sight[i]?0:91;
+      if(shadow[i*4+3]!==alpha){shadow[i*4+3]=alpha;veilChanged=true}
       if(land[i]===t)continue;
       land[i]=t;changed=true;
       const x=i%w;
@@ -95,7 +101,10 @@ class Survey {
         if(j>=0&&j<land.length)dirty.fill(1,j-Number(x>0),j+1+Number(x+1<w));
       }
     }
-    this.veil.getContext('2d')?.putImageData(this.shade,0,0);
+    if(veilChanged){
+      const context=this.veil.getContext('2d');
+      if(context){context.putImageData(this.shade,0,0);this.uploadedVeil=true}
+    }
     if(!changed)return;
     for(let i=0;i<dirty.length;i++)if(dirty[i])this.paint(i);
     dirty.fill(0);
@@ -162,7 +171,7 @@ type Obstacle=Point&{site?:boolean};
 function pin(g:Pen,occupied:Obstacle[],x:number,y:number,r:number,w:number,h:number){
   // At a busy gate use the clearest of the nearby positions even when no
   // candidate has a full margin. Sites need less space than a unit halo.
-  const inset=2.85*r,space=5.9*r;
+  const inset=2.85*r,space=6.25*r;
   let u=x,v=y,best=-1;
   for(const [ax,ay] of offsets){
     const a=Math.max(inset,Math.min(w-inset,x+ax*space));
@@ -258,6 +267,7 @@ export class MiniatureMap {
     }
     for(const a of leaders){
       const [x,y]=pin(g,occupied,a.x*dx,a.y*dy,crest,w,h);
+      occupied.push({x,y});
       if(a.owner===seat)badge(x,y,gold);
       g.lineWidth=2.2*scale;
       emblem(g,x,y,crest*1.95,crown,a.owner===seat?gold:colour(a.owner));

@@ -21,7 +21,7 @@ export class RiverView {
   private nearby=new WeakSet<Ship>();
   constructor(scene: Scene, atlas: Texture, sight:SightLines, snow?:SnowSurface) { this.yard=new Shipyard(scene,atlas,sight,snow) }
 
-  draw({s,visible}:DrawContext, now:number, night=0, show=onMap, eye?:{x:number;z:number;range:number}){
+  draw({s,chart,visible}:DrawContext, now:number, night=0, show=onMap, eye?:{x:number;z:number;range:number}){
     const yard=this.yard;
     const sky=riverWind(s,now),still=reducedWaterMotion();
     // Tactical scale applies to the whole fleet. In perspective each
@@ -30,7 +30,7 @@ export class RiverView {
     const field=eye??(leader?{x:leader.x,z:leader.y,range:3.75}:undefined);
     this.close=!field&&!view.field&&density()>(this.close?107:126);
     yard.begin(now,still,sky.wind,sky.direction,this.close);
-    for(const b of s.buildings){
+    for(const b of chart.buildings){
       if(b.type!=='harbor'||(b.owner!==app.onlineSeat&&!s.explored[b.y*s.w+b.x]))continue;
       const x=b.x+.5,z=b.y+.5;
       if(!show(x,z))continue;

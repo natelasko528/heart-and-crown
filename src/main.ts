@@ -3,10 +3,11 @@ import { setSoloSnow } from './sim/snow';
 import { pollPad, suspendPad } from './pad-state';
 import { mapPad, type MapHooks } from './pad-map';
 import { openPadSettings, closePadSettings, padSettingsOpen, updatePadSettings } from './pad-settings';
+import { generalAtPointer, enemyAtTile } from './rival';
 import { hitGeneral } from './general-markers';
 import { clearHeroInput, leaveGeneral, updateHero, heroPad, heroFrame } from './hero';
 import { firstPerson, generalMap } from './hero-view';
-import { generals, commandOrder } from './sim/generals';
+import { generalName, generals, commandOrder } from './sim/generals';
 import { initMobile, rotateCompass, dismissTools } from './mobile';
 import { battleAudio } from './world/battle-audio';
 import { setBattleTime } from './world/time';
@@ -32,7 +33,7 @@ import { canResume, looksLikeSave } from './sim/checkpoint';
 import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { freeWindow, bannerKey, campAtPointer, campTap, commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
+import { rivalTap, freeWindow, bannerKey, campAtPointer, campTap, commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway, buildingAudio } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, goWhere, setMissionPage, roadAsk } from './missionui';
@@ -604,7 +605,7 @@ screen.addEventListener('click', async ev => {
   else if (a === 'sound') { app.settings.sound = !app.settings.sound; saveSettings(); title(); }
   else if (a === 'view') { app.settings.three=!app.settings.three; saveSettings(); void prepare3D(); title(); }
   else if (a === 'settings') openSettings();
-  else if (a === 'set') { const st = app.settings; if (arg==='three') { const [w,h]=viewSize(), [x,y]=screenToTile(w/2,h/2); st.three=!st.three; void prepare3D(); centerOn(x-.5,y-.5,.5); } else if (arg === 'sound') st.sound = !st.sound; else if (arg === 'haptics') { st.haptics = st.haptics === false; if (st.haptics) haptic(30); } else if (arg === 'shake') st.shake = st.shake === false; saveSettings(); settingsPage(true); }
+  else if (a === 'set') { const st = app.settings; if (arg==='three') { const [w,h]=viewSize(), [x,y]=screenToTile(w/2,h/2); st.three=!st.three; void prepare3D(); centerOn(x-.5,y-.5,.5); } else if (arg === 'sound') st.sound = !st.sound; else if (arg === 'haptics') { st.haptics = st.haptics === false; if (st.haptics) haptic(30); } else if (arg === 'clarity') st.clarity = !st.clarity; else if (arg === 'shake') st.shake = st.shake === false; saveSettings(); settingsPage(true); }
   else if (a === 'vol') { const [, which, v] = el.dataset.s!.split(':'); if (which === 'music') app.settings.music = +v; else { app.settings.sfxVol = +v; sfx.done(); } saveSettings(); settingsPage(true); }
   else if (a === 'del-ask') {
     try { eraseSnapshot = slotKeys.map(k => localStorage.getItem(k)); }
@@ -787,8 +788,17 @@ cv.addEventListener('pointerdown', e => { const mouse = e.pointerType === 'mouse
 });
 cv.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); }); // no middle-click auto-scroll
 cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.size) hideTip(); });
+function rivalTip(s:State,owner:number){
+  app.hover=null;
+  const g=generals(s)[owner],enemy=hostile(s,0,owner);
+  const action=enemy?(generalMap.realm===s||app.sel.length?'Attack general':'Inspect enemy general'):'At peace · Inspect general';
+  return {tip:'<b>'+escapeText(generalName(s,owner))+'</b> · '+Math.ceil(g.hp)+' HP<br>'+action,cur:enemy?'crosshair':'pointer'};
+}
 function hover(e: PointerEvent) {
-  const s = app.s; if (!s || screen.classList.contains('on')) { hideTip(); return; } const r = cv.getBoundingClientRect(), [fx, fy] = pick(e.clientX - r.left, e.clientY - r.top); const h = hoverAt(s, fx, fy); cv.style.cursor = h.cur; tip.innerHTML = inputHtml(h.tip);
+  const s = app.s; if (!s || screen.classList.contains('on')) { hideTip(); return; } const r = cv.getBoundingClientRect(), [fx, fy] = pick(e.clientX - r.left, e.clientY - r.top); const owner=app.place||app.order||app.ship||app.boxNext||app.ask||s.tut===0?undefined:
+    generalAtPointer(s,e.clientX-r.left,e.clientY-r.top,0);
+  const h=owner===undefined?hoverAt(s,fx,fy):rivalTip(s,owner);
+  cv.style.cursor = h.cur; tip.innerHTML = inputHtml(h.tip);
   if (h.tip) { const w = tip.offsetWidth, hh = tip.offsetHeight; tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, e.clientX + 14)) + 'px'; tip.style.top = (e.clientY + 18 + hh > innerHeight ? e.clientY - hh - 10 : e.clientY + 18) + 'px'; } }
 let twist=0, twisting=false;
 cv.addEventListener('pointermove', e => {
@@ -841,26 +851,14 @@ function cameraControl(action:string) {
     clampCam();
   } else orbit(Number(action));
 }
-// Match a visible enemy's raised badge or model before projecting the tap
-// onto the ground. At a low camera angle the tiles can be far apart.
-function targetLeader(s:State,px:number,py:number) {
-  for(const g of generals(s)){
-    if(!hostile(s,0,g.owner))continue;
-    const x=Math.floor(g.x),y=Math.floor(g.y);
-    if(isVisible(s,x,y)&&hitGeneral(s,px,py,g.owner)){
-      fieldTarget(s,x,y,{type:'general',id:g.owner});
-      return true;
-    }
-  }
-  return false;
-}
 function tap(px: number, py: number, add = false) {
   const s = app.s!;
   if(!add && !app.place && !app.order && !app.ship && !app.boxNext && !app.ask && s.tut!==0) {
+    const owner=generalAtPointer(s,px,py,0);
+    if(owner!==undefined){sfx.tap();rivalTap(s,owner);return}
     const cp=campAtPointer(s,px,py);
     if(cp && (generalMap.attack || !hitGeneral(s,px,py))) {sfx.tap();campTap(s,cp);return}
   }
-  if(!add && generalMap.realm===s && targetLeader(s,px,py)){sfx.tap();return}
   if(!add&&!app.place&&!app.order&&!app.ship&&!app.boxNext&&!app.ask&&hitGeneral(s,px,py)){
     sfx.tap();if(generalMap.realm!==s)selectGeneral(s);return;
   }
@@ -889,11 +887,14 @@ function tap(px: number, py: number, add = false) {
 /** Right click: cancels a placement or a waiting order; with companies selected it orders them where you clicked (march, attack, guard, go home). */
 function rightClick(px: number, py: number) {
   const s = app.s!; if (app.place || app.order) { app.place = null; app.order = null; app.ui++; refresh(); sfx.tap(); return; }
+  if(!app.ship&&!app.ask&&(generalMap.realm===s||app.sel.length)){
+    const owner=generalAtPointer(s,px,py,0);
+    if(owner!==undefined){rivalTap(s,owner);return}
+  }
   const cp=(generalMap.realm===s||app.sel.length) && !app.ship && campAtPointer(s,px,py);
   if(cp && !generalMap.attack){campTap(s,cp);return}
   if(generalMap.realm===s){
     if(generalMap.attack){generalMap.attack=false;app.ui++;refresh();return}
-    if(targetLeader(s,px,py))return;
     const [x,y]=pick(px,py);fieldTarget(s,Math.floor(x),Math.floor(y));return;
   }
   if (!app.sel.length && !app.ship) return; const [fx, fy] = pick(px, py); if (fx < 0 || fy < 0 || fx >= s.w || fy >= s.h) return; sfx.tap(); mapTap(s, fx, fy, true); app.ui++; refresh();
@@ -1046,9 +1047,12 @@ function updateMap(s:State|null,show:boolean){
       order:()=>generalMap.realm===s?(generalMap.attack?'Attack':'Send general'):
         app.order?({assault:'Assault',hold:'Hold',raid:'Raid',amove:'Advance',patrol:'Patrol',rally:'Rally',volley:'Volley'})[app.order.kind]:
         app.ship?'Order ship':app.sel.length?'Order selection':'',
-      send(kind,x,y){
+      canFocus:()=>!app.order&&!app.ship&&!app.ask,
+      send(kind,x,y,preferredOwner){
         if(kind==='army')selectArmy(s);
         if(kind==='general')selectGeneral(s);
+        const owner=!app.order&&!app.ship?(preferredOwner??enemyAtTile(s,0,x,y)):undefined;
+        if(owner!==undefined){rivalTap(s,owner);return}
         if(generalMap.realm===s)fieldTarget(s,x,y);
         else if(app.sel.length||app.order||app.ship)mapTap(s,x+.5,y+.5,true,false,true);
         else return;

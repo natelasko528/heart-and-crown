@@ -148,7 +148,7 @@ export const duel=(s:State,owner=0)=>(s.multiplayer?incoming(s,owner):engagement
 export function beginDuel(s:State,hero:General){
   const old=incoming(s,hero.owner);
   if(old && old.hero!==hero)delete old.hero.incoming;
-  const d=new Duel(hero,old?.hero===hero?old:undefined);
+  const d=new Duel(hero,old?.hero===hero?old:undefined,s);
   if(s.multiplayer)roomFights.set(hero,d.threats);
   else engagements.set(s,d.threats);
   return d;
@@ -187,7 +187,7 @@ export class Duel {
   counterUntil=-100;
   counter=false;
   attacker?:Point;
-  constructor(readonly hero:General,readonly threats=new Threats(hero)){
+  constructor(readonly hero:General,readonly threats=new Threats(hero),private readonly field?:State){
     this.ready=hero.strikeAt;
     threats.active=this;
   }
@@ -252,11 +252,21 @@ export class Duel {
   expire(now:number){this.threats.expire(now)}
   challenge(now:number,g:General){return this.threats.challenge(now,g)}
   warning(c:Company|General,now:number){
+    // A selected general is attacked on the real company's windup, not
+    // on a second first-person clock. Use that same deadline for parries.
+    if('swing' in c&&c.swing?.target.kind==='general'){
+      const a=c.swing;
+      if(a.resolved||a.target.id!==this.hero.owner)return -1;
+      return Math.min(1,Math.max(0,(now-a.started)/(a.impact-a.started)));
+    }
     const r='downUntil' in c?this.rivals.get(c):this.replies.get(c);
     if(!r||now-r.seen>DT+eps)return -1;
     return !r.resolved ? Math.min(1,Math.max(0,(now-r.started)/(r.impact-r.started))) : -1;
   }
   danger(now:number){
+    for(const c of this.field?.companies??[]){
+      if(c.swing?.target.kind==='general'&&this.faces(c)&&this.warning(c,now)>.32)return true;
+    }
     for(const c of this.replies.keys())if(this.faces(c)&&this.warning(c,now)>.32)return true;
     for(const g of this.rivals.keys())if(this.faces(g)&&this.warning(g,now)>.32)return true;
     return false;

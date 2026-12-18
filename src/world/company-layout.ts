@@ -149,3 +149,36 @@ export function drawPlates(g:CanvasRenderingContext2D,plates:Plate[],house:strin
   }
   g.restore();
 }
+
+// Give each nearby commander a separate touch target. When they meet,
+// drop the long captions and keep the crests in the same order as the feet.
+type GeneralBadge={x:number;badgeX:number;badgeY:number;named:boolean};
+export function spreadCrowns(badges:GeneralBadge[],width:number){
+  if(badges.length<2)return;
+  const ordered=badges.slice().sort((a,b)=>a.x-b.x);
+  const labels=ordered.map(b=>b.named);
+  const origins=ordered.map(b=>b.badgeY);
+  for(let i=0;i<ordered.length;i++){
+    const b=ordered[i];
+    let side=0;
+    for(let j=0;j<ordered.length;j++){
+      if(j===i||Math.abs(origins[i]-origins[j])>=47)continue;
+      const gap=Math.abs(b.x-ordered[j].x);
+      if(gap<(labels[i]||labels[j]?138:56))b.named=false;
+      if(gap<56&&!side)side=j<i?1:-1;
+    }
+    if(side){
+      b.badgeX=Math.min(width-24,Math.max(24,b.x+29*side));
+      b.badgeY=Math.max(24,origins[i]-21);
+    }
+    const y=b.badgeY;
+    // Prefer the closest free row. At the top edge search down as well.
+    for(let row=0;row<=i*2;row++){
+      const test=y+(row%2? -1:1)*Math.ceil(row/2)*46;
+      if(test<22&&side)continue;
+      if(ordered.some((a,j)=>j<i&&Math.abs(a.badgeX-b.badgeX)<46&&Math.abs(a.badgeY-test)<44))continue;
+      b.badgeY=test;
+      break;
+    }
+  }
+}
