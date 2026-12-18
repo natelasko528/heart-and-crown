@@ -1,3 +1,4 @@
+import { duty } from './online-troops';
 import './online-quests.css';
 import { questPanel, questNotice, questLine, questShortcut } from './online-quests';
 import { app, img, inputText } from './app';
@@ -16,6 +17,9 @@ import { armyInfo, matchStudy, availableTechs, countOf, bAtXY, canAfford, canPla
   fmtTime, getB, prestige, storeCap, teamPrestige, tradeQuote, techCost, trainingSeconds, unlockedB, unlockedU, type State } from './sim/sim';
 import { project, active, centre, density, dragAngles, homeZoom, pan, pick, prepare3D, view, zoom } from './world/view';
 import './online-hud.css';
+import { matchSquads } from './online-squads';
+import './online-squads.css';
+import './online-realms.css';
 import { roomHero } from './online-hero';
 import { matchFleet } from './online-fleet';
 
@@ -30,7 +34,7 @@ const stat = (key: string) => `<span data-stat="${key}"></span>`;
 
 const close = button('close', '<span aria-label="Close">×</span>', 'mh-close');
 
-export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Order) => void, leave: () => void, names?: readonly string[]) {
+export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Order, reply?:(accepted:boolean)=>void) => void, leave: () => void, names?: readonly string[]) {
   const me = s.kingdoms[seat], player = (id: number) => escapeText(names?.[id] || s.kingdoms[id].name);
   const goal = s.coop ? 'Defeat all AI keeps together or win on combined prestige.' : 'Last keep or highest prestige wins. Allies still compete for one crown.';
   const relation = (id:number) => treatyView(s,seat,id);
@@ -39,6 +43,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   let target=-1, building=-1, pageKey='';
   let lastWarning='';
   let firstPost: Point|undefined;
+  let secondPost: (Point & {pending:boolean; ids:number[]})|undefined;
+  function clearPatrol(){firstPost=secondPost=undefined}
   let marking:''|'attack'|'defend'='';
   const remaining=()=>Math.max(0,Math.ceil((25-s.tick+(s.signals?.[seat]?.tick??-100))/5));
   const received=(id:number)=>{
@@ -58,10 +64,14 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       ${button('home', `${picture('banner_' + seat)}<span><b>${player(seat)}</b><small>${stat('keep')}</small></span>`)}
       <button class="mh-stock" data-match="ledger" aria-label="Resources, income and loyalty" title="Resources, income and loyalty">
         ${[...RES, 'pop'].map(r => `<span>${picture('ico_' + r, r)}${stat(r)}</span>`).join('')}</button>
-      ${button('scores', `${picture('ui_time')}<span><b>${stat('time')}</b><small>Realms</small></span>`)}
+      ${button('scores', `${picture('ui_pact')}<span><b>Realms</b><small>${stat('time')}</small></span>`)}
       ${action('menu', 'Menu', 'ui_menu')}
     </div>
     ${button('quests',picture('ui_goal')+'<span><b>Quest</b> '+stat('quest')+'</span>','mh-quest-button')}
+    <button type="button" class="mh-quest-button mh-squad-open" data-match="squads" aria-keyshortcuts="G" title="Group companies (G)">
+      ${picture('ui_muster')}Squads<kbd>G</kbd></button>
+    <button type="button" hidden class="mh-quest-button mh-squad-open" data-match="signal" title="Send an allied signal">
+      ${picture('ui_pact')}${stat('call')}</button>
     <div class="mh-bottom">
       <div class="mh-dock">${action('build','Build','ui_build')}${action('recruit','Recruit','ui_muster')}${action('study','Study','ui_learn')}${action('army','Army','ui_army')}${action('fleet','Fleet','ui_fleet')}${action('general','General','ui_goal')}${action('scores','Realms','ui_pact')}</div>
       <div class="mh-orders"></div>
@@ -124,6 +134,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   let lastQuest=questNotice(s),chapterHTML='';
   const roads=caravanLayer(hud,s,seat);
   const find = (selector: string) => hud.querySelector<HTMLElement>(selector)!;
+  const squadOpen=find('[data-match=squads]');
+  const signalOpen=find('[data-match=signal]') as HTMLButtonElement;
   const map = find('.mh-map'), dock = find('.mh-dock'), orders = find('.mh-orders');
   const layer = find('.mh-layer'), toast = find('.mh-toast');
   const top = find('.mh-top'), bottom = find('.mh-bottom');
@@ -139,6 +151,13 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   };
   function notice(message: string, duration=3400) {
     if(hero.notice(message))return;
+    // An earlier command may finish after a different sheet opens. Leave
+    // its title and current selection intact when the relay confirms it.
+    const feedback=message==='Order accepted'||message==='Order sent…';
+    if(feedback){
+      if(panel||commanding()||marking||app.place||fleet.active())return;
+      duration=1100;
+    }
     clearTimeout(timer);
     const note=layer.querySelector<HTMLElement>('.mh-note');
     if(note){
@@ -146,15 +165,29 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       timer=window.setTimeout(()=>{note.textContent=''},duration);
       return;
     }
+    toast.toggleAttribute('data-receipt',feedback);
     toast.textContent = inputText(message);
     toast.hidden = !message;
     timer = window.setTimeout(() => { toast.hidden = true; }, duration);
   }
   const hero=roomHero(hud,s,seat,send,notice);
   const fleet=matchFleet(hud,s,seat,send,notice);
+  let squadSlot:number|undefined;
+  const squads=matchSquads(s,seat,()=>panel==='group' ? group : app.sel,(ids,focus,slot)=>{
+    unfollow();open('');select(false,ids,focus,slot);
+  },notice);
+  function shortcuts(e:KeyboardEvent) {
+    if(e.defaultPrevented||s.over||!me.alive||document.hidden||hero.active()||fleet.active()||commander||
+       app.place||marking||pointers.size||(panel&&panel!=='group'))return;
+    if(!panel&&e.code==='KeyG'&&!e.repeat&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){
+      e.preventDefault();handle('squads');return;
+    }
+    if(squads.hotkey(e))e.preventDefault();
+  }
   function reset() {
     fleet.reset();
-    marking='';firstPost=undefined;
+    marking='';clearPatrol();
+    squadSlot=undefined;
     app.sel = [];
     app.selC = 0;
     commander = false;
@@ -164,6 +197,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   function commandBar() {
     const placing = app.place?.type;
+    if(toast.hasAttribute('data-receipt'))toast.hidden=true;
     dock.hidden = !!marking || !!placing || commanding() || fleet.active();
     orders.hidden = !dock.hidden;
     map.classList.toggle('mh-aim', dock.hidden);
@@ -177,10 +211,10 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     } else if(fleet.active()){
       orders.innerHTML=fleet.bar();
     } else if (commanding()) {
-      orders.innerHTML = `<div class="mh-instruction">${stat('selected')}${commander?'':button('group','Group','mh-shortcut')}${close}</div>
+      orders.innerHTML = `<div class="mh-instruction"><span class="mh-command-label"><b data-stat="squad"></b>${stat('selected')}</span>${mode==='patrol'&&secondPost&&!secondPost.pending?button('retry','Retry','mh-shortcut'):''}${commander?'':button('group','Group','mh-shortcut')}${close}</div>
         <div class="mh-dock">${action('move','Move','ui_compass')}${action('attack','Attack','ord_assault')}
-        ${commander ? action('rally','Rally','ui_goal') : action('scout','Scout','ord_scout')}${action('hold','Hold','ord_hold')}${action('recall','Recall','ord_recall')}${commander?action('hero','First person','ui_army'):action('scores','Realms','ui_pact')}</div>`;
-      find(`[data-match="${mode==='guard'||mode==='patrol'?'group':mode}"]`).setAttribute('aria-pressed','true');
+        ${commander ? action('rally','Rally','ui_goal') : action('scout','Scout','ord_scout')}${action('hold','Hold','ord_hold')}${action('recall','Recall','ord_recall')}${commander?action('hero','First person','ui_army'):action('guard','Guard','ui_muster')+action('patrol','Patrol','ui_speed')}</div>`;
+      find(`[data-match="${mode}"]`).setAttribute('aria-pressed','true');
     } else orders.replaceChildren();
     refresh();
   }
@@ -208,25 +242,70 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     return studies().map(id => card('research:' + id, 'tech_' + id, TECH[id].name, id==='feudalism'?'Enter the Feudal Age.':TECH[id].desc,
       `${picture('ico_learning','learning')}${techCost(s,id)}`)).join('') || 'All studies complete.';
   }
+  // Defeat clears the war flags, but a spectator still belongs to the human team.
+  const friendly = (k: State['kingdoms'][number]) => s.coop ? k.human : k.id===seat || relation(k.id).allied;
   function standings() {
-    return s.kingdoms.map(k=>{
+    const signal = panel==='scores' && me.alive && !s.over && hasAlly();
+    const side = (name:string, label:string, allied:boolean) => {
+      // Keep the living rulers in seat order so changes in prestige never move their controls.
+      const realms=s.kingdoms.filter(k=>friendly(k)===allied).sort((a,b)=>Number(b.alive)-Number(a.alive));
+      if(!realms.length)return {link:'',rows:''};
+      const link=button('side:'+name,`${label} <span>${realms.length}</span>`,'mh-side-link');
+      const rows=`<div class="mh-side mh-${name}" role="group" aria-label="${label}">${realms.map(entry).join('')}</div>`;
+      return {link,rows};
+    };
+    function entry(k: State['kingdoms'][number]) {
       const id=k.id;
-      const diplo=panel==='scores'&&me.alive&&k.alive&&k.human&&id!==seat;
-      const signal=panel==='scores'&&me.alive&&k.alive&&hasAlly();
-      const ally=id===seat||relation(id).allied;
-      return `<div class="mh-entry">
+      const diplo=panel==='scores'&&!s.over&&me.alive&&k.alive&&k.human&&id!==seat;
+      const ping=signal&&k.alive;
+      return `<div class="mh-entry${k.human?' mh-human':''}${diplo?' mh-envoy':''}" style="--realm-color:${k.color}">
         ${button('jump:'+id,`
-          ${picture(k.human?'banner_'+id:'ui_war')}<span><b style="border-left:4px solid ${k.color};padding-left:6px">${player(id)}${id===seat?' (you)':k.human?'':' · AI'}</b>
+          ${picture(k.human?'banner_'+id:'ui_war')}<span><b>${player(id)}${!k.human?' · AI':''}</b>
           <small>${stat('status'+id)}</small><small class="mh-signal">${stat('alert'+id)}</small></span><strong>${stat('score'+id)}</strong> ›`,'mh-realm')}
-        ${signal&&id!==seat&&k.human?`<button data-match="follow-call:${id}" class="mh-call" hidden></button>`:''}
-        ${diplo||signal?`<div class="mh-pair">
+        ${ping&&diplo&&friendly(k)?`<button data-match="follow-call:${id}" class="mh-call" hidden></button>`:''}
+        ${diplo||ping?`<div class="mh-pair">
           ${diplo?button('treaty:'+id,stat('deal'+id),'mh-deal'):''}
-          ${signal?button('ping:'+id,ally?'Call defense':'Mark attack'):''}</div>`:''}
+          ${ping?button('ping:'+id,friendly(k)?'Call defense':'Mark attack'):''}</div>`:''}
       </div>`;
-    }).join('');
+    }
+    const friends=side('friendly','Your side',true),enemies=side('enemy',s.coop?'Enemies':'Rivals',false);
+    return {
+      links:friends.link+enemies.link,
+      rows:`<div class="mh-sides${s.coop?' mh-teams':''}">${friends.rows}${enemies.rows}</div>`
+    };
+  }
+  let realmSide='friendly';
+  let realmObserver:ResizeObserver|undefined;
+  function watchStandings(){
+    const scroller=find('.mh-scroll'), cue=find('.mh-cue');
+    const links=layer.querySelectorAll<HTMLButtonElement>('.mh-side-link');
+    const sides=find('.mh-sides');
+    const update=()=>{
+      const paged=s.kingdoms.length>4&&links.length===2&&innerWidth<620;
+      scroller.classList.toggle('mh-paged',paged);
+      for(const group of sides.querySelectorAll<HTMLElement>('.mh-side')){
+        group.hidden=paged&&!group.classList.contains('mh-'+realmSide);
+      }
+      const limit=scroller.scrollHeight-scroller.clientHeight;
+      cue.hidden=limit<=2;
+      const label=scroller.scrollTop>=limit-2?'Scroll ↑':'Scroll ↓';
+      if(cue.textContent!==label)cue.textContent=label;
+      for(const link of links){
+        link.disabled=!paged&&cue.hidden;
+        if(paged)link.setAttribute('aria-pressed',String(link.dataset.match==='side:'+realmSide));
+        else link.removeAttribute('aria-pressed');
+      }
+    };
+    // A rules disclosure, an incoming call or a rotation can change either height without scrolling.
+    realmObserver=new ResizeObserver(update);
+    realmObserver.observe(scroller);
+    realmObserver.observe(find('.mh-standings'));
+    scroller.addEventListener('scroll',update,{passive:true});
+    scroller.addEventListener('sidechange',update);
+    update();
   }
   function contentKey(){
-    if(panel==='group')return units().map(c=>c.id).join(',');
+
     if(panel==='treaty'){
       const {offer,route,alliance}=relation(target);
       return [target,s.kingdoms[target].alive,offer?.id,route?.id,alliance?.id,alliance?.ending].join('/');
@@ -238,8 +317,13 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   function open(next: Panel) {
     if (!panel && next && document.activeElement instanceof HTMLElement) previousFocus = document.activeElement;
+    const showRules=next===panel && !!layer.querySelector('.mh-rules:not([hidden])');
+    realmObserver?.disconnect();
+    realmObserver=undefined;
     panel = next; pageKey=contentKey();
     questButton.hidden=!!panel;
+    squadOpen.hidden=!!panel||dock.hidden;
+    signalOpen.hidden=true;
     top.inert = bottom.inert = !!panel;
     layer.hidden = !panel;
     layer.replaceChildren();
@@ -249,13 +333,16 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       previousFocus = null;
       return;
     }
-    let title = '', body = '';
+    let title = '', body = '', legend = '', footer = '';
     if(panel==='group'){
-      title='Companies';
-      body=`<p>Others keep their orders. Guards and patrols spread out to nearby free tiles around each point.</p>
+      title='Group & squads';
+      body=`<div class="mh-company-tools">
         <div class="mh-pair">${button('all','All')}${button('none','Clear')}${button('lead',stat('lead'),'mh-primary')}</div>
         <div class="mh-pair mh-tactics">${button('lead:guard','Guard a post')}${button('lead:patrol','Patrol two points')}</div>
-        <div class="mh-roster">${units().map(c=>button('unit:'+c.id,`<span>${U[c.type].name} · #${c.id}<small>${stat('unit'+c.id)}</small></span>${stat('tick'+c.id)}`)).join('')}</div>`;
+        ${squads.sheet()}</div>
+        <div class="mh-company-list"><div class="mh-roster"></div>
+        ${button('recruit','Recruit companies','mh-primary')}
+        <p>Select to command the checked companies. Cancel keeps your previous selection. Saved squads stay available.</p></div>`;
     }else if(panel==='quests'){
       title='Quests';chapterHTML=questPanel(s,seat,player);body=chapterHTML;
     }else if(panel==='fleet'){
@@ -278,7 +365,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       body=improvements(s,seat,building);
     }else if (panel === 'menu') {
       title = 'Private match';
-      body = `<p>${goal}</p><p>${inputText('Drag to pan. Pinch or scroll to zoom. Select Army or General, then tap the map. Your banner centers your keep. Tap resources to see income and loyalty.')}</p><p>The clock keeps running.</p>
+      body = `<p>${goal}</p><p>${inputText('Drag to pan. Pinch or scroll to zoom. Select Army or General, then tap the map. Choose Squads to save patrols and defenders. Press G on a keyboard. Your banner centers your keep. Tap resources to see income and loyalty.')}</p><p>The clock keeps running.</p>
         ${button('close', 'Return to battle','mh-primary')}
         ${view.failed?'':button('view',app.settings.three?'Switch to 2D for performance':'Switch to 3D')}
         ${button('exit', me.alive ? 'Surrender or leave' : 'Leave match','mh-danger')}`;
@@ -291,20 +378,27 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       const win = s.over && (s.coop?s.kingdoms[s.over.winner].human:s.over.winner===seat);
       title = panel==='scores' ? 'Realms & trade' : !s.over ? 'Keep fallen' : win ? s.coop?'Team victory':'Victory' : s.coop?'Team defeat':'Defeat';
       const result = s.over ? `${escapeText(s.over.why)}` : 'Your keep has fallen. The other realms are still fighting.';
-      body = `${panel === 'result' ? picture(win ? 'screen_victory' : 'screen_defeat') : ''}
-        <p>${panel==='result'?result:goal}</p>
-        ${s.coop?`<div class="mh-totals">Surviving realms · ${stat('teams')}</div>`:''}
-        ${panel==='scores'&&me.alive?`<div class="mh-pair mh-economy">${button('exchange',picture('market')+'Market exchange')}${hasAlly()?button('mark:defend','Signal map'):button('home','Find my keep')}</div>`:''}
-        <div class="mh-legend">Find a keep · ${s.kingdoms.length} realms <button class="mh-how" data-match="prestige" aria-expanded="false">Prestige ?</button></div>
-        <div class="mh-rules" hidden>Population +1 each · Finished building +2 · Study +8 · Kill +5 · Raze +3 · Keep capture +90.
-        ${s.coop?'Add scores for surviving teammates.':'Each surviving ruler competes individually.'} A seeded draw breaks ties at the deadline.</div>${standings()}
-        ${panel === 'result' ? button(s.over ? 'leave' : 'exit', 'Return to title', 'mh-primary') : ''}`;
+      const {links,rows}=standings();
+      legend=`<div class="mh-legend">${links}${button('side:more','Scroll ↓','mh-cue')}
+        <small>${inputText('Tap a realm to find its keep.')}</small>
+        <button class="mh-how" data-match="prestige" aria-expanded="${showRules}" aria-controls="mh-prestige">Prestige ?</button></div>`;
+      body = `<div class="mh-standings${s.kingdoms.length>4?' mh-many':''}">
+        <div class="mh-jump-tip">${inputText('Tap a realm name to find its keep.')}</div>
+        <div class="mh-rules" id="mh-prestige" ${showRules?'':'hidden'}><span class="mh-compact-goal">${goal} </span>Population +1 each · Finished building +2 · Study +8 · Kill +5 · Raze +3 · Keep capture +90.
+          ${s.coop?'Add scores for surviving teammates.':'Each surviving ruler competes individually.'} A seeded draw breaks ties at the deadline.</div>
+        <div class="mh-overview">
+          ${panel==='result'?picture(win?'screen_victory':'screen_defeat'):''}
+          <div><p>${panel==='result'?result:goal}</p>
+            ${s.coop?`<div class="mh-totals"><span>Surviving realms · </span>${stat('teams')}</div>`:''}</div>
+          ${panel==='scores'&&me.alive&&!s.over?`<div class="mh-pair mh-economy">${button('exchange',picture('market')+'Market exchange')}${hasAlly()?button('mark:defend','Signal map'):button('home','Find my keep')}</div>`:''}
+        </div>${rows}</div>`;
+      if(panel==='result')footer=button(s.over?'leave':'exit','Return to title','mh-primary');
     } else {
       title = panel === 'build' ? 'Build' : panel === 'recruit' ? 'Recruit' : 'Study';
       body = `<div class="mh-sub">${stat('summary')}</div><div class="mh-list">${catalog()}</div>`;
     }
     layer.innerHTML = `<section role="dialog" aria-modal="true" aria-label="${title}" class="mh-sheet mh-${panel}">
-      <div class="mh-heading"><b>${title}</b><div class="mh-note" role="status"></div>${panel==='quests'?button('quest-task','','mh-shortcut'):''}${close}</div><div class="mh-scroll">${body}</div></section>`;
+      <div class="mh-heading"><b>${title}${panel==='scores'&&s.coop?'<small class="mh-compact-total" data-stat="compact-teams"></small>':''}</b><div class="mh-note" role="status"></div>${panel==='quests'?button('quest-task','','mh-shortcut'):''}${panel==='group'?button('close','Cancel','mh-close mh-cancel'):close}</div>${legend}<div class="mh-scroll">${body}</div>${footer}</section>`;
     if(panel==='forfeit'){
       // A repeat tap on the menu opener must never end a live match.
       for(const b of layer.querySelectorAll<HTMLButtonElement>('.mh-danger')){
@@ -313,16 +407,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       }
     }
     refresh();
-    if(panel==='result'||panel==='scores'){
-      const scroller=find('.mh-scroll');
-      const line=find('.mh-legend');
-      const hint=document.createElement('span');
-      hint.textContent='Scroll ↓';
-      line.insertBefore(hint,line.lastElementChild);
-      const cue=()=>{hint.hidden=scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-2};
-      scroller.addEventListener('scroll',cue,{passive:true});
-      cue();
-    }
+    if(panel==='result'||panel==='scores')watchStandings();
     find('.mh-heading .mh-close').focus({preventScroll:true});
   }
   // Update counters and costs in place so a tick never replaces a pressed button.
@@ -336,17 +421,34 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       return;
     }
     if(panel==='group'){
+      // Keep each live button and squad editor mounted while troops arrive or leave.
+      const ready=units(), roster=find('.mh-roster');
+      for(const node of roster.querySelectorAll<HTMLButtonElement>('[data-match]')){
+        const id=Number(node.dataset.match!.split(':')[1]);
+        if(!ready.some(c=>c.id===id)){node.remove();group.delete(id)}
+      }
+      const orders={hold:'Holding',scout:'Scouting',raid:'Raiding',assault:'Assault',recall:'Returning',
+        move:'Moving',amove:'Advancing',attack:'Attacking',patrol:'Patrolling',guard:'Guarding'};
       let count=0;
-      for(const c of units()){
-        const ctrl=find('[data-match="unit:'+c.id+'"]') as HTMLButtonElement;
-        if(c.route!==undefined)group.delete(c.id);
+      for(const c of ready){
+        const id='unit:'+c.id;
+        let ctrl=roster.querySelector<HTMLButtonElement>('[data-match="'+id+'"]');
+        if(!ctrl){
+          roster.insertAdjacentHTML('beforeend',button(id,
+            picture('card_'+c.type)+`<span>${U[c.type].name} · #${c.id}<small>${stat('unit'+c.id)}</small><i></i></span>${stat('tick'+c.id)}`));
+          ctrl=roster.lastElementChild as HTMLButtonElement;
+        }
+        ctrl.style.setProperty('--hp',Math.min(100,c.hp*100/c.maxHp)+'%');
+        const status=duty(s,c);
+        if(status)group.delete(c.id);
         const chosen=group.has(c.id);
         if(chosen)count++;
-        ctrl.disabled=c.route!==undefined;
+        ctrl.disabled=!!status;
         ctrl.setAttribute('aria-pressed',String(chosen));
         set('tick'+c.id,chosen?'✓':'');
-        set('unit'+c.id,Math.ceil(c.hp)+' HP · '+(ctrl.disabled?'Regrouping':c.order.kind)+' · '+Math.floor(c.x)+', '+Math.floor(c.y));
+        set('unit'+c.id,Math.ceil(c.hp)+' HP · '+(status||orders[c.order.kind])+' · '+Math.floor(c.x)+', '+Math.floor(c.y));
       }
+      squads.refresh(layer);
       set('lead','Select '+count);
       for(const b of layer.querySelectorAll<HTMLButtonElement>('[data-match^="lead"]'))b.disabled=count===0;
     }
@@ -420,21 +522,50 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     const trainee = me.training[0];
     dock.style.setProperty('--mh-training', trainee ? 100*(1-trainee.t/U[trainee.type].time)+'%' : '0%');
     dock.style.setProperty('--mh-study', me.researching ? 100*me.rprog/techCost(s,me.researching)+'%' : '0%');
+    const fieldCall=commanding()&&!marking&&!panel&&me.alive&&!s.over&&hasAlly();
+    if(signalOpen.hidden===fieldCall)signalOpen.hidden=!fieldCall;
+    if(fieldCall){
+      const left=remaining();
+      signalOpen.disabled=!!left;
+      set('call',left?'Signal '+left+'s':'Signal');
+    }
     if (commanding()) {
       const g = general(), selected = units().filter(c => app.sel.includes(c.id));
       if (commander ? !g || g.hp <= 0 : !selected.length) {
         reset(); commandBar(); notice('No units left in this selection.'); return;
       }
+      const available=selected.filter(c=>!duty(s,c));
+      const ready=available.length;
+      const name=squads.label(available.map(c=>c.id),squadSlot);
+      const mix=new Map<UType,number>();
+      if(ready>1)for(const c of available)mix.set(c.type,(mix.get(c.type)??0)+1);
+      const types=Array.from(mix,([type,count])=>count+' '+U[type].name);
+      set('squad',[name,...types].filter(Boolean).join(' · '));
+      const blocked=!commander&&!ready;
+      for(const b of orders.querySelectorAll<HTMLButtonElement>('.mh-dock button, [data-match="retry"]')){
+        if(b.disabled!==blocked)b.disabled=blocked;
+      }
       const who = commander ? `General · ${Math.ceil(g!.hp)} HP · ${fieldLabel(g!)}`
-        : selected.length === 1 ? `${U[selected[0].type].name} · ${Math.ceil(selected[0].hp)} HP` : selected.length + ' companies';
-      set('selected',inputText(who + (mode === 'move' ? ' · Tap to move' : mode === 'attack' ? ' · Tap to attack' : mode==='guard'?' · Tap a guard post':mode==='patrol'?(firstPost?' · Tap patrol end':' · Tap patrol start'):' · Tap to scout')));
+        : ready!==selected.length ? ready+' ready · '+(selected.length-ready)+' busy'
+        : ready===1 ? `${U[selected[0].type].name} #${selected[0].id} · ${Math.ceil(selected[0].hp)} HP`
+        : ready+' companies';
+      const cue=blocked?'Check Group':mode==='move'?'Tap to move':mode==='attack'?'Tap to attack'
+        :mode==='guard'?'Tap a guard post':mode==='scout'?'Tap to scout'
+        :secondPost?.pending?'Sending patrol…':firstPost?'Tap patrol end':'Tap patrol start';
+      set('selected',inputText(who+' · '+cue));
     }
     if (panel === 'scores' || panel === 'result') {
-      if(s.coop)set('teams','Humans '+teamPrestige(s,true)+' pts · AI '+teamPrestige(s,false)+' pts');
+      if(s.coop){
+        const score='Humans '+teamPrestige(s,true)+' pts · AI '+teamPrestige(s,false)+' pts';
+        set('teams',score);set('compact-teams',score);
+      }
       for(const b of layer.querySelectorAll<HTMLButtonElement>('.mh-call')){
         const sig=received(Number(b.dataset.match!.split(':')[1]));
         b.hidden=!sig;
-        if(sig)b.textContent='View '+sig.call+' signal · '+sig.x+', '+sig.y;
+        if(sig){
+          const label='View '+sig.call+' signal · '+sig.x+', '+sig.y;
+          if(b.textContent!==label)b.textContent=label;
+        }
       }
       for(const b of layer.querySelectorAll<HTMLButtonElement>('[data-match^="ping:"],[data-match^="mark:"]')){
         const [type,id]=b.dataset.match!.split(':');
@@ -445,7 +576,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         if(b.textContent!==value)b.textContent=value;
       }
       for (const k of s.kingdoms) {
-        const {offer,allied,route}=relation(k.id);
+        const {offer,allied,route,alliance}=relation(k.id);
         set('deal'+k.id,offer?(offer.from===seat?'Offer sent':'Review offer'):route?'Trade route':allied?'Trade & aid':'Negotiate alliance');
         set('score'+k.id,prestige(s,k));
         const sender = peers.find(p=>{
@@ -456,7 +587,11 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         set('alert'+k.id,sender && !s.over ? (names?.[sender.id] || sender.name)+' calls for '+(s.signals![sender.id].call==='attack'?'an attack':'defense') : '');
         const won = s.over && (s.coop ? s.kingdoms[s.over.winner].human === k.human : s.over.winner === k.id);
         const status = won ? s.coop?'Winning team':'Winner' : !k.alive ? 'Defeated' : ERA_NAMES[k.era];
-        const side=k.id===seat||!k.alive?'':allied?'Ally · ':'Enemy · ';
+        const side=k.id===seat?'You · ':!k.alive?''
+          :s.coop?(friendly(k)?'Ally · ':'Enemy · ')
+          :!me.alive||s.over?'Rival · '
+          :alliance?(alliance.ending?'War in ':'Ally for ')+fmtTime(Math.max(0,Math.ceil(alliance.until-s.time)))+' · '
+          :s.war[seat][k.id]?'At war · ':'Truce · ';
         set('status'+k.id,side+(k.human?k.name+' · ':'')+status);
       }
     } else if (panel === 'study') {
@@ -488,34 +623,44 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     centerOn(site.x,site.y,.48);
     commandBar();
   }
-  function select(lead: boolean, ids: number[], focus: boolean) {
+  function select(lead: boolean, ids: number[], focus: boolean, slot?:number) {
     const unit = lead ? general() : units().find(c => c.id === ids[0]);
     if (!unit || unit.hp <= 0) { notice(lead ? 'The general is recovering.' : 'Recruit your first company.'); return; }
     reset();
     commander = lead;
     if (lead) generalMap.select(s);
+    squadSlot=slot;
     app.sel = ids;
     app.selC = ids[0] ?? 0;
     if (focus) centerOn(unit.x-.5,unit.y-.5,.46);
     commandBar();
   }
-  function issue(order: Mode | 'recall' | 'hold', x = 0, y = 0) {
+  function issue(order: Mode | 'recall' | 'hold', x = 0, y = 0, retry?:number[]) {
     if (commander) {
       if (order === 'scout'||order==='guard'||order==='patrol') return;
       send({kind:'general',mode:order,x,y});
     } else {
-      const ids = units().filter(c => app.sel.includes(c.id) && c.route === undefined).map(c => c.id);
-      if (!ids.length) { notice('Your companies are regrouping.'); return; }
+      const ready = units().filter(c => app.sel.includes(c.id) && !duty(s,c)).map(c => c.id);
+      if(retry?.some(id=>!ready.includes(id)))return notice('Patrol changed. Tap a new endpoint for ready companies.');
+      const ids=retry??ready;
+      if (!ids.length) { notice('No companies ready. Check Group for their status.'); return; }
       if(order==='patrol'){
         if(!walkable(s,x,y))return notice('Choose land or a ford for your patrol.');
         if(!firstPost){
           firstPost={x,y};orderMark(x+.5,y+.5,'guard');refresh();return;
         }
         const post=firstPost;
+        if(secondPost?.pending)return notice('Waiting for patrol confirmation.');
         if(x===post.x&&y===post.y)return notice('Choose a different end point.');
-        firstPost=undefined;
-        send({kind:'troops',ids,mode:order,x:post.x,y:post.y,px:x,py:y});
-        mode='move';commandBar();
+        const end=secondPost={x,y,ids,pending:true};
+        commandBar();
+        send({kind:'troops',ids,mode:order,x:post.x,y:post.y,px:x,py:y},accepted=>{
+          if(mode!=='patrol'||firstPost!==post||secondPost!==end)return;
+          if(accepted){clearPatrol();mode='move';orderMark(x+.5,y+.5,'move')}
+          else secondPost.pending=false;
+          commandBar();
+        });
+        return;
       }else send({kind:'troops',ids,mode:order,x,y});
     }
     if (order === 'recall' || order === 'hold') { reset(); commandBar(); }
@@ -524,11 +669,12 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   function back() {
     if(hero.back())return;
     if(following>=0)return unfollow();
-    if(!panel&&mode==='patrol'&&firstPost){firstPost=undefined;refresh();notice('Patrol start cleared.');return}
+    if(!panel&&marking){marking='';commandBar();return}
+    if(!panel&&mode==='patrol'&&firstPost){clearPatrol();commandBar();notice('Patrol start cleared.');return}
     if(panel==='exchange')open(exchangeOrigin);
     else if(panel==='treaty')open('scores');
     else if (panel) open('');
-    else if (marking || commanding() || fleet.active() || app.place) { reset(); commandBar(); }
+    else if (commanding() || fleet.active() || app.place) { reset(); commandBar(); }
     else open(s.over ? 'result' : 'menu');
   }
   const originalView=app.settings.three;
@@ -550,7 +696,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       if(task){
         open('');
         if(task==='Army'){
-          const ready=units().filter(c=>c.route===undefined);
+          const ready=units().filter(c=>!duty(s,c));
           if(!ready.length)return handle('recruit');
           group.clear();
           for(const c of ready)if(app.sel.includes(c.id))group.add(c.id);
@@ -563,7 +709,23 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     if(id==='prestige'){
       const rules=find('.mh-rules');
       rules.hidden=!rules.hidden;
+      if(!rules.hidden)find('.mh-scroll').scrollTop=0;
       find('.mh-how').setAttribute('aria-expanded',String(!rules.hidden));return;
+    }
+    if(id==='side'){
+      const scroll=find('.mh-scroll');
+      if(arg==='more'){
+        scroll.scrollTop=scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-2?0:scroll.scrollTop+scroll.clientHeight*.8;
+      }else if(scroll.classList.contains('mh-paged')){
+        realmSide=arg;
+        scroll.scrollTop=0;
+        scroll.dispatchEvent(new Event('sidechange'));
+      }else{
+        const first=find('.mh-'+arg+' .mh-realm');
+        first.scrollIntoView({block:'start'});
+        first.focus({preventScroll:true});
+      }
+      return;
     }
     if (id === 'quests')return open('quests');
     if (id === 'menu') return open(s.over ? 'result' : 'menu');
@@ -581,7 +743,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       const k = s.kingdoms[Number(arg)];
       open('');
       centerOn(k.hx,k.hy,.5);
-      if (commanding()) { mode = s.war[seat][k.id]?'attack':'move'; commandBar(); }
+      // Finding a keep is a camera action. Keep the current tool and waypoints.
       notice(`${k.name} · ${k.alive ? 'Keep' : 'Fallen'}`);
       return;
     }
@@ -602,16 +764,18 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         if(!path?.length)return notice('No open road. The caravan will try again.');
         reset();commandBar();open('');following=target;trackRoute();break;
       }
-      case 'mark':
+      case 'signal': case 'mark':
         if(!hasAlly())return notice('You need an ally to send signals.');
-        reset();open('');marking=arg==='attack'?'attack':'defend';commandBar();break;
+        if(!commanding())reset();
+        open('');
+        marking=(id==='signal'?mode:arg)==='attack'?'attack':'defend';
+        commandBar();break;
       case 'follow-call': {
         const sig=received(Number(arg));
         if(!sig)return notice('Signal expired.');
         open('');centerOn(sig.x,sig.y,.5);
-        if(commanding()){mode=sig.call==='attack'?'attack':commander?'move':'guard';commandBar()}
         orderMark(sig.x+.5,sig.y+.5,sig.call==='attack'?'atk':'guard');
-        notice((sig.call==='attack'?'Attack':'Defend')+' · '+sig.x+', '+sig.y+(commanding()?' · Tap to confirm':''));
+        notice((sig.call==='attack'?'Attack':'Defend')+' signal · '+sig.x+', '+sig.y+(commanding()?' · Orders unchanged':''));
         break;
       }
       case 'ping': {
@@ -638,6 +802,10 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         break;
       case 'train': send({kind:'train',type:arg as UType}); break;
       case 'research': open(''); send({kind:'research',id:arg}); break;
+      case 'squads':
+        group.clear();
+        for(const c of units())if(!app.sel.length||app.sel.includes(c.id))group.add(c.id);
+        open('group');break;
       case 'group': case 'all': case 'none':
         group.clear();
         if(id!=='none')for(const c of units())if(id==='all'||app.sel.includes(c.id))group.add(c.id);
@@ -647,16 +815,22 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         if(group.has(+arg))group.delete(+arg);else group.add(+arg);
         refresh();break;
       case 'lead': {
-        const ids=units().filter(c=>group.has(c.id)&&c.route===undefined).map(c=>c.id);
+        const ids=units().filter(c=>group.has(c.id)&&!duty(s,c)).map(c=>c.id);
         if(ids.length){
-          open('');select(false,ids,true);
+          open('');select(false,ids,true,squadSlot);
           if(arg==='guard'||arg==='patrol'){mode=arg;commandBar()}
         }
         break;
       }
-      case 'army': select(false,units().map(c => c.id),true); break;
+      case 'army':
+        if(!units().length&&(squads.hasSaved()||squads.hasUndo())){group.clear();open('group')}
+        else select(false,units().map(c => c.id),true);
+        break;
       case 'general': select(true,[],true); break;
-      case 'move': case 'attack': case 'scout': firstPost=undefined;mode = id; commandBar(); break;
+      case 'retry':
+        if(mode==='patrol'&&secondPost&&!secondPost.pending)issue(mode,secondPost.x,secondPost.y,secondPost.ids);
+        break;
+      case 'guard': case 'patrol': case 'move': case 'attack': case 'scout': clearPatrol();mode = id; commandBar(); break;
       case 'hold': case 'recall': issue(id); break;
     }
   }
@@ -677,12 +851,12 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     const x = Math.floor(fx), y = Math.floor(fy);
     if(marking){
       if(x<0||y<0||x>=s.w||y>=s.h)return notice('Choose a tile on the map.');
-      if(!hasAlly()){reset();commandBar();return notice('You have no allies.')}
+      if(!hasAlly()){marking='';commandBar();return notice('You have no allies.')}
       const keep=s.kingdoms.find(k=>k.hx===x&&k.hy===y);
       if(keep&&(!keep.alive||!!s.war[seat][keep.id] !== (marking==='attack')))return notice('Choose an enemy to attack or a friend to defend.');
       send({kind:'signal',x,y,call:marking});
       orderMark(x+.5,y+.5,marking==='attack'?'atk':'guard');
-      reset();commandBar();
+      marking='';commandBar();
     } else if (app.place) {
       const why = canPlace(s,me,app.place.type,x,y);
       if (why) { notice(why); return; }
@@ -754,6 +928,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     if(fleet.update())commandBar();
     const hideQuest=!!(s.over||panel||!me.alive||!!marking||!!app.place||fleet.active());
     if(questButton.hidden!==hideQuest)questButton.hidden=hideQuest;
+    const hideSquads=hideQuest||dock.hidden||following>=0;
+    if(squadOpen.hidden!==hideSquads)squadOpen.hidden=hideSquads;
     trackRoute();roads();updatePins();
     const end = s.over ? 'over' : !me.alive ? 'fallen' : '';
     if (end !== seenEnd) {
@@ -774,9 +950,12 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   app.cam.z = active() ? homeZoom() : innerWidth >= 900 ? 1.4 : 1;
   home();
   commandBar();
+  window.addEventListener('keydown',shortcuts,true);
   notice(goal);
   update();
   return { update, notice, back, destroy() {
+    realmObserver?.disconnect();
+    window.removeEventListener('keydown',shortcuts,true);
     clearTimeout(timer); hero.destroy(); reset(); hud.remove();
     if(app.settings.three!==originalView){
       app.settings.three=originalView;

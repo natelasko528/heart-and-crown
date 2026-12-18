@@ -1,3 +1,4 @@
+import { duty } from './online-troops';
 import { fieldVisible } from './sim/field-sight';
 // A room replays accepted orders in host sequence, before the next fixed tick.
 // Seat identity belongs to the connection. Orders cannot supply a player or state.
@@ -184,7 +185,12 @@ function troops(s: State, k: Kingdom, { ids, mode, x, y, px, py }: Extract<Order
       !ids.every(Number.isSafeInteger) || new Set(ids).size !== ids.length) return invalid;
   const cs = s.companies.filter(c => c.owner === k.id && c.hp > 0 && ids.includes(c.id));
   if (cs.length !== ids.length) return 'Choose only your own companies';
-  if (cs.some(c => c.route !== undefined)) return 'Routing companies must regroup first';
+  for(const c of cs) {
+    const status=duty(s,c);
+    if(status==='Regrouping')return 'Routing companies must regroup first';
+    if(status==='Boarding')return 'Boarding in progress. Hold the barge to cancel pickup.';
+    if(status)return 'Company on assignment';
+  }
   if (mode === 'hold' || mode === 'recall') {
     for (const c of cs) orderCompany(s, c, { kind: mode, k: -1,
       tx: mode === 'hold' ? Math.floor(c.x) : k.hx, ty: mode === 'hold' ? Math.floor(c.y) : k.hy + 1 });

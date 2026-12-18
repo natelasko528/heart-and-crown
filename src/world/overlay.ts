@@ -12,6 +12,7 @@ import { altitude } from './ground';
 import { battleFx } from './battle-fx';
 import { battleTime } from './time';
 import { density, project, view, type DrawContext } from './view';
+import { drawPlates, placePlates, rankScale, ringRadius } from './company-layout';
 
 type Point = [number,number];
 const gold = '#ffda80', parchment = '#fff3d4', red = '#ff745e', green = '#aceda0', blue = '#83bcff';
@@ -202,7 +203,8 @@ export function overlay(ctx:DrawContext) {
   }
   // Keep insignia on the ground. Sparks and projectiles pass over the rings
   // while company and group health bars remain unobstructed above them.
-  const companies:{c:Company,x:number,y:number,sel:boolean}[]=[];
+  const grouped=s.multiplayer && app.sel.length>1;
+  const companies:{c:Company,x:number,y:number,sel:boolean,marked:boolean,scale:number,r:number}[]=[];
   for(const c of s.companies) {
     if(!seen(c))continue;
     const pos=company(c),[x,y]=pos;
@@ -211,8 +213,15 @@ export function overlay(ctx:DrawContext) {
     if(sel && order?.kind==='volley' && c.type==='archers' && (c.ab??0)<=s.time)
       ring(pos,unit*(VOLLEY.reach+(onHillRanged(s,c)?TACT.hillRange:0)),gold,true);
     if(!onscreen(pos))continue;
-    companies.push({c,x,y,sel});
-    const r=Math.max(12,unit*(c.type==='knights'?.42:.37));
+    const gap=s.multiplayer && ours?view.world?.companyGap(c.id):undefined;
+    const marked=!!(grouped&&ours&&sel);
+    const r=ringRadius(Math.max(12,unit*(c.type==='knights'?.42:.37)),unit,gap);
+    companies.push({c,x,y,sel,marked,scale:rankScale(gap),r});
+    if(marked){
+      // A front arc keeps the weapons and standard visible across a tilt.
+      g.beginPath();g.ellipse(x,y,r,r*squash,0,-.32,Math.PI+.32);stroke('#ffdc74',3.5);
+      continue;
+    }
     g.globalAlpha=sel?1:enemy?.90:.72;
     ring(pos,r,ours?blue:enemy?red:parchment,!ours&&!enemy,enemy||sel?1.8:1.3);
     g.globalAlpha=1;
@@ -221,11 +230,15 @@ export function overlay(ctx:DrawContext) {
   battleFx(s,g,visible,altitude,centre);
   // Reserve health and morale before placing labels. When two formations
   // cross, stack their bars in depth order and keep both readable.
-  const bars:{x:number;y:number;w:number;h:number}[]=[];
+  const plates=grouped?placePlates(companies.filter(u=>u.marked).map(({c,x,y,scale,r})=>({
+    c,x,y:y-scale*(.53*lift+.15*unit*squash)-4,foot:y+r*squash+6
+  })),width,ctx.dt,!!reduced):[];
+  const bars=plates.map(({cx,cy,w,h})=>({x:cx,y:cy-h/2,w,h}));
+  for(const {cx,cy,w,h} of plates)reserved.push([cx,cy,w,h]);
   const lines=companies.sort((a,b)=>b.y-a.y || a.c.id-b.c.id).map(u=>{
     const {c,x,y,sel}=u;
     let row=y-.53*lift-14;
-    const shown=sel || s.time-c.fight<3 || c.hp<c.maxHp-.01;
+    const shown=!u.marked && (sel || s.time-c.fight<3 || c.hp<c.maxHp-.01);
     const nerve=(c.mor??100)<(compact&&!sel?45:99);
     if(shown){
       const w=clamp(unit*.55,26,58)+3,h=nerve?12:7;
@@ -264,6 +277,7 @@ export function overlay(ctx:DrawContext) {
     }
   }
 
+  if(plates.length)drawPlates(g,plates);
   if(place && sites) {
     const goal=app.goal?.type===place.type && app.goal.within<99?app.goal:null;
     const show=!!B[place.type].out||place.type==='cottage';

@@ -8,6 +8,7 @@ import { miniature } from './world/sprites';
 import { castShadow, lightTerrain, terrainLayer, warmLandscape } from './world/flat-land';
 import { battleTime, launchFraction } from './world/time';
 import { drawFormation } from './world/flat-companies';
+import { drawPlates, placePlates, rankScale, ringRadius, spaceRanks } from './world/company-layout';
 import { poseSheet } from './world/pose-atlas';
 import { atmosphere, flatLighting, glow } from './atmosphere';
 import { skyAt } from './sky';
@@ -747,10 +748,13 @@ export function draw(dt: number, now: number) {
     return ty >= y0 && ty <= y1 && tx >= x0 - 1 && tx <= x1 + 1 && tx >= 0 && tx < s.w
       && (unit.owner === app.onlineSeat || isVisible(s, tx, ty));
   };
+  const ranks: ReturnType<typeof prepareCompany>[] = [];
   for (const c of s.companies) if (inView(c)) {
     const actor = prepareCompany(s, c, time, elapsed, detail);
     (actors[Math.floor(actor.y)] ??= []).push(actor);
+    if (s.multiplayer && c.owner === app.onlineSeat) ranks.push(actor);
   }
+  if (ranks.length > 1) spaceRanks(ranks, rank => rank.y);
   for (const ship of s.ships ?? []) if (inView(ship)) {
     const { x, y } = shipPose(s, ship, time);
     (actors[Math.floor(y)] ??= []).push({ x, y, ship });
@@ -881,7 +885,21 @@ export function draw(dt: number, now: number) {
   }
   if (!lowFx && !reduced && !farNow) cloudBanks(ctx, s.w * TS, s.h * TS, time);
   battleFx(s, ctx, isVisible, undefined, drawnPosition);
+  const plates = s.multiplayer && app.sel.length > 1
+    ? placePlates(companyBadges.filter(b => b.sel).map(({c,v,size,ry}) => ({
+      c, x:(v.x-app.cam.x)*z, y:(v.y-app.cam.y-size*.74)*z-4, foot:(v.y-app.cam.y+8+ry)*z+6
+    })), W, dt, reduced) : [];
+  if (plates.length) {
+    labelFrame = frameNo;
+    labelBoxes = plates.map(({cx,cy,w,h}) => [cx/z+app.cam.x, cy/z+app.cam.y, (w+4)/z, (h+4)/z]);
+  }
   for (const badge of companyBadges) drawBadge(s, badge, ambient);
+  if (plates.length) {
+    ctx.save();
+    ctx.setTransform(dpr,0,0,dpr,sx*dpr,sy*dpr);
+    drawPlates(ctx, plates);
+    ctx.restore();
+  }
   if (app.place) drawPlacement(s, ambient, true);
   drawLayer(veilL, s, true, camX, camY);
   drawOverlays(s, ambient);
@@ -1110,7 +1128,7 @@ function prepareCompany(s: State, c: Company, time: number, dt: number, detail: 
       }
     }
   }
-  return { c, v, attack, mounted, siege, x: v.x / TS, y: v.y / TS };
+  return { c, v, attack, mounted, siege, x: v.x / TS, y: v.y / TS, gap: Infinity };
 }
 function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: number, detail: boolean) {
   const { c, v, attack, mounted, siege } = actor;
@@ -1154,23 +1172,38 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
     ly = ay / d * offset;
   }
   const sel = c.owner === app.onlineSeat && app.sel.includes(c.id), eyed = app.selE === c.id, pz = 1 / Math.max(0.55, app.cam.z);
-  // the ring says whose they are and what they are to you: yours (in house colours, white and pulsing when selected), hostile (red), at peace (pale, dashed)
-  const crowded = s.multiplayer && sel && app.sel.length > 1;
-  const rx = size * (crowded ? .4 : sel ? 0.52 + Math.sin(now * 5) * 0.03 : 0.42), ry = size * (sel && !crowded ? 0.25 : 0.2);
+  // Leave clear ground between neighbouring gold rims at a shared post.
+  const scale = rankScale(actor.gap), z = app.cam.z;
+  const grouped = s.multiplayer && sel && app.sel.length > 1;
+  const fitted = ringRadius(size*.42*z, TS*z, actor.gap)/z;
+  const rx = grouped || !sel ? fitted : size*(.52+Math.sin(now*5)*.03);
+  const ry = sel && !grouped ? size*.25 : rx*(.2/.42);
   if (sel && def0(c).range > 1.5) { const rg = rangeOf(s, c); ctx.strokeStyle = '#ffffff40'; ctx.lineWidth = 1.5 * pz; ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rg * TS, rg * TS * 0.86, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); } // bowshot, faintly
   ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx, ry, 0, 0, 7);
-  if (c.owner === app.onlineSeat) { ctx.fillStyle = k!.color + (sel ? 'ee' : '99'); ctx.fill(); ctx.strokeStyle = sel ? '#fff' : '#0006'; ctx.lineWidth = sel ? 3.5 * pz : 1.5; ctx.stroke(); if (sel) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 4 * pz, ry + 3 * pz, 0, 0, 7); ctx.stroke(); } }
+  if (grouped) {
+    ctx.fillStyle = k!.color + 'bb'; ctx.fill();
+    ctx.strokeStyle = '#211103'; ctx.lineWidth = 5/z; ctx.stroke();
+    ctx.strokeStyle = '#ffd967'; ctx.lineWidth = 3.5/z; ctx.stroke();
+    ctx.strokeStyle = '#fff9dc'; ctx.lineWidth = 1.8/z; ctx.stroke();
+  }
+  else if (c.owner === app.onlineSeat) { ctx.fillStyle = k!.color + (sel ? 'ee' : '99'); ctx.fill(); ctx.strokeStyle = sel ? '#fff' : '#0006'; ctx.lineWidth = sel ? 3.5 * pz : 1.5; ctx.stroke(); if (sel) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 4 * pz, ry + 3 * pz, 0, 0, 7); ctx.stroke(); } }
   else if (foeOfMine) { ctx.fillStyle = out ? '#1a1414cc' : k!.color + 'aa'; ctx.fill(); ctx.strokeStyle = '#ff3b2e'; ctx.lineWidth = 3 * pz; ctx.stroke(); }
   else { ctx.fillStyle = k!.color + '55'; ctx.fill(); ctx.strokeStyle = '#f4f0e6'; ctx.lineWidth = 2 * pz; ctx.setLineDash([5 * pz, 4 * pz]); ctx.stroke(); ctx.setLineDash([]); }
   if (eyed) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([6, 5]); ctx.lineDashOffset = now * 18; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 7 * pz, ry + 5 * pz, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   if (hurt) { ctx.strokeStyle = c.owner === app.onlineSeat ? '#ff5a4a' : '#fff2c0'; ctx.lineWidth = 4 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 3 * pz, ry + 2 * pz, 0, 0, 7); ctx.stroke(); lx -= v.face * 2.8 * (1 - smooth((time - v.hurt!) / .18)); }
   if (reduced) { lx = ly = rot = bob = 0; sqy = 1; }
+  if (scale < 1) {
+    ctx.save();
+    ctx.translate((v.x+lx)*(1-scale),(v.y+7+ly)*(1-scale));
+    ctx.scale(scale,scale);
+  }
   if (detail && !lowFx) shadow(ctx, v.x + lx + 2, v.y + ly + 5, size * .9, size * .37, .45);
   if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx)) {
     if (out) sprDark(sprite, v.x + lx, v.y + 14 - bob + ly, size, v.face, sqy, rot, c.id);
     else spr(sprite, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot, unit:c.id });
   }
-  companyBadges.push({ c, v, size, rx, ry, hurt, sel, foeOfMine });
+  if (scale < 1) ctx.restore();
+  companyBadges.push({ c, v, size:size*scale, rx, ry, hurt, sel, foeOfMine });
 }
 function drawBadge(s: State, badge: Badge, now: number) {
   const { c, v, size, rx, ry, hurt, sel, foeOfMine } = badge;
@@ -1183,7 +1216,7 @@ function drawBadge(s: State, badge: Badge, now: number) {
     ctx.fillStyle = out ? '#141010' : foeOfMine ? '#e2352a' : '#fbf8ee'; ctx.strokeStyle = out ? '#e8e0d0' : '#2a1c12'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py - h * 0.6); ctx.lineTo(px + w, py - h * 0.35 + fl); ctx.lineTo(px, py - h * 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();
     if (out) { ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.arc(px + w * 0.33, py - h * 0.35 + fl * 0.3, 2.2, 0, 7); ctx.fill(); } }
   // health: on every company in a fight (or hurt, or selected), thick enough to read on a phone; yours green to red, theirs gold to red
-  const hf = c.hp / c.maxHp; if (hf < 0.999 || sel || s.time - c.fight < 4) { const bw = size * (compact ? .59 : .72), bh = (compact ? 4.2 : 5.6) * pz, bx = v.x - bw / 2, byy = crowded ? labelSpot(v.x, v.y - size * .84, bw + 4*pz, bh + 7*pz) : v.y - size * .84;
+  const hf = c.hp / c.maxHp; if (!crowded && (hf < 0.999 || sel || s.time - c.fight < 4)) { const bw = size * (compact ? .59 : .72), bh = (compact ? 4.2 : 5.6) * pz, bx = v.x - bw / 2, byy = v.y - size * .84;
     ctx.fillStyle = '#000c'; ctx.fillRect(bx - 1.5, byy - 1.5, bw + 3, bh + 3); ctx.fillStyle = c.owner === app.onlineSeat ? (hf > 0.5 ? '#5fbf4f' : hf > 0.25 ? '#e0a92e' : '#e2352a') : (hf > 0.5 ? '#e0c04a' : '#e2352a'); ctx.fillRect(bx, byy, bw * Math.max(0, Math.min(1, hf)), bh);
     if (hurt) { ctx.fillStyle = '#fff8'; ctx.fillRect(bx + bw * hf, byy, Math.min(bw * (1 - hf), 6), bh); }
     // nerve: a thin pale bar under the health bar while it is shaken

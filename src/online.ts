@@ -31,6 +31,15 @@ export function openOnline(exit:()=>void,code=''){
   let durationChosen=false;
   let rules:MatchRules={...defaults};
   let playback = new MatchPlayback();
+  // Only the most recent two-point order may change the local patrol tool.
+  // Correlation stays outside the replayed order and never identifies a seat.
+  let serial=0, pending:{id:number; reply:(ok:boolean)=>void}|undefined;
+  function acknowledge(id:unknown,ok:boolean){
+    if(!pending||id!==pending.id)return;
+    const {reply}=pending;
+    pending=undefined;
+    reply(ok);
+  }
   let advanceHost: ((now: number) => void) | undefined;
   let hostTickAt = Infinity;
   let phase:'home'|'host'|'guest'|'match'|'closed'='home';
@@ -54,6 +63,7 @@ export function openOnline(exit:()=>void,code=''){
       if(host && state?.over)p.wire.flush();
       else p.wire.close();
     }
+    pending=undefined;
     lastWait='';lastSeat=0;players=[];names=[];hud?.destroy();hud=undefined;
     root.removeAttribute('data-link');
     state=undefined;app.s=null;app.onlineSeat=0;app.speed=1;
@@ -203,10 +213,17 @@ export function openOnline(exit:()=>void,code=''){
     state=createMatch({seed,players:names.length,...rules});phase='match';
     app.onlineSeat=seat;app.s=state;app.speed=1;
     setAngles();resetVisuals();root.replaceChildren();
-    hud=matchHud(root,state,seat,order=>{
-      if(host)commit(0,order);
-      else if(players[0].wire.stalled)hud?.notice('Reconnecting. Try again shortly.');
-      else {players[0].wire.send({t:'order',order});if(order.kind!=='hero'&&!players[0].wire.direct)hud?.notice('Order sent…')}
+    hud=matchHud(root,state,seat,(order,reply)=>{
+      if(host){
+        const ok=commit(0,order);
+        reply?.(!!ok);
+      }else if(players[0].wire.stalled){
+        hud?.notice('Reconnecting. Try again shortly.');reply?.(false);
+      }else{
+        if(reply)pending={id:++serial,reply};
+        players[0].wire.send({t:'order',order,request:reply?serial:undefined});
+        if(order.kind!=='hero'&&!players[0].wire.direct)hud?.notice('Order sent…');
+      }
     },leave,names);
     if(!host){players[0].wire.send({t:'ready'});return}
     const starting=performance.now();
@@ -237,7 +254,7 @@ export function openOnline(exit:()=>void,code=''){
     }
   }
   const waitingForContact=()=>players.find(p=>state?.kingdoms[p.seat]?.alive&&p.wire.connected&&(!p.ready||p.wire.stalled));
-  function commit(seat:number,order:unknown){
+  function commit(seat:number,order:unknown,request?:number){
     if(!state||state.over)return;
     // A stopped clock cannot be a free planning turn for the host. Only
     // conceding or releasing first-person control is safe during the pause.
@@ -247,10 +264,10 @@ export function openOnline(exit:()=>void,code=''){
     const why=waiting?(waiting.ready?'Match paused. Retry when everyone reconnects.':'Wait for everyone to load.'):applyOrder(state,seat,order);
     if(why){
       if(!seat)hud?.notice(why);
-      else players[seat-1]?.wire.send({t:'denied',why});
+      else players[seat-1]?.wire.send({t:'denied',why,request});
       return;
     }
-    const accepted={t:'accepted',tick:state.tick,seat,order,digest:state.over?matchDigest(state):undefined};
+    const accepted={t:'accepted',tick:state.tick,seat,order,request,digest:state.over?matchDigest(state):undefined};
     if((order as Order).kind==='signal'){
       // Map calls are UI events. Only the sender and eligible allies need
       // the coordinates. The host validates, sequences and rate-limits them.
@@ -258,6 +275,7 @@ export function openOnline(exit:()=>void,code=''){
       for(const p of players)if(p.seat===seat||recipients.includes(p.seat))p.wire.send(accepted);
     }else broadcast(accepted);
     if(!seat&&(order as Order).kind!=='hero')sfx.tap();
+    return true;
   }
   function receive(p:Seat,data:unknown){
     if(closed||!data||typeof data!=='object')return;
@@ -280,11 +298,14 @@ export function openOnline(exit:()=>void,code=''){
         const now=performance.now();
         p.allow=p.reset?Math.min(60,p.allow+(now-p.reset)*.016):60;
         p.reset=now;
+        const request=typeof m.request==='number'&&Number.isSafeInteger(m.request)?m.request:undefined;
         if((m.order as Partial<Order>|null)?.kind==='surrender')commit(p.seat,m.order);
-        else if(p.allow>=1){p.allow--;commit(p.seat,m.order)}
-        else if(!p.warned||now-p.warned>1000){
+        else if(p.allow>=1){p.allow--;commit(p.seat,m.order,request)}
+        // A pending patrol must receive a definite outcome even in a burst.
+        // Never infer rejection from a timeout while replay is catching up.
+        else if(request!==undefined||!p.warned||now-p.warned>1000){
           p.warned=now;
-          p.wire.send({t:'denied',why:'Too many orders at once. Wait a moment and try again.'});
+          p.wire.send({t:'denied',request,why:'Too many orders at once. Wait a moment and try again.'});
         }
       }
       return;
@@ -303,7 +324,7 @@ export function openOnline(exit:()=>void,code=''){
         hud?.notice(m.wait?'Match paused · Waiting for '+names[m.seat]+' · '+m.wait+'s':'Match resumed',1500);
       return;
     }
-    if(m.t==='denied' && typeof m.why==='string'){hud?.notice(m.why.slice(0,120));return}
+    if(m.t==='denied' && typeof m.why==='string'){acknowledge(m.request,false);hud?.notice(m.why.slice(0,120));return}
     const match=state;
     playback.push(m.t==='tick',()=>{
       if(state===match && !match.over) replay(m);
@@ -322,7 +343,7 @@ export function openOnline(exit:()=>void,code=''){
       if(state.tick===m.tick&&consistent())return;
     }
     if(m.t==='accepted'&&m.tick===state.tick&&typeof m.seat==='number'&&!applyOrder(state,m.seat,m.order)&&consistent()){
-      if(m.seat===app.onlineSeat&&(m.order as Order).kind!=='hero'){hud?.notice('Order accepted');sfx.tap()}
+      if(m.seat===app.onlineSeat&&(m.order as Order).kind!=='hero'){acknowledge(m.request,true);hud?.notice('Order accepted');sfx.tap()}
       return;
     }
     finish('The two maps fell out of sync. Start a new room to play again.',true);

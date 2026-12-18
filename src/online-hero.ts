@@ -148,7 +148,7 @@ export function roomHero(hud:HTMLElement,s:State,seat:number,send:(o:Order)=>voi
     effects();
     return true;
   }
-  return {enter,back,update,
+  return {enter,back,update,active:()=>phase!=='map',
     notice(message:string){
       if(phase==='map')return false;
       if(phase==='field')fieldMessage(message);

@@ -77,6 +77,12 @@ refused(1,{...load,company:companiesOf(host,0)[0].id});
 refused(1,{...load,company:-1});
 assert.equal(nearestPassenger(host,barge),party);
 accepted(1,load);
+assert.equal(barge.pickup,party.id);
+for(const mode of ['guard','hold','recall','move','attack','scout','patrol']){
+  refused(1,{kind:'troops',ids:[party.id],mode,x:Math.floor(party.x),y:Math.floor(party.y),
+    ...(mode==='patrol'?{px:Math.floor(party.x)+1,py:Math.floor(party.y)}:{})});
+  assert.equal(barge.pickup,party.id);
+}
 advance(10);
 assert.equal(barge.passenger,party);
 assert.equal(companiesOf(host,1).length,0);

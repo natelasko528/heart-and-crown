@@ -189,7 +189,14 @@
   .mh-dock button {gap:3px}
 }
 /* Feedback uses the title space so an arriving offer cannot move a touch target. */
-.mh-heading:has(.mh-note:not(:empty)) b {display:none}
+.mh-sheet:not(.mh-group,.mh-scores,.mh-result) .mh-heading:has(.mh-note:not(:empty)) b {display:none}
+.mh-sheet:is(.mh-group,.mh-scores,.mh-result) .mh-heading:has(.mh-note:not(:empty)) {
+ display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:5px;
+}
+.mh-sheet:is(.mh-group,.mh-scores,.mh-result) .mh-heading:has(.mh-note:not(:empty)) b {font-size:18px;align-self:end}
+.mh-sheet:is(.mh-group,.mh-scores,.mh-result) .mh-heading .mh-note {align-self:start}
+.mh-sheet:is(.mh-group,.mh-scores,.mh-result) .mh-heading .mh-close {grid-area:1/2/3}
+.mh .mh-sheet .mh-heading:has(.mh-note:not(:empty)) .mh-compact-total {display:none}
 .mh-heading {flex:none;min-height:49px}
 .mh-heading .mh-note {font:600 13px/1.15 system-ui;color:#ffe1a2;overflow-wrap:anywhere}
 .mh .mh-signal {color:#a5f5d0;font-weight:bold}
@@ -255,9 +262,25 @@
 @media(max-height:480px) and (min-width:545px){.mh .mh-quest-button{top:calc(var(--sat) + 50px)}}
 .mh .mh-call {width:calc(100% - 12px);margin:0 6px 6px;color:#ffe3a9;border:1px solid #e9c7786b}
 .mh .mh-pair button[aria-pressed=true]{color:#122324;background:#f3cd7a}
-.mh-roster {display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:6px;margin-top:10px}
-.mh .mh-roster button {border:var(--mh-rim);text-align:left;padding:8px;justify-content:space-between}
-.mh .mh-roster button[aria-pressed=true]{color:#fff5d8}
+.mh-company-tools .mh-squads {margin:10px 0 0;border-top:1px solid #cfad6955;padding-top:10px}
+.mh-roster {display:grid;gap:6px;margin-top:10px}
+.mh-roster:empty::after {content:"No land companies available.";padding:12px}
+.mh .mh-roster button {border:1px solid #d7b36c55;background:#091917cc;text-align:left;padding:6px;gap:9px}
+.mh .mh-roster button[aria-pressed=true] {border-color:#ebc681;background:linear-gradient(110deg,#284a3d,#163332)}
+.mh .mh-roster button:disabled {opacity:.65}
+.mh-roster button>span:first-of-type {flex:1}
+.mh-roster button>span:last-child {font-size:17px;min-width:19px;text-align:center;color:#ffdb86}
+.mh-roster button img {width:46px;height:46px;border-radius:5px;object-fit:cover}
+.mh-roster button i {display:block;height:3px;border-radius:3px;background:linear-gradient(90deg,#9fdb99 var(--hp),#632f26 var(--hp));margin-top:5px}
+.mh-roster small {margin-top:2px;color:#e5dabb}
+.mh-company-list p {font-size:13px;margin:9px 3px 1px;color:#e0d5ba}
+@media(min-width:720px) {
+  .mh-sheet.mh-group {width:min(790px,100%)}
+  .mh-group .mh-scroll {display:grid;grid-template-columns:1.13fr 1fr;gap:12px;align-items:start}
+  .mh-company-tools,.mh-company-list {min-width:0}
+  .mh-roster {margin:0}
+  .mh-company-list {max-height:min(65dvh,460px);overflow:auto;touch-action:pan-y;scrollbar-width:thin;padding-right:4px}
+}
 .mh .mh-instruction .mh-shortcut{margin-left:auto;font-size:13px;padding:4px 9px}
 .mh-pin {position:absolute;top:0;left:0;background:#0b3835ed;color:#f8eac3;font:700 13px system-ui;padding:4px 7px;border:2px solid;border-radius:7px;pointer-events:none;box-shadow:0 2px 6px #0008;margin-top:-12px}
 .mh-pin::after {content:"";position:absolute;bottom:-10px;left:calc(50% - 6px);border:6px solid transparent;border-top:10px solid #fae4ae;border-bottom:none}
@@ -279,3 +302,33 @@
 }
 .mh .mh-how {text-decoration:underline;text-underline-offset:4px;padding-inline:6px;color:#ffe2a6}
 .mh-rules {grid-column:1/-1;color:#fff1d2;font:500 14px/1.4 system-ui;padding:9px;margin-bottom:7px;background:#0c1d1e;border-radius:6px}
+.mh-top [data-match=scores] b {font-size:14px;color:#ffdd9b}
+.mh-top [data-match=scores] small {color:var(--mh-text);font-size:13px}
+.mh-heading .mh-close {background:#ffffff09;border:1px solid #d7b36c66}
+.mh:has(.mh-group) .mh-bottom {visibility:hidden}
+.mh-group small {font-size:13px}
+.mh-instruction [data-match=retry] {background:#ecc16c;color:#13231f}
+.mh-orders .mh-dock button:disabled {opacity:.5}
+@media(max-width:740px) {
+  .mh-orders .mh-dock:has([data-match=patrol]) button {flex-direction:column;gap:2px;font-size:clamp(12px,3.5vw,14px);letter-spacing:-.015em;padding-inline:0}
+  .mh-orders .mh-dock:has([data-match=patrol]) img {width:24px;height:24px}
+}
+.mh-command-label {min-width:0;overflow-wrap:anywhere;padding-block:4px}
+.mh-command-label b:not(:empty) {display:block;color:var(--mh-text);line-height:1.16;margin-bottom:2px}
+.mh:has(.mh-many) :is(.mh-top,.mh-bottom) {visibility:hidden}
+.mh-heading .mh-cancel {width:auto;padding-inline:10px;font:600 14px system-ui}
+@media(max-height:720px) {
+  .mh-layer:has(.mh-group) {padding-top:calc(var(--sat) + 5px)}
+  .mh:has(.mh-group) .mh-top {visibility:hidden}
+}
+
+.mh-roster:not(:empty)+button {display:none}
+.mh .mh-squad-open {left:auto;right:var(--mh-inset);color:#ffdc98;gap:5px}
+.mh-squad-open kbd {font:600 12px system-ui;border:var(--mh-rim);padding:1px 5px;border-radius:4px}
+.mh:has(.mh-squad-open:not([hidden])) [data-match=quests] {max-width:min(290px,100% - 2 * var(--mh-inset) - 108px)}
+@media(max-width:720px),(pointer:coarse) { .mh-squad-open kbd {display:none} }
+@media(max-width:379px) {
+  .mh .mh-squad-open {padding-inline:7px}
+  .mh .mh-squad-open img {display:none}
+  .mh:has(.mh-squad-open:not([hidden])) [data-match=quests] {max-width:calc(100% - 2 * var(--mh-inset) - 79px)}
+}

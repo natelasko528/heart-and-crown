@@ -14,6 +14,7 @@ import { battleTime } from './time';
 import { skyAt, type Sky } from '../sky';
 import { porterTrip } from './company-motion';
 import { CompanyGround } from './company-ground';
+import { rankScale, spaceRanks } from './company-layout';
 import { chooseDetail, formationCosts, type Detail } from './company-detail';
 import { companyModel, actor, advance, Motion, pose, type Actor, type Action, type Pose } from './motion';
 import { sfx } from '../audio';
@@ -52,7 +53,7 @@ function frontispiece(){
   return {land,town};
 }
 type Instance={x:number;z:number;y:number;size:number;stretch:number;yaw:number;roll:number;tone:number;alpha?:number;baseAlpha?:number;hit?:[number,number];pose?:Pose};
-type FormationActor=Actor & Detail;
+type FormationActor=Actor & Detail & {gap?:number};
 type Batch={mesh:THREE.InstancedMesh;front?:THREE.InstancedMesh;items:Instance[]};
 export class World {
   private scene=new THREE.Scene();
@@ -605,6 +606,10 @@ export class World {
       return {c,item,motion,y:this.footHeight(item.x,item.z),id,formation,close,priority,selected,cost};
     });
     chooseDetail(formations,mode,scale,Math.min(w,h)<600,this.cpu);
+    if(s.multiplayer&&!field){
+      const ranks=formations.filter(f=>f.c.owner===app.onlineSeat).map(f=>f.item);
+      spaceRanks(ranks,rank=>rank.z);
+    }
     // Use the same interpolated positions as the meshes. Hidden enemies
     // must never reveal their approach by changing the surrounding trees.
     for(const {c,item,y} of formations){
@@ -676,9 +681,10 @@ export class World {
     for(const {c,item,motion,y,id,formation} of formations){
       const reach=id==='knights'?.076:id==='militia'?.035:id==='siege'?-.028:0;
       const shift=reach*(motion.strike-.38*motion.pull)-.041*motion.flinch;
+      const size=s.multiplayer&&!field?rankScale(item.gap):1;
       this.place(id,formation,
         item.x+Math.sin(item.angle)*shift,item.z+Math.cos(item.angle)*shift,
-        y,.976,item.angle,(c.owner<0?.88:1.18)*(1+.77*this.darkness.value),1,[c.x,c.y],c.owner<0?4:[1,0,2,3][c.owner]??0,motion,c.id);
+        y,.976*size,item.angle,(c.owner<0?.88:1.18)*(1+.77*this.darkness.value),1,[c.x,c.y],c.owner<0?4:[1,0,2,3][c.owner]??0,motion,c.id);
     }
     for(const id of this.sites.keys())if(!this.tracked.has(id))this.sites.delete(id);
     for(const id of this.positions.keys())if(!this.tracked.has(id))this.positions.delete(id);
@@ -706,6 +712,7 @@ export class World {
     }
     return this.sight.opacity(x,z,baseY,radius,modelHeight);
   }
+  companyGap(id:number){return this.positions.get(id)?.gap}
   companyCentre(id:number):[number,number]|undefined{
     const unit=this.positions.get(id);
     if(this.lastMap===app.s&&unit)return [unit.x,unit.z];
