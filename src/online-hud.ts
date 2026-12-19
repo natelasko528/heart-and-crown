@@ -6,6 +6,8 @@ import { marchFactor } from './sim/terrain';
 import { duty, postParty } from './online-troops';
 import { bindBoxTouch, companyAnchor, fieldHit, selectables, type ArmySet, type BoxMode } from './box-touch';
 import './online-quests.css';
+import { historyPanel, beaconBrief, beaconLayer } from './online-history';
+import { beaconClock } from './online-dominion';
 import { questPanel, questNotice, questLine, questShortcut } from './online-quests';
 import { app, img, inputText } from './app';
 import { escapeText } from './court';
@@ -50,7 +52,7 @@ const close = button('close', '<span aria-label="Close">×</span>', 'mh-close');
 export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Order, reply?:(accepted:boolean)=>void) => void, leave: () => void, names?: readonly string[]) {
   const me = s.kingdoms[seat], player = (id: number) => escapeText(names?.[id] || s.kingdoms[id].name);
   const teamGame=s.coop||s.teams;
-  const goal = s.teams ? (seat<2?'Lions':'Stags')+' · Break both enemy keeps or win on combined prestige.' :
+  const goal = s.beaconControl?'Hold two beacons for three minutes. Open Quests to find them.':s.teams ? (seat<2?'Lions':'Stags')+' · Break both enemy keeps or win on combined prestige.' :
     s.escorted!==undefined ? 'Guard three caravans to win early. Open Quests for escort instructions.' : teamGame ? 'Defeat all AI keeps together or win on combined prestige.' : 'Last keep or highest prestige wins. Allies still compete for one crown.';
   const relation = (id:number) => treatyView(s,seat,id);
   const peers = s.kingdoms.filter(k=>k.human&&k.id!==seat);
@@ -163,7 +165,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   const questButton=hud.querySelector<HTMLButtonElement>('.mh-quest-button')!;
   let lastQuest=questNotice(s),chapterHTML='';
-  const roads=caravanLayer(hud,s,seat);
+  const roads=caravanLayer(hud,s,seat), beacons=beaconLayer(hud,s);
   const find = (selector: string) => hud.querySelector<HTMLElement>(selector)!;
   const squadOpen=find('[data-match=squads]');
   const signalOpen=find('[data-match=signal]') as HTMLButtonElement;
@@ -510,7 +512,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         <div class="mh-company-list"><div class="mh-roster"></div>
         ${button('recruit','Recruit companies','mh-primary')}</div>`;
     }else if(panel==='quests'){
-      title='Quests';chapterHTML=questPanel(s,seat,player);body=chapterHTML;
+      title='Quests';chapterHTML=beaconBrief(s)+questPanel(s,seat,player);body=chapterHTML;
     }else if(panel==='fleet'){
       title='Fleet';body=fleet.sheet();
     }else if(panel==='ledger'){
@@ -562,7 +564,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
           <div><p>${panel==='result'?result:goal}</p>
             ${teamGame?`<div class="mh-totals"><span>Surviving realms · </span>${stat('teams')}</div>`:''}</div>
           ${panel==='scores'&&me.alive&&!s.over?`<div class="mh-pair mh-economy">${button('exchange',picture('market')+'Market exchange')}${hasAlly()?button('mark:defend','Signal map'):button('home','Find my keep')}</div>`:''}
-        </div>${rows}</div>`;
+        </div>${panel==='result'&&s.over?historyPanel(s):''}${rows}</div>`;
       if(panel==='result')footer=s.over?
         '<div class="room-again">'+button('leave','Return to title')+'<button class="mh-primary" data-room="rematch">Rematch</button></div>':
         button('exit','Return to title','mh-primary');
@@ -688,13 +690,13 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       lastQuest=newQuest;
       if(newQuest&&!panel)notice(newQuest,5100);
     }
-    set('quest',questLine(s,seat));
+    set('quest',s.beaconControl?beaconClock(s):questLine(s,seat));
     if(panel==='quests'){
       const shortcut=find('[data-match="quest-task"]');
       const label=questShortcut(s,units().length>0);
       if(shortcut.textContent!==label)shortcut.textContent=label;
       shortcut.hidden=!label;
-      const markup=questPanel(s,seat,player);
+      const markup=beaconBrief(s)+questPanel(s,seat,player);
       if(markup!==chapterHTML){
         const scroll=find('.mh-scroll'),pos=scroll.scrollTop;
         scroll.innerHTML=chapterHTML=markup;scroll.scrollTop=pos;
@@ -1003,6 +1005,11 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     unfollow();
     if(id==='unfollow')return;
     if (id === 'close') return back();
+    if(id==='beacon'){
+      const post=s.beaconControl?.posts[Number(arg)];
+      if(post){open('');centerOn(post.x,post.y,.5)}
+      return;
+    }
     if(id==='quest-task'){
       const task=questShortcut(s,units().length>0);
       if(task){
@@ -1421,7 +1428,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     if(questButton.hidden!==hideQuest)questButton.hidden=hideQuest;
     const hideSquads=hideQuest||!!boxMode||!safePrompt.hidden||dock.hidden||following>=0;
     if(squadOpen.hidden!==hideSquads)squadOpen.hidden=hideSquads;
-    trackRoute();roads();updatePins();
+    trackRoute();roads();beacons();updatePins();
     const end = s.over ? 'over' : !me.alive ? 'fallen' : '';
     if (end !== seenEnd) {
       seenEnd = end;

@@ -15,10 +15,11 @@ import { commandOrder, rallyGeneral } from './sim/generals';
 import { bAtXY, canPlace, canReach, chronicle, computeRates, hostile, newGame,
   orderCompany, orderGroup, placeBuilding, setResearch, spawnCompany, step, surrender,
   startUpgrade, trade, tradeQuote, trainCompany, unlockedB, type Layout, type Kingdom, type Order as CompanyOrder, type State } from './sim/sim';
+import { placeBeacons, tickBeacons } from './online-dominion';
 import { walkable } from './sim/terrain';
 
 export type MatchRules = {
-  mode: 'versus' | 'coop' | 'teams' | 'escort';
+  mode: 'versus' | 'coop' | 'teams' | 'escort' | 'dominion';
   layout: Layout;
   minutes: 15 | 30 | 45;
   difficulty: 0 | 1 | 2;
@@ -29,7 +30,7 @@ export type MatchConfig = { seed: number; players: number } & Partial<MatchRules
 export function validRules(input: unknown): input is MatchRules {
   if(!input || typeof input!=='object' || Array.isArray(input))return false;
   const r=input as MatchRules;
-  return Object.keys(r).length===4 && (r.mode==='versus'||r.mode==='coop'||r.mode==='teams'||r.mode==='escort') &&
+  return Object.keys(r).length===4 && (r.mode==='versus'||r.mode==='coop'||r.mode==='teams'||r.mode==='escort'||r.mode==='dominion') &&
     (r.layout==='classic'||r.layout==='straits') && [15,30,45].includes(r.minutes) &&
     [0,1,2].includes(r.difficulty);
 }
@@ -90,7 +91,8 @@ export function createMatch({ seed, players, ...options }: MatchConfig): State {
     first.y = first.order.ty + .5;
     k.rates = computeRates(s, k);
   }
-  chronicle(s, teams ? 'Lions against Stags. Break both rival keeps or lead on team prestige.' :
+  if(rules.mode==='dominion')placeBeacons(s);
+  chronicle(s, s.beaconControl?'Hold two beacons for three minutes to win Dominion.':teams ? 'Lions against Stags. Break both rival keeps or lead on team prestige.' :
     s.escorted!==undefined ? 'Open a trade route with an ally. Escort three caravans for an early team victory.' :
     coop ? 'Break the AI keeps together or lead on team prestige.' : 'The crowns are at war. The last keep standing wins.', 'start');
   tickQuests(s);
@@ -101,6 +103,7 @@ export function tickMatch(s: State): void {
   step(s);
   tickHeroes(s);
   tickTreaties(s);
+  tickBeacons(s);
   tickQuests(s);
 }
 
@@ -278,7 +281,7 @@ function attackTarget(s: State, seat: number, tx: number, ty: number): CompanyOr
 // Exclude private map signals. They never affect simulation or other orders.
 export function matchDigest(s: State): string {
   const state = [
-    s.seed, s.coop, s.teams, s.escorted, s.difficulty, s.limit, s.layout, treatyDigest(s), questDigest(s),
+    s.seed, s.coop, s.teams, s.escorted, s.beaconControl, s.difficulty, s.limit, s.layout, treatyDigest(s), questDigest(s),
     s.pact, s.rel, s.truce, s.warSince, s.tick, s.rng, s.nextId, s.terrain, s.war, s.over?.winner, s.over?.type,
     s.kingdoms.map(k => [k.alive, k.res, k.pop, k.popAcc, k.loyalty, k.era, k.techs,
       k.researching, k.rprog, k.training, k.stats, k.weariness, k.alarm, k.levied,

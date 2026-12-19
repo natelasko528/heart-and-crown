@@ -5,6 +5,7 @@ import { validBook } from './marshal';
 import { validReadiness, foot } from './readiness';
 import { validBanners } from './banners';
 import { validThreats } from './duel';
+import { validDominion } from './dominion';
 import { validSaga } from './saga';
 import { validOfficer } from './officers';
 import { validFieldOrder } from './general-orders';
@@ -142,6 +143,7 @@ export function looksLikeSave(s: State): boolean {
   if (s.cev !== undefined && (!Array.isArray(s.cev) || !s.cev.every(e => e && [e.t, e.x, e.y].every(Number.isFinite) &&
       (e.byGeneral === undefined || e.byGeneral === true) && (e.source === undefined || (Number.isSafeInteger(e.source) && e.source > 0 && e.source < s.nextId))))) return false;
   if (s.layout !== undefined && s.layout !== 'classic' && s.layout !== 'straits') return false;
+  if (!validDominion(s)) return false;
   if (s.saga !== undefined && !validSaga(s)) return false;
   if (s.mis !== undefined && (!s.mis || !numbers(s.mis.base) || !numbers(s.mis.since) ||
     !Number.isSafeInteger(s.mis.ch) || s.mis.ch < 0 || (s.mis.road !== '' && !roads.includes(s.mis.road)) ||

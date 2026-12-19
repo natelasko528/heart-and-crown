@@ -10,9 +10,9 @@ export function parseKey(raw:string) {
   return /^[A-HJ-NP-Z2-9]{24}$/.test(code)?code:'';
 }
 const text=new TextEncoder(), decoder=new TextDecoder();
-// Version 9 requires consent and a match round on top of the seat link.
+// Version 10 introduces checkpoint recovery, journal sequencing and Dominion.
 // Reject older peers before accepting votes or gameplay orders.
-const version=9;
+const version=10;
 const maxWire=18000;
 const maxPending=160;
 const grace=40000;

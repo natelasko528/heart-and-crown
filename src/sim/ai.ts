@@ -269,7 +269,8 @@ function offerHost(s: State, k: Kingdom, h: Kingdom, why: string) {
   if (war) k.waveAt = k.ai.pushWhen;
 }
 function military(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
-  const mine = companiesOf(s, k.id); const mins = s.time / 60; const cap = k.rates.capCompanies;
+  const crew=s.dominion?.voyage?.withdraw?undefined:s.dominion?.voyage?.troop;
+  const mine = companiesOf(s, k.id).filter(c=>c.id!==crew); const mins = s.time / 60; const cap = k.rates.capCompanies;
   const atWar = s.war[k.id].some(v => v);
   const invaders = atWar ? s.companies.filter(c => c.owner >= 0 && s.war[k.id][c.owner] && seen(c) && Math.hypot(c.x - k.hx, c.y - k.hy) < 8) : [];
   // The guard can see off a lone scout. Keep the host together unless home is in danger.

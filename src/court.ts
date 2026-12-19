@@ -1,3 +1,4 @@
+import { CHAPTERS, HOUSES, charter, type Charter, validCharter } from './sim/dominion';
 import { view } from './world/view';
 import { app, img } from './app';
 import { ERA_NAMES, PACE, MAP_SIZES, type MapSize } from './sim/data';
@@ -10,12 +11,12 @@ const limit = RECENT_REIGNS + RECORD_MAPS;
 const ranks = ['Squire', 'Knight', 'King'];
 const roads = { conquest: 'Conquest', cathedral: 'Great Cathedral', learning: 'The Flowering', prestige: 'Prestige' };
 const sizes = Object.keys(MAP_SIZES) as MapSize[];
-export type Setup = { layout?:Layout; seed: number; size: MapSize; difficulty: number; pace: keyof typeof PACE; tutorial: boolean };
+export type Setup = Charter & { layout?:Layout; seed: number; size: MapSize; difficulty: number; pace: keyof typeof PACE; tutorial: boolean };
 export type Reign = Setup & { won: boolean; score: number; time: number; road: keyof typeof roads; bestTimes?: BestTimes; opening?: Opening };
 export const escapeText = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function valid(r: Reign) {
-  return r && (r.layout===undefined || r.layout==='classic' || r.layout==='straits') && Number.isSafeInteger(r.seed) && r.seed > 0 && r.seed <= 999999 && sizes.includes(r.size)
+  return r && validCharter(r) && (r.layout===undefined || r.layout==='classic' || r.layout==='straits') && Number.isSafeInteger(r.seed) && r.seed > 0 && r.seed <= 999999 && sizes.includes(r.size)
     && Number.isInteger(r.difficulty) && !!ranks[r.difficulty] && typeof r.tutorial === 'boolean'
     && typeof r.pace === 'string' && Object.keys(PACE).includes(r.pace)
     && typeof r.road === 'string' && Object.keys(roads).includes(r.road)
@@ -30,7 +31,7 @@ export function recent(): Reign[] {
 }
 export function setupFor(s: State): Setup {
   const pace = (Object.keys(PACE) as (keyof typeof PACE)[]).find(p => PACE[p].limit === s.limit) ?? 'standard';
-  return { ...(s.layout==='straits' ? { layout:s.layout } : {}), seed: s.seed, size: sizes.find(v => v === s.size) ?? 'small', difficulty: s.difficulty, pace, tutorial: !!s.tutorial };
+  return { ...charter(s), ...(s.layout==='straits' ? { layout:s.layout } : {}), seed: s.seed, size: sizes.find(v => v === s.size) ?? 'small', difficulty: s.difficulty, pace, tutorial: !!s.tutorial };
 }
 export function resultFor(s: State): Reign {
   const o = s.over!;
@@ -86,7 +87,7 @@ export function archiveHtml(history: Reign[]) {
     <div class="panel parch">${list.length ? crownsHtml(list[0],list) : ''}${shelf}<div class="list">${list.map((r, i) =>
       `<button class="item" data-s="replay:${i}"><img class="ic" src="${img('diff_' + r.difficulty)}" alt="">
       <span class="t"><b>${r.won ? 'Victory' : 'Defeat'} · ${roads[r.road]}</b>
-      ${recordTime(r.time)} · ${r.score} prestige<br>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name} · #${r.seed}${r.layout==='straits'?' · Straits':''}${openingLine(r)}</span>
+      ${recordTime(r.time)} · ${r.score} prestige<br>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name} · #${r.seed}${r.layout==='straits'?' · Straits':''}${openingLine(r)}${r.house?'<br>'+HOUSES[r.house].name:''}${r.chapter?' · '+CHAPTERS[r.chapter].name:''}</span>
       <strong>Replay ›</strong></button>`).join('')}</div>
     <p>Changing the rules clears the goal. This device keeps the last ${RECENT_REIGNS} reigns and up to ${RECORD_MAPS} earlier winning maps.</p></div>`;
 }
@@ -172,6 +173,11 @@ export function setupHtml(o: Setup, replay?: Replay) {
     }))}
     ${group('layout', 'Waterways', o.layout ?? 'classic', [
       ['classic', '', 'Valley', 'Corner keeps'], ['straits', '', 'Straits', 'Inland sea']])}
+    ${group('journey','Campaign',o.chapter?'campaign':'single',[
+      ['single','','Single map','One reign'],['campaign','','Three realms','Choose a path after victory']])}
+    ${group('house','House',o.house??'vale',[
+      ['vale','','Rowan Vale','Balanced'],['anvil','','Ironfell','Stone'],['haven','','Greyhaven','Commerce'],['archive','','Larkmere','Learning']])}
+    <div class="hc-house">${HOUSES[o.house??'vale'].rule}${o.chapter?'<br><b>'+CHAPTERS[o.chapter].name+'</b> · '+CHAPTERS[o.chapter].story:''}</div>
     ${group('pace', 'Time limit at 1× speed', o.pace, [
       ['short', 'ui_speed', 'Short', '40 min'], ['standard', 'ui_time', 'Standard', '50 min'], ['long', 'ui_pause', 'Long', '110 min']])}
     <div class="realm-options">

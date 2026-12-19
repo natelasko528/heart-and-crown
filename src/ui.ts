@@ -3,6 +3,7 @@ import { isBoxActive, selectables, type ArmySet } from './box-touch';
 import { queueSite, staffed } from './sim/steward';
 import { musterReport, stewardAction, stewardSheet } from './steward';
 import { helmSheet, riverCommand } from './river-orders';
+import { embassyCard } from './embassy';
 import { buildSections, shelfOrder, sectionBands } from './pocket-build';
 import { visibleLeader } from './rival';
 import { issueGeneralAttack } from './sim/target-general';
@@ -397,7 +398,7 @@ export function commandGeneral(s:State){
 
 export function closeSheet() { armed = null; generalMap.select(null); app.tab = ''; app.goal = null; for (const key of Object.keys(rowX)) delete rowX[key]; app.place = null; app.selB = 0; app.selC = 0; app.order = null; app.breakdown = ''; app.ui++; }
 
-export function initUI(actions: { atlas: () => void; story: () => void; quit: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
+export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: () => void; quit: () => void; missions?: () => void; briefing?: () => void; settings?: () => void; about?: () => void }) {
   window.addEventListener('keydown', e => {
     const s = app.s;
     if (s?.multiplayer || e.key.toLowerCase() !== 'i' || e.repeat || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -802,6 +803,7 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
       case 'keys': keysOpen = !keysOpen; break;
       case 'sound': app.settings.sound = !app.settings.sound; try { localStorage.setItem('hc_settings', JSON.stringify(app.settings)); } catch { } break;
       case 'mus': case 'sfxv': app.settings[a === 'mus' ? 'music' : 'sfxVol'] = +arg; try { localStorage.setItem('hc_settings', JSON.stringify(app.settings)); } catch { } if (a === 'sfxv') sfx.done(); break;
+      case 'embassy': actions.embassy?.(); break;
       case 'atlas': actions.atlas(); break;
       case 'saga': actions.story(); break;
       case 'quit': actions.quit(); break;
@@ -2569,7 +2571,7 @@ function realmSheet(s: State, k: Kingdom): string {
   const finds = s.sites?.filter(v => s.explored[v.y*s.w+v.x]).length ?? 0;
   const atlas = `<button class="item" data-a="atlas" id="realm-atlas" style="margin-bottom:8px"><img class="ic" src="${img('ui_realm')}" alt=""><span class="t"><b>Survey the map${isFine() ? ' (G)' : ''}</b>${finds ? finds + (finds === 1 ? ' discovery' : ' discoveries') + ' · View rewards' : 'Explore to find sites and rewards.'}</span><span aria-hidden="true">›</span></button>`;
   const steward = s.multiplayer ? '' : `<button class="item" data-a="steward:jobs" id="realm-steward" style="margin-bottom:8px"><img class="ic" src="${img('ui_realm')}" alt=""><span class="t"><b>Steward</b>Workers · Building plan · Smithy · Trends</span><span aria-hidden="true">›</span></button>`;
-  return head('Realm', 'ui_realm', '', true) + atlas + steward + comm + `<label class="f"${comm ? '' : ' style="margin-top:0"'}>Rival courts</label>${scouting}${lf ? `<p class="league${s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? ' hot' : ''}" id="league">${esc(lf)}</p>` : ''}${ls ? `<p class="note" id="league-status" style="margin:0 0 6px">${esc(ls)}</p>` : ''}<div class="list">${rivals}</div>
+  return head('Realm', 'ui_realm', '', true) + atlas + steward + embassyCard(s) + comm + `<label class="f"${comm ? '' : ' style="margin-top:0"'}>Rival courts</label>${scouting}${lf ? `<p class="league${s.kingdoms.some(o => o.alive && o.ai.wary && o.ai.wary.k === 0) ? ' hot' : ''}" id="league">${esc(lf)}</p>` : ''}${ls ? `<p class="note" id="league-status" style="margin:0 0 6px">${esc(ls)}</p>` : ''}<div class="list">${rivals}</div>
     <label class="f">Your roads to victory</label><div class="item"><img class="ic" src="${img('banner_0')}" alt=""><span class="t">${vb(k)}<span class="note">Sword: rival keeps taken. Spire: cathedral stages. Book: the learning toward The Flowering.</span></span></div>
     <label class="f">Royal edict ${wait > 0 ? `<span class="note">· next change in ${wait}s</span>` : '<span class="note">· one at a time</span>'}</label><div class="list">${edicts}</div><label class="f">Taxes</label><div class="seg tax-rates">${taxes}</div><p class="note">Base income at current population and loyalty. The loyalty bonus or penalty changes the target your people move toward.</p>
     <p class="note" style="margin-top:8px">If no one wins by the ${paceName(s.limit)} reign's limit, ${s.limit / 60}:00, prestige decides. ${rank}</p>`;

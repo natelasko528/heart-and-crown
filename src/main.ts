@@ -1,5 +1,7 @@
 import { bindBoxTouch } from './box-touch';
 import { selectionTools, soloArmy } from './solo-selection';
+import { embassy, campaignResult, chapterIntro } from './embassy';
+import { HOUSES, nextRealm, type House } from './sim/dominion';
 import { liveMap } from './minimap';
 import { setSoloSnow } from './sim/snow';
 import { pollPad, suspendPad } from './pad-state';
@@ -25,7 +27,7 @@ import './command.css';
 import './panels.css';
 import './artwork.css';
 import './pocket.css';
-import { archiveHtml, crownsHtml, recent, resultFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
+import { archiveHtml, crownsHtml, recent, resultFor, setupFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
 import { challengeHtml, recordTime, replayFor, pickRace, sameSetup, type Replay } from './challenge';
 import { replaceContents, coverHud, keyboardButton } from './focus';
 import { app, img, inputHtml } from './app';
@@ -378,7 +380,13 @@ new ResizeObserver(() => {
 function hide() { coverHud(false); screen.classList.remove('on'); screen.innerHTML = ''; }
 // ---- missions: the briefing before the map appears, and the mission page (both pause the realm while they are open) ----
 let pending: State | null = null; // a new realm waiting behind its briefing
-function briefing(s: State, fresh: boolean) { show(briefingHtml(s, fresh), 'screen_newgame'); }
+let negotiation:ReturnType<typeof embassy>|undefined;
+function visitEmbassy(){
+  if(!app.s||app.s.over||app.s.multiplayer||screen.classList.contains('on'))return;
+  negotiation=embassy(app.s);
+  show(negotiation(),'screen_chronicle');
+}
+function briefing(s: State, fresh: boolean) { show(chapterIntro(s)+briefingHtml(s, fresh), 'screen_newgame'); }
 let pageCard = '';
 function missionPage() { const s = app.s; if (!s) return; pageCard = cardNow(); const y = screen.classList.contains('on') ? screen.scrollTop : 0; show(missionPageHtml(s), 'screen_chronicle'); screen.scrollTop = y; }
 function story(page?: string, error='') {
@@ -445,7 +453,7 @@ function frameRealm(s:State,snapshot?:Save['resume']) {
   }
 }
 function prepareRealm() {
-  pending = newGame({ layout:opts.layout, pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial });
+  pending = newGame({ house:opts.house, chapter:opts.chapter, layout:opts.layout, pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial });
   if (replay?.picked && sameSetup(opts, replay.source)) pending.challenge = replay.picked;
   chooseOpening(pending, pending.challenge?.kind === 'road' || pending.challenge?.kind === 'time' ? pending.challenge.road ?? 'hearth' : 'hearth');
   briefing(pending, true);
@@ -539,7 +547,7 @@ function endScreen(s: State) {
   const recorded = remember(s);
   const line = (e: { t: number; text: string; kind: string }) => `<div class="${e.kind.replace(/[^a-z-]/gi, '')}"><b>${fmtTime(e.t)}</b><span>${e.text.replace(/</g, '&lt;')}</span></div>`;
   show(`<h1>${won ? 'Victory' : 'Defeat'}<small>${escapeText(o.why)}</small></h1>
-    <div class="panel parch">${challengeHtml(s)}${crownsHtml(resultFor(s),recent())}${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${recordTime(o.time)} played · ${ERA_NAMES[k.era]} · ${Math.round(s.explored.filter(Boolean).length * 100 / (s.w * s.h))}% explored</p>
+    <div class="panel parch">${campaignResult(s)}${challengeHtml(s)}${crownsHtml(resultFor(s),recent())}${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${recordTime(o.time)} played · ${ERA_NAMES[k.era]} · ${Math.round(s.explored.filter(Boolean).length * 100 / (s.w * s.h))}% explored</p>
     <div class="kv"><span>People</span><b>${k.pop}</b></div><div class="kv"><span>Buildings raised / lost</span><b>${k.stats.built} / ${k.stats.lost}</b></div><div class="kv"><span>Upgrades completed</span><b>${k.stats.ups ?? 0}</b></div><div class="kv"><span>Studies mastered</span><b>${k.techs.length}</b></div><div class="kv"><span>Enemy buildings razed</span><b>${k.stats.razed}</b></div><div class="kv"><span>Companies slain / lost</span><b>${k.stats.kills} / ${k.stats.losses}</b></div><div class="kv tot"><span>Prestige</span><b>${prestige(s, k)}</b></div>
     <label class="f">The chronicle of your reign</label><div class="timeline">${s.log.map(line).join('')}</div></div>
     <div class="stack pin">
@@ -583,7 +591,16 @@ screen.addEventListener('click', async ev => {
     window.setTimeout(()=>{confirm.disabled=false},420);
   }
   else if (a === 'realm-erase') await eraseRealm(el);
-  else if (a === 'new' || a === 'again') { replay = undefined; opts.seed = Math.floor(Math.random() * 99999) + 1; app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
+  else if(a==='passage'&&app.s?.over){
+    const next=nextRealm(app.s,arg);
+    if(!next)return;
+    if(finishing)await finishing;
+    if(!el.isConnected||!app.s)return;
+    Object.assign(opts,setupFor(app.s),next);
+    app.s=null;replay=undefined;
+    confirmNewRealm();
+  }
+  else if (a === 'new' || a === 'again') { replay = undefined; opts.chapter=undefined; opts.house=undefined; opts.seed = Math.floor(Math.random() * 99999) + 1; app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
   else if (a === 'online') multiplayer();
   else if (a === 'history') { historyList = recent(); show(archiveHtml(historyList), 'screen_chronicle'); }
   else if (a === 'rematch' || a === 'replay' || a === 'crown' || a === 'hunt') {
@@ -595,7 +612,7 @@ screen.addEventListener('click', async ev => {
       if(!replay.picked)return;
     }
     if(a==='crown'&&!pickRace(replay,arg))return;
-    opts.seed = r.seed; opts.layout = r.layout ?? 'classic'; opts.size = r.size; opts.difficulty = r.difficulty;
+    opts.house=r.house; opts.chapter=r.chapter; opts.seed = r.seed; opts.layout = r.layout ?? 'classic'; opts.size = r.size; opts.difficulty = r.difficulty;
     opts.pace = r.pace; opts.tutorial = r.tutorial;
     app.s = null; newScreen();
   }
@@ -660,6 +677,12 @@ screen.addEventListener('click', async ev => {
   else if (a === 'privacy') privacyPage();
   else if (a === 'privacy-close') aboutPage();
   else if (a === 'music') { const st = app.settings as typeof app.settings & { musicWas?: number }; if (st.music > 0) { st.musicWas = st.music; st.music = 0; } else st.music = st.musicWas || 0.75; /* switching back on restores the volume chosen in the menu */ saveSettings(); title(); }
+  else if(a==='journey'){
+    readSeed();opts.chapter=arg==='campaign'?'oath':undefined;newScreen();
+  }
+  else if(a==='house'&&Object.prototype.hasOwnProperty.call(HOUSES,arg)){
+    readSeed();opts.house=arg==='vale'?undefined:arg as House;newScreen();
+  }
   else if (a === 'layout' && (arg==='classic' || arg==='straits')) { readSeed(); opts.layout=arg; newScreen(); }
   else if (a === 'diff') { readSeed(); opts.difficulty = +arg; newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as Setup['size']; newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; newScreen(); }
   else if (a === 'reseed') { opts.seed = Math.floor(Math.random() * 99999) + 1; newScreen(); }
@@ -707,6 +730,14 @@ screen.addEventListener('click', async ev => {
     else backToRealm();
   }
   else if (a === 'brief') { if (app.s) briefing(app.s, false); }
+  else if(a==='embassy-close'){negotiation=undefined;backToRealm()}
+  else if(a==='embassy'&&negotiation&&app.s&&!app.s.over){
+    const scroll=screen.scrollTop;
+    show(negotiation(arg),'screen_chronicle');
+    screen.scrollTop=scroll;
+    screen.querySelector<HTMLButtonElement>('[data-s="'+el.dataset.s+'"]')?.focus({preventScroll:true});
+    if(arg==='sign'||arg.startsWith('envoy,'))void save();
+  }
   else if (a === 'saga') story(arg);
   else if (a === 'saga-close') backToRealm();
   else if (a === 'saga-send' && app.s) openCouncilPost(app.s, save);
@@ -1178,7 +1209,7 @@ function androidBack(): boolean {
   if(online){online.back();return true}
   const letter = document.getElementById('saga-letter');
   if (letter instanceof HTMLDialogElement && letter.open) { letter.close(); return true; }
-  if (screen.querySelector('[data-s="saga-close"]')) { backToRealm(); return true; }
+  if (screen.querySelector('[data-s="embassy-close"],[data-s="saga-close"]')) { backToRealm(); return true; }
   if(padSettingsOpen()){closePadSettings();return true}
   if(leaveGeneral()||dismissTools())return true;
   if(selectionTools.nearby){selectionTools.nearby=undefined;app.ui++;refresh();return true}
@@ -1242,7 +1273,7 @@ document.addEventListener('touchmove', e => {
 addEventListener('blur', () => {
   ptr.clear(); lasso=rotating=false; app.lasso=null; hideTip();
 });
-initUI({ atlas, story, quit: saveAndLeave, missions: missionPage, briefing: () => { if (app.s) briefing(app.s, false); }, settings: openSettings, about: openAbout });
+initUI({ atlas, story, embassy:visitEmbassy, quit: saveAndLeave, missions: missionPage, briefing: () => { if (app.s) briefing(app.s, false); }, settings: openSettings, about: openAbout });
 // the title appears as soon as this script runs; the map art (most of the download) loads behind it
 $('orbit').addEventListener('click',e=>{
   const button=(e.target as HTMLElement).closest<HTMLButtonElement>('button[data-orbit]');

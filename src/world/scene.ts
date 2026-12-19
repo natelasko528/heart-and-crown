@@ -7,6 +7,7 @@ import { SnowSurface } from './snow-surface';
 import { drawFieldVeil } from '../render';
 import { sightOwners } from '../sim/field-sight';
 import { duel } from '../sim/duel';
+import { locked } from '../sim/hero-actions';
 import { firstPerson, pov } from '../hero-view';
 import { generals } from '../sim/generals';
 import { GeneralModels } from './generals-art';
@@ -81,6 +82,7 @@ export class World {
   private heroes=new GeneralModels(this.scene,this.footHeight);
   private eyes?:HeroCamera;
   private inField=false;
+  private focus?:{x:number;y:number};
   private river:RiverView;
   private sight=new SightLines();
   private coverPass:CoverPass;
@@ -578,12 +580,13 @@ export class World {
     const field=firstPerson(s), leaders=generals(s), leader=leaders[app.onlineSeat];
     if(this.inField!==field)this.shadowKey='';
     this.inField=field;
+    this.focus=field&&leader?locked(s,leader):undefined;
     this.renderer.shadowMap.enabled=!(this.cpu&&(field||s.multiplayer));
     this.backdrop.visible=!field;
     if(!field)this.eyes?.hide();
     if(field&&!app.speed&&this.eyes){
       const key=[sightKey,pov.session,now,view.width,view.height,pov.yaw,pov.pitch,
-        this.lastSignature,app.settings.weather,app.settings.light,app.settings.clarity,reduce.matches].join('/');
+        this.focus?.x,this.focus?.y,this.lastSignature,app.settings.weather,app.settings.light,app.settings.clarity,reduce.matches].join('/');
       if(key===this.pausedField){
         this.eyes.overlay(ctx,this.sky,reduce.matches);
         return;
@@ -743,12 +746,26 @@ export class World {
   coverOpacity(x:number,z:number,baseY:number,radius:number,modelHeight:number){
     if(this.inField) {
       const eye=this.eyes!.camera.position;
-      if(baseY+modelHeight<eye.y-.18 || baseY>eye.y+.2)return 1;
+      // Keep the locked opponent readable when looking across a boulder,
+      // tree or other decorative cover. The simulation already checks sight.
+      let focusOpacity=1;
+      if(this.focus){
+        const dx=this.focus.x-eye.x,dz=this.focus.y-eye.z;
+        const u=((x-eye.x)*dx+(z-eye.z)*dz)/Math.max(.01,dx*dx+dz*dz);
+        if(u>0&&u<1.05){
+          const rayHeight=eye.y+u*(.26-eye.y);
+          const gap=Math.hypot(x-eye.x-u*dx,z-eye.z-u*dz);
+          if(baseY<=rayHeight+.26&&baseY+modelHeight>rayHeight-.22){
+            focusOpacity=.08+.92*THREE.MathUtils.smoothstep(gap,radius+.04,radius+.24);
+          }
+        }
+      }
+      if(baseY+modelHeight<eye.y-.18 || baseY>eye.y+.2)return focusOpacity;
       const gap=Math.hypot(x-eye.x,z-eye.z);
       // Retain the silhouette of individual trunks when stepping behind
       // their branches. Surface opacity recovers gradually with distance.
       const edge=Math.min(.66,radius*1.04);
-      return .1+.9*THREE.MathUtils.smoothstep(gap,edge,edge+.15);
+      return Math.min(focusOpacity,.1+.9*THREE.MathUtils.smoothstep(gap,edge,edge+.15));
     }
     return this.sight.opacity(x,z,baseY,radius,modelHeight);
   }

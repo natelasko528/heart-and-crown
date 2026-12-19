@@ -12,9 +12,15 @@ import { DT } from './sim/data';
 import { sfx } from './audio';
 import { isNative } from './platform';
 import { type Ballot, isLayout, canStart, enoughSeats, sameRules, validRoster, validMask, mapBallot } from './online-lobby';
+import { fragments, Journal, JOURNAL_LIMIT, Playback, Receiver } from './online-journal';
+import { saveReplay, watch } from './online-history';
+import { discard, remember, takeTicket, validTicketKey, type Ticket } from './online-recovery';
 import './online.css';
 
-type Seat=Ballot & {wire:SeatLink;name:string;seat:number;ready:boolean;allow:number;reset:number;warned?:number};
+type Seat=Ballot & {wire:SeatLink;name:string;seat:number;ready:boolean;allow:number;reset:number;warned?:number;
+  key?:string;standby?:SeatLink;until?:number;
+  transfer?:{parts:string[];next:number;digest:string};
+};
 const validName=(v:unknown):v is string=>typeof v==='string' && /^[\p{L}\p{N} .'-]{1,20}$/u.test(v) && !!v.trim();
 const displayCode=(key:string)=>key.match(/.{4}/g)!.join('-');
 const button=(id:string,label:string,go=false)=>'<button class="btn'+(go?' go':'')+'" data-room="'+id+'">'+label+'</button>';
@@ -33,6 +39,10 @@ export function openOnline(exit:()=>void,code=''){
   let players:Seat[]=[], names:string[]=[], tickTimer=0;
   let chat:ReturnType<typeof chatProtocol>|undefined;
   let durationChosen=false;
+  let journal:Journal|undefined, watchFrame:(()=>number)|undefined;
+  let ticket='',savedAt=0;
+  let recovering:Ticket|undefined, receiving:Receiver|undefined;
+  let backlog:Record<string,unknown>[]=[];
   let rules:MatchRules={...defaults};
   let revision=0, mySeat=0, approved=0, round=0, rematch=0, disconnected=false;
   let votes:(MatchRules['layout']|null)[]=[];
@@ -53,7 +63,7 @@ export function openOnline(exit:()=>void,code=''){
   }
   let advanceHost: ((now: number) => void) | undefined;
   let hostTickAt = Infinity;
-  let phase:'home'|'host'|'guest'|'match'|'closed'='home';
+  let phase:'home'|'host'|'guest'|'recover'|'watch'|'match'|'closed'='home';
   const byId=(id:string)=>root.querySelector<HTMLElement>('#'+id);
   const input=(id:string)=>root.querySelector<HTMLInputElement>('#'+id)?.value.trim()??'';
   function note(value:string){
@@ -68,10 +78,13 @@ export function openOnline(exit:()=>void,code=''){
     root.querySelector('.lodging')!.scrollTop=0;
   }
   function reset(){
+    if(ticket)discard();
+    ticket='';recovering=receiving=journal=watchFrame=undefined;backlog=[];
     chat?.destroy();chat=undefined;
     playback = new MatchPlayback(); hostTickAt = Infinity; advanceHost = undefined;
     clearInterval(tickTimer);invite?.close();invite=undefined;
     for(const p of players){
+      p.standby?.close(false);
       if(host && state?.over)p.wire.flush();
       else p.wire.close();
     }
@@ -92,10 +105,28 @@ export function openOnline(exit:()=>void,code=''){
       (code?'':'<div class="room-actions">'+button('host','Host a match',true)+'</div>')+
       '<label>Invitation'+clean(code)+'</label>'+button('join','Join match',!!code)+
       (code?button('clear','Host a different match'):'')+
-      '<p class="room-fine">Live matches have no save slots. The host must stay in the game. WebRTC can share your network address with players. Play with trusted friends. Each device simulates the whole map, including hidden troops. The host relays all text, including ally messages, and voice invitations. Voice is optional and connects directly to other participants.</p>'+
-      button('exit','Back to title'));
+      '<p class="room-fine">Guests can refresh this tab within 40 seconds. The host must stay in the match. WebRTC can share your network address with players. Play with trusted friends. Each device simulates the whole map, including hidden troops. The host relays all text, including ally messages, and voice invitations. Voice is optional and connects directly to other participants.</p>'+
+      '<input type="file" id="room-replay" accept=".json,application/json" hidden style="display:none">'+
+      '<div class="room-actions">'+button('watch','Watch replay')+button('exit','Back to title')+'</div>');
+    byId('room-replay')!.addEventListener('change',event=>{
+      const file=(event.target as HTMLInputElement).files?.[0];
+      if(file)void loadReplay(file);
+    });
     root.querySelector('.room-card')!.classList.add('room-home');
     note(info);
+  }
+  async function loadReplay(file:File){
+    const form=byId('room-replay');
+    try{
+      if(file.size>JOURNAL_LIMIT)throw new Error();
+      const recording=new Playback(await file.text());
+      if(phase!=='home'||form!==byId('room-replay'))return;
+      phase='watch';app.s=recording.state;app.onlineSeat=0;app.speed=1;
+      setAngles();resetVisuals();
+      watchFrame=watch(root,recording,()=>home(),()=>home('Replay failed validation. Choose a recording from this version.'));
+    }catch{
+      if(phase==='home'&&form===byId('room-replay'))home('Could not read this replay. Choose a recording from this version.');
+    }
   }
   function finish(why:string,desync=false){
     if(closed||phase==='closed'||(state?.over&&!desync))return;
@@ -109,6 +140,14 @@ export function openOnline(exit:()=>void,code=''){
   }
   function onHide(){
     if(closed)return;
+    if(!host&&ticket&&state&&!state.over&&state.kingdoms[mySeat]?.alive&&
+      remember(ticket,mySeat,state.seed,round)){
+      // Closing a tab and refreshing both trigger pagehide. Intentional
+      // Leave and Surrender still close normally and invalidate the ticket.
+      players[0].wire.close(false);
+      chat?.destroy();chat=undefined;
+      return;
+    }
     if(state?.over){
       for(const p of players)p.wire.close();
     }else finish('This window left the match.');
@@ -133,7 +172,7 @@ export function openOnline(exit:()=>void,code=''){
     const labels=host?[name,...players.map(p=>p.name)]:names;
     const escort=rules.mode==='escort', coop=rules.mode==='coop'||escort, teams=rules.mode==='teams';
     const tally=mapBallot(votes);
-    const plan=teams?'Lions vs Stags · Four seats required. Allies share sight and prestige.':
+    const plan=rules.mode==='dominion'?'Hold two of three beacons for three minutes to claim the crown.':teams?'Lions vs Stags · Four seats required. Allies share sight and prestige.':
       escort?'Trade with allies. Guard three caravans for an early team victory.':
       coop?'Each team shares scout vision. Defeat all AI keeps or lead on team prestige.':
       'One crown. Form temporary alliances. Win by conquest or prestige.';
@@ -147,7 +186,7 @@ export function openOnline(exit:()=>void,code=''){
       byId('level')!.hidden=!coop;
       byId('room-plan')!.textContent=plan;
     }else{
-      byId('room-plan')!.textContent=(coop?(escort?'Escort':'Co-op vs AI')+' · '+level+' · Team victory':teams?'2v2 · Team victory':'Versus · Individual victory')+' · '+map+' · '+rules.minutes+' min';
+      byId('room-plan')!.textContent=(coop?(escort?'Escort':'Co-op vs AI')+' · '+level+' · Team victory':teams?'2v2 · Team victory':rules.mode==='dominion'?'Dominion':'Versus · Individual victory')+' · '+map+' · '+rules.minutes+' min';
     }
     byId('room-tally')!.textContent=map+' selected · Valley '+tally.classic+' / Straits '+tally.straits+' · Host breaks ties';
     if(!host){
@@ -204,6 +243,7 @@ export function openOnline(exit:()=>void,code=''){
           <button data-mode="coop" data-room="coop"><img alt="" src="${img('ui_pact')}">Co-op vs AI</button>
           <button data-mode="teams" data-room="teams"><img alt="" src="${img('ui_war')}">2v2</button>
           <button data-mode="escort" data-room="escort"><img alt="" src="${img('ui_pact')}">Escort</button>
+          <button data-mode="dominion" data-room="dominion">Dominion</button>
         </div>
         <p id="room-plan"></p>
         <div class="room-options">
@@ -245,8 +285,110 @@ export function openOnline(exit:()=>void,code=''){
       }
     });
   }
+  // A standby rendezvous exists only while the original link is stalled.
+  // It uses a different random capability, never the old invitation or the
+  // original mailbox, and cannot be bound to any other seat.
+  function standby(p:Seat){
+    if(p.standby||!p.key||p.wire.retrySeconds<=0)return;
+    const key=p.key;
+    const wire=p.standby=new SeatLink(true,key,{
+      ready:()=>{},
+      chat:data=>{if(p.wire===wire&&p.ready)chat?.receive(p.seat,data)},
+      message:data=>{
+        if(p.wire===wire){receive(p,data);return}
+        if(!data||typeof data!=='object'||!state||state.over||p.standby!==wire||p.key!==key||
+          !p.wire.connected||!p.wire.stalled||p.wire.retrySeconds<=0||!state.kingdoms[p.seat].alive)return;
+        const m=data as Record<string,unknown>;
+        if(m.t!=='return'||m.seed!==state.seed||m.seat!==p.seat||m.round!==round||typeof m.gzip!=='boolean')return;
+        p.standby=undefined;p.key=inviteKey();
+        p.wire.close(false);p.wire=wire;p.ready=false;p.until=performance.now()+120000;
+        wire.loading(true,names.length);
+        void sendCheckpoint(p,m.gzip);
+      },
+      failed:()=>{
+        if(p.wire===wire)lost(p);
+        else if(p.standby===wire)p.standby=undefined;
+      }
+    });
+  }
+  async function sendCheckpoint(p:Seat,gzip:boolean){
+    const wire=p.wire, frozen=state!;
+    try{
+      // Capture synchronously at the paused 5 Hz boundary. Only concessions
+      // and control releases can pass the pause, sequenced after this cut.
+      const digest=matchDigest(frozen),tick=frozen.tick;
+      const transfer=await fragments(journal!.snapshot(frozen),gzip);
+      if(frozen!==state||p.wire!==wire||!wire.connected)return;
+      p.transfer={parts:transfer.parts,next:0,digest};
+      wire.send({t:'checkpoint',seat:p.seat,key:p.key,round,revision,names,digest,tick,
+        count:transfer.parts.length,gzip:transfer.gzip});
+    }catch{
+      if(p.wire===wire&&players.includes(p)){wire.close();lost(p)}
+    }
+  }
+  function restoreGuest(previous:Ticket){
+    host=false;phase='recover';recovering=previous;
+    page('Rejoining the field','<p id="recovery" role="status">Waiting for the host to pause the match…</p>'+button('cancel','Cancel'));
+    const p:Seat={wire:null!,seat:0,name:'',ready:false,allow:0,reset:0};
+    players.push(p);
+    p.wire=new SeatLink(false,previous.key,{
+      ready:()=>p.wire.send({t:'return',seed:previous.seed,seat:previous.seat,round:previous.round,
+        gzip:typeof DecompressionStream!=='undefined'}),
+      message:data=>receive(p,data),
+      chat:data=>{if(players.includes(p)&&phase==='match')chat?.receive(0,data)},
+      failed:()=>{
+        if(!players.includes(p))return;
+        disconnected=true;playback.flush();
+        finish(phase==='recover'?'This return ticket expired or was already used.':'The host disconnected.');
+      }
+    });
+  }
+  function receiveCheckpoint(p:Seat,m:Record<string,unknown>){
+    const t=recovering;
+    if(!t)return;
+    try{
+      if(m.t==='checkpoint'){
+        if(receiving||!rosterOK(m.names)||m.seat!==t.seat||t.seat>=m.names.length||
+          m.round!==t.round||typeof m.revision!=='number'||!Number.isSafeInteger(m.revision)||
+          !validTicketKey(m.key)||m.key===t.key||typeof m.digest!=='string'||typeof m.tick!=='number')throw new Error();
+        names=m.names;revision=m.revision;ticket=m.key;
+        receiving=new Receiver(m.count,m.gzip);
+        recoveryDigest=m.digest;recoveryTick=m.tick;
+        p.wire.loading(true,names.length);
+      }else if(m.t==='part'&&receiving){
+        receiving.add(m.index,m.part);
+        if(receiving.complete){void installCheckpoint(p,t,receiving);return}
+      }else{
+        if(backlog.length>=64)throw new Error();
+        backlog.push(m);return;
+      }
+      byId('recovery')!.textContent='Restoring orders · '+receiving.next+' / '+receiving.count;
+      p.wire.send({t:'part',round:t.round,index:receiving.next});
+    }catch{finish('The host checkpoint could not be verified.')}
+  }
+  let recoveryDigest='',recoveryTick=0;
+  async function installCheckpoint(p:Seat,t:Ticket,parts:Receiver){
+    const current=()=>phase==='recover'&&recovering===t&&players.includes(p);
+    try{
+      const recording=new Playback(await parts.read());
+      if(!current())return;
+      if(recording.target!==recoveryTick||recording.state.seed!==t.seed||recording.journal.players!==names.length)throw new Error();
+      await recording.restore(current,(tick,total)=>{
+        byId('recovery')!.textContent='Verifying the field · '+Math.floor(100*tick/total)+'%';
+      });
+      if(!current())return;
+      if(matchDigest(recording.state)!==recoveryDigest||recording.state.over||
+        !recording.state.kingdoms[t.seat].alive)throw new Error();
+      rules=recording.journal.rules;round=t.round-1;name=names[t.seat];
+      recovering=receiving=undefined;
+      begin(t.seed,t.seat,recording);
+      const pending=backlog;backlog=[];
+      for(const message of pending)receive(p,message);
+    }catch{if(current())finish('The checkpoint failed validation. No unverified orders were applied.')}
+  }
   function lost(p:Seat){
     if(!players.includes(p))return;
+    p.key=undefined;p.transfer=undefined;p.standby?.close(false);p.standby=undefined;
     if(phase==='host'){
       players=players.filter(v=>v!==p);refresh(true);if(!invite)offer();
       note(p.name+' left the council.');
@@ -267,10 +409,13 @@ export function openOnline(exit:()=>void,code=''){
     const draw=crypto.getRandomValues(new Uint32Array(1))[0]||1;
     const seed=draw===state?.seed?(draw%0xffffffff)+1:draw;
     names=[name,...players.map(p=>p.name)];
-    players.forEach((p,i)=>{p.seat=i+1;p.wire.send({t:'start',seat:p.seat,seed,names,rules,revision,round:round+1})});
+    players.forEach((p,i)=>{
+      p.seat=i+1;p.key=inviteKey();p.standby?.close(false);p.standby=undefined;
+      p.wire.send({t:'start',seat:p.seat,seed,names,rules,revision,round:round+1,key:p.key});
+    });
     begin(seed,0);
   }
-  function begin(seed:number,seat:number){
+  function begin(seed:number,seat:number,restored?:Playback){
     clearInterval(tickTimer);advanceHost=undefined;hostTickAt=Infinity;
     chat?.destroy();chat=undefined;hud?.destroy();hud=undefined;
     playback=new MatchPlayback();pending=undefined;lastWait='';lastSeat=0;
@@ -278,7 +423,12 @@ export function openOnline(exit:()=>void,code=''){
     for(const p of players){p.ready=false;p.allow=p.reset=0;p.warned=undefined}
     // Allow time for first-time shader compilation before the shared clock starts.
     for(const player of players)player.wire.loading(true,names.length);
-    state=createMatch({seed,players:names.length,...rules});phase='match';
+    state=restored?.state??createMatch({seed,players:names.length,...rules});phase='match';
+    journal=restored?.journal??new Journal(seed,names.length,rules);
+    if(!host){
+      if(location.pathname!=='/multiplayer')history.replaceState(null,'','/multiplayer'+location.search);
+      remember(ticket,seat,seed,round);savedAt=performance.now();
+    }
     app.onlineSeat=seat;app.s=state;app.speed=1;
     setAngles();resetVisuals();root.replaceChildren();
     const current=state;
@@ -299,7 +449,7 @@ export function openOnline(exit:()=>void,code=''){
         if(order.kind!=='hero'&&!players[0].wire.direct)hud?.notice('Order sent…');
       }
     },leave,names);
-    if(!host){players[0].wire.send({t:'ready',round});return}
+    if(!host){players[0].wire.send({t:'ready',round,digest:restored?matchDigest(state):undefined});return}
     const starting=performance.now();
     let last=starting,elapsed=0;
     // Drive due ticks before drawing, so the interval's scheduling jitter
@@ -308,8 +458,12 @@ export function openOnline(exit:()=>void,code=''){
     advanceHost=(now)=>{
       const s=state;
       if(!s||s.over)return;
+      for(const p of players){
+        if(p.ready&&p.wire.stalled&&p.wire.connected&&s.kingdoms[p.seat].alive)standby(p);
+        else if(p.standby){p.standby.close(false);p.standby=undefined}
+      }
       if(now-starting>60000){
-        for(const p of players)if(!p.ready && p.wire.connected){p.wire.close();lost(p)}
+        for(const p of players)if(!p.ready && p.wire.connected&&now>(p.until??0)){p.wire.close();lost(p)}
         if(s.over)return;
       }
       if(waitingForContact()){last=now;return}
@@ -362,7 +516,11 @@ export function openOnline(exit:()=>void,code=''){
       // the coordinates. The host validates, sequences and rate-limits them.
       const recipients=state.signals![seat].recipients;
       for(const p of players)if(p.seat===seat||recipients.includes(p.seat))p.wire.send(accepted);
-    }else broadcast(accepted);
+    }else{
+      const seq=journal!.length;
+      journal!.append(state.tick,seat,order as Order);
+      broadcast({...accepted,seq});
+    }
     if(!seat&&(order as Order).kind!=='hero')sfx.tap();
     return true;
   }
@@ -391,7 +549,18 @@ export function openOnline(exit:()=>void,code=''){
       }
       if(!state||m.round!==round)return;
       if(m.t==='again'&&typeof m.yes==='boolean'){rematchVote(p.seat,m.yes);return}
-      if(m.t==='ready'){p.ready=true;p.wire.loading(false);return}
+      if(m.t==='part'&&p.transfer){
+        const t=p.transfer;
+        if(m.index===t.next&&t.next<t.parts.length){
+          const index=t.next++;
+          p.wire.send({t:'part',index,part:t.parts[index]});
+        }
+        return;
+      }
+      if(m.t==='ready'){
+        if(p.until&&(!p.transfer||p.transfer.next!==p.transfer.parts.length||p.transfer.digest!==m.digest))return;
+        p.transfer=undefined;p.until=undefined;p.ready=true;p.wire.loading(false);return;
+      }
       if(m.t==='order'&&p.ready){
         // A reconnect can deliver a full batch of previously spaced taps.
         // Permit that burst, cap sustained work, and always process forfeits.
@@ -410,6 +579,7 @@ export function openOnline(exit:()=>void,code=''){
       }
       return;
     }
+    if(phase==='recover'){receiveCheckpoint(p,m);return}
     if(m.t==='roster'&&phase==='guest'&&validRules(m.rules)&&rosterOK(m.names)){
       if(!validRoster(m,m.names.length,m.rules))return;
       revision=m.revision as number;mySeat=m.seat as number;votes=m.votes as typeof votes;approved=m.approved as number;
@@ -427,7 +597,8 @@ export function openOnline(exit:()=>void,code=''){
       validRules(m.rules)&&sameRules(rules,m.rules)&&enoughSeats(rules.mode,names.length)&&
       rosterOK(m.names)&&m.names.length===names.length&&m.names.every((n,i)=>n===names[i])&&
       typeof m.seed==='number'&&Number.isInteger(m.seed)&&m.seed>0&&m.seed<=0xffffffff){
-      begin(m.seed,mySeat);return
+      if(!validTicketKey(m.key))return finish('Missing private return ticket.');
+      ticket=m.key;begin(m.seed,mySeat);return
     }
     if(!state||state.over)return;
     if(m.t==='standby'){
@@ -454,7 +625,10 @@ export function openOnline(exit:()=>void,code=''){
       while(state.tick<m.tick&&!state.over)tickMatch(state);
       if(state.tick===m.tick&&consistent())return;
     }
-    if(m.t==='accepted'&&m.tick===state.tick&&typeof m.seat==='number'&&!applyOrder(state,m.seat,m.order)&&consistent()){
+    if(m.t==='accepted'&&m.tick===state.tick&&typeof m.seat==='number'&&
+      ((m.order as Order|null)?.kind==='signal'||m.seq===journal!.length)&&
+      !applyOrder(state,m.seat,m.order)&&consistent()){
+      journal!.append(state.tick,m.seat,m.order as Order);
       if(m.seat===app.onlineSeat&&(m.order as Order).kind!=='hero'){acknowledge(m.request,true);hud?.notice('Order accepted');sfx.tap()}
       return;
     }
@@ -472,6 +646,11 @@ export function openOnline(exit:()=>void,code=''){
     const action=(event.target as Element).closest<HTMLButtonElement>('[data-room]')?.dataset.room;
     if(!action)return;
     if(action==='exit'){leave();return}
+    if(action==='watch'&&phase==='home'){byId('room-replay')?.click();return}
+    if(action==='download'&&state?.over&&journal){
+      try{saveReplay(journal.snapshot(state))}catch{hud?.notice('Could not save this recording.')}
+      return;
+    }
     if(action==='clear'||action==='cancel'){code='';home();return}
     if(phase==='home'&&(action==='host'||action==='join')){
       const typed=input('seat-name');
@@ -503,7 +682,7 @@ export function openOnline(exit:()=>void,code=''){
       return;
     }
     if(phase!=='host')return;
-    if(action==='versus'||action==='coop'||action==='teams'||action==='escort'){
+    if(action==='versus'||action==='coop'||action==='teams'||action==='escort'||action==='dominion'){
       if(action===rules.mode)return;
       rules={...rules,mode:action,minutes:durationChosen?rules.minutes:defaultMinutes(action)};
       (byId('duration') as HTMLSelectElement).value=String(rules.minutes);
@@ -522,8 +701,11 @@ export function openOnline(exit:()=>void,code=''){
   });
   let refreshed=0,lastWait='',lastSeat=0;
   home();
+  const previous=takeTicket();
+  if(!code&&previous&&!isNative())restoreGuest(previous);
   return {
     remainder(){
+      if(watchFrame)return watchFrame();
       if(!state||state.over)return 0;
       const now=performance.now();
       if(!host)return playback.advance(now);
@@ -531,6 +713,12 @@ export function openOnline(exit:()=>void,code=''){
       return renderRemainder(now,hostTickAt);
     },
     frame(){
+      if(ticket&&state){
+        if(state.over||!state.kingdoms[mySeat].alive){discard();ticket=''}
+        else if(performance.now()>savedAt+2500&&!players[0].wire.stalled){
+          savedAt=performance.now();remember(ticket,mySeat,state.seed,round);
+        }
+      }
       if(state?.over&&chat){chat.destroy();chat=undefined}
       hud?.update();
       if(state?.over){

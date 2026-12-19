@@ -7,6 +7,8 @@ export { battleState, battleEvents, type BattleHit, type BattleState, type Battl
 import { FORMATION, TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE, ARMY, LOYALTY } from './data'; // tactics
 import { CIVIC_FX, CATH_START, FULL_GO, EVENT_RULES, GATE, ECON16, LATE, RIVAL_LEARN, ANSWER, WITH_HUMAN } from './data';
 import { MAP_SIZES, type MapSize, B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
+import { HOUSES, inherit, tickEnvoys, type Charter, type Dominion } from './dominion';
+import { tickLandings } from './landings';
 import { tickSaga, sagaDiplomacy } from './saga';
 import { tickNavy, CUTTER_SIGHT, type Ship, type Launch } from './navy';
 import { clearRay, wallMap, leaveTower, startDuty, finishDuty } from './field-duty';
@@ -77,6 +79,7 @@ export interface Project { id: number; kind: 'manuscript' | 'marble' | 'hold'; x
 export interface GameEvent { id: string; until: number; data: any; }
 export type Layout = 'classic' | 'straits';
 export interface State {
+  dominion?: Dominion;
   multiplayer?: boolean; // Charted terrain, allied sight and no solo campaign hooks.
   teams?: boolean; // Fixed multiplayer pairs. Seats 0 and 1 fight seats 2 and 3.
   coop?: boolean; // Human realms form one team and computer realms the other.
@@ -1056,6 +1059,11 @@ export function computeRates(s: State, k: Kingdom): Rates {
     { const mn = projOf(s, k.id, 'manuscript'); if (mn) put('learning', `Lost manuscripts ×${mn}`, base * mn * ((k.road ?? (k.human ? '' : k.ai.aim)) === 'learning' ? 0.1 : 0.05)); }
     if (wk[0] === 0) put('learning', 'The Great Library', base * 0.15); if (wk[2] === 0) put('learning', 'The Observatory', base * 0.2);
     endowG = base * ENDOW.share * ENDOW.price; if (k.endow && k.researching && k.res.gold > endowFloor(s, k) && !demandCardUp(s)) { put('learning', 'Endowed scholars', base * ENDOW.share); put('gold', 'Endowed scholars', -endowG); } }
+  if (!s.multiplayer && k.id===0 && s.dominion?.house) {
+    const house=HOUSES[s.dominion.house];
+    const gross=parts[house.resource].reduce((n,[,v])=>n+Math.max(0,v),0);
+    put(house.resource,house.name,gross*house.bonus);
+  }
   if (famine < 1) parts.food.push(['Hard winter (farms)', 0]);
   if (staff < 1) for (const key of ['food', 'timber', 'stone', 'iron', 'gold', 'learning']) parts[key].push([`Only ${Math.round(staff * 100)}% of jobs filled`, 0]);
   // loyalty
@@ -3057,6 +3065,7 @@ export function step(s: State) {
   // decisions for the human ruler
   if (!s.headless) {
     if (s.event && s.time > s.event.until) { const e = s.event; if (e.data?.dflt !== undefined && EVENTS[e.id]) { const msg = resolveEvent(s, e.data.dflt); toast(s, 0, `${EVENTS[e.id].title}: no answer came. ${msg}`, 'warn'); } s.event = null; } /* a site decision left unanswered: its default comes to pass */
+    if (s.tick%5===0) { tickEnvoys(s); tickLandings(s); }
     if (s.saga) tickSaga(s);
     if (s.tick % 5 === 0) { ambitions(s); missionHook(s); }
     // nothing interrupts the steward: decision cards and calamities wait until the tutorial is over
@@ -3131,7 +3140,7 @@ function checkVictory(s: State, completedCathedral?: number) {
 }
 
 // ---------- new game ----------
-export interface GameOpts { players?: number; coop?: boolean; teams?: boolean; layout?: Layout; pace?: 'short' | 'standard' | 'long'; seed: number; size: MapSize; difficulty: number; tutorial: boolean; headless?: boolean; personalities?: Personality[]; }
+export interface GameOpts extends Charter { players?: number; coop?: boolean; teams?: boolean; layout?: Layout; pace?: 'short' | 'standard' | 'long'; seed: number; size: MapSize; difficulty: number; tutorial: boolean; headless?: boolean; personalities?: Personality[]; }
 export function newGame(o: GameOpts): State {
   const { dim, rivals } = MAP_SIZES[o.size], nK = o.players ?? rivals + 1;
   const { terrain, starts } = genMap(o.seed, dim, dim, nK, o.layout, o.coop || o.teams);
@@ -3157,6 +3166,7 @@ export function newGame(o: GameOpts): State {
     s.kingdoms.push(k);
   }
   for (const k of s.kingdoms) { s.war.push(s.kingdoms.map(() => 0)); s.pact.push(s.kingdoms.map(() => 0)); s.warSince.push(s.kingdoms.map(() => 0)); s.truce.push(s.kingdoms.map(() => 0)); s.rel.push(s.kingdoms.map(o2 => o2.personality === 'warlord' || k.personality === 'warlord' ? -15 : 5)); }
+  if(!o.players)inherit(s,o);
   for (const k of s.kingdoms) { const b = placeBuilding(s, k, 'keep', k.hx, k.hy, true)!; k.keepId = b.id; k.stats.built = 0; k.rates = computeRates(s, k); }
   genCamps(s); generals(s); reveal(s);
   chronicle(s, o.headless ? 'The chronicle begins.' : 'You raised your banner over a wooden hall and a handful of huts.', 'start');

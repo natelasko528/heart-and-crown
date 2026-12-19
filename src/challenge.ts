@@ -11,7 +11,7 @@ declare module './sim/sim' { interface State { challenge?: Goal } }
 export type Replay = { source: Reign; goals: Goal[]; times:BestTimes; picked?: Goal };
 
 export function sameSetup(a: Setup, b: Setup) {
-  return (a.layout ?? 'classic') === (b.layout ?? 'classic') && a.seed === b.seed && a.size === b.size && a.difficulty === b.difficulty && a.pace === b.pace && a.tutorial === b.tutorial;
+  return (a.house??'vale')===(b.house??'vale') && a.chapter===b.chapter && (a.layout ?? 'classic') === (b.layout ?? 'classic') && a.seed === b.seed && a.size === b.size && a.difficulty === b.difficulty && a.pace === b.pace && a.tutorial === b.tutorial;
 }
 
 // Compare in tenths to distinguish adjacent 0.2s turns without floating point drift.
