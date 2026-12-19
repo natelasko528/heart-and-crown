@@ -152,6 +152,19 @@ export async function exercise(page,shot,renderer){
       assert(await mixed(),'A camera change must cancel the drag');
       assert.deepEqual(await orders(page,seat),baseline,'Camera interruption must not order');
     }
+    // Back must consume the whole contact, even before a box is visible.
+    for(const armedAlready of [false,true]){
+      if(armedAlready)await hold(lo);else await touch.down(lo);
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await selected(),[id],'Back must consume the pending touch');
+      assert(await mixed(),'Back must preserve the general before release');
+      await wait(410);
+      assert(!await page.$(armed),'Interrupted contact rearmed');
+      await touch.move(hi);await touch.lift();await gone();
+      assert.deepEqual(await selected(),[id],'Back changed the previous selection');
+      assert(await mixed(),'Back dropped the general during a hold');
+      assert.deepEqual(await orders(page,seat),baseline,'Interrupted touch issued an order');
+    }
     const gap=Math.max(...a.map((n,i)=>Math.abs(n-b[i])));
     assert(gap>18,'Opening units must be individually targetable');
     const pad=Math.min(25,Math.floor(gap*.55));
@@ -167,7 +180,21 @@ export async function exercise(page,shot,renderer){
       await touch.lift();await gone();await wait(300);
       assert.deepEqual(await selected(),[id]);
       assert.equal(await mixed(),mode==='add','One-shot '+mode+' general');
+      if(room&&mode==='remove'){
+        await page.keyboard.down('Shift');await page.keyboard.press('Digit1');await page.keyboard.up('Shift');
+        await page.waitForSelector('.mh-fieldslots [data-match="slot:1"]',{visible:true,timeout:5000});
+      }
     }
+    if(room){
+      // A pending ground tap must not order a squad recalled under it.
+      await touch.down(origin);
+      await page.keyboard.press('Digit1');
+      await touch.lift();await gone();await wait(300);
+      assert.deepEqual(await selected(),[id]);
+      assert(await mixed(),'Squad recall changed selection during a touch');
+      assert.deepEqual(await orders(page,seat),baseline,'Shortcut allowed a ground order');
+    }
+    console.log('Back before and after hold'+(room?' and interrupted squad recall':'')+' passed');
     await group('sel-previous','previous');
     assert.deepEqual(await selected(),[id]);assert(!await mixed(),'Previous removes the general');
     await group('sel-previous','previous');

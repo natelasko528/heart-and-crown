@@ -284,8 +284,17 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   },notice);
   function shortcuts(e:KeyboardEvent) {
     if(document.querySelector('.mh-communications[open]'))return;
+    // The gesture handler owns map contacts before the hold timer expires.
+    // Don't let a shortcut retarget a ground tap that's still in flight.
+    if(control.tracking()){
+      if(e.key!=='Escape'&&/^(Digit[123]|Key[AGM])$/.test(e.code)){
+        interruptSelection();
+        e.preventDefault();
+      }
+      return;
+    }
     if(e.defaultPrevented||s.over||!me.alive||document.hidden||hero.active()||fleet.active()||
-       app.place||marking||pointers.size||control.active()||(panel&&panel!=='group'))return;
+       app.place||marking||pointers.size||(panel&&panel!=='group'))return;
     if((e.ctrlKey||e.metaKey)&&e.code==='KeyA'&&!e.altKey&&!e.shiftKey&&!e.repeat&&!e.isComposing &&
        !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))){
       e.preventDefault();handle(panel==='group'?'all':'army');return;
@@ -994,7 +1003,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     else orderMark(x+.5,y+.5,order === 'attack' ? 'atk' : 'move');
   }
   function back() {
-    if(boxMode||control.active()){interruptSelection();return}
+    if(boxMode||control.tracking()){interruptSelection();return}
     if(mini.back()||hero.back())return;
     if(!panel&&!safePrompt.hidden){safePrompt.hidden=true;commandBar();return}
     if(following>=0)return unfollow();

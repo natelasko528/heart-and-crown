@@ -27,13 +27,11 @@
 }
 #app #cmd .orders .solo-roster b {
   position:absolute;
-  top:1px;
-  right:2px;
-  width:18px;
-  border-radius:50%;
-  color:#fff4dc;
-  background:#722320;
-  font:700 17px/18px system-ui,sans-serif;
+  top:2px;
+  right:3px;
+  color:#ffc6b5;
+  font:700 20px/24px system-ui,sans-serif;
+  pointer-events:none;
 }
 #app #cmd #field-select {flex-shrink:0;min-width:49px}
 #app #cmd .general-orders .box-tools {grid-column:1/-1}
@@ -107,7 +105,13 @@
 }
 #app #cmd .orders :is(#nearby-units,.solo-roster) button {
   font-variant-numeric:tabular-nums;
-  font-size:14px;
+  font-size:15px;
   font-weight:750;
 }
+/* Portrait and remove glyph are one target. Keep the artwork unobscured. */
+#app #cmd #order-extra.info .solo-roster button {
+  background:linear-gradient(#58392d,#341e19);
+  border-color:#b58166;
+}
+#app #cmd .solo-roster :is(.unit-portrait,.hero-medal) {margin-right:17px}
 #app #cmd .orders .solo-roster button:active {outline:2px solid #ffcb86;outline-offset:-2px}

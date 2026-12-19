@@ -1200,7 +1200,7 @@ initLifecycle({
 function androidBack(): boolean {
   const board=document.querySelector<HTMLDialogElement>('#march-board[open]');
   if(board){board.close();return true}
-  const drawing=touchBox.active();
+  const drawing=touchBox.tracking();
   touchBox.cancel();
   if (drawing || app.boxNext || app.lasso) {
     app.boxNext=false;
