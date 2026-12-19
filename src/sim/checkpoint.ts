@@ -1,6 +1,8 @@
 import { validItinerary } from './maneuvers';
 import { validateSteward } from './steward';
 import {validRiverOrders} from './river-orders';
+import { validBook } from './marshal';
+import { validReadiness, foot } from './readiness';
 import { validBanners } from './banners';
 import { validThreats } from './duel';
 import { validSaga } from './saga';
@@ -98,6 +100,7 @@ export function looksLikeSave(s: State): boolean {
     && (k.ruins === undefined || (Array.isArray(k.ruins) && k.ruins.every(r => tile(r) && known(B, r.type)))))) return false;
   if (s.generals !== undefined && (!Array.isArray(s.generals) || s.generals.length !== ks.length ||
       !s.generals.every((g, owner) => onMap(g) && g.owner === owner &&
+        validBook(s,g) &&
         (g.officer === undefined || owner===0 && validOfficer(g.officer)) &&
         (g.rallyTraining === undefined || owner === 0 && Number.isSafeInteger(ks[0].stats.camps) &&
           (ks[0].stats.camps ?? 0) > 0 && (g.rallyTraining === 'courage' || g.rallyTraining === 'discipline')) &&
@@ -166,8 +169,13 @@ export function looksLikeSave(s: State): boolean {
     && [c.hp, c.maxHp, c.fight, c.repath].every(Number.isFinite) && c.maxHp > 0
     && [c.pace, c.mor, c.cohesion].every(optionalNumber) && attack(c.swing,ks.length)
     && (c.resume === undefined || order(c.resume,ks.length)) && (c.then === undefined || order(c.then,ks.length))
-    && (c.owner === -1 || owns(c.owner)) && known(U, c.type);
+    && (c.owner === -1 || owns(c.owner)) && known(U, c.type) && validReadiness(s,c);
   if (!Array.isArray(s.companies) || !s.companies.every(company) || !validThreats(s)) return false;
+  for(const b of s.buildings)if(b.garrison!==undefined){
+    const c=b.garrison;
+    if(s.multiplayer||b.type!=='tower'||b.prog<1||b.hp<=0||!c||!company(c)||c.owner!==b.owner||
+      !foot(c)||c.hp<=0||c.x!==b.x+.5||c.y!==b.y+.5||c.order.kind!=='hold'||c.billet!==undefined)return false;
+  }
   if (s.ships?.some(v => v.passenger !== undefined || v.pickup !== undefined || v.meeting !== undefined || v.landing !== undefined)) {
     const assigned = new Set<number>();
     for (const v of s.ships) {

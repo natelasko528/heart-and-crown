@@ -16,6 +16,7 @@ import { generals, generalName, commandOrder, inspiredBy, rallyGeneral, unavaila
 import { fieldLabel, issueFieldOrder, type FieldOrder } from './sim/general-orders';
 import { officerBonus } from './sim/officers';
 import { view as fieldView } from './world/view';
+import { giveDuty, fieldDuty, towerDuty, readinessLabel } from './field-duty';
 import { tradeChoices } from './trade';
 import { rewardDelivery, chronicle, trainingSeconds, foundingBenefit, foundingSite, siteWorkers, foundingLabel, taxTerms } from './sim/sim';
 import './worksites.css';
@@ -685,6 +686,10 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
       case 'gomarket': { const m = s.buildings.find(b => b.owner === 0 && b.type === 'market' && isDone(b)); if (m) { app.selB = m.id; app.breakdown = ''; centreTile(m.x, m.y); } break; }
       case 'tech': { if (!availableTechs(k).includes(arg)) { sfx.deny(); say(`${TECH[arg]?.name ?? 'That study'} cannot be started yet: ${lockWhy(k, arg) || (TECH[arg]?.excl && k.techs.includes(TECH[arg].excl!) ? 'you chose its rival for good.' : 'it is not open to you now.')}`, 'warn'); break; } // round 9: a locked study used to be a dead button that did nothing, silently
         const key = 'tech:' + arg; if (k.researching && k.researching !== arg && k.rprog > techCost(s, k.researching) * 0.1 && k.autoStudy !== k.researching && !confirmed(key)) { if (!isArmed(key)) arm(key); } else { armed = null; if (setResearch(s, k, arg)) { sfx.done(); k.chosen = true; } } break; }
+      case 'encamp': case 'rearm': case 'station': case 'sortie': {
+        say(giveDuty(s,selected(s),a,arg),'receipt');
+        break;
+      }
       case 'train': { const w = unitPath(s, k, arg as UType); if (w) {
           if (s.tut === TUT_TRAIN) {
             sfx.deny();
@@ -1503,6 +1508,9 @@ function formationStatus(s: State, sel: Company[], st: number) {
   }
   const skill = sel.find(c => (c.abOn ?? 0) > s.time);
   if (skill) return `${ABIL[skill.type]!.name} · ${Math.ceil(skill.abOn! - s.time)}s`;
+  if(sel.every(c=>c.camped))return 'Resting';
+  if(sel.some(c=>c.ammo===0))return 'Out of shots · Army';
+  if(sel.some(c=>c.billet))return 'To tower';
   if (sel.some(c => battleState(s, c).braced)) return 'Spears braced';
   if (sel.some(c => c.braceAt !== undefined && c.braceAt > s.time)) return 'Bracing';
   if (sel.some(c => c.form !== undefined && s.time - c.form < 1)) return 'Forming up';
@@ -2283,7 +2291,7 @@ function orderBar(): string { const o = app.order!, kind = o.kind;
 function buildingSheet(s: State, k: Kingdom, b: any): string {
   const d = B[b.type as BType], own = b.owner === 0, o = s.kingdoms[b.owner];
   let body = `<div class="row"><img src="${img(buildingSprite(s, b))}" width="72" height="72" alt="" style="object-fit:contain"><div class="grow"><p style="margin:0">${own ? d.desc : `Belongs to ${o.name}.`}</p><div class="bar ${b.hp / b.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${b.hp / b.maxHp * 100}%"></u></div></div></div>`;
-  body += nowLine(s, k, b);
+  body += nowLine(s, k, b)+towerDuty(s,b);
   const founding = foundingBenefit(s,b);
   if (founding) {
     const local=founding==='local', ongoing=!local || b.type==='farm';
@@ -2433,8 +2441,8 @@ function armySheet(s: State, k: Kingdom): string {
   const why = paths.length ? `<div class="unitwhy" id="unitwhy">${paths.map(({ t, w }) => `<button class="uw" id="why-${t}" data-a="unitgo:${t}"><span>${esc(w.text)}</span><b id="go-${t}">${w.btn} ›</b></button>`).join('')}</div>` : '';
   const q = musterReport(s,k,!!app.speed);
   const sts = ['', ' · defensive', ' · holding fire'];
-  const rows = mine.map(c => `<button class="item${app.sel.includes(c.id) ? ' sel' : ''}" data-a="selc:${c.id}" id="co-${c.id}"><img class="ic" src="${img(c.type)}" alt=""><span class="t"><b>${U[c.type].name}</b>${ORDER_NOW[c.order.kind] ?? ''}${sts[c.stance ?? 0]}${s.time - c.fight < 2 ? ' · <b style="display:inline;color:#b3312a">fighting</b>' : ''}<div class="bar ${c.hp / c.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${c.hp / c.maxHp * 100}%"></u></div></span></button>`).join('');
-  const aboard = (s.ships??[]).filter(v=>!v.owner&&v.passenger).map(vesselRow).join('');
+  const rows = mine.map(c => `<button class="item${app.sel.includes(c.id) ? ' sel' : ''}" data-a="selc:${c.id}" id="co-${c.id}"><img class="ic" src="${img(c.type)}" alt=""><span class="t"><b>${U[c.type].name}</b>${readinessLabel(c)}${ORDER_NOW[c.order.kind] ?? ''}${sts[c.stance ?? 0]}${s.time - c.fight < 2 ? ' · <b style="display:inline;color:#b3312a">fighting</b>' : ''}<div class="bar ${c.hp / c.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${c.hp / c.maxHp * 100}%"></u></div></span></button>`).join('');
+  const aboard = fieldDuty(s,selected(s))+(s.ships??[]).filter(v=>!v.owner&&v.passenger).map(vesselRow).join('');
   const orders = mine.length ? `<p class="note" style="margin-top:0">${sel ? 'Selected. Close this sheet and tap the map: ground to march, a foe to attack, your own building to guard it. Tap the portrait for group orders.' : 'Tap a company here or on the map to select it; tap more to add them. Then tap the map to command them.'}</p>` : aboard || q ? '' : '<p class="note" style="margin-top:0">You have no soldiers. Spearmen can be raised without a barracks.</p>';
   // what the army costs to keep, said plainly (soldiers are paid whether they fight or not)
   let uf = 0, ug = 0; for (const c of roster) { uf += U[c.type].food; ug += U[c.type].gold; }

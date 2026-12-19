@@ -9,6 +9,8 @@ import { CIVIC_FX, CATH_START, FULL_GO, EVENT_RULES, GATE, ECON16, LATE, RIVAL_L
 import { MAP_SIZES, type MapSize, B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
 import { tickSaga, sagaDiplomacy } from './saga';
 import { tickNavy, CUTTER_SIGHT, type Ship, type Launch } from './navy';
+import { clearRay, wallMap, leaveTower, startDuty, finishDuty } from './field-duty';
+import { fatigue, fightingPower, wear } from './readiness';
 import { sightOwners } from './field-sight';
 import { duel } from './duel';
 import { GENERAL, generals, wound, meleeLane, setOrder, tickGenerals, type General } from './generals';
@@ -19,6 +21,7 @@ import { N8, advanceLand, canStep, landPath, walkable } from './terrain';
 export { marchFactor, terrainSpeed } from './terrain';
 
 export interface Building { launch?: Launch; id: number; type: BType; owner: number; x: number; y: number; hp: number; maxHp: number; prog: number; stage: number; swing?: Attack; shot?: number /* when a keep or tower last shot (drawn as arrows) */; hurtAt?: number /* last struck */; supp?: number /* a keep or tower whose wall-walk a volley has just swept shoots half as hard until then */; dmgBy?: Record<number, number> /* damage taken from each realm since it was last whole: who gets the credit */;
+  garrison?: Company;
   // economy, all optional so older saves load: upgrade tier (1 if absent) and upgrade progress (0..1 while upgrading); plague (time fallen sick, or -1 once recovered); a cathedral whose masons rest
   gateAt?: number /* a keep: when the first blow fell on it whole */; tier?: number; up?: number; upTo?: number; sick?: number; rest?: boolean; evAt?: number; evLast?: string; /* a cathedral: when its next site decision comes, and the last one */ }
 // Orders. move: go there even under fire. amove: go there, fighting anything hostile on the way. attack: a chosen company
@@ -28,6 +31,7 @@ export interface Order { trip?: Itinerary; meeting?: true; heading?:number; kind
 export interface CombatEvent { id?: number; by?: number; source?: number; byGeneral?: true; t: number; k: 'flank' | 'route' | 'rally' | 'wall' | 'volley' | 'charge' | 'pots' | 'kill' | 'shock'; o: number; ty: UType; x: number; y: number }
 export interface Camp { id: number; kind: 'camp' | 'ruin'; x: number; y: number; hp: number; maxHp: number; next: number; gar: number; dmgBy?: Record<number, number>; }
 export interface Company { id: number; owner: number; type: UType; x: number; y: number; hp: number; maxHp: number; order: Order; path: number[]; repath: number; fight: number;
+  xp?:number; fatigue?:number; ammo?:number; billet?:number; camped?:true;
   swing?: Attack; cohesion?: number; supported?: boolean; braceAt?: number;
   // all optional, so older saves load: stance (0 aggressive, 1 defensive, 2 hold fire), current target, the order to resume after healing, who struck last and when, outlaw bookkeeping
   stance?: number; tgt?: number; resume?: Order; hitBy?: number; hitAt?: number; stuck?: number; camp?: number; pill?: number; tut?: boolean; awaitingOrder?: boolean;
@@ -234,6 +238,7 @@ export const fireMul = (k: Kingdom) => (has(k, 'fortification') ? 1.25 : 1) * (h
 export const companiesOf = (s: State, k: number) => s.companies.filter(c => c.owner === k);
 export function armyRoster(s: State, k: number) {
   const army = companiesOf(s, k);
+  if(!s.multiplayer)for(const b of s.buildings)if(b.owner===k&&b.garrison)army.push(b.garrison);
   for (const v of s.ships ?? []) if (v.owner === k && v.passenger) army.push(v.passenger);
   return army;
 }
@@ -383,6 +388,7 @@ export function placeBuilding(s: State, k: Kingdom, type: BType, x: number, y: n
 export function demolish(s: State, b: Building) { if (b.type !== 'keep') removeBuilding(s, b, true); }
 function removeBuilding(s: State, b: Building, own = false) {
   const i = s.buildings.indexOf(b); if (i < 0) return;
+  if(b.garrison)leaveTower(s,b,!own);
   retireRuins(s, b.x, b.y); // older saves can still list ruins beneath a building
   if (!own && b.type !== 'keep' && b.type !== 'cathedral' && b.type !== 'wall' && (isDone(b) || b.prog > 0)) { const k = s.kingdoms[b.owner]; if (k && k.alive) { const r = (k.ruins ??= []); r.push({ type: b.type, x: b.x, y: b.y }); if (r.length > 40) r.shift(); } } /* burned, not pulled down: it can be rebuilt in one go */ s.buildings.splice(i, 1); s.bAt[b.y * s.w + b.x] = 0; cache.delete(s);
   // A player can issue several orders in the same paused tick. Revoke
@@ -1296,6 +1302,8 @@ export function orderCompany(s: State, c: Company, o: Order) {
     const scout=s.companies.find(e=>e.id===o.id && e.tut);
     if (scout) scout.awaitingOrder=false;
   }
+  if(c.billet!==undefined)c.billet=undefined;
+  if(c.camped)c.camped=undefined;
   const old = c.order;
   // A repeated order on the same target keeps its windup. A fresh order can
   // disengage immediately, but cannot reset recovery to gain an extra hit.
@@ -1623,7 +1631,7 @@ function moveToward(s: State, c: Company, tx: number, ty: number, cap = 99) {
     c.order.kind === 'guard' || c.order.kind === 'hold';
   if (ground && c.route === undefined && screeningLine(s, c, tx, ty)) return;
   const cx = Math.floor(c.x), cy = Math.floor(c.y), gx = Math.floor(tx), gy = Math.floor(ty);
-  const budget = Math.min(U[c.type].speed, cap) * DT * (c.route !== undefined ? TACT.routeSpeed : 1) *
+  const budget = Math.min(U[c.type].speed, cap) * DT * (1-.18*wear(c)) * (c.route !== undefined ? TACT.routeSpeed : 1) *
     (c.type === 'knights' && abilityOn(s, c) ? CHARGE.speed : 1);
   if (cx === gx && cy === gy) { advanceLand(s, c, tx, ty, budget); return; }
   // From a shore tile, finish closing to melee range without stepping into the harbor.
@@ -1646,7 +1654,7 @@ function moveToward(s: State, c: Company, tx: number, ty: number, cap = 99) {
   if (nb && nb.owner !== c.owner && nb.type === 'wall' && hostile(s, c.owner, nb.owner)) { beginAttack(s, c, nb); return; }
   advanceLand(s, c, (nxt % s.w) + .5, Math.floor(nxt / s.w) + .5, budget);
 }
-const vigor = (c: Company) => 0.5 + 0.5 * c.hp / c.maxHp;
+const vigor = (c: Company) => (0.5 + 0.5 * c.hp / c.maxHp) * fightingPower(c);
 function hitBuilding(s: State, c: Company, b: Building, cycle: number) {
   const k = c.owner >= 0 ? s.kingdoms[c.owner] : null;
   const works = k && b.type === 'keep' ?
@@ -1755,7 +1763,7 @@ function resolveAttack(s: State, source: Company | Building) {
       }
     } else {
       blocked = shield;
-      const fire = (source.type === 'keep' ? 6 : 4) * fireMul(s.kingdoms[source.owner]) *
+      const fire = (source.type === 'keep' ? 6 : source.garrison ? 6*fightingPower(source.garrison) : 4) * fireMul(s.kingdoms[source.owner]) *
         (target.type === 'siege' ? .5 : 1) * armsMail(target.owner >= 0 ? s.kingdoms[target.owner] : null) *
         (shield ? TACT.wallFort : 1) * ((source.supp ?? 0) > s.time ? VOLLEY.suppFire : 1);
       hurtCompany(s, target, fire * cycle, source.owner);
@@ -1799,6 +1807,8 @@ function loseNerve(s: State, c: Company, v: number) {
 }
 /** A company whose nerve is gone breaks and runs: yours to a rally behind the fight (where they rest and return, as in a fall-back), others home. */
 function rout(s: State, c: Company) {
+  if(c.billet!==undefined)c.billet=undefined;
+  if(c.camped)c.camped=undefined;
   cancelWindup(c); c.braceAt = undefined;
   c.route = s.time; c.tgt = undefined; c.abOn = undefined; c.abT = undefined; cev(s, 'route', c); const k = c.owner >= 0 ? s.kingdoms[c.owner] : null;
   if (!k) {
@@ -1837,7 +1847,8 @@ function knownCamp(s: State, k: Kingdom, cp: Camp) {
 // itself can see the tile. Exploration alone never follows a moving unit.
 function spots(s: State, c: Company, e: {x:number; y:number}) {
   const x=Math.floor(e.x),y=Math.floor(e.y);
-  if(c.owner<0 || (x-Math.floor(c.x))**2 + (y-Math.floor(c.y))**2 <= COMPANY_SIGHT**2+1)return true;
+  if(c.owner<0 || ((x-Math.floor(c.x))**2 + (y-Math.floor(c.y))**2 <= COMPANY_SIGHT**2+1&&
+      clearRay(s,wallMap(s),c.x,c.y,x,y)))return true;
   return seesTile(s,c.owner,x,y);
 }
 function chargeTarget(s: State, c: Company) {
@@ -2001,7 +2012,7 @@ function acquire(s: State, c: Company, R: number, ax: number, ay: number, L: num
     if ((e.tut && e.awaitingOrder && s.tut>=0) || !hostile(s, c.owner, e.owner)) continue;
     const d = Math.hypot(e.x - c.x, e.y - c.y);
     if (d > (fixedReach ?? R + (e.id === c.tgt ? 1.5 : 0))) continue;
-    if (s.multiplayer && !spots(s,c,e)) continue;
+    if (s.multiplayer ? !spots(s,c,e) : !clearRay(s,wallMap(s),c.x,c.y,e.x,e.y)) continue;
     if (fixedReach !== undefined && fixedReach<=1.5 && !meleeLane(s,c,e)) continue;
     if (Math.hypot(e.x - ax, e.y - ay) > L && !(al && Math.hypot(e.x - al.x, e.y - al.y) <= 4)) continue;
     if ((c.order.kind==='amove'||c.order.kind==='patrol') && !localFight(s,c,e.x,e.y,d)) continue;
@@ -2134,6 +2145,7 @@ function tickCompany(s: State, c: Company) {
     if (c.hp >= c.maxHp * COMBAT.healed && c.resume && c.route === undefined && s.time - c.fight > 3) { const r = c.resume; c.rest = undefined; c.resume = undefined; c.order = r; c.path = []; if (k.human && throttled(s, k, 'rejoin', 15)) toast(s, k.id, `Your ${def.name} have bound their wounds and rejoin the ${r.kind === 'assault' ? 'assault' : 'raid'}.`, 'info', Math.floor(c.x), Math.floor(c.y)); }
     else if (!c.resume || (c.order.kind !== 'move' && c.order.kind !== 'hold')) c.rest = undefined; }
   if (desertion(s, c, k)) return;
+  if(c.camped&&c.order.kind==='hold'&&c.fatigue&&(c.fight===0||s.time-c.fight>=2))return;
   // defensive stance: badly hurt troops fall back to the keep, heal, and return to what they were doing
   if (st === 1 && c.hp < c.maxHp * COMBAT.fallback && c.order.kind !== 'recall') {
     const was = c.order;
@@ -2952,9 +2964,20 @@ export function step(s: State) {
       v.passenger = v.landing = undefined;
     }
   }
+  if(!s.multiplayer)for(const b of s.buildings)if(b.garrison){
+    if(desertion(s,b.garrison,s.kingdoms[b.owner]))b.garrison=undefined;
+    else if(b.garrison.fatigue)fatigue(b.garrison,-DT*3);
+  }
   const acting = s.companies.slice();
   for (const c of acting) {
-    if (c.hp > 0 && (c.owner < 0 || s.kingdoms[c.owner].alive)) tickCompany(s, c);
+    if (c.hp > 0 && (c.owner < 0 || s.kingdoms[c.owner].alive)) {
+      if(!s.multiplayer&&c.owner>=0){
+        const {x,y}=c;
+        if(startDuty(s,c))continue;
+        tickCompany(s,c);
+        finishDuty(s,c,x,y);
+      }else tickCompany(s,c);
+    }
     if (s.over) return;
   }
   for (const c of acting) {
@@ -2997,7 +3020,7 @@ export function step(s: State) {
   for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && isDone(b)) {
     expireAttack(s, b);
     if (b.swing) { resolveAttack(s, b); continue; }
-    let foe: Company | null = null, fd = b.type === 'keep' ? 3.3 : 3.6; for (const c of s.companies) if (!(c.tut && c.awaitingOrder && s.tut>=0) && hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < fd) { fd = d; foe = c; } }
+    let foe: Company | null = null, fd = b.type === 'keep' ? 3.3 : 3.6; for (const c of s.companies) if (!(c.tut && c.awaitingOrder && s.tut>=0) && hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < fd && clearRay(s,wallMap(s),b.x,b.y,c.x,c.y)) { fd = d; foe = c; } }
     if (foe) beginAttack(s, b, foe);
   }
   tickNavy(s);
@@ -3056,7 +3079,8 @@ export function reveal(s: State, target: number[] | Uint8Array = s.explored, own
     target.fill(1);
     return;
   }
-  const mark = (cx: number, cy: number, r: number) => { for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(s.h - 1, cy + r); y++) for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(s.w - 1, cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) target[y * s.w + x] = 1; };
+  const obstacles=wallMap(s);
+  const mark = (cx: number, cy: number, r: number) => { for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(s.h - 1, cy + r); y++) for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(s.w - 1, cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1 && (!obstacles||clearRay(s,obstacles,cx,cy,x,y))) target[y * s.w + x] = 1; };
   lookouts(s,owner,mark);
 }
 
@@ -3065,14 +3089,15 @@ export function reveal(s: State, target: number[] | Uint8Array = s.explored, own
 // No cross-order cache: a treaty can be ratified in the middle of a tick.
 export function seesTile(s:State,owner:number,x:number,y:number){
   if(x<0||y<0||x>=s.w||y>=s.h)return false;
-  return lookouts(s,owner,(cx,cy,r)=>(x-cx)**2+(y-cy)**2<=r*r+1);
+  const obstacles=wallMap(s);
+  return lookouts(s,owner,(cx,cy,r)=>(x-cx)**2+(y-cy)**2<=r*r+1&&clearRay(s,obstacles,cx,cy,x,y));
 }
 function lookouts(s:State,owner:number,visit:(x:number,y:number,r:number)=>boolean|void){
   const mask = sightOwners(s, owner);
   const shares = (u: {owner: number; hp: number}) => s.multiplayer
     ? u.owner >= 0 && (mask & (1 << u.owner)) && u.hp > 0
     : u.owner === owner;
-  for (const b of s.buildings) if (shares(b) && visit(b.x, b.y, b.type === 'tower' ? 6 : b.type === 'keep' ? 5 : 3)) return true;
+  for (const b of s.buildings) if ((s.multiplayer||b.type!=='wall') && shares(b) && visit(b.x, b.y, b.type === 'tower' ? 6 : b.type === 'keep' ? 5 : 3)) return true;
   for (const v of s.ships ?? []) if (shares(v) && visit(Math.floor(v.x), Math.floor(v.y), v.type === 'cutter' ? CUTTER_SIGHT : 3)) return true;
   for (const c of s.companies) if (shares(c) && visit(Math.floor(c.x), Math.floor(c.y), COMPANY_SIGHT)) return true;
   for (const g of s.multiplayer ? s.generals ?? [] : generals(s)) {

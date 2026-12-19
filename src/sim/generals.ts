@@ -1,3 +1,5 @@
+import { book, currentOfficer, earnTrait, hasTrait, rallyDelay, strikeFactor, type RecordBook } from './marshal';
+import { burst, locked } from './hero-actions';
 // A general belongs to a kingdom, independently of its muster roll.
 import { duel, endDuel, expireThreats, incoming, type Contact, type ThreatCheckpoint } from './duel';
 import { tickFieldOrder, type FieldOrder } from './general-orders';
@@ -13,6 +15,7 @@ export const GENERAL = {
   strikeRange: 1.25, strikeCooldown: 1.2, strikeDamage: 4, campDamage: 12,
 } as const;
 export interface General {
+  command?: RecordBook;
   field?: FieldOrder;
   // Training belongs to the realm's command post through changes of officer.
   rallyTraining?: 'courage' | 'discipline';
@@ -173,10 +176,12 @@ export function rallyGeneral(s: State, owner: number): string {
   const g = generals(s)[owner];
   if (g.readyAt > s.time + EPS) return `Rally ready in ${Math.ceil(g.readyAt - s.time)}s`;
   g.rallyUntil = s.time + GENERAL.rallyDuration;
-  g.readyAt = s.time + GENERAL.rallyCooldown;
+  g.readyAt = s.time + rallyDelay(s,g,GENERAL.rallyCooldown);
   const training = owner === 0 && rallyTrainingEarned(s) ? g.rallyTraining : undefined;
-  inspire(s, g, 30 + (training === 'courage' ? GENERAL.rallyBonus : 0),
-    20 + (training === 'discipline' ? GENERAL.rallyBonus : 0));
+  inspire(s, g, 30 + (book(s,g)?.marshal ? 5 : 0) + (training === 'courage' ? GENERAL.rallyBonus : 0),
+    20 + (hasTrait(s,g,'orator')?5:0) + (training === 'discipline' ? GENERAL.rallyBonus : 0));
+  if(!s.multiplayer&&owner===0&&s.companies.filter(c=>inspiredBy(g,c,GENERAL.rallyRadius)).length>=2&&earnTrait(s,g,'orator'))
+    toast(s,0,'Orator earned. Future rallies restore 5 extra cohesion.','good',g.x,g.y);
   return '';
 }
 
@@ -228,8 +233,11 @@ export function meleeLane(s:State,g:Pick<General,'owner'|'x'|'y'>,foe:{x:number;
 }
 export function strike(s: State, g: General, foe: StrikeTarget, power=1) {
   g.strikeAt = s.time + GENERAL.strikeCooldown;
+  power*=strikeFactor(s,g,!('owner' in foe));
   if (!('owner' in foe)) {
     hurtCamp(s, foe.camp, GENERAL.campDamage * power, g.owner);
+    if(foe.camp.hp<=0&&earnTrait(s,g,'hunter'))
+      toast(s,0,'Camp breaker earned. +20% damage against camps.','good',g.x,g.y);
     return;
   }
   if ('downUntil' in foe) {
@@ -256,6 +264,8 @@ export function strikeTarget(s: State, g: General): StrikeTarget | undefined {
     const score = d + .6 * (d - aim);
     if (score < best) { best = score; target = foe; }
   };
+  const fixed=locked(s,g);
+  if(fixed){consider(fixed);return target}
   // A guard in the forward arc takes priority over the camp underneath it.
   for (const foe of [...s.companies, ...generals(s)]) {
     if (foe.owner < 0 || s.kingdoms[foe.owner].alive) consider(foe);
@@ -302,9 +312,11 @@ function passable(s: State, g: General, x: number, y: number) {
   return openSegment(s,g.owner,ox,oy,tx,ty) && !blocked(s,g.owner,s.bAt[ty*s.w+tx]);
 }
 function steer(s: State, g: General, c: Control) {
+  const step=burst(s,g);
+  if(step)c={...step,yaw:c.yaw};
   if (!c.dx && !c.dy) return;
-  const steps = Math.ceil(DT * GENERAL.speed / .08);
-  const stride = DT * GENERAL.speed / steps;
+  const distance=DT*(step?2.7:GENERAL.speed);
+  const steps=Math.ceil(distance/.08),stride=distance/steps;
   for (let i = 0; i < steps; i++) {
     const x = g.x + stride * c.dx, y = g.y + stride * c.dy;
     if (passable(s, g, x, y)) advanceLand(s, g, x, y, Math.hypot(c.dx,c.dy)*stride);
@@ -440,7 +452,7 @@ function pressure(s: State, g: General) {
   if (damage > 0) wound(s, g, damage);
   else if (g.hp < g.maxHp && s.time - g.hurtAt > 5) {
     const safe = distance(g, home(s.kingdoms[g.owner])) < 3.2;
-    g.hp = Math.min(g.maxHp, g.hp + (safe ? 5 : .5) * DT);
+    g.hp = Math.min(g.maxHp, g.hp + ((safe ? 5 : .5)+(book(s,g)?.retinue===currentOfficer(g)?1:0)) * DT);
   }
 }
 

@@ -1,3 +1,4 @@
+import { traits } from './sim/marshal';
 import {
   MIN_TERM, NAME_LIMIT, appointOfficer, officerRoster, renameOfficer,
 } from './sim/officers';
@@ -30,7 +31,7 @@ function button(label: string, id: string, action: () => void) {
   return b;
 }
 
-function profile(person: Officer) {
+function profile(s:State,person: Officer) {
   const row = element('div', 'officer-profile');
   const shield = element('span', 'officer-arms hero-medal');
   shield.dataset.portrait = person.id;
@@ -39,6 +40,11 @@ function profile(person: Officer) {
   const {label, morale, cohesion, radius} = person.bonus;
   const effects = [morale && '+' + morale + ' morale', cohesion && '+' + cohesion + ' cohesion'].filter(Boolean);
   bio.append(element('strong', '', person.name), element('span', '', label));
+  const record=s.generals?.[0]?.command;
+  const earned:string[]=record?.deeds.filter(d=>d.id===person.id).map(d=>traits[d.trait].label)??[];
+  if(record?.sword===person.id)earned.push('Castle steel');
+  if(record?.retinue===person.id)earned.push('Surgical retinue');
+  if(earned.length)bio.append(element('small','',earned.join(' · ')));
   row.append(shield, bio, element('div', 'officer-effect',
     radius ? effects.join(' · ') + ' · ' + radius + ' tiles' : 'Free command · No aura'));
   return row;
@@ -87,11 +93,11 @@ export function showRoster(s: State, card: HTMLElement, back: () => void) {
       cancel.setAttribute('aria-describedby', heading.id);
       const actions = element('div', 'officer-actions');
       actions.append(commit, cancel);
-      body.append(heading, profile(choice), element('p', '', terms +
+      body.append(heading, profile(s,choice), element('p', '', terms +
         (vacancy ? '' : ' Rehiring ' + current.name + ' costs ' + current.fee + ' gold.')),
         element('p', '', 'Position, wounds, orders and cooldowns stay the same.'), actions);
     } else {
-      const active = profile(current);
+      const active = profile(s,current);
       if (!vacancy) {
         const fire = button('Fire', 'officer-fire', () => draw(captain));
         fire.setAttribute('aria-label', 'Fire ' + current.name);
@@ -129,7 +135,7 @@ export function showRoster(s: State, card: HTMLElement, back: () => void) {
       body.append(element('h3', 'officer-list', 'Available for hire'),
         element('div', 'officer-note', 'Your nearby companies regain these amounts each second.'));
       for (const person of candidates) {
-        const row = profile(person);
+        const row = profile(s,person);
         const hire = button('Hire', 'officer-hire-' + person.id, () => draw(person));
         hire.dataset.hire = person.id;
         hire.setAttribute('aria-label', 'Hire ' + person.name + ' for ' + person.fee + ' gold');

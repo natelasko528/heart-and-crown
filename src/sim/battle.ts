@@ -3,6 +3,7 @@
 import { CADENCE, DT, FORMATION, T, type UType } from './data';
 import type { Building, Camp, Company, State } from './sim';
 import type { General } from './generals';
+import { earn, fatigue, SHOTS } from './readiness';
 import type { Ship } from './navy';
 
 type Source = Company | Building;
@@ -46,6 +47,14 @@ function lock(t: Target): BattleTarget {
     x: t.x + .5, y: t.y + .5};
 }
 export function recordHit(s: State, c: Source | Ship, t: Target, before: number, result: BattleHit['result']) {
+  if (!s.multiplayer && !('home' in c)) {
+    const troop='order' in c?c:c.garrison;
+    if(troop&&troop.owner>=0){
+      earn(troop,before-Math.max(0,t.hp));
+      fatigue(troop,2.5);
+      if(troop.type==='siege')troop.ammo=Math.max(0,(troop.ammo??SHOTS)-1);
+    }
+  }
   if (s.headless) return;
   let events = journal.get(s);
   if (!events) journal.set(s, events = {serial: 0, hits: []});
@@ -59,6 +68,7 @@ export function recordHit(s: State, c: Source | Ship, t: Target, before: number,
 
 export function beginAttack(s: State, c: Source, t: Target) {
   if (c.swing && s.time + EPS < c.swing.ready) return;
+  if(!s.multiplayer&&'order' in c&&c.type==='siege'&&c.ammo===0)return;
   const cadence = CADENCE[sourceType(c)];
   if ('order' in c) c.fight = s.time;
   c.swing = {started: s.time, impact: s.time + cadence.windup * DT, ready: s.time + cadence.cycle * DT, target: lock(t)};

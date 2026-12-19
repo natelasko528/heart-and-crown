@@ -1,3 +1,7 @@
+import { commandLink, commandSchool, fieldActions } from './marshal-ui';
+import { develop, dodgeCost, rallyDelay, stamina } from './sim/marshal';
+import { dodge, locked, lockTarget } from './sim/hero-actions';
+import { U } from './sim/data';
 import { buttonLabel, getConfig, suspendPad, type PadFrame } from './pad-state';
 import { app } from './app';
 import { keyboardButton } from './focus';
@@ -69,9 +73,10 @@ function council(s:State) {
     <div class="hero-bar"><i style="width:${100*h.hp/h.maxHp}%"></i></div>
     <p class="hero-aura"><b>${bonus.label}</b> · ${bonus.radius?`${boosts} per second within ${bonus.radius} tiles.`:'Hire an officer for a leadership bonus.'}</p>
     <button data-hero="roster" id="hero-roster">Officers <span>Rename · Hire · Dismiss ›</span></button>
+    ${commandLink(s)}
     ${down?'':`<div class="hero-commands">${command('hold','Hold')}${command('follow','Follow army')}${command('recall','Recall')}</div>
     <button id="hero-rally-order" data-hero="rally" ${cool?'disabled':''}>${cool?'Rally ready in '+cool+'s':'Rally nearby companies'}</button>
-    <p>Restore morale and cohesion within ${GENERAL.rallyRadius} tiles for ${GENERAL.rallyDuration} seconds. Rally recharges in ${GENERAL.rallyCooldown} seconds.</p>
+    <p>Restore morale and cohesion within ${GENERAL.rallyRadius} tiles for ${GENERAL.rallyDuration} seconds. Rally recharges in ${rallyDelay(s,h,GENERAL.rallyCooldown)} seconds.</p>
     ${rallyTrainingEarned(s)?`<div id="hero-training" role="group" aria-label="Rally training">
       <p><b>Rally training</b> · ${cool?'Change training when Rally is ready.':'Your first camp victory earned a bonus. Choose one for each Rally.'}</p>
       <button id="hero-courage" data-hero="courage" aria-pressed="${h.rallyTraining==='courage'}" ${cool?'disabled':''}>Courage<small>+${GENERAL.rallyBonus} morale</small></button>
@@ -80,7 +85,7 @@ function council(s:State) {
     ${down?'':'<button data-hero="select" id="hero-select">Command on the map</button>'}
     <div id="hero-hint" role="status">${down?'Return to the map and resume time to recover.':view.failed?'First person requires WebGL 2. Map orders are available.':''}</div>
     ${down||view.failed?'<button class="hero-enter" data-hero="map">Back to map</button>':`<button class="hero-enter" id="hero-enter" data-hero="enter" autofocus>Take control <span>First person · 1×</span></button>
-    <p>${coarse()?'Move with the left stick and drag to look.':'Move with WASD. Drag or use arrows to look.'} Call an escort to lead up to three companies. Return to the map at any time.</p>`}
+    <p>${coarse()?'Move with the left stick and drag to look.':'Move with WASD. Drag or use arrows to look.'} Lock faces a foe. Next switches targets. Dodge costs ${dodgeCost(s,h)} stamina. Hold a direction to evade or release to backstep.</p>`}
     </article></section>`;
 }
 
@@ -153,6 +158,7 @@ function start(s:State) {
     <div id="hero-impact" aria-live="polite"></div>
     <div id="hero-stick" aria-label="Movement stick"><i id="hero-thumb"></i></div>
     <div id="hero-foot">${key('WASD')} Move　${key('↔ ↕')} Look　${room?'':key('P')+' Pause'}</div>
+    ${room?'':fieldActions}
     <div id="hero-tools">
       <button data-hero="guard"><i class="hero-medal"></i>${key('G')}<span id="hero-guard"></span></button>
       <button data-hero="rally"><i class="hero-medal"></i>${key('R')}<span id="hero-rally"></span></button>
@@ -230,6 +236,16 @@ function action(id:string){
   if(!field && id==='select'){
     leaveGeneral();generalMap.select(s,true);app.ui++;return;
   }
+  if(!field&&id==='council'){council(s);layer.scrollTop=0;el('career').focus({preventScroll:true});return}
+  if(!field&&(id==='career'||id.startsWith('train-'))){
+    const error=id==='career'?'':develop(s,id.slice(6));
+    if(error)sfx.deny();
+    const scroll=layer.scrollTop;
+    el('card').innerHTML=commandSchool(s,error||(id==='career'?'':'Updated. Changes apply to this realm.'));
+    layer.scrollTop=id==='career'||error?0:scroll;
+    el('card').querySelector<HTMLElement>('#school-back')?.focus({preventScroll:true});
+    app.ui++;return;
+  }
   if(!field && id==='roster'){
     showRoster(s,el('card'),()=>{council(s);layer.scrollTop=0;el('roster').focus({preventScroll:true});app.ui++});
     layer.scrollTop=0;
@@ -264,6 +280,14 @@ function action(id:string){
       if(field)hint(h.rallyTraining?'Rally · +'+GENERAL.rallyBonus+' extra '+(h.rallyTraining==='courage'?'morale':'cohesion'):'Rally · Morale rising within 4 tiles');
       else {toast(s,0,'Rally active for 10 seconds within 4 tiles.','good',h.x,h.y);leaveGeneral()}
     }
+  }else if(field&&(id==='lock'||id==='switch')){
+    const message=lockTarget(s,id==='switch');
+    if(message)hint(message,1300);
+    drive(s,0);
+  }else if(field&&id==='dodge'){
+    const [x,f]=moveAxes();
+    why=dodge(s,x,f,pov.yaw);
+    if(!why){haptic(12);hint(x||f?'Dodge':'Backstep',520)}
   }else if(field&&id==='strike'){
     drive(s,0);
     swing(s);
@@ -366,7 +390,7 @@ export function heroPad(pad:PadFrame|null,dt:number){
   if(keys!==padLabels){
     padLabels=keys;
     layer.classList.toggle('using-pad',!!pad);
-    for(const [action,original] of Object.entries({strike:'Space',shield:'F',rally:'R',escort:'G',map:'Esc'})){
+    for(const [action,original] of Object.entries({strike:'Space',shield:'F',rally:'R',escort:'G',map:'Esc',lock:'L',switch:'Q',dodge:'Shift'})){
       const id=action==='escort'?'guard':action;
       const key=layer.querySelector('[data-hero="'+id+'"] kbd');
       if(key)key.textContent=pad?buttonLabel(bindings[action],pad.style):original;
@@ -394,17 +418,32 @@ export function heroPad(pad:PadFrame|null,dt:number){
   const speed=options.sensitivity*Math.min(.09,dt);
   const curve=(value:number)=>value*(.43+.57*Math.abs(value));
   if(turn||pitch)look(curve(turn)*speed*2.86,curve(pitch)*speed*(options.invertY?-2:2));
+  if(pressed('lock'))action('lock');
+  if(pressed('switch'))action('switch');
+  if(pressed('dodge'))action('dodge');
   if(pressed('escort'))action('guard');
   if(pressed('rally'))action('rally');
   if(pressed('shield'))action('shield');
   padStrike=pad.down.has(bindings.strike);
   if(pressed('strike'))action('strike');
 }
+function moveAxes(){
+  const down=(id:string)=>Number(held.has(id));
+  return [strafe+padX+down('d')-down('a'),forward-padY+down('w')-down('s')];
+}
 function drive(s:State,dt:number){
   const down=(id:string)=>Number(held.has(id));
   const input=!!app.speed;
   if(input)look((down('arrowright')-down('arrowleft'))*dt*2.1,(down('arrowdown')-down('arrowup'))*dt*1.6);
-  const x=input?strafe+padX+down('d')-down('a'):0, f=input?forward-padY+down('w')-down('s'):0;
+  const [x,f]=input?moveAxes():[0,0];
+  if(!room&&input){
+    const h=generals(s)[0],target=locked(s,h);
+    if(target){
+      const angle=Math.atan2(target.x-h.x,h.y-target.y)-pov.yaw;
+      const max=dt*7;
+      pov.yaw+=Math.max(-max,Math.min(max,Math.atan2(Math.sin(angle),Math.cos(angle))));
+    }
+  }
   const c=Math.cos(pov.yaw),t=Math.sin(pov.yaw);
   pov.walking=Math.hypot(x,f)>.01;
   if(room)room.drive(x*c+f*t,x*t-f*c,pov.yaw,strikeFinger>=0||held.has(' '));
@@ -425,6 +464,18 @@ function readout(s:State){
   text('rally',buff?`Rallied ${buff}s`:cool?`Rally ${cool}s`:'Rally');
   const d=duel(s,h.owner),now=battleTime(s);
   if(!d)return;
+  if(!room){
+    const target=locked(s,h),level=Math.floor(stamina(s,h));
+    const lock=el('lock'),label=lock.querySelector('span')!;
+    if(lock.getAttribute('aria-pressed')!==String(!!target)){
+      lock.setAttribute('aria-pressed',String(!!target));
+      label.textContent=target?'Unlock':'Lock';
+    }
+    text('target',target?('downUntil' in target?generalName(s,target.owner):U[target.type].name)+' · '+Math.ceil(target.hp)+' HP · '+Math.hypot(target.x-h.x,target.y-h.y).toFixed(1)+' tiles':'');
+    text('energy',level+' stamina');
+    for(const button of layer.querySelectorAll<HTMLButtonElement>('#hero-finesse button'))
+      button.disabled=!app.speed||(button.dataset.hero==='dodge'&&(level<dodgeCost(s,h)||s.time-(h.command?.exertion?.at??-1)<.59));
+  }
   const recovering=d.attacking(now);
   const ready=!!app.speed&&!recovering&&!!strikeTarget(s,room?{...h,yaw:pov.yaw}:h);
   const landed=!!d.hit && now-d.contact<.42;
@@ -451,7 +502,7 @@ function readout(s:State){
   guard.classList.toggle('charged',raise);
   guard.classList.toggle('prompt',blockNow);
   guard.classList.toggle('cool',cd>0);
-  const horn=meter('rally',1-(h.readyAt-s.time)/GENERAL.rallyCooldown);
+  const horn=meter('rally',1-(h.readyAt-s.time)/rallyDelay(s,h,GENERAL.rallyCooldown));
   horn.classList.toggle('charged',!!buff);
   horn.classList.toggle('cool',!!cool&&!buff);
   el('guard').parentElement!.classList.toggle('charged',!!h.guards.length);
@@ -490,7 +541,7 @@ layer.addEventListener('click',e=>{
   if(!button||button.disabled)return;
   if(e.detail)button.blur();
   const id=button.dataset.hero!;
-  if(pov.realm&&(id==='strike'||id==='shield')){
+  if(pov.realm&&(id==='strike'||id==='shield'||id==='dodge'||id==='lock'||id==='switch')){
     if(!e.detail)action(id); // keyboard or assistive activation
     return;
   }
@@ -514,7 +565,10 @@ layer.addEventListener('pointerdown',e=>{
   const button=target.closest<HTMLElement>('button[data-hero]')?.dataset.hero;
   if(e.button===2&&target===el('look')){e.preventDefault();action('shield');return}
   if(e.button!==0)return;
-  if(button==='strike'||button==='shield'){
+  // A second touch (while the movement stick is held) doesn't generate
+  // a compatibility click. Dispatch combat actions on physical contact.
+  if(button==='strike'||button==='shield'||button==='lock'||button==='switch'||button==='dodge'){
+    if(target.closest('button:disabled'))return;
     e.preventDefault();
     if(button==='strike'&&app.speed){
       if(strikeFinger>=0)return;
@@ -566,6 +620,7 @@ addEventListener('keydown',e=>{
     if(keyboardButton(e.target) || code==='enter')return;
   }
   const id:Record<string,string>={' ':'strike',g:'guard',r:'rally',p:'pause',j:'map',f:'shield'};
+  if(!room)Object.assign(id,{l:'lock',q:'switch',shift:'dodge'});
   if(code in id){
     e.preventDefault();
     if(!e.repeat){

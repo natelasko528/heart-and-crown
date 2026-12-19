@@ -1,3 +1,4 @@
+import { evading, endActions } from './hero-actions';
 // Direct control uses the interpolated match clock. No wall-clock timers
 // can run an attack after pause, a return to the map, or a change of realm.
 import type { State, Company } from './sim';
@@ -156,6 +157,7 @@ export function beginDuel(s:State,hero:General){
 export function endDuel(s:State,owner=0){
   const t=incoming(s,owner);
   if(!t)return;
+  if(!s.multiplayer)endActions(t.hero);
   t.active=undefined;
   if(t.hero.hp<=0||(!t.replies.size&&!t.rivals.size)){
     delete t.hero.incoming;
@@ -231,6 +233,7 @@ export class Duel {
     return dx*Math.sin(g.yaw)-dy*Math.cos(g.yaw)>=.26*Math.hypot(dx,dy);
   }
   receive(now:number,source:Point,amount:number,sustained=false){
+    if(!sustained&&!this.field?.multiplayer&&evading(this.hero,now))return 0;
     if(!this.shielded(now)||!this.faces(source))return amount;
     // Continuous fort fire has no single impact to time. It must neither
     // grant a counter nor spend the opportunity to parry a discrete hit.

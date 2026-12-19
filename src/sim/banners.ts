@@ -51,6 +51,7 @@ export function joinBanner(s:State,k:Kingdom,c:Company) {
   const b=k.banners;
   if (!b || b.join===undefined || c.owner!==k.id) return;
   const ids=b.groups[b.join], active=new Set(bannerMembers(s,k,b.join).map(u=>u.id));
+  for(const b of s.buildings)if(b.owner===k.id&&b.garrison)active.add(b.garrison.id);
   for (const ship of s.ships??[]) if (ship.owner===k.id && ship.passenger) active.add(ship.passenger.id);
   b.groups[b.join]=[...ids.filter(id=>active.has(id) && id!==c.id),c.id];
 }

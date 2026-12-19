@@ -1,0 +1,14 @@
+#sheet .field-duty{
+ display:grid;gap:6px;padding:9px;margin:6px 0 9px;
+ background:linear-gradient(145deg,#233a31,#112723);color:#f9eabf;
+ border:1px solid #ac884d;border-radius:9px;
+ font:600 clamp(13px,1.45vw,16px)/1.3 system-ui,sans-serif;
+}
+#sheet .field-duty small,#sheet .readiness{display:block;font:500 clamp(12px,1.3vw,15px)/1.35 system-ui,sans-serif;color:inherit}
+#sheet .field-duty small:empty{display:none}
+#sheet .readiness.tired{color:#902619;font-weight:700}
+#sheet .field-duty .readiness.tired{color:#ffbc9e}
+#sheet .field-duty button{flex:1 1 auto;min-height:44px;padding:7px;border-radius:7px;color:#241907;
+ background:linear-gradient(#ffe5a9,#daa962);border:1px solid #fbd995;font:inherit}
+#sheet .duty-crew,#sheet .duty-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#sheet .duty-crew span{flex:1 1 55%}
