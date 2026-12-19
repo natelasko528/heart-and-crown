@@ -2,6 +2,7 @@ import { boxTools, eligibleSelection, nearbyTools, rosterTools, selectionTools, 
 import { isBoxActive, selectables, type ArmySet } from './box-touch';
 import { queueSite, staffed } from './sim/steward';
 import { musterReport, stewardAction, stewardSheet } from './steward';
+import { helmSheet, riverCommand } from './river-orders';
 import { buildSections, shelfOrder, sectionBands } from './pocket-build';
 import { visibleLeader } from './rival';
 import { issueGeneralAttack } from './sim/target-general';
@@ -496,6 +497,18 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
             pan(0,-Math.max(0,Math.min(top+20-hy,area.bottom-dy-28)));clampCam();
           }
         }
+        break;
+      }
+      case 'helm': {
+        const [action,key,...values]=arg.split(',');
+        if(s.multiplayer) break;
+        if(action==='open') { app.breakdown='helm-'+Number(key); break; }
+        const why=riverCommand(s,action,+key,values);
+        if(why) {say(why,'warn');sfx.deny();break;}
+        if(action==='ferry') {
+          chooseShip(s,+key,true);
+          if(selectedShip(s)?.passenger) app.sail='land';
+        } else sfx.ship();
         break;
       }
       case 'ship': chooseShip(s,+arg,true); break;
@@ -1460,7 +1473,7 @@ function fieldReport(s: State, sel: Company[], kinds: UType[]) {
     if (e.targetOwner === 0 && app.sel.includes(e.target)) taken += e.damage;
   }
   const exchange = dealt || taken ? `<div>Last 2s · ${Math.round(dealt)} dealt · ${Math.round(taken)} taken</div>` : '';
-  return `${boxTools(s)}${kindChips(s,sel)}${rosterTools(sel,generalMap.army===s)}<div class="order-report">${kinds.length > 1 ? `<b>${roster}</b>` : ''}
+  return `${boxTools(s)}${rosterTools(sel,generalMap.army===s)}${kindChips(s,sel)}<div class="order-report">${kinds.length > 1 ? `<b>${roster}</b>` : ''}
     <div>Morale ${morale} · Cohesion ${cohesion} · ${support ? `${support} supported` : 'Isolated'}</div>${exchange}
     <div>${paceLabel(s,sel)}</div><div class="order-note">${hint}</div></div>`;
 }
@@ -1969,7 +1982,7 @@ export function refresh() {
   // direct command: the bar, and the select-all / deselect buttons beside the map
   if (!app.sel.length) { addMode = false; orderPanel = ''; }
   if (!pressed($('cmd'))) {
-    const chips = $('cmd').querySelector('.kchips');
+    const chips = $('cmd').querySelector('.kchips:not(.solo-roster)');
     const roster = $('cmd').querySelector('.solo-roster');
     const nearby = $('nearby-units');
     const extra = $('order-extra');
@@ -1979,7 +1992,7 @@ export function refresh() {
       if (nearby && $('nearby-units')) $('nearby-units').scrollLeft = nearby.scrollLeft;
       if (panel && panel.className === extra?.className) {
         panel.scrollTop = extra.scrollTop;
-        const row = panel.querySelector('.kchips');
+        const row = panel.querySelector('.kchips:not(.solo-roster)');
         if (row && chips) row.scrollLeft = chips.scrollLeft;
         const list = panel.querySelector('.solo-roster');
         if (list && roster) list.scrollLeft = roster.scrollLeft;
@@ -2145,6 +2158,7 @@ function newsSheet(s: State): string {
 }
 function breakdown(s: State, k: Kingdom, key: string): string {
   if (key === 'news') return newsSheet(s);
+  if (key.startsWith('helm-')) return head('Orders','ui_fleet','<button class="fleet-open" data-a="tab:fleet">Fleet</button>',true) + helmSheet(s,Number(key.slice(5)));
   const r = k.rates; let body = '';
   if (key === 'pop') body = `<p>People fill jobs. Homes let more people settle; they come while there is food and loyalty is above 25.</p>
     <div class="kv"><span>People</span><b>${k.pop}</b></div><div class="kv"><span>Room in homes</span><b>${r.popCap}</b></div><div class="kv"><span>Jobs to fill</span><b>${r.need}</b></div>

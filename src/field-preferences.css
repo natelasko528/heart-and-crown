@@ -1,0 +1,30 @@
+.preferences .field-preferences {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(139px,100%),1fr));
+  gap:8px;margin:10px 0;
+}
+.preferences .field-preferences label {display:grid;gap:4px;min-width:0;font:650 14px/1.3 system-ui,sans-serif}
+.preferences .field-preferences select {
+  min-height:44px;max-width:100%;width:100%;border:1px solid #98734c;border-radius:8px;
+  background:#fff3d9;color:#322714;font:600 15px system-ui,sans-serif;padding:0 6px;
+}
+#frame-meter {
+  position:fixed;pointer-events:none;z-index:600;top:calc(34% + env(safe-area-inset-top));left:max(4px,env(safe-area-inset-left));
+  border-radius:5px;padding:4px 6px;background:#081817ec;color:#f7e6ba;font:600 12px/1.35 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+/* Leave the canvas, its projection and the hit-test coordinates at 1:1.
+   The phone cap preserves at least 320 layout pixels. */
+@media(min-width:360px) and (min-height:480px) {
+  html[data-commands=large],html[data-commands=largest] {--commands-zoom:1.08}
+}
+@media(min-width:440px) and (min-height:590px) {
+  html[data-commands=large] {--commands-zoom:1.12}
+  html[data-commands=largest] {--commands-zoom:1.2}
+}
+@media(min-width:960px) and (min-height:610px) {
+  html[data-commands=large] {--commands-zoom:1.12}
+  html[data-commands=largest] {--commands-zoom:1.22}
+}
+html[data-commands] :is(#cmd,#nav,.mh-bottom) {zoom:var(--commands-zoom,1)}
+html[data-tactical=contrast] :is(#cmd,#nav,.mh-command-label,#top) {filter:contrast(1.18)}
+html[data-tactical=accessible] #touch-box {--cue:#7adfff;--gold:#ffca55}

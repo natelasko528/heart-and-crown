@@ -5,6 +5,7 @@ import { COMBAT, DT, RES, T, TACT, U, VOLLEY, type Cost } from './data';
 import { armsAtk, armsMail, atkMul, canAfford, fireMul, findPath, getB, orderCompany, hostile, hurtBuilding, hurtCompany, isDone, rangeOf, reveal, toast, walled,
   storeCap, type Building, type Company, type State } from './sim';
 import { banks } from './waterways';
+import { blockaded, convoyLanded, followFleet, gunDeck, updateConvoy } from './river-orders';
 
 // One grant per human reign, even when two cutters arrive in the same tick.
 // A captain may defer the choice and collect it in Fleet after losing a ship.
@@ -438,7 +439,7 @@ function rendezvous(s: State, v: Ship, specific?: Company) {
   const distance = (c: Company) => Math.hypot(c.x - v.x, c.y - v.y);
   const candidates = s.companies.filter(c => (!specific || c === specific) && c.owner === v.owner &&
     c.hp > 0 && c.route === undefined && !c.abT && !c.tut && !U[c.type].outlaw && distance(c) <= PICKUP_RANGE &&
-    !s.ships?.some(other => other.pickup === c.id)).sort((a, b) => distance(a) - distance(b));
+    !s.ships?.some(other => other.pickup === c.id || other.convoy?.pending.includes(c.id))).sort((a, b) => distance(a) - distance(b));
   if (!candidates.length) return;
   const coast = shores(s, v, PICKUP_RANGE);
   for (const c of candidates) {
@@ -459,6 +460,9 @@ function rendezvous(s: State, v: Ship, specific?: Company) {
   }
 }
 
+export function readyForFerry(s:State,v:Ship,c:Company) {
+  return !!rendezvous(s,v,c);
+}
 export function nearestPassenger(s: State, v: Ship): Company | undefined {
   return rendezvous(s, v)?.c;
 }
@@ -501,7 +505,7 @@ function meetCompany(s: State, v: Ship) {
   landings.delete(v);
   v.passenger = c;
   c.x = v.x; c.y = v.y;
-  toast(s, v.owner, U[c.type].name + ' aboard. Choose Land and tap an open shore.', 'receipt', m.x, m.y);
+  if(!v.convoy || v.convoy.goal===undefined) toast(s, v.owner, U[c.type].name + ' aboard. Choose Land and tap an open shore.', 'receipt', m.x, m.y);
 }
 
 function landing(s: State, v: Ship, x: number, y: number): Berth | string {
@@ -516,11 +520,16 @@ export function landingWhy(s: State, v: Ship, x: number, y: number): string {
   return typeof berth === 'string' ? berth : '';
 }
 
-export function landTroops(s: State, v: Ship, x: number, y: number): string {
+export function landTroops(s: State, v: Ship, x: number, y: number, repeat=false): string {
+  const convoy=v.convoy;
   const berth = landing(s, v, x, y);
   if (typeof berth === 'string') return berth;
   const why = orderShip(s, v, 'move', berth.cell % s.w, Math.floor(berth.cell / s.w));
   if (why) return why;
+  if(convoy) {
+    if(!repeat) convoy.goal=y*s.w+x;
+    v.convoy=convoy;
+  }
   v.landing = {x, y};
   if (!v.path.length) disembark(s, v);
   return '';
@@ -534,6 +543,7 @@ function disembark(s: State, v: Ship) {
   if (Math.abs(x - Math.floor(v.x)) + Math.abs(y - Math.floor(v.y)) !== 1 ||
       isWater(s, x, y) || s.bAt[y * s.w + x] || s.camps?.some(q => q.x === x && q.y === y) ||
       s.companies.some(q => Math.floor(q.x) === x && Math.floor(q.y) === y)) {
+    delete v.convoy;
     toast(s, v.owner, 'Shore occupied. Troops remain aboard. Choose another landing.', 'warn', x, y);
     return;
   }
@@ -542,7 +552,8 @@ function disembark(s: State, v: Ship) {
   orderCompany(s, c, {kind:'hold', tx:x, ty:y, k:-1});
   s.companies.push(c);
   landings.set(v,{name:U[c.type].name,time:s.time});
-  toast(s, v.owner, U[c.type].name + ' ashore.', 'receipt', x, y);
+  if(v.convoy) convoyLanded(s,v);
+  else toast(s, v.owner, U[c.type].name + ' ashore.', 'receipt', x, y);
 }
 
 function stop(s: State, v: Ship) {
@@ -564,7 +575,7 @@ function stop(s: State, v: Ship) {
 export function orderShip(s: State, v: Ship, kind: ShipOrder, tx?: number, ty?: number): string {
   if (s.over || !s.ships?.includes(v) || v.hp <= 0 || !s.kingdoms[v.owner]?.alive) return 'Ship unavailable';
   if (v.passenger && (kind === 'trade' || kind === 'patrol')) return 'Land the company first';
-  if (kind === 'hold') { stop(s, v); return ''; }
+  if (kind === 'hold') { delete v.station; delete v.convoy; stop(s, v); return ''; }
   const home = getB(s, v.home);
   if (!home || home.owner !== v.owner || !shipCapacity(s, home)) return 'Home harbor lost';
   if (kind === 'return') {
@@ -602,6 +613,7 @@ export function orderShip(s: State, v: Ship, kind: ShipOrder, tx?: number, ty?: 
       (!path.length || (v.x !== path[0] % s.w + .5 && v.y !== Math.floor(path[0] / s.w) + .5))) {
     path.unshift(index(s, v));
   }
+  delete v.station; delete v.convoy;
   stop(s, v);
   v.order = {kind, tx, ty, from, inbound};
   v.path = path;
@@ -616,8 +628,10 @@ export function tickNavy(s: State) {
   for (const v of fleet) {
     if (!s.kingdoms[v.owner]?.alive) v.hp = 0;
     if (v.hp > 0) sail(s, v);
+    if (!s.multiplayer && v.convoy) updateConvoy(s,v);
     if (v.passenger) { v.passenger.x = v.x; v.passenger.y = v.y; }
   }
+  if (!s.multiplayer && fleet.some(v=>v.station)) followFleet(s);
   for (const v of fleet) if (v.hp > 0 && v.type === 'cutter') engage(s, v);
   for (const c of s.companies) if (c.type === 'archers' || c.type === 'brigands') shoreFire(s, c, fleet);
   for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && isDone(b)) shoreFire(s, b, fleet);
@@ -673,6 +687,7 @@ function shipyard(s: State, dock: Building) {
 // Surviving crews can transfer to a vacant berth on the same stretch of water.
 // A part-built ship already occupies its berth.
 function rehome(s: State, v: Ship) {
+  delete v.station; delete v.convoy;
   let best: Building | undefined, length = Infinity;
   for (const dock of s.buildings) {
     if (dock.owner !== v.owner || dock.type !== 'harbor' ||
@@ -736,6 +751,9 @@ function arrive(s: State, v: Ship, dock: Building) {
     return;
   }
   if (v.type === 'barge' && v.cargo > 0 && v.x === dock.x + .5 && v.y === dock.y + .5) {
+    // Keep the cargo and the inbound order intact. Settlement is retried
+    // at this same berth without minting another cargo or departure.
+    if (blockaded(s,dock)) return;
     const k = s.kingdoms[v.owner];
     // Stone travels in indivisible lots. Store only whole lots that fit at
     // delivery, selling each remaining lot for one gold without wasting any.
@@ -851,7 +869,8 @@ function engage(s: State, v: Ship) {
   v.shot = s.time;
   v.shotX = t.x + offset(t);
   v.shotY = t.y + offset(t);
-  if ('home' in t) damageShip(s, t, 10, v.owner);
+  if(!s.multiplayer) v.broadside='home' in t ? gunDeck(v,t) : undefined;
+  if ('home' in t) damageShip(s, t, !s.multiplayer && v.broadside ? 15 : 10, v.owner);
   else if (!('order' in t)) hurtBuilding(s, t, 6, v.owner);
   else {
     const terrain = s.terrain[index(s, t)];

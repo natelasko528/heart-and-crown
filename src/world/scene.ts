@@ -413,7 +413,9 @@ export class World {
   private position(x:number,z:number,scale:number,yaw:number,pitch:number,demo:boolean) {
     const w=view.width,h=view.height;
     const budget=this.cpu?(demo?900000:this.inField?147456:410000):(demo?1800000:2050000);
-    const quality=demo?1:this.resolution.factor(!!app.s?.multiplayer,this.inField);
+    const preset=app.settings.rendering;
+    const adaptive=this.resolution.factor(!!app.s?.multiplayer,this.inField);
+    const quality=demo?1:preset==='battery'?Math.min(.75,adaptive):preset==='quality'&&!this.cpu?Math.min(1.16,adaptive*1.16):adaptive;
     const gpuScale=quality*Math.min(devicePixelRatio||1,2,Math.sqrt(budget/(w*h)));
     if(this.lastScale!==gpuScale||this.renderer.domElement.width!==Math.round(w*gpuScale)||this.renderer.domElement.height!==Math.round(h*gpuScale)){
       this.lastScale=gpuScale;

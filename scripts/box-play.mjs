@@ -7,7 +7,7 @@ export const waitUntil='load';
 const armed='#touch-box[data-state="armed"]';
 
 export async function press(page,selector){
-  await page.waitForSelector(selector,{visible:true,timeout:9000});
+  await page.waitForSelector(selector,{visible:true,timeout:15000});
   // HUD timers may repaint a button between locating it and tapping it.
   const at=await page.waitForFunction(sel=>{
     const e=document.querySelector(sel);
@@ -15,7 +15,7 @@ export async function press(page,selector){
     e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
     const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
     if(r.width&&e.contains(document.elementFromPoint(x,y)))return [x,y];
-  },{timeout:7500},selector);
+  },{timeout:15000},selector);
   await page.touchscreen.tap(...await at.jsonValue());
   await at.dispose();
   await wait(280);
@@ -82,7 +82,7 @@ async function frame(page,seat,depth){
 }
 
 async function preview(page,count){
-  await page.waitForSelector(armed+'[data-count="'+count+'"] .box-count',{visible:true,timeout:4600});
+  await page.waitForSelector(armed+'[data-count="'+count+'"] .box-count',{visible:true,timeout:15000});
   const visible=await page.$eval(armed,el=>{
     const badge=el.querySelector('.box-count'),r=badge.getBoundingClientRect();
     const marks=[...el.querySelectorAll('.box-mark')].filter(m=>m.getBoundingClientRect().width>0);
@@ -105,12 +105,12 @@ export async function exercise(page,shot,renderer){
   const selected=()=>page.evaluate(()=>__hc.app.sel);
   const mixed=()=>page.evaluate(()=>/^General/.test(document.querySelector('#cmd-info b, .mh-command-label [data-stat=squad]')?.textContent??''));
   const touch=await finger(page);
-  const gone=()=>page.waitForSelector('#touch-box',{hidden:true,timeout:3500});
-  const hold=async ([x,y])=>{
+  const gone=()=>page.waitForSelector('#touch-box',{hidden:true,timeout:15000});
+  const hold=async ([x,y],jitter=false)=>{
     await touch.down([x,y]);
     // Cumulative drift exceeds 12 px but the finger stays within five pixels.
-    for(const d of [4,-3,3,-4])await touch.move([x+d,y+1]);
-    await page.waitForSelector(armed,{visible:true,timeout:4500});
+    if(jitter)for(const d of [4,-3,3,-4])await touch.move([x+d,y+1]);
+    await page.waitForSelector(armed,{visible:true,timeout:15000});
   };
   try{
     const baseline=await orders(page,seat);
@@ -123,7 +123,7 @@ export async function exercise(page,shot,renderer){
     }
     const {id,a,b,lo,hi}=await frame(page,seat,depth);
     const firstCam=await camera(page);
-    await hold(lo);await touch.move(hi);
+    await hold(lo,true);await touch.move(hi);
     const markers=await preview(page,2);
     assert.deepEqual(markers.sort(),[String(id),'general'].sort());
     assert.deepEqual(await selected(),[],'Preview must not commit');

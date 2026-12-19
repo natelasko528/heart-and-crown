@@ -1,5 +1,6 @@
 import { validItinerary } from './maneuvers';
 import { validateSteward } from './steward';
+import {validRiverOrders} from './river-orders';
 import { validBanners } from './banners';
 import { validThreats } from './duel';
 import { validSaga } from './saga';
@@ -154,7 +155,7 @@ export function looksLikeSave(s: State): boolean {
   }
   if (s.riverCharts !== undefined && !path(s.riverCharts)) return false;
   if (s.ships !== undefined && (!Array.isArray(s.ships) || !s.ships.every(v => onMap(v) && register(v.id)
-    && vessel(v.type) && owns(v.owner) && Number.isSafeInteger(v.home) && [v.hp, v.maxHp, v.cargo, v.heading].every(Number.isFinite)
+    && vessel(v.type) && validRiverOrders(s,v) && owns(v.owner) && Number.isSafeInteger(v.home) && [v.hp, v.maxHp, v.cargo, v.heading].every(Number.isFinite)
     && [v.earned, v.stoneCargo, v.stoneEarned].every(optionalNumber)
     && (v.receipt === undefined || (v.receipt && [v.receipt.time, v.receipt.stone, v.receipt.gold].every(Number.isFinite)))
     && v.maxHp > 0 && path(v.path) && v.order && Number.isInteger(v.order.tx) && Number.isInteger(v.order.ty)

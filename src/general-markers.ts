@@ -398,7 +398,11 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
     else g.ellipse(0,0,r,r*squash,0,depth?-.32:0,depth?Math.PI+.32:tau);
     g.lineWidth=local?4.5:3.3;g.strokeStyle=local?'#241611dd':'#241611bb';g.stroke();
     g.lineWidth=selected||attack?3:local||foe?2.3:1.65;
-    g.strokeStyle=selected?'#9cffe4':foe?warning:rally?light:local?'#82e8dc':gilt;g.stroke();
+    const palette=app.settings.palette;
+    const ring=foe?(palette==='contrast'?'#ffff30':'#ffac35'):local?'#7adfff':'#fff8e2';
+    if(palette!=='classic'&&foe)g.setLineDash([5,3]);
+    g.strokeStyle=selected?'#9cffe4':palette!=='classic'?ring:foe?warning:rally?light:local?'#82e8dc':gilt;
+    g.stroke();g.setLineDash([]);
     if(attack||inspected)focusRing(g,r,squash,attack,crest);
     if(rally){
       // In the opening second, show exactly how far this command reaches.

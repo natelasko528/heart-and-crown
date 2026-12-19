@@ -227,7 +227,10 @@ export class MiniatureMap {
       g.lineWidth=scale;g.strokeStyle=color;g.stroke();
     };
     const owners=sightOwners(s,seat);
-    const colour=(owner:number)=>owner===seat?ours:owner>=0&&(owners&(1<<owner))?ally:hostile(s,seat,owner)?enemy:neutral;
+    const palette=app.settings.palette;
+    const friendly=palette==='accessible'?'#58baff':palette==='contrast'?'#62ffff':ally;
+    const opponent=palette==='accessible'?'#ffac35':palette==='contrast'?'#fff42d':enemy;
+    const colour=(owner:number)=>owner===seat?ours:owner>=0&&(owners&(1<<owner))?friendly:hostile(s,seat,owner)?opponent:neutral;
     const tile=(a:Point)=>Math.floor(a.y)*s.w+Math.floor(a.x);
     const known=(a:Point)=>a.x>=0&&a.x<s.w&&a.y>=0&&a.y<s.h&&s.explored[tile(a)]===1;
     const visible=(a:Point&{owner:number;hp:number})=>a.hp>0&&known(a)&&(a.owner===seat||survey.sight[tile(a)]);
@@ -284,7 +287,7 @@ export class MiniatureMap {
           disc(g,x,y,r+2*scale);g.strokeStyle=ink;g.lineWidth=3*scale;g.stroke();
           g.strokeStyle=gold;g.lineWidth=1.5*scale;g.stroke();
         }
-      }else emblem(g,x,y,r*1.12,col===enemy?triangle:col===ally?square:truce,col);
+      }else emblem(g,x,y,r*(palette==='classic'?1.12:1.42),col===opponent?triangle:col===friendly?square:truce,col);
     }
     if(point){
       const x=point.x*dx,y=point.y*dy;

@@ -1,3 +1,5 @@
+import { fleetRow, shipNotice } from './river-orders';
+import { blockaded, withheld } from './sim/river-orders';
 import './fleet.css';
 import { tradeChoices } from './trade';
 import { app, img } from './app';
@@ -40,13 +42,14 @@ function activity(v:Ship, run?:Trade) {
   return ({hold:'Holding',move:'Underway',trade:'Trading',patrol:'On patrol',return:'Returning'})[v.order.kind];
 }
 export function vesselRow(v:Ship) {
-  const run = app.s && tradeRun(app.s,v);
-  const trade=run?.gold ? `<small>${rate(run)} · ${tradeLoad(run)} / ${run.seconds}s</small>` : '';
+  const run = app.s && !withheld(app.s,v) && tradeRun(app.s,v);
+  const notice=app.s && shipNotice(app.s,v);
+  const trade=run && run.gold ? `<small>${rate(run)} · ${tradeLoad(run)} / ${run.seconds}s</small>` : '';
   const receipt=v.receipt;
   const paid=receipt ? `<small class="last-cargo">Last trip <b>+${receipt.gold} gold${receipt.stone?' · +'+receipt.stone+' stone':''}</b></small>` : '';
   const ledger=v.earned ? `<small>${v.earned} gold${v.stoneEarned?' · '+v.stoneEarned+' stone':''} delivered</small>` : '';
   const heading=`${SHIPS[v.type].name} · ${condition(v)}%`;
-  const state=run && v.type==='barge' ? '' : `<small>${activity(v)}</small>`;
+  const state=notice ? '<small>'+notice+'</small>' : run && v.type==='barge' ? '' : `<small>${activity(v)}</small>`;
   return `<button class="item fleet-row" id="ship-${v.id}" data-a="ship:${v.id}"><img src="${img(v.type)}" alt=""><span class="grow"><b>${heading}</b>${state}${trade}${paid}${ledger}</span>›</button>`;
 
 }
@@ -65,7 +68,7 @@ export function fleetSheet(s:State,cost:CostHtml) {
   const k=s.kingdoms[0], docks=s.buildings.filter(b=>!b.owner && b.type==='harbor');
   const ships=s.ships?.filter(v=>!v.owner)??[];
   const build=`<button id="fleet-build" class="item fleet-row" data-a="build:harbor"><img src="${img('harbor')}" alt=""><span class="grow"><b>Build a harbor</b><small>Two berths</small></span>${cost(k,costOfB(s,k,'harbor'))}›</button>`;
-  return `${surveyGrant(s)}<div class="fleet-list">${ships.map(vesselRow).join('')}${docks.map((b,i)=>`<button class="item fleet-row" data-a="dock:${b.id}"><img src="${img('harbor')}" alt=""><span class="grow"><b>Harbor ${i+1}</b><small>${!isDone(b)?Math.round(b.prog*100)+'% built':b.launch?SHIPS[b.launch.type].name+' in '+Math.ceil(b.launch.t)+'s':shipCount(s,b)+' of 2 berths in use'}</small></span>›</button>`).join('')}${build}</div>
+  return `${surveyGrant(s)}<div class="fleet-list">${ships.map(v=>fleetRow(v,vesselRow(v))).join('')}${docks.map((b,i)=>`<button class="item fleet-row" data-a="dock:${b.id}"><img src="${img('harbor')}" alt=""><span class="grow"><b>Harbor ${i+1}</b><small>${!isDone(b)?Math.round(b.prog*100)+'% built':blockaded(s,b)?'Blockade · trade suspended':b.launch?SHIPS[b.launch.type].name+' in '+Math.ceil(b.launch.t)+'s':shipCount(s,b)+' of 2 berths in use'}</small></span>›</button>`).join('')}${build}</div>
     <p class="note">Cutter · ${SHIPS.cutter.cost.timber} timber + ${SHIPS.cutter.cost.gold} gold. ${s.surveyGrant ? 'Scout or patrol.' : 'First survey earns a supply grant.'}<br>Barge · ${SHIPS.barge.cost.timber} timber + ${SHIPS.barge.cost.gold} gold. Trade or carry troops.</p>${charter(s)}`;
 }
 export function harborPanel(s:State, b:Building, cost:CostHtml) {
@@ -89,7 +92,7 @@ export function harborPanel(s:State, b:Building, cost:CostHtml) {
   const progress = earned ? 'Charter earned<span aria-hidden="true"> ·</span>' : `Charts ${charts}/${CHART_TARGET} →`;
   const terms = earned ? `<b>Trade charter earned.</b> 12+ steps bring stone. Full stores sell 4 stone for 1 gold.` :
     `Scout ${CHART_TARGET} bends to earn a charter. Each pays gold or timber. Full stores sell the timber.`;
-  return `<div class="kv yard-heading${earned ? ' chartered' : ''}">${shortcut}<span>${status}</span><b><span>${progress}</span> +1 gold on ${LONG_RUN}+ steps</b></div>
+  return `${blockaded(s,b)?'<p class="fleet-blockade">Blockade. Drive hostile cutters more than two river steps away to resume payments.</p>':''}<div class="kv yard-heading${earned ? ' chartered' : ''}">${shortcut}<span>${status}</span><b><span>${progress}</span> +1 gold on ${LONG_RUN}+ steps</b></div>
     ${b.launch?`<div class="bar"><u style="width:${100*(1-b.launch.t/SHIPS[b.launch.type].time)}%"></u></div>`:''}
     ${count<2?`<div class="shipyard">${launch('cutter')}${launch('barge')}</div>`:''}
     <div class="fleet-list">${berthed.map(vesselRow).join('')}</div>
@@ -137,10 +140,15 @@ function transportAction(s:State, v:Ship) {
     title=landed+' ashore';
     hint=company?'Next aboard · '+name:'Tap the troops to command.';
   }
+  if(v.convoy?.returning) {
+    title='Convoy · '+v.convoy.delivered+' ashore';hint='Returning for '+v.convoy.pending.length+' more.';
+    command='stop'; label='Stop';
+  }
+  if(withheld(s,v)) {title='Blockade · cargo held';hint='Drive off hostile cutters.'}
   return `<div class="transport">
     <img src="${img(v.cargo||command==='trade'?'barge':company?.type ?? 'ui_army')}" alt="">
     <span id="transport-info"><b>${title}</b><small>${hint}</small></span>
-    <button id="ship-${v.cargo||command==='trade'?'cargo':command}" data-a="sail:${command}" data-company="${company?.id ?? ''}"
+    <button id="ship-${v.convoy?.returning?'convoy-stop':v.cargo||command==='trade'?'cargo':command}" data-a="sail:${command}" data-company="${company?.id ?? ''}"
       aria-describedby="transport-info" ${command === 'land' ? `aria-pressed="${aiming}"` : ''}>${label}</button>
   </div>`;
 }
@@ -244,7 +252,7 @@ export function shipBar(s:State, v:Ship, icon:(label:string)=>string) {
   const hp=condition(v), trade=v.type==='barge', planning=app.sail==='trade';
   const command=(key:string,label:string,symbol:string)=>`<button data-a="sail:${key}" id="ship-${key}" aria-pressed="${app.sail===key}" ${key==='trade'&&(v.passenger||v.pickup)?'aria-disabled="true"':''}>${icon(symbol)}${label}</button>`;
   const cargo=v.cargo+(v.stoneCargo ? ' gold + '+v.stoneCargo+' stone' : ' gold');
-  const tip=app.sail==='land'?'Choose a landing site':planning?(v.cargo ? `${cargo} returns first` : 'Tap a numbered tile'):app.sail==='patrol'?'Tap patrol endpoint':app.sail?'Tap connected water':activity(v, tradeRun(s,v));
+  const tip=app.sail==='land'?'Choose a landing site':planning?(v.cargo ? `${cargo} returns first` : 'Tap a numbered tile'):app.sail==='patrol'?'Tap patrol endpoint':app.sail?'Tap connected water':shipNotice(s,v)||activity(v, tradeRun(s,v));
   const ready = !app.speed && (v.pickup || v.landing || v.order.survey !== undefined) && !app.sail;
   const orders=planning ? '' : `<div class="order-grid">${command('move','Move','amove')}${trade?command('trade','Trade','patrol'):command('patrol','Patrol','patrol')}${command('stop','Hold','stop')}${command('home','Return','recall')}
     <button id="ship-yard" data-a="dock:${v.home}">${icon('dock')}Harbor</button></div>`;

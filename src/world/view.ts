@@ -1,3 +1,4 @@
+import { sensitivity } from '../field-preferences';
 import { software } from './quality';
 import { app } from '../app';
 import type { State } from '../sim/sim';
@@ -22,8 +23,8 @@ export function setAngles(yaw?:number,tilt?:number) {
   view.tilt=view.pitch=typeof tilt==='number'&&tilt>=minPitch&&tilt<=maxPitch?tilt:homePitch;
 }
 export function dragAngles(dx:number,dy:number) {
-  view.target+=dx*.0075;
-  view.tilt=Math.max(minPitch, Math.min(maxPitch, view.tilt+dy*.005));
+  view.target+=dx*.0075*sensitivity[app.settings.turnSpeed];
+  view.tilt=Math.max(minPitch, Math.min(maxPitch, view.tilt+dy*.005*sensitivity[app.settings.turnSpeed]));
 }
 export function active() {return (view.field || app.settings.three) && !!view.world && !view.failed}
 export function density(){return unit*app.cam.z*(active()?1.21:1)}
@@ -60,15 +61,16 @@ export function anchor(x:number,y:number,px:number,py:number) {
   app.cam.y=(y-dy)*unit-view.height/(2*app.cam.z);
 }
 export function pan(dx:number,dy:number){
-  const [x,y]=delta(dx,dy);
+  const rate=sensitivity[app.settings.panSpeed];
+  const [x,y]=delta(dx*rate,dy*rate);
   app.cam.x+=x*unit;app.cam.y+=y*unit;
 }
 // Keep the same patch of ground between the fingers as they pinch, twist
 // and translate together. The wheel is the zero-twist, stationary case.
 export function zoom(px:number,py:number,f:number,twist=0,dx=0,dy=0) {
   const [x,y]=unproject(px-dx,py-dy);
-  if(active() && twist) view.target=view.yaw+=twist;
-  app.cam.z=Math.max(active()?.55:.34,Math.min(active()?5:innerWidth>=600?2:1.5,app.cam.z*f));
+  if(active() && twist) view.target=view.yaw+=twist*sensitivity[app.settings.turnSpeed];
+  app.cam.z=Math.max(active()?.55:.34,Math.min(active()?5:innerWidth>=600?2:1.5,app.cam.z*Math.pow(f,sensitivity[app.settings.zoomSpeed])));
   anchor(x,y,px,py);
 }
 export function orbit(direction:number) {

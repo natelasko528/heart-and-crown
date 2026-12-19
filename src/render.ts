@@ -102,10 +102,12 @@ export async function initRender(canvas: HTMLCanvasElement, onProgress?: (f: num
 const SCALE_MAX = 2;
 const MAX_PX = 3.2e6; let pxD = 2; // backing-store pixel budget: a big window on a 2x screen paints at fewer than 2 pixels per point (a 1440x900 window at 1.5x), so desktops and iPads keep their frame rate. Phones are far below it.
 let denseOverview = false;
+let lastProfile=app.settings.rendering;
 let lowFx = false; let scaleCap = SCALE_MAX, scaleCeil = SCALE_MAX, slowFor = 0, fastFor = 0, probeUntil = 0, frameMs = 16, autoScale = true;
 export function resetScale() { denseOverview = false; lowFx = false; lastFrameAt = 0; scaleCap = scaleCeil = SCALE_MAX; slowFor = fastFor = 0; probeUntil = 0; frameMs = 16; if (cv) resize(); }
 function resize() {
-  const r = cv.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; pxD = Math.max(1, Math.sqrt(MAX_PX / (r.width * r.height))); const d = Math.min(scaleCap, devicePixelRatio || 1, pxD, denseOverview ? 1 : SCALE_MAX);
+  const r = cv.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; pxD = Math.max(1, Math.sqrt(MAX_PX / (r.width * r.height))); const budget=app.settings.rendering==='battery'?1:app.settings.rendering==='quality'?2.25:SCALE_MAX;
+  const d=Math.min(budget,scaleCap===SCALE_MAX?budget:scaleCap,devicePixelRatio||1,pxD,denseOverview?1:budget);
   // Hold the same world point under the centre when rotating or resizing.
   // A change to the backing resolution alone must never move the camera.
   const anchor = app.s && W > 0 && H > 0 && (W !== r.width || H !== r.height)
@@ -729,7 +731,7 @@ export function draw(dt: number, now: number) {
   // Avoid painting the same large valley twice on resume (first at full
   // density, then again when adaptive scaling kicks in). The HUD stays native.
   const overview = autoScale && s.buildings.length > 80 && app.cam.z <= (denseOverview ? .68 : OVERVIEW_ZOOM);
-  if (overview !== denseOverview) { denseOverview = overview; resize(); }
+  if (overview !== denseOverview || lastProfile!==app.settings.rendering) { lastProfile=app.settings.rendering; denseOverview = overview; resize(); }
   watchFrameTime(dt); frameNo++; spriteTime = performance.now(); buildUntil = spriteTime + (warm-- > 0 ? 60 : 7) /* the first frames of a realm may paint more, but never stall for long: chunks arrive over a few frames */; // the first frames of a realm may paint everything in view
   refreshVis(s);
   reduced = !!motionQuery?.matches;

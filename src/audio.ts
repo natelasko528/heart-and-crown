@@ -9,6 +9,8 @@
 //
 // The live wrapper at the bottom owns the single AudioContext, unlocks it on the first gesture and reads
 // app.settings ({ sound, music, sfxVol }) on every pump, so callers only flip settings.
+import { weatherGain } from './field-preferences';
+import { project, view } from './world/view';
 import { app } from './app';
 import { T } from './sim/data';
 import type { State } from './sim/sim';
@@ -451,10 +453,13 @@ class Player {
 // Birds and hearths share the Effects controls with the outdoor sounds.
 class Ambience {
   readonly weather: WeatherAudio;
+  readonly weatherBus: GainNode;
   private fire: GainNode; private out: GainNode; private birds = 0; private pops = 0; private nextBird = 0; private nextPop = 0;
   constructor(private e: Engine) {
     const c = e.ctx; this.out = c.createGain(); this.out.connect(e.ambIn);
-    this.weather = new WeatherAudio(c, e.noise, this.out, mulberry(8149));
+    this.weatherBus=c.createGain();
+    this.weatherBus.connect(this.out);
+    this.weather = new WeatherAudio(c, e.noise, this.weatherBus, mulberry(8149));
     const src = c.createBufferSource(), filter = c.createBiquadFilter();
     src.buffer = e.noise; src.loop = true;
     filter.type = 'lowpass'; filter.frequency.value = 480; filter.Q.value = .5;
@@ -481,6 +486,7 @@ class Ambience {
   }
 }
 export class Engine {
+  eventBus?:GainNode;
   rand = mulberry(20260711); noise: AudioBuffer; waves: { rec: PeriodicWave; viol: PeriodicWave; gurdy: PeriodicWave };
   musicIn: GainNode; musicWet: GainNode; sfxIn: GainNode; sfxWet: GainNode; ambIn: GainNode; master: GainNode; sfxRack: Rack;
   private musicVol: GainNode[]; private sfxVolN: GainNode[]; private bufs = new Map<string, AudioBuffer>(); private players = new Map<string, Player>(); private amb: Ambience;
@@ -622,6 +628,8 @@ export class Engine {
     }
     for (const p of this.players.values()) p.advance(now, until);
     const audible = !!key && this.vol.sfx > 0;
+    const levelWeather=weatherGain[app.settings.weatherMix]??1;
+    this.amb.weatherBus.gain.setTargetAtTime(levelWeather,now,.06);
     this.amb.weather.advance(now, until, wind, rain, direction, snow, strike, audible);
     this.amb.set(audible ? birds : 0, audible ? fire : 0, now); this.amb.advance(now, until);
   }
@@ -636,7 +644,7 @@ export class Engine {
 // Sound effects. Each is a recipe of layers placed on the effects rack at time t.
 // ------------------------------------------------------------------------------------------------
 type Fx = (e: Engine, t: number) => void;
-const S = (e: Engine, n = 'fx') => e.sfxRack.strip(n);
+const S = (e: Engine, n = 'fx') => n==='fx'&&e.eventBus?e.eventBus:e.sfxRack.strip(n);
 const play = (e: Engine, ins: string, t: number, m: number, dur: number, v: number) =>
   VOICES[ins](e, S(e, ins), t + e.rand() * .009, m, dur * (.96 + .08 * e.rand()), v * (.86 + .14 * e.rand()));
 
@@ -953,7 +961,7 @@ function effect(e: Engine, name: string, t: number) {
   g.gain.value = (fleet?.gain ?? d.g) * (TRIM[id] ?? 1) * (1 - d.vary * soft);
   src.connect(colour).connect(g);
   let n: AudioNode = g;
-  if (!fleet && d.pan > 0 && c.createStereoPanner) {
+  if (!fleet && !e.eventBus && d.pan > 0 && c.createStereoPanner) {
     const pn = c.createStereoPanner();
     pn.pan.value = (e.rand() * 2 - 1) * d.pan;
     n.connect(pn); n = pn;
@@ -1005,7 +1013,7 @@ const nextOk: Record<string, number> = {}; let battleBudget = 0, battleT = 0, ra
 let pendingTap = false;
 // trebuchet, impact, collapse and burn are rare and tell the story of a siege: they draw on their own budget so clash and hit cannot starve them
 const RARE = new Set(['trebuchet', 'impact', 'collapse', 'burn']);
-function fire(name: string, delay = 0) {
+function fire(name: string, delay = 0, pan?:number) {
   const st = settings(); if (!st.on || st.sfx <= 0 || !unlocked || hidden() || !live || !actx || actx.state === 'closed') return;
   try {
     const now = actx.currentTime, world = WORLD.has(name);
@@ -1016,7 +1024,17 @@ function fire(name: string, delay = 0) {
     nextOk[name] = now + (GAP[name] ?? 0.1) * (world ? 1 + Math.random() * 1.2 : 1);
     const strip = live.sfxRack.strip('fx'); if (world) strip.gain.setTargetAtTime(0.45 + 0.55 * clamp((app.cam.z - 0.34) / 0.8, 0, 1), now, 0.05);   // the field is quieter from high above
     if (!world) pendingTap = false;
-    effect(live, name, now + .008 + delay);
+    // A dedicated bus per audible event keeps overlapping releases on
+    // opposite sides of the field independent, including synthesized layers.
+    if(pan!==undefined&&actx.createStereoPanner){
+      const stereo=actx.createStereoPanner();
+      stereo.pan.value=pan;
+      const bus=actx.createGain();
+      bus.connect(stereo).connect(strip);
+      live.eventBus=bus;
+    }
+    try{effect(live, name, now + .008 + delay)}
+    finally{live.eventBus=undefined}
   } catch { /* ignore */ }
 }
 // First-person effects stay at ear distance even if the map camera was
@@ -1172,6 +1190,11 @@ export function buildingAudio(s: State, enabled: boolean, hears: (s: State, x: n
     && hears(s, b.x + .5, b.y + .5))) sfx.burn();
 }
 export const sfx = {
+  positional(cue:string,x:number,y:number){
+    const pan=app.settings.spatial==='center'||view.field||!view.width?0:
+      clamp((project(x,y)[0]/view.width-.5)*1.7,-.85,.85);
+    fire(cue,0,pan);
+  },
   petition: fx('sagaTwice'), ferry: fx('sagaSignal'), verdict: fx('sagaLast'),
   heroHurt: () => heroSound('hurt'),
   heroAttack: (index: number) => heroSound('attack', index),

@@ -493,7 +493,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       body=`<div class="mh-company-tools">
         <div class="mh-pair">${button('all','All')}${button('none','Clear')}${button('with-general','General')}${button('lead',stat('lead'),'mh-primary')}</div>
         <div class="mh-box-tools" role="group" aria-label="Select a box on the map">
-          <b>Box on map</b><small>${stat('box-count')}</small>
+          <b>Drag on map</b><small>${stat('box-count')}</small>
           <div>${button('box:replace','Replace')}${button('box:add','Add')}${button('box:remove','Remove')}</div>
           <div>${button('select-only','Select only')}${button('previous','Previous')}</div>
         </div>

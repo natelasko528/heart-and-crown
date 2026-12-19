@@ -42,6 +42,7 @@ import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, goWhere, setMissionPage, roadAsk } from './missionui';
 import { chooseOpening, chooseRoad, skipObjective, Road } from './sim/missions';
 import { registerServiceWorker, initLifecycle, haptic } from './platform';
+import { frameMeter } from './field-preferences';
 import { loadSettings, saveSettings, changeSky, deleteAllData, resetPreferences, settingsHtml, aboutHtml, privacyHtml, KEYS } from './settings';
 import { slotKeys, readSlot, latestSlot, timestamp, realmsHtml, confirmSlotHtml, type Slot, type Save } from './save-slots';
 
@@ -1102,6 +1103,7 @@ function updateMap(s:State|null,show:boolean){
   soloMap?.update(show);
 }
 function frameBody(t: number) {
+  frameMeter(t,!!app.s&&app.settings.diagnostics==='on'&&!screen.classList.contains('on'),active()?'3D':'2D');
   if(soloMap&&(online||!app.s))updateMap(null,false);
   const dt = lastT ? Math.min(active() ? .3 : .1, (t - lastT) / 1000) : 0; lastT = t;
   if(online){

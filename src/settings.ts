@@ -1,3 +1,5 @@
+import './field-preferences.css';
+import { applyFieldSettings, fieldDefaults, preference, readFieldSettings } from './field-preferences';
 import { holdChoices, holdDelay } from './box-model';
 import { setSoloSnow } from './sim/snow';
 // Settings, the About page and "delete all save data". Player data lives in localStorage under hc_*
@@ -22,6 +24,13 @@ function choice<T extends string>(labels: Record<T, string>, value: unknown, fal
 
 export function changeSky(select: HTMLSelectElement) {
   const st = app.settings;
+  if(select.dataset.field){
+    Object.assign(st,readFieldSettings({...st,[select.dataset.field]:select.value}));
+    applyFieldSettings(st);
+    saveSettings();
+    app.ui++;
+    return;
+  }
   if (select.id === 'set-box-delay') {
     st.boxDelay = holdDelay(Number(select.value));
     saveSettings();
@@ -49,7 +58,7 @@ function skyPicker(key: 'weather' | 'light') {
   </label>`;
 }
 
-const DEFAULTS = () => ({ boxDelay:350, three:true, clarity:false, light: 'cycle' as const, weather: 'auto' as const, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: !reducedMotion() });
+const DEFAULTS = () => ({ ...fieldDefaults, boxDelay:350, three:true, clarity:false, light: 'cycle' as const, weather: 'auto' as const, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: !reducedMotion() });
 function reducedMotion() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } }
 
 /** Read hc_settings over the defaults. A damaged or odd value falls back to its default, never throws. */
@@ -59,6 +68,8 @@ export function loadSettings() {
   const st = app.settings as typeof app.settings & { musicWas?: number };
   const vol = (v: unknown, dv: number) => typeof v === 'number' && v >= 0 && v <= 1 ? v : dv;
   const bool = (v: unknown, dv: boolean) => typeof v === 'boolean' ? v : dv;
+  Object.assign(st,readFieldSettings(saved));
+  applyFieldSettings(st);
   st.boxDelay = holdDelay(saved.boxDelay);
   st.three = bool(saved.three,d.three);
   st.clarity = bool(saved.clarity,d.clarity);
@@ -77,7 +88,7 @@ export function deleteAllData() {
   return true;
 }
 export function resetPreferences() {
-  const st = app.settings as typeof app.settings & { musicWas?: number }; delete st.musicWas; Object.assign(st, DEFAULTS());
+  const st = app.settings as typeof app.settings & { musicWas?: number }; delete st.musicWas; Object.assign(st, DEFAULTS());applyFieldSettings(st);
   clearPadConfig();
 }
 
@@ -117,6 +128,11 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
           <select id="set-box-delay">${holdChoices.map(ms=>`<option value="${ms}"${st.boxDelay===ms?' selected':''}>${ms} ms${ms===350?' · Default':''}</option>`).join('')}</select>
           <small>Hold on the battlefield, then drag around your troops. Use Box for an immediate selection.</small>
         </label>
+        <div class="field-preferences">
+          ${preference('hud',st)}${preference('palette',st)}${preference('rendering',st)}${preference('diagnostics',st)}
+          ${preference('panSpeed',st)}${preference('turnSpeed',st)}${preference('zoomSpeed',st)}
+        </div>
+        <small>Command size adapts to the available space. Battery reduces detail. Quality keeps adaptive scaling on.</small>
         <button class="pref-toggle" data-s="controller" id="set-controller"><span><b>Controller</b>Connect, remap buttons and adjust sticks.</span><span aria-hidden="true">›</span></button>
         ${view.failed ? '<p>3D could not start on this device. Playing in 2D.</p>' : toggle('three', '3D valley', 'Rotate with the camera controls or Q and E. Switch off for 2D.', st.three)}
         ${toggle('clarity', 'Clearer battlefield', 'Reduce haze and brighten nights. Scouting range stays the same.', st.clarity)}
@@ -127,6 +143,7 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
         <h2>Audio</h2>
         ${toggle('sound', 'Sound', st.sound ? 'Mute all audio with one switch.' : 'Muted. Your volume settings are saved.', st.sound)}
         ${volumeRow('music', 'settings')}${volumeRow('sfx', 'settings')}
+        <div class="field-preferences">${preference('weatherMix',st)}${preference('spatial',st)}</div>
       </section>
       <section class="pref-data">
         <h2>Saved data</h2>

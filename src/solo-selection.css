@@ -73,3 +73,35 @@
   color:#211c12;
   background:#f6d592;
 }
+
+/* Keep every choice inside the tray. Its single scrolling axis also works
+   when a large roster takes several rows. */
+#app #cmd #order-extra.info .kchips {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(73px,1fr));
+  overflow:visible;
+  touch-action:pan-y;
+}
+#app #cmd #order-extra.info .kchips:not(.solo-roster) button {
+  min-width:0;
+  white-space:normal;
+  line-height:1.1;
+  padding:2px;
+  border-radius:7px;
+}
+#app #cmd #order-extra.info .solo-roster {
+  grid-template-columns:repeat(auto-fit,minmax(55px,1fr));
+}
+#app #cmd #order-extra.info .solo-roster button {
+  display:grid;
+  justify-items:center;
+  align-content:center;
+  gap:1px;
+  padding:2px;
+  line-height:1;
+  min-height:46px;
+}
+@media (max-width:480px) {
+  #app #cmd #order-extra.info {max-height:148px;scrollbar-width:thin}
+  #app #cmd #order-extra.info .kchips:not(.solo-roster){grid-template-columns:repeat(4,minmax(0,1fr))}
+}

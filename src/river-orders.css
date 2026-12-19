@@ -1,0 +1,14 @@
+#sheet .fleet-pair {display:grid;grid-template-columns:minmax(0,1fr) 65px;gap:5px}
+#sheet .fleet-pair .fleet-row {padding-inline:5px}
+#sheet .river-btn {min-width:0;min-height:44px;border:1px solid #907442;border-radius:8px;background:#f3e1b5;color:#372716;line-height:1.15;font-size:14px;font-weight:700;padding:5px;width:100%}
+#sheet .river-btn[aria-pressed=true],#sheet .river-btn:active {background:#194239;color:#ffe4a2}
+#sheet .river-btn:disabled {color:#755e42;background:#e2d3b5;border-color:#ac9471}
+#sheet .helm-row,#sheet .helm-options {display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin:6px 0}
+#sheet .helm-options {grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+#sheet .helm h3 {margin:10px 0 6px;font-size:17px}
+#sheet .helm h3:first-child {margin-top:0}
+#sheet .fleet-blockade {padding:8px;border-radius:6px;background:#852d1d;color:#fff3d3}
+@media(max-width:375px){
+  #sheet .fleet-pair .fleet-row img {width:34px;height:36px}
+  #sheet .fleet-pair .fleet-row {gap:4px}
+}
