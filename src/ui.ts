@@ -1,3 +1,5 @@
+import { boxTools, eligibleSelection, nearbyTools, rosterTools, selectionTools, soloArmy } from './solo-selection';
+import { isBoxActive, selectables, type ArmySet } from './box-touch';
 import { buildSections, shelfOrder, sectionBands } from './pocket-build';
 import { visibleLeader } from './rival';
 import { issueGeneralAttack } from './sim/target-general';
@@ -301,11 +303,12 @@ export function keepArrow(s: State, hide: boolean) {
   (el.firstElementChild as HTMLElement).style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
 }
 // A map selection never pauses the simulation or opens a modal.
-export function selectGeneral(s:State) {
+export function selectGeneral(s:State,fromTap=false) {
   if(cardForced){say('Finish the court decision first.');return}
   closeSheet();setSel([]);
   app.selE=0;app.boxNext=false;app.hover=null;
   generalMap.select(s);
+  if(fromTap)selectionTools.showNearby(s,'general');
   app.ui++;
   refresh();
 }
@@ -323,6 +326,12 @@ export function fieldTarget(s:State,x:number,y:number,preferred?:FieldOrder['tar
 }
 function fieldAction(s:State,action:string){
   const h=generals(s)[0];
+  if(action==='select'){
+    generalMap.attack=false;
+    selectionTools.generalTools=!selectionTools.generalTools;
+    return;
+  }
+  selectionTools.generalTools=false;
   if(action==='close'){generalMap.select(null);dismissTargetHint();return}
   if(action==='focus'){focusRiver(h.x,h.y);return}
   if(action==='attack'){generalMap.attack=!generalMap.attack;return}
@@ -347,17 +356,21 @@ function fieldBar(s:State){
   const target=h.field?.target;
   const rival=target?.type==='general'&&visibleLeader(s,0,target.id);
   const camp=target?.type==='camp' && knownCamp(s,target.id);
-  const line=intent?'Tap a foe, camp or land':rival?
+  const line=selectionTools.status()||(intent?'Tap a foe, camp or land':rival?
     'Attacking '+esc(generalName(s,rival.owner))+' · '+Math.ceil(rival.hp)+' HP':camp?'Bandit camp · '+Math.ceil(camp.hp)+' / '+camp.maxHp+' HP':
-    h.field||h.order!=='hold'?fieldLabel(h)+' · Tap land to redirect':'Tap land to move or a foe to attack';
+    h.field||h.order!=='hold'?fieldLabel(h)+' · Tap land to redirect' :'Tap land to move or a foe to attack');
   const btn=(id:string,label:string,attrs='',art='')=>`<button id="field-${id}" data-a="field:${id}" ${attrs}>${art?`<img class="field-art" src="${img(art)}" alt="">`:''}${label}</button>`;
+  const group=app.boxNext||selectionTools.protect||s.companies.some(c=>c.owner===0)
+    ? btn('select','Group','aria-expanded="'+selectionTools.generalTools+'"') : '';
   return `<section class="orders general-orders" aria-label="General orders">
+    ${nearbyTools(s)}
     <div class="field-head">
       ${btn('focus',`<i class="hero-medal" data-portrait="${h.officer?.id??'rowan'}" aria-hidden="true"></i><span><b>${name}</b><small>${Math.ceil(h.hp)} HP <em>${a.radius?strength+' inspired':'No bonus'}</em></small></span>`,'title="Find your general"')}
       ${btn('enter','First person',fieldView.failed?'disabled title="First person needs WebGL 2"':'')}
       ${btn('close','×','aria-label="Deselect general"')}
     </div>
-    <div class="field-note"><span>${line}</span><button data-a="speed:t" id="field-clock" aria-label="${app.speed?'Pause':'Resume'}">${orderIcon(app.speed?'pause':'play')}${app.speed?app.speed+'×':'Play'}</button>${pocketTabs}</div>
+    <div class="field-note"><span>${line}</span>${group}<button data-a="speed:t" id="field-clock" aria-label="${app.speed?'Pause':'Resume'}">${orderIcon(app.speed?'pause':'play')}${app.speed?app.speed+'×':'Play'}</button>${pocketTabs}</div>
+    ${group&&selectionTools.generalTools?boxTools(s):''}
     <div class="field-buttons">
       ${btn('attack',intent?'Cancel':'Attack','aria-pressed="'+intent+'"','ord_assault')}
       ${btn('explore','Explore','aria-pressed="'+(h.field?.kind==='explore')+'"','ord_scout')}
@@ -416,6 +429,8 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
     const el = (ev.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || el.hasAttribute('disabled')) return;
     if (!directClick(ev) && performance.now() - mapTapAt < 350 && Math.hypot(ev.clientX - mapTapX, ev.clientY - mapTapY) < 56) return; // only the tap-through of the same finger, never a quick press elsewhere
     const [a, arg] = el.dataset.a!.split(':'); const s = app.s; if (!s) return; const k = s.kingdoms[0];
+    if (a!=='nearby') selectionTools.nearby=undefined;
+    if (a!=='selbox' && !(a==='cmd'&&arg==='info') && !(a==='field'&&arg==='select')) app.boxNext=false;
     if ((a === 'rush' || a === 'demolish') && settling(app.selB)) return;
     if (armed && armed.key !== el.dataset.a && !(a === 'demolish' && armed.key === 'demolish:' + app.selB)) armed = null;
     if (el.closest('#float')) floatTapAt = performance.now();
@@ -648,7 +663,40 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
       case 'raidsend': { const [rx, ry] = (el.dataset.a!.split(':')[1] ?? '').split(',').map(Number); selectArmy(s); if (Number.isFinite(rx)) centreTile(rx, ry); say('Your army is ready. Tap the raiders to attack them.', 'info'); break; }
       case 'nextidle': nextIdle(s); return;
       case 'selidle': { const ids = idleCos(s).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
-      case 'selbox': app.boxNext = !app.boxNext; addMode = false; orderPanel = ''; if (app.boxNext) say('Drag on the map to draw a box around your companies.', 'info'); break;
+      case 'selbox': {
+        selectionTools.queue(arg==='add'||arg==='remove'?arg:'replace');
+        addMode=false;orderPanel='';generalMap.attack=false;
+        if (app.boxNext && !app.sel.length && !generalMap.realm) say('Drag around troops or your general. Hold anywhere on the map to start a box too.');
+        break;
+      }
+      case 'select-only':
+        selectionTools.protect=!selectionTools.protect;
+        selectionTools.generalTools=false;
+        orderPanel=''; addMode=generalMap.attack=false;
+        break;
+      case 'sel-previous': {
+        const prior=selectionTools.recall(s);
+        if(prior)applySoloArmy(s,prior);
+        else say('That group is no longer available.');
+        break;
+      }
+      case 'nearby': {
+        const choices=selectionTools.nearby;
+        if(!choices)break;
+        selectionTools.nearby=undefined;
+        const valid=eligibleSelection(s,choices);
+        const choice=arg==='all'?valid:{ids:valid.ids.filter(id=>id===+arg),general:arg==='general'&&valid.general};
+        if(choice.ids.length||choice.general)applySoloArmy(s,choice);
+        else say('That unit is no longer available.');
+        break;
+      }
+      case 'unselect': {
+        if(!app.sel.includes(+arg))break;
+        const next=soloArmy(s);
+        applySoloArmy(s,{ids:next.ids.filter(id=>id!==+arg),general:next.general});
+        if(app.sel.length)orderPanel='info';
+        break;
+      }
       case 'selkind': { const ids = companiesOf(s, 0).filter(c => c.type === arg).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
       case 'sieyes': { const a = siegeAsk; const b = a ? getB(s, a.id) : undefined; if (a && b && performance.now() - a.at > 400) attackBuilding(s, selected(s), b, true); break; }
       case 'sieno': siegeAsk = null; break;
@@ -756,7 +804,45 @@ const orderMark = (fx: number, fy: number, kind: 'move' | 'atk' | 'guard') => { 
 const SELHINT = 'hc_selhint'; let selHintUntil = 0;
 /** Once, the first time the player takes command outside the tutorial: a line over the command bar on how to take more than one company. */
 function selHint() { const s = app.s; if (!s || s.tut >= 0) return; try { if (localStorage.getItem(SELHINT)) return; localStorage.setItem(SELHINT, '1'); } catch { return; } selHintUntil = performance.now() + SEL_HINT_MS; }
-const selHintLine = () => performance.now() < selHintUntil && app.sel.length === 1 ? `<div id="selhint">${isFine() ? 'Shift+click adds troops. Drag with Shift to select.' : 'Tap the portrait for groups and tactics.'}</div>` : '';
+const selHintLine = () => performance.now() < selHintUntil && app.sel.length === 1 ? `<div id="selhint">${isFine() ? 'Shift+click adds troops. Drag with Shift to select.' : 'Hold and drag to select. Tap portrait for groups.'}</div>` : '';
+// Keep map-selection changes separate from explicit order targets. Crossing a
+// troop, fort or rival while drawing a rectangle never dispatches a command.
+export function soloBoxAllowed(){
+  return !app.tab&&!app.selB&&!app.selE&&!app.breakdown&&!app.ship&&!app.place&&!app.sail&&
+    !app.order&&!app.ask&&!app.lasso&&!generalMap.attack&&!siegeAsk&&!cardForced;
+}
+export function interruptTap(){
+  lastOwnTap={id:0,at:0};
+}
+export function applySoloArmy(s:State,army:ArmySet) {
+  interruptTap();
+  closeSheet();
+  app.selE=0;app.hover=null;app.boxNext=addMode=false;
+  selectionTools.generalTools=false;
+  setSel(army.ids,army.general?s:undefined);
+  if(!army.ids.length&&army.general)generalMap.select(s);
+  // Drag-selection must leave the camera where the player placed it.
+  selKey=app.sel.join(',');
+  if(army.ids.length||army.general)sfx.muster();
+}
+export function selectionOnly(){return (selectionTools.protect||addMode)&&soloBoxAllowed()}
+export function protectedTap(s:State,fx:number,fy:number,leader:boolean,add=false){
+  // Explicitly selecting a company is fine, but terrain and enemies are inert.
+  const persistent=addMode,adding=addMode||add;
+  const current=soloArmy(s);
+  const picked=leader?null:pickAt(s,fx,fy).own;
+  if(leader&&canLeadArmy(s,0)){
+    applySoloArmy(s,adding?{...current,general:!current.general}:{ids:[],general:true});
+  }else if(picked&&selectables(s,0).includes(picked)){
+    const ids=current.ids.includes(picked.id)?current.ids.filter(id=>id!==picked.id):[...current.ids,picked.id];
+    applySoloArmy(s,adding?{ids,general:current.general}:{ids:[picked.id],general:false});
+  }else{
+    interruptTap();sfx.deny();
+    say('Selection only. Tap a friendly unit to change the group.');
+  }
+  addMode=persistent&&!!app.sel.length;
+  if(!adding&&(leader||picked))selectionTools.showNearby(s,leader?'general':picked!.id);
+}
 function wholeArmy(s:State,n:number) {
   return n>0&&app.sel.length===n&&(generalMap.army===s||!canLeadArmy(s,0));
 }
@@ -766,6 +852,7 @@ function marchLeader(s:State,mode:Parameters<typeof leadArmy>[2],x=0,y=0,guide?:
   if(why)warnTarget('General stayed behind. '+why);
 }
 export function setSel(ids: number[],army?:State) {
+  selectionTools.nearby=undefined;
   generalMap.army=army&&ids.length&&canLeadArmy(army,0)?army:null;
   generalMap.select(null); clearShip(); orderPanel = ''; if (ids.length) { haptic(8); selHint(); } selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }
 export function bannerKey(s:State,i:number,save:boolean) {
@@ -1184,6 +1271,7 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
     else if (!am && app.sel.length === 1 && (() => { const cur = s.companies.find(o => o.id === app.sel[0]); return !!cur && Math.hypot(cur.x - c.x, cur.y - c.y) < 0.7; })()) { // tapping a pile again steps through every company in it (from the one now selected, whichever the tap landed nearest)
       const cur = s.companies.find(o => o.id === app.sel[0])!; const pile = companiesOf(s, 0).filter(o => Math.hypot(o.x - cur.x, o.y - cur.y) < 0.7 || Math.hypot(o.x - c.x, o.y - c.y) < 0.7).sort((a, b) => a.id - b.id); const nx = pile[(pile.indexOf(cur) + 1) % pile.length]; setSel([nx.id]); lastOwnTap = { id: nx.id, at: now }; }
     else { setSel(am ? (app.sel.includes(c.id) ? app.sel.filter(i => i !== c.id) : [...app.sel, c.id]) : [c.id]); lastOwnTap = { id: c.id, at: now }; } // a tap takes command of that company alone; with "+ Add" on, it joins or leaves the selection
+    if(!am&&!exact&&lastOwnTap.id)selectionTools.showNearby(s,c.id);
     app.tab = ''; app.selB = 0; app.breakdown = ''; return; }
   if (s.tut === 0 && (hit.b || hit.own || hit.camp)) { sfx.deny(); say('The steward is speaking. Tap his Go on button first.', 'warn'); return; } // round 15: a tap that did nothing now says why
   if (s.tut === TUT_MARCH && sel.length && hit.b && hit.b.owner === 0) { sfx.deny(); ping(Math.floor(sel[0].x), Math.floor(sel[0].y), 1); say('Not a building. Tap open grass near your men and they will march there.', 'warn'); return; }
@@ -1333,9 +1421,9 @@ function fieldReport(s: State, sel: Company[], kinds: UType[]) {
     if (e.targetOwner === 0 && app.sel.includes(e.target)) taken += e.damage;
   }
   const exchange = dealt || taken ? `<div>Last 2s · ${Math.round(dealt)} dealt · ${Math.round(taken)} taken</div>` : '';
-  return `<div class="order-report">${kinds.length > 1 ? `<b>${roster}</b>` : ''}
+  return `${boxTools(s)}${kindChips(s,sel)}${rosterTools(sel,generalMap.army===s)}<div class="order-report">${kinds.length > 1 ? `<b>${roster}</b>` : ''}
     <div>Morale ${morale} · Cohesion ${cohesion} · ${support ? `${support} supported` : 'Isolated'}</div>${exchange}
-    <div>${paceLabel(s,sel)}</div><div class="order-note">${hint}</div></div>${kindChips(s, sel)}`;
+    <div>${paceLabel(s,sel)}</div><div class="order-note">${hint}</div></div>`;
 }
 function terrainLabel(t:number,pace:number,cover:number) {
   const depth=cover*snowTerrain(t);
@@ -1348,7 +1436,7 @@ function paceLabel(s:State,sel:Company[]) {
 }
 function formationStatus(s: State, sel: Company[], st: number) {
   if (addMode) return 'Tap troops to add';
-  if (app.boxNext) return 'Drag a box to select';
+  if (selectionTools.status()) return selectionTools.status();
   if (sel.some(c => c.route !== undefined)) return 'Routing';
   if (sel.some(c => c.rest !== undefined)) return 'Recovering';
   const order=sel[0].order;
@@ -1397,7 +1485,7 @@ function formationBar(s: State, sel: Company[]) {
     + skill + orderButton('recall', 'Retreat', 'recall');
   const row = compact ? '' : `<div class="order-grid ${more ? 'secondary' : 'primary'}" role="group" aria-label="Orders">
     ${actions}${orderButton('more', more ? 'Less' : 'More', 'more', `aria-expanded="${more}"`)}</div>`;
-  return `<div class="orders">${extra || compact ? '' : selHintLine()}
+  return `<div class="orders">${extra || compact ? '' : nearbyTools(s)||selHintLine()}
     <div class="order-head">${status}${pause}${close}${pocketTabs}</div>${row}
     ${extra ? `<div id="order-extra" class="${orderPanel}">${extra}</div>` : ''}</div>`;
 }
@@ -1456,14 +1544,13 @@ function nextIdle(s: State) {
   refresh();
   camTo(c.x * TS, c.y * TS);
 }
-/** Quick-select chips over the command bar: all the army, the idle ones, one kind (all archers...), and a Box toggle on a touch screen. */
+/** Quick selection chips for the whole army, an idle company or a type. */
 function kindChips(s: State, sel: Company[]): string {
   const mine = companiesOf(s, 0), all: Record<string, number> = {}; for (const c of mine) all[c.type] = (all[c.type] ?? 0) + 1; const cnt: Record<string, number> = {}; for (const c of sel) cnt[c.type] = (cnt[c.type] ?? 0) + 1;
   const kinds = (Object.keys(all) as UType[]).filter(t => !(cnt[t] === all[t] && sel.length === all[t]));
   const focus = scoutView ? 'Unfollow' : sel.some(c => c.order.kind === 'scout') ? 'Follow' : 'Find';
   const chips: string[] = [`<button data-a="cmd:focus" id="cmd-focus" class="kchip">${focus}</button>`];
   if (!isFine()) chips.push(`<button data-a="addmode" id="seladd" class="kchip${addMode ? ' on' : ''}" aria-pressed="${addMode}">+ Add</button>`);
-  if (!isFine()) chips.push(`<button data-a="selbox" id="selbox" class="kchip${app.boxNext ? ' on' : ''}" aria-pressed="${app.boxNext}">▢ Box</button>`);
   chips.push(`<button data-a="cmd:speedcycle" id="cmd-speedcycle" class="kchip" title="Change speed (1, 2 or 3)">Speed ${app.speed || lastSpeed}×</button>`);
   if(canLeadArmy(s,0))chips.push(`<button data-a="commander-toggle" id="cmd-leader" aria-pressed="${generalMap.army===s}" class="kchip">${generalMap.army===s?'Remove general':'Add general'}</button>`);
   if (!wholeArmy(s,mine.length)) chips.push(`<button data-a="selarmy" id="selarmy" class="kchip">All army <i>${mine.length+Number(canLeadArmy(s,0))}</i></button>`);
@@ -1748,6 +1835,11 @@ export function refresh() {
   if(generalMap.army&&(generalMap.army!==s||!app.sel.length||!canLeadArmy(s,0)))generalMap.army=null;
   if(generalMap.realm && (generalMap.realm!==s || busy || app.sel.length || app.ship || app.selE || app.ask || s.over || generals(s)[0].hp<=0))
     generalMap.select(null);
+  selectionTools.remember(s);
+  if(busy||(!app.sel.length&&generalMap.realm!==s)||app.ship||app.ask||generalMap.attack||cardForced)selectionTools.nearby=undefined;
+  if(generalMap.realm!==s)selectionTools.generalTools=false;
+  if((!app.sel.length&&generalMap.realm!==s)||busy||app.ship||app.selE||app.ask||generalMap.attack||cardForced)selectionTools.protect=false;
+  if(app.boxNext&&!soloBoxAllowed()&&!app.lasso)app.boxNext=false;
   const troops = app.sel.length > 0 || !!app.ship || generalMap.realm===s;
   // while you command or your troops are fighting, decision cards and notices wait as a pill, and the card's clock stops
   const fighting = companiesOf(s, 0).some(c => s.time - c.fight < 5 && (Math.hypot(c.x - k.hx, c.y - k.hy) < 9 || (() => { const [x, y] = scr(c), f = freeWindow(); return x >= 0 && x <= f.w && y >= f.top && y <= f.bottom; })())), commanding /* only a fight near home or on screen folds the tracker and holds the cards */ = troops || (!!app.order && app.order.kind !== 'rally') || fighting;
@@ -1833,26 +1925,31 @@ export function refresh() {
   if (!app.sel.length) { addMode = false; orderPanel = ''; }
   if (!pressed($('cmd'))) {
     const chips = $('cmd').querySelector('.kchips');
+    const roster = $('cmd').querySelector('.solo-roster');
+    const nearby = $('nearby-units');
     const extra = $('order-extra');
     const html = app.place ? '' : cmdBar(s);
     if (set('cmd', html)) {
       const panel = $('order-extra');
+      if (nearby && $('nearby-units')) $('nearby-units').scrollLeft = nearby.scrollLeft;
       if (panel && panel.className === extra?.className) {
         panel.scrollTop = extra.scrollTop;
         const row = panel.querySelector('.kchips');
         if (row && chips) row.scrollLeft = chips.scrollLeft;
+        const list = panel.querySelector('.solo-roster');
+        if (list && roster) list.scrollLeft = roster.scrollLeft;
       }
     }
   }
   if(generalMap.realm===s && generalMap.focus){
     const g=generals(s)[0];focusRiver(g.x,g.y);generalMap.focus=false;
   }
-  { const sk = app.sel.join(','); if (sk !== selKey && performance.now() - selAt > 520) { // after a pause, so a double tap is not spoilt by the camera moving under it
+  if(!isBoxActive()){ const sk = app.sel.join(','); if (sk !== selKey && performance.now() - selAt > 520) { // after a pause, so a double tap is not spoilt by the camera moving under it
     selKey = sk; const cs = selected(s); if (cs.length) keepTileVisible(Math.floor(cs.reduce((a, c) => a + c.x, 0) / cs.length), Math.floor(cs.reduce((a, c) => a + c.y, 0) / cs.length)); } } // the bar that just appeared must not hide the troops it commands
   { const n = companiesOf(s, 0).length, show = n > 0 && !troops, sa = $('selall'); if (sa.hidden === show) sa.hidden = !show;
     const aa = $('armyall'), bq = $('boxq'), total=n+Number(canLeadArmy(s,0));
     if (aa.hidden === show) aa.hidden = !show; if (aa.dataset.n !== String(total)) { aa.dataset.n = String(total); aa.querySelector('i')!.innerHTML = '<span>All </span>army ' + total; }
-    const showBox = show && !isFine(); if (bq.hidden === showBox) bq.hidden = !showBox; bq.classList.toggle('on', app.boxNext); }
+    const showBox = show && (!isFine()||navigator.maxTouchPoints>0); if (bq.hidden === showBox) bq.hidden = !showBox; bq.classList.toggle('on', app.boxNext); bq.setAttribute('aria-pressed',String(app.boxNext)); }
   // the sheet: keep each card row where the finger left it, and start a different sheet from its top
   const sh = $('sheet'); const row = sh.querySelector('.cards') as HTMLElement | null; if (row && row.id) rowX[row.id] = row.scrollLeft;
   const kind = app.place ? 'place' : app.order ? 'order' : app.breakdown ? 'b:' + app.breakdown : app.selB ? 'sel' + app.selB : app.tab + (app.tab === 'army' ? app.selC : '');
@@ -1900,6 +1997,7 @@ export function resetUI() { $('app').classList.remove('tabs-open'); clearShip();
   targetHint = null;
   lastSpeed = app.speed || 1; volleySpeed = 0;
   addMode = false; orderPanel = '';
+  selectionTools.reset();
   generalMap.select(null);generalMap.army=null;
   app.sel = []; app.selE = 0; app.boxNext = false; siegeAsk = null; app.ask = null; app.lasso = null;
   tutB = false; tutFocus = -1; tutSeen = -2; tutFold = false; resetMissionUI();
@@ -2291,7 +2389,8 @@ function armySheet(s: State, k: Kingdom): string {
   const allButton = mine.length ? `<button data-a="selc:-1" id="selall-sheet" class="${selAll ? 'on' : ''}">${selAll ? 'Deselect all' : `Select all ${mine.length+Number(canLeadArmy(s,0))}`}</button>` : '';
   const idleButton = idle ? `<button data-a="nextidle" id="army-nextidle" aria-keyshortcuts="I" title="Find the next idle company (I)">${idle === 1 ? 'Find idle company' : `Next idle · ${idle}`}${isFine() ? ' (I)' : ''}</button>` : '';
   const leaderButton=sel&&canLeadArmy(s,0)?`<button id="army-leader" data-a="commander-toggle" aria-pressed="${generalMap.army===s}" class="${generalMap.army===s?'on':''}">${generalMap.army===s?'− General':'+ General'}</button>`:'';
-  const selection = allButton || idleButton ? `<div class="tabs">${allButton}${leaderButton}${idleButton}</div>` : '';
+  const previous=!sel&&selectionTools.recall(s)?'<button id="army-previous" data-a="sel-previous" aria-label="Restore previous selection">Previous</button>':'';
+  const selection = allButton || idleButton || previous ? `<div class="tabs">${allButton}${leaderButton}${previous}${idleButton}</div>` : '';
   const info = '<button data-a="general" id="general-open" aria-keyshortcuts="J" title="Command your general (J)">General</button><button class="fleet-open" id="fleet-open" data-a="tab:fleet">Fleet</button><button class="army-info" data-a="armyinfo" aria-controls="sheet"><span>Details ↓</span><span>Train ↑</span></button>';
   return head(`Army ${ai.raised + ai.training}/${cap}`, 'ui_army', info, true) + `${capBox}<div class="cards fit" id="traincards">${train}</div>${selection}<button data-a="tab:banners" id="army-banners"><img src="${img('banner_0')}" alt="">Banners · Groups &amp; formations</button>${aboard}${why}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div><label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div>${capacity}<p class="note">Braced spearmen counter knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Tap <b>More</b> to choose a stance. <b>Brace</b> stops spearmen on dry ground. After ${FORMATION.brace}s they resist charges if cohesion is at least ${FORMATION.braceMin}. Keep allies within ${FORMATION.support} tiles to restore cohesion. Moving interrupts an attack in progress.</p>`;
 }

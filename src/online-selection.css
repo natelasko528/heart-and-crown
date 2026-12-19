@@ -1,0 +1,34 @@
+/* Map actions live inside Group so they don't compete with combat orders. */
+.mh .mh-box-tools {
+  margin-top:8px;display:grid;grid-template-columns:auto auto;
+  align-items:baseline;gap:5px;color:var(--mh-brass);
+}
+.mh .mh-box-tools small {justify-self:end;color:var(--mh-text)}
+.mh .mh-box-tools>div {
+  grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;
+}
+.mh .mh-box-tools>div:last-child {grid-template-columns:repeat(2,minmax(0,1fr))}
+.mh .mh-box-tools button,.mh .mh-box-prompt button,.mh .mh-select-only button:not(.mh-primary) {
+  border:var(--mh-rim);background:#122c28;padding:4px 6px;min-width:44px;
+  font-size:clamp(13px,3vw,15px);
+}
+.mh .mh-box-tools button:disabled {opacity:.58}
+.mh .mh-box-tools button:active:not(:disabled),.mh .mh-box-tools button[aria-pressed=true] {background:#325648}
+.mh .mh-group:has(.ms-editor:not([hidden])) .mh-box-tools {display:none}
+.mh :is(.mh-box-prompt,.mh-select-only) {display:flex;align-items:center;justify-content:center;gap:8px;padding:1px 5px}
+.mh :is(.mh-box-prompt,.mh-select-only) b {color:var(--mh-brass)}
+.mh .mh-box-prompt button {padding-inline:12px}
+.mh .mh-select-only button {flex:none}
+.mh .mh-select-only .mh-primary {width:auto;margin:0}
+.mh .mh-bottom:has(.mh-select-only:not([hidden]))>:not(.mh-box-prompt,.mh-select-only) {display:none}
+.mh .mh-bottom:has(.mh-box-prompt:not([hidden]))>:not(.mh-box-prompt) {display:none}
+.mh:has(.mh-select-only:not([hidden])) ~ #minimap .mm-actions button:not(.mm-look) {display:none}
+.mh:has(.mh-select-only:not([hidden])) ~ #minimap .mm-actions .mm-look {flex:auto}
+/* Allow for Group alongside the general's orders on short landscape phones. */
+@media (min-width:545px) and (max-width:640px) and (max-height:480px) {
+  .mh .mh-orders:has([data-match=hero]) {
+    grid-template-columns:minmax(222px,1fr) minmax(0,1.45fr)
+  }
+  .mh .mh-orders:has([data-match=hero]) .mh-shortcut {padding-inline:4px}
+  .mh .mh-orders:has([data-match=hero]) .mh-dock [data-match=hero] {flex:1.75}
+}

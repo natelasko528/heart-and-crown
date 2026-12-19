@@ -99,6 +99,12 @@ function anchor(p:Pose,depth:boolean,unit:number,local=false){
 
 const rendered=new WeakMap<General,ReturnType<typeof anchor>>();
 
+/** The visible ground ring follows the rendered pose between simulation ticks. */
+export function leaderFeet(h:General):[number,number] {
+  const mark=rendered.get(h);
+  return mark?[mark.x,mark.ground]:project(h.x,h.y);
+}
+
 /** Resolve overlapping touch regions against the two visual anchors,
  * without looking up a new pose or revealing an out-of-sight rival. */
 export function generalPointerDistance(s:State,px:number,py:number,owner:number){

@@ -1149,7 +1149,7 @@ interface Badge {
   hurt: boolean; sel: boolean; foeOfMine: boolean;
 }
 const companyBadges: Badge[] = [];
-function drawnPosition(c: Company): [number, number] | undefined {
+export function drawnPosition(c: Company): [number, number] | undefined {
   const v = cvis.get(c.id);
   if (v) return [v.x / TS, v.y / TS];
 }

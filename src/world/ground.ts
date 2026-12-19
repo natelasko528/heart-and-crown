@@ -1,3 +1,5 @@
+import { altitude } from './altitude';
+export { altitude };
 import { surfaceWindow, type GroundWindow } from './terrain-window';
 import { snowTerrain } from '../sim/snow';
 import { landSnow, type SnowSurface } from './snow-surface';
@@ -11,15 +13,6 @@ export function random(x:number,y:number,s=0) {
   let k=Math.imul(x,1597334677)^Math.imul(y,3812015801)^Math.imul(s,253631);
   k=Math.imul(k^(k>>>15),0x2c1b3c6d);
   return ((k^(k>>>12))>>>0)/4294967296;
-}
-export function altitude(land:MapData,x:number,z:number) {
-  const i=Math.floor(x)+land.w*Math.floor(z);
-  if(!land.explored[i])return 0;
-  switch(land.terrain[i]) {
-    case T.FORD: case T.WATER:return -.072;
-    case T.HILL:return .119;
-    default:return 0;
-  }
 }
 const clamp=(t:number)=>Math.max(0,Math.min(1,t));
 export const RIVER_LEVEL=-.067;

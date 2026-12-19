@@ -1,0 +1,52 @@
+#touch-box {
+  position:fixed;left:0;top:0;pointer-events:none;z-index:9990;
+  overflow:hidden;isolation:isolate;contain:layout style paint;
+  --gold:#ffda7c;--outline:#181608;--cue:#a2f4ce;
+}
+#touch-box * {box-sizing:border-box;position:absolute;left:0;top:0;pointer-events:none}
+#touch-box[data-mode=remove] {--cue:#ffac80}
+#touch-box .box-progress {
+  width:34px;height:34px;border-radius:50%;
+  background:conic-gradient(var(--gold) var(--turn),#142827c9 0);
+  box-shadow:0 0 1px 1px #241707,0 1px 7px #0a100fb3
+}
+#touch-box .box-progress::after {
+  content:"";position:absolute;inset:4px;border-radius:50%;
+  background:linear-gradient(#243d36,#0d201f);border:1px solid #10201a
+}
+#touch-box[data-state=armed] .box-progress,
+#touch-box[data-state=press] :is(.box-frame,.box-count) {display:none}
+#touch-box .box-frame {
+  border:1.5px solid var(--gold);background:#9df5c61e;border-radius:3px;
+  box-shadow:0 0 0 1px #24190bc9,inset 0 0 0 1px #3829138c,inset 0 0 20px #7dc2a32b
+}
+#touch-box[data-mode=remove] .box-frame {border-color:var(--cue);background:#ff8b6424}
+#touch-box .box-count {
+  display:flex;align-items:center;justify-content:center;min-height:36px;
+  width:188px;border-radius:8px;border:1px solid #efc476;
+  background:linear-gradient(145deg,#233d36fa,#0c1c1dfa);
+  box-shadow:0 2px 5px #080e0ca6,inset 0 0 0 2px #0f211d;
+  font:650 14px/1.15 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  color:#fff1cc;text-shadow:0 1px 1px #000;z-index:1
+}
+#touch-box .box-mark {
+  margin:-11px -18px;width:36px;height:22px;
+  border:2px solid var(--cue);border-radius:50%;
+  box-shadow:0 0 0 1px #17271f,inset 0 0 0 1px #14261a,0 0 7px #b2ffcd87
+}
+#touch-box .box-mark.leader {border-color:var(--gold)}
+#touch-box .box-mark::before {
+  position:absolute;content:"";top:-10px;left:12px;width:8px;height:8px;
+  border-right:3px solid var(--cue);border-bottom:3px solid var(--cue);
+  filter:drop-shadow(1px 1px 1px #000);transform:rotate(45deg)
+}
+#touch-box .box-mark.leader::before {background:var(--gold);border:1px solid #4a2d0f}
+#screen .box-delay {
+  display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:6px 0 10px;
+  font:700 17px/1.15 Georgia,serif;color:#234b43
+}
+#screen .box-delay select {
+  min-height:44px;margin-left:auto;padding:4px 7px;color:#302417;background:#fffbefbc;
+  font:600 16px system-ui,sans-serif;border:1px solid #a68956;border-radius:6px;
+}
+#screen .box-delay small {display:block;flex:1 0 100%;font:14px/1.3 system-ui,sans-serif;color:#473b2a}

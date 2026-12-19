@@ -1,3 +1,4 @@
+import { holdChoices, holdDelay } from './box-model';
 import { setSoloSnow } from './sim/snow';
 // Settings, the About page and "delete all save data". Player data lives in localStorage under hc_*
 // keys on this device (see public/privacy.html); nothing is sent anywhere.
@@ -21,6 +22,11 @@ function choice<T extends string>(labels: Record<T, string>, value: unknown, fal
 
 export function changeSky(select: HTMLSelectElement) {
   const st = app.settings;
+  if (select.id === 'set-box-delay') {
+    st.boxDelay = holdDelay(Number(select.value));
+    saveSettings();
+    return;
+  }
   if (select.id === 'set-light') st.light = choice(LIGHT, select.value, st.light);
   else if (select.id === 'set-weather') st.weather = choice(WEATHER, select.value, st.weather);
   else return;
@@ -43,7 +49,7 @@ function skyPicker(key: 'weather' | 'light') {
   </label>`;
 }
 
-const DEFAULTS = () => ({ three:true, clarity:false, light: 'cycle' as const, weather: 'auto' as const, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: !reducedMotion() });
+const DEFAULTS = () => ({ boxDelay:350, three:true, clarity:false, light: 'cycle' as const, weather: 'auto' as const, sound: true, music: 0.75, sfxVol: 0.75, haptics: true, shake: !reducedMotion() });
 function reducedMotion() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } }
 
 /** Read hc_settings over the defaults. A damaged or odd value falls back to its default, never throws. */
@@ -53,6 +59,7 @@ export function loadSettings() {
   const st = app.settings as typeof app.settings & { musicWas?: number };
   const vol = (v: unknown, dv: number) => typeof v === 'number' && v >= 0 && v <= 1 ? v : dv;
   const bool = (v: unknown, dv: boolean) => typeof v === 'boolean' ? v : dv;
+  st.boxDelay = holdDelay(saved.boxDelay);
   st.three = bool(saved.three,d.three);
   st.clarity = bool(saved.clarity,d.clarity);
   st.light = choice(LIGHT, saved.light, d.light);
@@ -106,6 +113,10 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
       <small>Snow slows marches, especially on hills. Private matches share automatic weather.</small>
       <section>
         <h2>View &amp; controls</h2>
+        <label class="box-delay">Hold to select
+          <select id="set-box-delay">${holdChoices.map(ms=>`<option value="${ms}"${st.boxDelay===ms?' selected':''}>${ms} ms${ms===350?' · Default':''}</option>`).join('')}</select>
+          <small>Hold on the battlefield, then drag around your troops. Use Box for an immediate selection.</small>
+        </label>
         <button class="pref-toggle" data-s="controller" id="set-controller"><span><b>Controller</b>Connect, remap buttons and adjust sticks.</span><span aria-hidden="true">›</span></button>
         ${view.failed ? '<p>3D could not start on this device. Playing in 2D.</p>' : toggle('three', '3D valley', 'Rotate with the camera controls or Q and E. Switch off for 2D.', st.three)}
         ${toggle('clarity', 'Clearer battlefield', 'Reduce haze and brighten nights. Scouting range stays the same.', st.clarity)}

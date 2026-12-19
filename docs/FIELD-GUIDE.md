@@ -20,6 +20,14 @@ On phones, swipe through **Build** or use the arrows beside the page count. A di
 
 **Army → Details** reveals more of the roster, training requirements and armoury. Tap **Train** to return. When a company is selected, **More** opens stances and tactical orders. Tap the company portrait to see morale, cohesion, recent contacts and group selection tools.
 
+## Selecting a group by touch
+
+Hold one finger still on the battlefield until the gold box appears, then drag across the ground rings of your companies and general. Lift to select them. The count shows the group you will command. Tap the destination separately to march. A quick swipe pans, a second finger switches to zoom and an empty box leaves the group unchanged. Change **Hold to select** in Settings if you tend to pause before panning.
+
+Open the selection details in solo play, or **Group** in a private match. Use **Box** to drag immediately, **+ Box** to add, or **− Box** to remove. **Previous** recalls the last group still available. **Select only** protects against accidental ground orders while picking troops. In solo play remove an individual portrait from the selection or choose between overlapping units. In a private match, double-tap a company to gather its visible peers of the same type.
+
+The box picks your available field units, including a healthy general. Ships have their own orders. Troops regrouping, on projects, boarding or on board stay on duty. Units behind map controls are excluded. During construction, a targeted order or first-person play, finish or cancel the current action first.
+
 ## Targeting generals
 
 Tap a visible rival’s crown, body or feet. With no troops selected you can inspect their health, then choose **Attack with army** or **Attack with general**. If you have already selected troops or your general, tap the enemy to order pursuit directly. Use **Stop** to disengage. In solo play you must confirm a declaration of war before attacking a peaceful ruler. In a private match you cannot attack an ally.

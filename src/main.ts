@@ -1,3 +1,5 @@
+import { bindBoxTouch } from './box-touch';
+import { selectionTools, soloArmy } from './solo-selection';
 import { liveMap } from './minimap';
 import { setSoloSnow } from './sim/snow';
 import { pollPad, suspendPad } from './pad-state';
@@ -34,7 +36,7 @@ import { canResume, looksLikeSave } from './sim/checkpoint';
 import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { rivalTap, freeWindow, bannerKey, campAtPointer, campTap, commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
+import { interruptTap, soloBoxAllowed, applySoloArmy, selectionOnly, protectedTap, rivalTap, freeWindow, bannerKey, campAtPointer, campTap, commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway, buildingAudio } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, goWhere, setMissionPage, roadAsk } from './missionui';
@@ -332,6 +334,8 @@ function continueSave(sv: Save) {
   }
 }
 function show(html: string, bg: string) {
+  touchBox.cancel();
+  app.boxNext=selectionTools.generalTools=selectionTools.protect=false;
   dismissTools();
   coverHud(true);
   screen.style.backgroundImage = `url(${img(bg)})`;
@@ -772,16 +776,32 @@ screen.addEventListener('click', async ev => {
 // ---- pointer. Touch: one finger pans, two pinch and twist, a tap selects, a long press drags a box. Mouse: a click selects, places and orders;
 //      a left or right drag pans. Middle drag or Alt+left drag orbits and tilts in 3D. A right click orders the selected companies
 //      or cancels placement, Shift+drag draws a selection box, Shift+click adds to the selection, the wheel zooms at the cursor. ----
-const cv = $('c') as HTMLCanvasElement; const ptr = new Map<number, { x: number; y: number }>(); let moved = 0, downAt = 0, rotating = false, multi = false, lastWhy = 0, lpT = 0, lasso = false, mbtn = 0; // a long press starts a drag-box that selects companies
+const cv = $('c') as HTMLCanvasElement; const ptr = new Map<number, { x: number; y: number }>(); let moved = 0, downAt = 0, rotating = false, multi = false, lastWhy = 0, lasso = false, mbtn = 0;
 const tip = $('tip');
 function hideTip() { tip.innerHTML = ''; app.hover = null; cv.style.cursor = ''; }
-cv.addEventListener('pointerdown', e => { const mouse = e.pointerType === 'mouse'; if (mouse && e.button > 2) return; hideTip(); if (e.isPrimary) ptr.clear(); /* a lost pointerup must not turn the next touch into a pinch */ try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); clearTimeout(lpT); lasso = false; app.lasso = null; mbtn = mouse ? e.button : 0;
+// The normal tactical field owns touch and pen from first contact through
+// release. Placement tools, order prompts and the mouse retain their handlers.
+const touchBox = bindBoxTouch(cv,{
+  field:()=>({s:app.s!,seat:0}),
+  enabled:()=>{
+    const s=app.s;
+    return !!s&&!s.multiplayer&&!s.over&&!firstPerson(s)&&!rotateBlocked&&!screen.classList.contains('on')&&
+      !$('app').classList.contains('cardup')&&!document.querySelector('dialog[open]')&&soloBoxAllowed();
+  },
+  selected:()=>soloArmy(app.s!),
+  immediate:()=>app.boxNext?selectionTools.mode:null,
+  consume:()=>{if(app.boxNext){app.boxNext=false;app.ui++;refresh()}},
+  apply:army=>{if(app.s){applySoloArmy(app.s,army);refresh()}},
+  tap:(x,y,e)=>{noteMapTap(e.clientX,e.clientY);tap(x,y)},
+  interrupt:interruptTap,
+  start:hideTip
+});
+cv.addEventListener('pointerdown', e => { const mouse = e.pointerType === 'mouse'; if (mouse && e.button > 2) return; hideTip(); if (e.isPrimary) ptr.clear(); /* a lost pointerup must not turn the next touch into a pinch */ try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); lasso = false; app.lasso = null; mbtn = mouse ? e.button : 0;
   rotating = mouse && active() && (e.button===1 || e.button===0 && e.altKey);
   if (ptr.size === 1) { moved = 0; downAt = performance.now(); multi = false; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     if (rotating) cv.style.cursor='grabbing';
     else if (mouse) { if (e.button === 0 && e.shiftKey && app.s && !app.place && !screen.classList.contains('on')) { lasso = true; app.lasso = { x0: x, y0: y, x1: x, y1: y }; } else if (e.button === 0 && app.s) cv.style.cursor = 'grab'; else if (app.s) cv.style.cursor = 'grabbing'; } // Shift+drag is the mouse's drag-box
-    else if (app.boxNext && app.s && !app.place && !app.order && !screen.classList.contains('on')) { lasso = true; app.lasso = { x0: x, y0: y, x1: x, y1: y }; } // the Box chip: this drag is a selection box at once
-    else lpT = window.setTimeout(() => { if (ptr.size === 1 && moved < 12 && app.s && !app.place && !app.order && !screen.classList.contains('on')) { lasso = true; app.lasso = { x0: x, y0: y, x1: x, y1: y }; haptic(12); sfx.tap(); } }, 420); } else {
+  } else {
     multi=true;
     twist=0;
     twisting=false;
@@ -832,12 +852,12 @@ cv.addEventListener('pointermove', e => {
   p.x = e.clientX; p.y = e.clientY;
   clampCam();
 });
-const up = (e: PointerEvent) => { const had = ptr.has(e.pointerId); ptr.delete(e.pointerId); clearTimeout(lpT); const L = lasso ? app.lasso : null; if (L) app.boxNext = false; lasso = false; app.lasso = null; const mouse = e.pointerType === 'mouse'; if (mouse) cv.style.cursor = ''; if (!had || !app.s) return;
+const up = (e: PointerEvent) => { const had = ptr.has(e.pointerId); ptr.delete(e.pointerId); const L = lasso ? app.lasso : null; if (L) app.boxNext = false; lasso = false; app.lasso = null; const mouse = e.pointerType === 'mouse'; if (mouse) cv.style.cursor = ''; if (!had || !app.s) return;
   if (L && Math.abs(L.x1 - L.x0) + Math.abs(L.y1 - L.y0) > 28) { noteMapTap(e.clientX, e.clientY); boxSelect(app.s, L.x0, L.y0, L.x1, L.y1); refresh(); return; } // a press that never moved is still a tap
   if (ptr.size === 0 && !multi && !rotating && moved < (mouse ? 6 : 12) && performance.now() - downAt < 4000) { const r = cv.getBoundingClientRect(); noteMapTap(e.clientX, e.clientY); if (mouse && mbtn === 2) rightClick(e.clientX - r.left, e.clientY - r.top); else if (!mouse || mbtn === 0) tap(e.clientX - r.left, e.clientY - r.top, mouse && (e.shiftKey || e.ctrlKey || e.metaKey)); } };
-cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); clearTimeout(lpT); lasso = false; app.lasso = null; });
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); lasso = false; app.lasso = null; });
 // the wheel zooms at the cursor; a trackpad pinch arrives as a wheel with Ctrl held and small steps
-cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY; zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? 0.012 : 0.0016))); clampCam(); hideTip(); }, { passive: false });
+cv.addEventListener('wheel', e => { e.preventDefault(); if(touchBox.active())return; const r = cv.getBoundingClientRect(), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY; zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? 0.012 : 0.0016))); clampCam(); hideTip(); }, { passive: false });
 function cameraControl(action:string) {
   if(!active() || !app.s || screen.classList.contains('on')) return;
   hideTip();
@@ -854,6 +874,12 @@ function cameraControl(action:string) {
 }
 function tap(px: number, py: number, add = false) {
   const s = app.s!;
+  selectionTools.nearby=undefined;
+  if(selectionOnly()){
+    const [x,y]=pick(px,py);
+    protectedTap(s,x,y,hitGeneral(s,px,py),add);
+    app.ui++;refresh();return;
+  }
   if(!add && !app.place && !app.order && !app.ship && !app.boxNext && !app.ask && s.tut!==0) {
     const owner=generalAtPointer(s,px,py,0);
     if(owner!==undefined){sfx.tap();rivalTap(s,owner);return}
@@ -861,7 +887,10 @@ function tap(px: number, py: number, add = false) {
     if(cp && (generalMap.attack || !hitGeneral(s,px,py))) {sfx.tap();campTap(s,cp);return}
   }
   if(!add&&!app.place&&!app.order&&!app.ship&&!app.boxNext&&!app.ask&&hitGeneral(s,px,py)){
-    sfx.tap();if(generalMap.realm!==s)selectGeneral(s);return;
+    sfx.tap();
+    if(generalMap.realm!==s)selectGeneral(s,true);
+    else if(!generalMap.attack){selectionTools.showNearby(s,'general');app.ui++;refresh()}
+    return;
   }
   const [fx, fy] = pick(px, py); const tx = Math.floor(fx), ty = Math.floor(fy); if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return; sfx.tap();
   if (app.place) {
@@ -888,6 +917,7 @@ function tap(px: number, py: number, add = false) {
 /** Right click: cancels a placement or a waiting order; with companies selected it orders them where you clicked (march, attack, guard, go home). */
 function rightClick(px: number, py: number) {
   const s = app.s!; if (app.place || app.order) { app.place = null; app.order = null; app.ui++; refresh(); sfx.tap(); return; }
+  if(selectionOnly()){tap(px,py);return}
   if(!app.ship&&!app.ask&&(generalMap.realm===s||app.sel.length)){
     const owner=generalAtPointer(s,px,py,0);
     if(owner!==undefined){rivalTap(s,owner);return}
@@ -910,6 +940,7 @@ addEventListener('keydown', e => {
     if(e.key==='Escape'&&!e.repeat){online.back();e.preventDefault()}
     return;
   }
+  if(touchBox.active()&&e.key!=='Escape'){e.preventDefault();return}
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !typing(e.target) && app.s && !screen.classList.contains('on')) { e.preventDefault(); if (!e.repeat) selectArmy(app.s); refresh(); return; } // Ctrl+A: the whole army
   if (typing(e.target)) {
     if (e.target === $('seed') && e.key === 'Enter') { e.preventDefault(); press('[data-s="start"]'); }
@@ -924,6 +955,12 @@ addEventListener('keydown', e => {
     return;
   }
   if (!app.s || app.s.over || pageOn || rotateBlocked || e.defaultPrevented) return;
+  if(key==='backspace'&&soloBoxAllowed()&&!firstPerson(app.s)&&!document.querySelector('dialog[open]')&&!$('app').classList.contains('cardup')){
+    e.preventDefault();
+    const prior=selectionTools.recall(app.s);
+    if(!e.repeat&&prior){applySoloArmy(app.s,prior);refresh()}
+    return;
+  }
   if(/^Digit[456]$/.test(e.code) && !firstPerson(app.s) && !cardNow() && !document.querySelector('dialog[open]')){
     e.preventDefault();
     if(!e.repeat) bannerKey(app.s, Number(e.code.slice(-1))-4, e.shiftKey);
@@ -1045,11 +1082,12 @@ function updateMap(s:State|null,show:boolean){
   if(show&&!soloMap){
     soloMap=liveMap($('app'),s,0,{
       bounds:freeWindow,
-      order:()=>generalMap.realm===s?(generalMap.attack?'Attack':'Send general'):
+      order:()=>selectionOnly()?'Select only':generalMap.realm===s?(generalMap.attack?'Attack':'Send general'):
         app.order?({assault:'Assault',hold:'Hold',raid:'Raid',amove:'Advance',patrol:'Patrol',rally:'Rally',volley:'Volley'})[app.order.kind]:
         app.ship?'Order ship':app.sel.length?'Order selection':'',
       canFocus:()=>!app.order&&!app.ship&&!app.ask,
       send(kind,x,y,preferredOwner){
+        if(selectionOnly()){say('Map taps select only. Open the group controls to allow orders.');return}
         if(kind==='army')selectArmy(s);
         if(kind==='general')selectGeneral(s);
         const owner=!app.order&&!app.ship?(preferredOwner??enemyAtTile(s,0,x,y)):undefined;
@@ -1078,14 +1116,15 @@ function frameBody(t: number) {
     online.frame();
     return;
   }
-  controllers(Math.min(dt,.09)); if (rotateBlocked && !view.field) return; const s = app.s;
+  if(!touchBox.active())controllers(Math.min(dt,.09));
+  if (rotateBlocked && !view.field) return; const s = app.s;
   const commander=updateHero(s,dt,screen.classList.contains('on'));
-  if(commander)held.clear();else keyPan(dt);
+  if(commander||touchBox.active())held.clear();else keyPan(dt);
   if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
   if (s) setBattleTime(s, acc);
   if (s && commander) heroFrame(s);
   if (!screen.classList.contains('on')) {
-    if (s && !commander) { followCutter(s); followScout(s, dt); }
+    if (s && !commander && !touchBox.active()) { followCutter(s); followScout(s, dt); }
     draw(dt, t / 1000);
     rotateCompass();
     if (s) {
@@ -1124,6 +1163,13 @@ initLifecycle({
 });
 /** Android back: close whatever is open, step back through pages, open the menu on the bare map. Never leaves a realm. */
 function androidBack(): boolean {
+  const drawing=touchBox.active();
+  touchBox.cancel();
+  if (drawing || app.boxNext || app.lasso) {
+    app.boxNext=false;
+    if (app.lasso) { app.lasso=null; lasso=false; ptr.clear(); }
+    app.ui++; refresh(); sfx.tap(); return true;
+  }
   if(soloMap?.back())return true;
   if(online){online.back();return true}
   const letter = document.getElementById('saga-letter');
@@ -1131,6 +1177,12 @@ function androidBack(): boolean {
   if (screen.querySelector('[data-s="saga-close"]')) { backToRealm(); return true; }
   if(padSettingsOpen()){closePadSettings();return true}
   if(leaveGeneral()||dismissTools())return true;
+  if(selectionTools.nearby){selectionTools.nearby=undefined;app.ui++;refresh();return true}
+  if(selectionTools.generalTools||selectionTools.protect){
+    if(selectionTools.generalTools)selectionTools.generalTools=false;
+    else selectionTools.protect=false;
+    app.ui++; refresh(); return true;
+  }
   if(app.s && generalMap.realm===app.s){
     if(generalMap.attack)generalMap.attack=false;else generalMap.select(null);
     app.ui++;refresh();return true;
@@ -1152,11 +1204,6 @@ function androidBack(): boolean {
     sfx.tap(); return true;
   }
   if (!s) return false;
-  if (app.boxNext || app.lasso) {
-    app.boxNext=false;
-    if (app.lasso) { app.lasso=null; lasso=false; ptr.clear(); clearTimeout(lpT); }
-    app.ui++; refresh(); sfx.tap(); return true;
-  }
   if (app.place || app.order || app.selB || app.breakdown || app.tab || app.sel.length || app.ship || app.selE || app.ask) {
     if(app.sail)app.sail='';
     else if(app.ship)app.ship=0;
@@ -1189,7 +1236,7 @@ document.addEventListener('touchmove', e => {
   if (!scrolls(target)) e.preventDefault();
 }, {passive:false});
 addEventListener('blur', () => {
-  clearTimeout(lpT); ptr.clear(); lasso=rotating=false; app.lasso=null; hideTip();
+  ptr.clear(); lasso=rotating=false; app.lasso=null; hideTip();
 });
 initUI({ atlas, story, quit: saveAndLeave, missions: missionPage, briefing: () => { if (app.s) briefing(app.s, false); }, settings: openSettings, about: openAbout });
 // the title appears as soon as this script runs; the map art (most of the download) loads behind it

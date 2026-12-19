@@ -4,6 +4,7 @@ import { liveMap } from './minimap';
 import { snowDepth } from './sim/snow';
 import { marchFactor } from './sim/terrain';
 import { duty, postParty } from './online-troops';
+import { bindBoxTouch, companyAnchor, fieldHit, selectables, type ArmySet, type BoxMode } from './box-touch';
 import './online-quests.css';
 import { questPanel, questNotice, questLine, questShortcut } from './online-quests';
 import { app, img, inputText } from './app';
@@ -33,6 +34,7 @@ import './online-realms.css';
 import { roomHero } from './online-hero';
 import { matchFleet } from './online-fleet';
 import './online-pocket.css';
+import './online-selection.css';
 
 type Panel = 'partial' | 'chart' | 'group' | 'quests' | 'fleet' | 'ledger' | 'treaty' | 'upgrades' | 'exchange' | '' | 'build' | 'recruit' | 'study' | 'scores' | 'menu' | 'forfeit' | 'result';
 type Point = { x: number; y: number };
@@ -88,6 +90,14 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     <button type="button" hidden class="mh-quest-button mh-squad-open" data-match="signal" title="Send an allied signal">
       ${picture('ui_pact')}${stat('call')}</button>
     <div class="mh-bottom">
+      <div class="mh-box-prompt" hidden>
+        <span role="status"><b>${stat('box-title')}</b> · Drag around your troops</span>
+        ${button('box-cancel','Cancel')}
+      </div>
+      <div class="mh-select-only" hidden>
+        <span role="status"><b>Select only</b> · ${stat('safe-count')}</span>
+        ${button('selection-group','Group')}${button('selection-done','Done','mh-primary')}
+      </div>
       <div class="mh-dock">${action('build','Build','ui_build')}${action('recruit','Recruit','ui_muster')}${action('study','Study','ui_learn')}${action('army','Army','ui_army')}${action('fleet','Fleet','ui_fleet')}${action('general','General','ui_goal')}${action('scores','Realms','ui_pact')}</div>
       <div class="mh-orders"></div>
       <div class="mh-fieldslots" role="group" aria-label="Field shortcuts" hidden>
@@ -158,6 +168,20 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   const map = find('.mh-map'), dock = find('.mh-dock'), orders = find('.mh-orders');
   const layer = find('.mh-layer'), toast = find('.mh-toast');
   const top = find('.mh-top'), bottom = find('.mh-bottom');
+  const boxPrompt=find('.mh-box-prompt'), safePrompt=find('.mh-select-only');
+  let boxMode: BoxMode|null=null;
+  let lastCompanyTap: {id:number; at:number}|undefined;
+  function clearBox(){
+    if(!boxMode)return;
+    boxMode=null;
+    boxPrompt.hidden=true;
+    fieldShortcuts();
+  }
+  function interruptSelection(){
+    lastCompanyTap=undefined;
+    control.cancel();
+    clearBox();
+  }
   find('[data-match="home"]').title = 'Find my keep';
   let previousFocus: HTMLElement | null = null;
 
@@ -166,6 +190,30 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   let commander = false, mode: Mode = 'move', lastTick = -1, seenEnd = '', timer = 0;
   let rival:number|undefined,focusRequest=0;
   const commanding = () => commander || !!app.sel.length;
+  const selection=():ArmySet=>({ids:app.sel,general:commander||leaderSelected()});
+  // Keep two distinct groups per match. A recall is a local selection, never
+  // a network command or a camera move. Dead and unavailable units drop out.
+  let current: ArmySet|undefined, previousGroup: ArmySet|undefined;
+  const sameGroup=(a:ArmySet,b:ArmySet)=>a.general===b.general&&
+    a.ids.length===b.ids.length&&a.ids.every(id=>b.ids.includes(id));
+  function remember(){
+    const next=selection();
+    if(!commanding()||current&&sameGroup(current,next))return;
+    previousGroup=current;
+    current={ids:next.ids.slice(),general:next.general};
+  }
+  function priorSelection(){
+    const prior=commanding()?previousGroup:current;
+    if(!prior)return;
+    const eligible=new Set(selectables(s,seat).map(c=>c.id));
+    const valid={ids:prior.ids.filter(id=>eligible.has(id)),general:prior.general&&canLeadArmy(s,seat)};
+    if((valid.general||valid.ids.length)&&!sameGroup(valid,selection()))return valid;
+  }
+  function applyArmy({ids,general}:ArmySet){
+    if(ids.length)select(false,ids,false,undefined,general);
+    else if(general)select(true,[],false);
+    else {reset();commandBar()}
+  }
   const set = (key: string, value: string | number) => {
     const node = hud.querySelector(`[data-stat="${key}"]`);
     if (node && node.textContent !== String(value)) node.textContent = String(value);
@@ -202,7 +250,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     const shortcut=(signalOpen.hidden?squadOpen:signalOpen).getBoundingClientRect();
     app.onlineShortcut=shortcut.width?{left:shortcut.left-frame.left,bottom:shortcut.bottom-origin}:null;
     const start=Math.max(strip,questButton.getBoundingClientRect().bottom,shortcut.bottom);
-    const edge=shortcutsBar.hidden?bottom:shortcutsBar;
+    const edge=boxMode||!safePrompt.hidden||shortcutsBar.hidden?bottom:shortcutsBar;
     return {strip:strip-origin,start:start-origin,end:edge.getBoundingClientRect().top-origin};
   }
   function visit(c:Company){
@@ -233,17 +281,17 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   function shortcuts(e:KeyboardEvent) {
     if(document.querySelector('.mh-communications[open]'))return;
     if(e.defaultPrevented||s.over||!me.alive||document.hidden||hero.active()||fleet.active()||
-       app.place||marking||pointers.size||(panel&&panel!=='group'))return;
+       app.place||marking||pointers.size||control.active()||(panel&&panel!=='group'))return;
     if((e.ctrlKey||e.metaKey)&&e.code==='KeyA'&&!e.altKey&&!e.shiftKey&&!e.repeat&&!e.isComposing &&
        !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))){
       e.preventDefault();handle(panel==='group'?'all':'army');return;
     }
-    if(commander)return;
+    if(commander&&e.code!=='KeyG')return;
     if(!panel&&e.code==='KeyM'&&!e.repeat&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){
       e.preventDefault();handle('chart');return;
     }
     if(!panel&&e.code==='KeyG'&&!e.repeat&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){
-      e.preventDefault();handle('squads');return;
+      e.preventDefault();handle(commander?'group':'squads');return;
     }
     if(squads.hotkey(e))e.preventDefault();
   }
@@ -262,6 +310,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   function commandBar() {
     const placing = app.place?.type;
+    if(mode!=='move'||marking||placing||rival!==undefined||fleet.active()||s.over||!me.alive)safePrompt.hidden=true;
+    remember();
     if(toast.hasAttribute('data-receipt'))toast.hidden=true;
     dock.hidden = rival!==undefined || !!marking || !!placing || commanding() || fleet.active();
     orders.hidden = !dock.hidden;
@@ -290,7 +340,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       orders.innerHTML = `<div class="mh-instruction">${summary}
           <b>${stat('squad')}${stat('identity')}</b>
           <span class="mh-guidance">${stat('selected')}${stat('cue')}</span>
-        </button>${mode==='patrol'&&secondPost&&!secondPost.pending?button('retry','Retry','mh-shortcut'):''}${commander?'':(secondPost?'':button('chart','Map','mh-shortcut'))+button('group','Group','mh-shortcut')}${close}</div>
+        </button>${mode==='patrol'&&secondPost&&!secondPost.pending?button('retry','Retry','mh-shortcut'):''}${commander||secondPost?'':button('chart','Map','mh-shortcut')}${button('group','Group','mh-shortcut')}${close}</div>
         <div class="mh-dock"${folded?' hidden':''}>${action('move','Move','ui_compass')}${action('attack','Attack','ord_assault')}
         ${commander ? action('rally','Rally','ui_goal') : action('scout','Scout','ord_scout')}${action('hold','Hold','ord_hold')}${action('recall','Recall','ord_recall')}${commander?action('hero','First person','ui_army'):action('guard','Guard','ui_muster')+action('patrol','Patrol','ui_speed')}</div>`;
       find(`[data-match="${mode}"]`).setAttribute('aria-pressed','true');
@@ -395,6 +445,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     return '';
   }
   function open(next: Panel) {
+    if(next)interruptSelection();
     if (!panel && next && document.activeElement instanceof HTMLElement) previousFocus = document.activeElement;
     const showRules=next===panel && !!layer.querySelector('.mh-rules:not([hidden])');
     realmObserver?.disconnect();
@@ -439,6 +490,11 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       title='Group & squads';
       body=`<div class="mh-company-tools">
         <div class="mh-pair">${button('all','All')}${button('none','Clear')}${button('with-general','General')}${button('lead',stat('lead'),'mh-primary')}</div>
+        <div class="mh-box-tools" role="group" aria-label="Select a box on the map">
+          <b>Box on map</b><small>${stat('box-count')}</small>
+          <div>${button('box:replace','Replace')}${button('box:add','Add')}${button('box:remove','Remove')}</div>
+          <div>${button('select-only','Select only')}${button('previous','Previous')}</div>
+        </div>
         <div class="mh-pair mh-tactics">
           ${button('lead:guard','Guard a post')}${button('lead:patrol','Patrol two points')}
           <button data-match="tactic-help" type="button" aria-label="Guard and Patrol tips" aria-expanded="false">?</button>
@@ -474,6 +530,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }else if (panel === 'menu') {
       title = 'Private match';
       body = `<p>${goal}</p><p>${inputText('Drag to pan. Pinch or scroll to zoom. Tap Army or General to give orders. Your banner finds your keep. Tap resources to check income and loyalty.')}</p>
+        <p><b>Selection</b> · Hold still, then drag around your troops, or use Shift and drag with a mouse. Double-tap a company to select its kind in view. In Squads or Group, use a box to replace, add or remove troops. Select only blocks map orders until you tap Done. Previous restores your last group.</p>
         <p><b>Army</b> selects troops and your general. Use Group to leave the general behind. <b>Squads (G)</b> saves companies only. Tap the squad name above its orders to hide or show the controls.</p>
         <p>${inputText('Tap an enemy general to inspect them. With troops selected, tap the enemy to pursue. Losing sight ends the pursuit.')}</p>
         <p><b>Field map (M)</b> lets you jump to any listed company or location. The clock keeps running.</p>
@@ -533,7 +590,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   // Update counters and costs in place so a tick never replaces a pressed button.
   let previousTechs = '';
   function fieldShortcuts() {
-    const hide=!!(rival!==undefined||panel||marking||app.place||fleet.active()||commander||s.over||!me.alive||following>=0);
+    const hide=!!(boxMode||!safePrompt.hidden||rival!==undefined||panel||marking||app.place||fleet.active()||commander||s.over||!me.alive||following>=0);
     let show=false;
     if(!hide){
       show=squads.field(shortcutsBar,squadSlot);
@@ -611,6 +668,12 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       if(leader.disabled)groupLeader=false;
       leader.setAttribute('aria-pressed',String(groupLeader));
       leader.title=leader.disabled?'General unavailable':groupLeader?'Remove general from group':'Add general to group';
+      const fieldCount=ready.filter(c=>app.sel.includes(c.id)&&!duty(s,c)).length+
+        Number((commander||leaderSelected())&&!leader.disabled);
+      set('box-count',fieldCount?fieldCount+' selected on field':'No field selection');
+      (find('[data-match="box:remove"]') as HTMLButtonElement).disabled=!fieldCount;
+      (find('[data-match="previous"]') as HTMLButtonElement).disabled=!priorSelection();
+      find('[data-match="select-only"]').setAttribute('aria-pressed',String(!safePrompt.hidden));
       squads.refresh(layer);
       set('lead','Select '+(count+Number(groupLeader)));
       for(const b of layer.querySelectorAll<HTMLButtonElement>('[data-match^="lead"]'))
@@ -687,7 +750,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     dock.style.setProperty('--mh-training', trainee ? 100*(1-trainee.t/U[trainee.type].time)+'%' : '0%');
     dock.style.setProperty('--mh-study', me.researching ? 100*me.rprog/techCost(s,me.researching)+'%' : '0%');
     fieldShortcuts();
-    const fieldCall=commanding()&&!marking&&!panel&&me.alive&&!s.over&&hasAlly();
+    const fieldCall=safePrompt.hidden&&!boxMode&&commanding()&&!marking&&!panel&&me.alive&&!s.over&&hasAlly();
     if(signalOpen.hidden===fieldCall)signalOpen.hidden=!fieldCall;
     if(fieldCall){
       const left=remaining();
@@ -707,6 +770,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       (find('[data-match=focus-leader]') as HTMLButtonElement).disabled=!canLeadArmy(s,seat);
       (find('[data-match=focus-army]') as HTMLButtonElement).disabled=!units().some(c=>!duty(s,c));
     }
+    if(!safePrompt.hidden&&!commanding())set('safe-count','Tap your troops');
     if (commanding()) {
       const g = general(), selected = units().filter(c => app.sel.includes(c.id));
       if(leaderSelected()&&!canLeadArmy(s,seat))generalMap.army=null;
@@ -719,6 +783,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       }
       const available=selected.filter(c=>!duty(s,c));
       const ready=available.length;
+      if(!safePrompt.hidden)set('safe-count',String(ready+Number(commander||leaderSelected()))+' selected');
       const name=squads.label(available.map(c=>c.id),squadSlot);
       const mix=new Map<UType,number>();
       if(ready>1)for(const c of available)mix.set(c.type,(mix.get(c.type)??0)+1);
@@ -907,7 +972,9 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     else orderMark(x+.5,y+.5,order === 'attack' ? 'atk' : 'move');
   }
   function back() {
+    if(boxMode||control.active()){interruptSelection();return}
     if(mini.back()||hero.back())return;
+    if(!panel&&!safePrompt.hidden){safePrompt.hidden=true;commandBar();return}
     if(following>=0)return unfollow();
     if(!panel&&marking){marking='';commandBar();return}
     if(!panel&&mode==='patrol'&&firstPost){clearPosts();commandBar();notice('Patrol start cleared.');return}
@@ -928,6 +995,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   function handle(action: string) {
     const [id,arg] = action.split(':');
+    if(id!=='close')interruptSelection();
     unfollow();
     if(id==='unfollow')return;
     if (id === 'close') return back();
@@ -993,6 +1061,32 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     const cargo=(selector:string)=>(find(`[data-cargo="${selector}"]`) as HTMLSelectElement).value as Cargo;
     const part=action.split(':');
     switch (id) {
+      case 'selection-done': safePrompt.hidden=true;commandBar();break;
+      case 'selection-group':return handle('group');
+      case 'select-only':
+        safePrompt.hidden=!safePrompt.hidden;
+        open('');
+        clearPosts();focusRequest++;mode='move';commandBar();
+        break;
+      case 'previous': {
+        const prior=priorSelection();
+        if(prior){open('');applyArmy(prior)}
+        else refresh();
+        break;
+      }
+      case 'box-cancel':return;
+      case 'box':
+        if(panel==='group'&&(arg==='replace'||arg==='add'||arg==='remove')){
+          open('');
+          clearPosts();
+          focusRequest++;
+          mode='move';
+          boxMode=arg;
+          set('box-title',arg==='add'?'Add':arg==='remove'?'Remove':'Replace');
+          boxPrompt.hidden=false;
+          commandBar();
+        }
+        break;
       case 'treaty': target=Number(arg);open('treaty');break;
       case 'ally': send({kind:'treaty',target,action:id});break;
       case 'accept': case 'decline': case 'withdraw': case 'cancel': case 'end':
@@ -1097,7 +1191,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         groupLeader=!groupLeader&&canLeadArmy(s,seat);refresh();break;
       case 'group': case 'all': case 'none':
         group.clear();
-        groupLeader=id==='all'?canLeadArmy(s,seat):id==='group'&&leaderSelected();
+        groupLeader=id==='all'?canLeadArmy(s,seat):id==='group'&&(commander||leaderSelected());
         if(id!=='none')for(const c of units())if(id==='all'||app.sel.includes(c.id))group.add(c.id);
         if(id==='group')open('group');else refresh();
         break;
@@ -1149,9 +1243,11 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }
     else if (e.target === layer) back();
   });
-  function tap(px: number, py: number) {
+  function tap(px: number, py: number, touch?: PointerEvent) {
+    const previous=lastCompanyTap;
+    lastCompanyTap=undefined;
     if (s.over || !me.alive || panel) return;
-    if(!marking&&!app.place&&!fleet.active()&&(mode==='attack'||mode==='move')){
+    if(safePrompt.hidden&&!marking&&!app.place&&!fleet.active()&&(mode==='attack'||mode==='move')){
       const enemy=generalAtPointer(s,px,py,seat);
       if(enemy!==undefined){
         if(commanding())return focusEnemy(enemy);
@@ -1159,6 +1255,38 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       }
       if(rival!==undefined){reset();commandBar()}
     }
+    // A second tap on the same company is a local selection, never a Move
+    // broadcast. Keep the first tap immediate and leave active orders alone.
+    if((!safePrompt.hidden||touch&&!commanding())&&mode==='move'&&canLeadArmy(s,seat)&&hitGeneral(s,px,py,seat)){
+      select(true,[],false);
+      return;
+    }
+    if((touch||!safePrompt.hidden)&&mode==='move'){
+      const frame=map.getBoundingClientRect();
+      const candidates=selectables(s,seat);
+      const repeat=previous&&touch&&touch.timeStamp-previous.at<480?previous.id:undefined;
+      let nearest: Company|undefined, radius=commanding()&&safePrompt.hidden?12:Math.max(19,density()*.42);
+      for(const c of candidates){
+        const [x,y]=companyAnchor(c), distance=Math.hypot(px-x,py-y);
+        const same=c.id===repeat&&distance<=Math.max(22,density()*.48);
+        if((same||distance<=radius)&&fieldHit(map,x,y,frame)){
+          if(same){
+            const peers=candidates.filter(other=>other.type===c.type&&fieldHit(map,...companyAnchor(other),frame));
+            select(false,peers.map(p=>p.id),false);
+            return;
+          }
+          nearest=c;radius=distance;
+        }
+      }
+      // When orders are showing, a precise tap on another friendly formation
+      // changes selection. Ground taps, even nearby, still send the order.
+      if(nearest){
+        if(touch)lastCompanyTap={id:nearest.id,at:touch.timeStamp};
+        select(false,[nearest.id],false);
+        return;
+      }
+    }
+    if(!safePrompt.hidden){notice('Select only · Tap friendly troops or Done for orders.',1900);return}
     const [fx,fy] = marking || app.place || commanding() && mode !== 'attack' ? screenToTile(px,py) : pick(px,py);
     const x = Math.floor(fx), y = Math.floor(fy);
     if(marking){
@@ -1184,13 +1312,30 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     else {
       const dist = (p: Point) => Math.hypot(p.x-fx,p.y-fy);
       const c = units().sort((a,b) => dist(a)-dist(b))[0];
-      if (c && dist(c) < Math.max(.55,21/density())) return select(false,[c.id],false);
+      if (c && dist(c) < Math.max(.55,21/density())){
+        if(touch&&!duty(s,c))lastCompanyTap={id:c.id,at:touch.timeStamp};
+        return select(false,[c.id],false);
+      }
       const b = bAtXY(s,x,y);
       if(b?.owner===seat && b.type==='harbor')return open('fleet');
       if (b?.owner===seat && (TIERS[b.type]||b.type==='market')) { building=b.id;open('upgrades');return; }
       if (b) notice(`${s.kingdoms[b.owner].name} · ${B[b.type].name} · ${Math.ceil(b.hp)}/${b.maxHp} HP`);
     }
   }
+  const canBox=()=>me.alive&&!s.over&&!panel&&!marking&&!app.place&&!fleet.active()&&
+    rival===undefined&&mode==='move'&&!hero.active()&&!view.pending&&!root.querySelector('dialog[open]');
+  const control=bindBoxTouch(map,{
+    field:()=>({s,seat}),
+    enabled:canBox,
+    selected:selection,
+    immediate:()=>boxMode,
+    consume:clearBox,
+    apply:applyArmy,
+    tap,
+    interrupt:()=>{lastCompanyTap=undefined},
+    start:unfollow,
+    shiftBox:true
+  });
   const pointers = new Map<number,Point>();
   const point = (e: PointerEvent | WheelEvent) => {
     const r = map.getBoundingClientRect();
@@ -1198,6 +1343,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   };
   let drag = 0;
   map.onpointerdown = e => {
+    lastCompanyTap=undefined;
     unfollow();
     if (e.isPrimary) pointers.clear();
     map.setPointerCapture(e.pointerId);
@@ -1230,6 +1376,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   map.oncontextmenu = e => e.preventDefault();
   map.onwheel = e => {
     e.preventDefault();
+    if(control.active())return;
     const p = point(e);
     zoom(p.x,p.y,Math.exp(Math.max(-.5,Math.min(.5,-e.deltaY*(e.deltaMode ? .032 : .002)))));
     clampCam();
@@ -1242,11 +1389,13 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       const {strip,end}=fieldBounds();
       return {top:strip+6,bottom:end,w:view.width};
     },
-    pan:unfollow,
-    order:()=>fleet.active()?'Order ship':!commanding()?'':mode==='move'?(commander?'Send general':'Move selection'):
+    pan:()=>{interruptSelection();unfollow()},
+    order:()=>!safePrompt.hidden||boxMode?'':fleet.active()?'Order ship':!commanding()?'':mode==='move'?(commander?'Send general':'Move selection'):
       ({guard:'Guard',patrol:'Patrol',attack:'Attack',scout:'Scout'})[mode],
-    canFocus:()=>!fleet.active()&&(!commanding()||mode==='attack'||mode==='move'),
+    canFocus:()=>safePrompt.hidden&&!boxMode&&!fleet.active()&&(!commanding()||mode==='attack'||mode==='move'),
     send(kind,x,y,preferredOwner){
+      if(!safePrompt.hidden||boxMode)return;
+      interruptSelection();
       unfollow();
       if(kind==='army'||kind==='general')handle(kind);
       if(fleet.active()){
@@ -1260,12 +1409,13 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }
   });
   function update() {
+    if((boxMode||control.active()||lastCompanyTap)&&!canBox())interruptSelection();
     if(hero.update()){mini.update(false);return}
     mini.update(!panel&&!app.place&&!marking&&!hud.querySelector('dialog[open]'));
     if(fleet.update())commandBar();
     const hideQuest=!!(s.over||panel||!me.alive||!!marking||!!app.place||fleet.active());
     if(questButton.hidden!==hideQuest)questButton.hidden=hideQuest;
-    const hideSquads=hideQuest||dock.hidden||following>=0;
+    const hideSquads=hideQuest||!!boxMode||!safePrompt.hidden||dock.hidden||following>=0;
     if(squadOpen.hidden!==hideSquads)squadOpen.hidden=hideSquads;
     trackRoute();roads();updatePins();
     const end = s.over ? 'over' : !me.alive ? 'fallen' : '';
@@ -1276,7 +1426,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }
     // Never rotate the world under a placement, a tap or a drag. A player
     // can opt back into 3D for this match, even on a software renderer.
-    if (!manualView && !s.over && !panel && !pointers.size && !app.place &&
+    if (!manualView && !s.over && !panel && !pointers.size && !control.active() && !boxMode && !app.place &&
         active() && view.world?.overloaded && !document.hidden) {
       switchView();
       notice('Switched to 2D for smoother play. Restore 3D in Menu.',6000);
@@ -1291,6 +1441,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   notice(goal);
   update();
   return { update, notice, back, destroy() {
+    control.destroy();
     realmObserver?.disconnect();
     window.removeEventListener('keydown',shortcuts,true);
     clearTimeout(timer); mini.destroy(); hero.destroy(); reset(); hud.remove();
