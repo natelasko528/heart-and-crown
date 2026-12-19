@@ -62,10 +62,11 @@ type Mark = Point & {id:Member};
 function snapshot(map:HTMLElement,r:DOMRect,field:Field,start:Point,end:Point,prior:ArmySet,mode:BoxMode) {
   const {s,seat}=field;
   const members:Member[]=[], marks:Mark[]=[];
-  const large=spansBox(start,end);
+  // Waiting for the drag threshold needs no per-company projections.
+  if(!spansBox(start,end))return {marks,army:prior};
   const add=(id:Member,[x,y]:[number,number])=>{
     members.push(id);
-    if(large&&inside(start,end,{x,y})&&fieldHit(map,x,y,r))marks.push({x,y,id});
+    if(inside(start,end,{x,y})&&fieldHit(map,x,y,r))marks.push({x,y,id});
   };
   for(const c of selectables(s,seat))add(c.id,companyAnchor(c));
   if(canLeadArmy(s,seat))add('general',leaderFeet(generals(s)[seat]));
@@ -99,11 +100,12 @@ function preview(){
     draw(r:DOMRect,a:Point,b:Point,mode:BoxMode,{marks,army}:ReturnType<typeof snapshot>){
       const chart=document.getElementById('minimap')?.getBoundingClientRect();
       mount(r,'armed');
-      root.dataset.mode=mode;
+      if(root.dataset.mode!==mode)root.dataset.mode=mode;
       position(frame,Math.min(a.x,b.x),Math.min(a.y,b.y));
       frame.style.width=Math.abs(a.x-b.x)+'px';
       frame.style.height=Math.abs(a.y-b.y)+'px';
-      for(const [id,pin] of pins)if(!marks.some(m=>m.id===id)){pin.remove();pins.delete(id)}
+      const visible=new Set(marks.map(m=>m.id));
+      for(const [id,pin] of pins)if(!visible.has(id)){pin.remove();pins.delete(id)}
       const stacks=new Map<string,{pin:HTMLElement;count:number}>();
       for(const {id,x,y} of marks){
         let pin=pins.get(id);
@@ -122,7 +124,7 @@ function preview(){
         else stacks.set(key,{pin,count:1});
       }
       const count=army.ids.length+Number(army.general);
-      root.dataset.count=String(count);
+      if(root.dataset.count!==String(count))root.dataset.count=String(count);
       const verb=mode==='replace'?'Select':mode==='add'?'Add':'Remove';
       const troops=army.ids.length;
       const composition=army.general?(troops?count+' · incl. General':'General'):troops+' '+(troops===1?'company':'companies');

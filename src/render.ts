@@ -715,13 +715,17 @@ function changeRenderer(s:State,depth:boolean){
 // browser refresh speed without repainting thousands of unchanged sprites.
 // Never delay an order, camera move, placement preview or selection change.
 let stillRealm:State|null=null,stillAt=-1,stillKey='';
-export function draw(dt: number, now: number) {
+export function draw(dt: number, now: number, touchingMap = false) {
   if (!ctx) return;
   const s=app.s;
   if(s&&!app.speed&&!active()&&!depthFrame&&!s.multiplayer&&!app.place&&!app.order&&!app.hover&&!app.lasso&&!view.pending){
     const key=[s.tick,app.ui,app.cam.x,app.cam.y,app.cam.z,W,H,dpr,app.sel.join(','),app.selB,app.selE,
       app.settings.light,app.settings.weather,app.settings.rendering,app.settings.palette,app.settings.clarity].join('/');
-    if(stillRealm===s&&key===stillKey&&now>=stillAt&&now-stillAt<.08)return;
+    // The selection box lives above the canvas. While a finger is down,
+    // leave the static map cached through the longest hold threshold.
+    // The key changes immediately on pan, pinch, orders or a new selection.
+    const maxAge=touchingMap?1:.08;
+    if(stillRealm===s&&key===stillKey&&now>=stillAt&&now-stillAt<maxAge)return;
     stillAt=now;stillRealm=s;stillKey=key;
   }else stillRealm=null;
   ctx.setTransform(dpr,0,0,dpr,0,0);

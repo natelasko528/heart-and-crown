@@ -1160,7 +1160,7 @@ function frameBody(t: number) {
   if (s && commander) heroFrame(s);
   if (!screen.classList.contains('on')) {
     if (s && !commander && !touchBox.tracking()) { followCutter(s); followScout(s, dt); }
-    draw(dt, t / 1000);
+    draw(dt, t / 1000, touchBox.tracking());
     rotateCompass();
     if (s) {
       const audible = !!app.speed && !s.over && !document.hidden && app.settings.sound && app.settings.sfxVol > 0;
