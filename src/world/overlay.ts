@@ -227,7 +227,7 @@ export function overlay(ctx:DrawContext) {
     const marked=!!(grouped&&ours&&sel);
     const r=ringRadius(Math.max(12,unit*(c.type==='knights'?.42:.37)),unit,gap);
     companies.push({c,x,y,sel,marked,scale:rankScale(gap),r});
-    if(marked||(sel&&c.order.tt==='general'&&Math.hypot(c.x-c.order.tx-.5,c.y-c.order.ty-.5)<1.12)){
+    if(marked||(ours&&sel&&width<600)||(sel&&c.order.tt==='general'&&Math.hypot(c.x-c.order.tx-.5,c.y-c.order.ty-.5)<1.12)){
       // A front arc keeps the weapons and standard visible across a tilt.
       g.beginPath();g.ellipse(x,y,r,r*squash,0,-.32,Math.PI+.32);stroke('#ffdc74',3.5);
       continue;
@@ -337,7 +337,7 @@ export function overlay(ctx:DrawContext) {
     if(place.x>=0){
       const pos=project(place.x+.5,place.y+.5);
       square(pos,'#ffdb56','',3);
-      selectedSite(g,pos[0],pos[1]+unit*squash*.31);
+      selectedSite(g,pos[0],pos[1]+unit*squash*.31,sites.list);
     }
     if(goal){
       const [x,y]=tile(...goal.near);

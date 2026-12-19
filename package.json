@@ -24,6 +24,7 @@
     "sprites": "node scripts/workshop.mjs",
     "test:art": "tsx scripts/art-check.ts",
     "test:commanders": "VIEW=2d DPR=1 VW=390 VH=844 SIZES=1 node scripts/qa.mjs scripts/rival-play.mjs && VIEW=3d DPR=1 VW=390 VH=844 SIZES=1 node scripts/qa.mjs scripts/rival-play.mjs && VIEW=2d INPUT=mouse DPR=1 VW=1280 VH=830 node scripts/qa.mjs scripts/rival-play.mjs && node scripts/online-general-play.mjs",
+    "test:pocket": "VIEW=2d VW=390 VH=844 DPR=1 node scripts/qa.mjs scripts/pocket-play.mjs && VIEW=3d VW=390 VH=844 DPR=1 node scripts/qa.mjs scripts/pocket-play.mjs && VIEW=2d VW=390 VH=844 DPR=1 node scripts/qa.mjs scripts/pocket-tutorial.mjs && node scripts/pocket-room.mjs",
     "test:minimap": "tsx scripts/miniature-check.ts && VIEW=2d VW=390 VH=844 DPR=1 SIZES=1 node scripts/qa.mjs scripts/minimap-play.mjs && node scripts/minimap-room.mjs",
     "test:camera": "tsx scripts/structure-chart-check.ts && tsx scripts/field-veil-check.ts && tsx scripts/adaptive-world-check.ts && tsx scripts/instance-stream-check.ts && tsx scripts/terrain-window-check.ts && tsx scripts/framing-check.ts && tsx scripts/camera-check.ts && tsx scripts/cover-check.ts",
     "test:terrain": "tsx scripts/snow-check.ts && tsx scripts/terrain-check.ts && tsx scripts/waterways-check.ts && tsx scripts/coasts-check.ts && tsx scripts/grand-check.ts && tsx scripts/riverbed-check.ts && tsx scripts/straits-check.ts",

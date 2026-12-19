@@ -55,7 +55,9 @@
 
 /* Short phones keep both touch targets level with the map, out of the ranks. */
 @media(max-width:360px) and (max-height:670px){
- #minimap .mm-tray{display:flex;flex-direction:row-reverse;width:142px;padding:3px}
+ #app {--map-sideways:142px}
+ #app:has(>#minimap .mm-tray:not([hidden])) #toasts {--map-clearance:var(--map-sideways)}
+ #minimap .mm-tray{display:flex;flex-direction:row-reverse;width:var(--map-sideways,142px);padding:3px}
  #minimap .mm-dial{width:90px;border-radius:0 6px 6px 0}
  #minimap .mm-tools{flex-direction:column;box-shadow:inset -1px 0 #af895ca3}
  #minimap .mm-tools button+button{border-left:none;border-top:1px solid #917751b3}

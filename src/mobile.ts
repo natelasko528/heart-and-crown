@@ -1,6 +1,7 @@
 import { app, img } from './app';
 import { sfx } from './audio';
 import { skyAt } from './sky';
+import { generalName } from './sim/generals';
 import { active, view } from './world/view';
 
 const shelf=matchMedia('(max-width:599px), (orientation:landscape) and (max-height:499px)');
@@ -17,6 +18,7 @@ const icons:Record<string,string>={
   Snow:cloud+'<path d="M12 12v10m-4-8 8 6m-8 0 8-6"/>',
   Rain:cloud+'<path d="m10 13-3 7m7-6-3 7m5-4-1 3"/>',
   Storm:cloud+'<path d="m13 10-4 6h5l-4 6"/>',
+  tabs:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   build:'<path d="M7 20v-8l-3 2-2-3 9-8h2l9 8-2 3-3-2v8h-4v-5h-2v5Z"/><path d="m7 12 5-4 5 4M4 21h16"/>',
   army:'<path d="M12 2 3.5 5v6c0 4 3.6 8.6 8.5 11 4.9-2.4 8.5-7 8.5-11V5Z"/><path d="M12 5.5 7 7.4v3.4q0 4.2 5 7.5 5-3.3 5-7.5V7.4ZM12 6v12"/>',
   learn:'<path d="M12 6q-4-3-10-2v15q6-1 10 2 4-3 10-2V4q-6-1-10 2Zm0 0v15"/><path d="M5 8q2-.1 4 1m-4 3q2-.1 4 1m6-4q2-1.1 4-1m-4 5q2-1.1 4-1"/>',
@@ -118,7 +120,13 @@ export function syncSheetControls() {
     }
   }
 }
+const portrait=document.createElement('button');
 export function initMobile(){
+  portrait.type='button';
+  portrait.id=portrait.dataset.a='pocket-general';
+  portrait.hidden=true;
+  portrait.innerHTML='<i class="hero-medal" aria-hidden="true"></i><span>General</span>';
+  el('home').after(portrait);
   // The closed phone control opens a choice of rates. In a paused game
   // the normal active button would also resume before a rate was chosen.
   const speed=el('speed');
@@ -164,6 +172,34 @@ export function initMobile(){
   phone.addEventListener('change',()=>{toggleCamera(false);speed.classList.remove('open');app.ui++});
   window.addEventListener('hc-camera',()=>toggleCamera(false));
 }
+// Keep the actual target mounted through hit point, timer and roster changes.
+function syncPocket(root:HTMLElement){
+  const compact=shelf.matches&&!document.documentElement.classList.contains('wide');
+  const buildNav=el('build-tabs');
+  if(!buildNav)root.classList.remove('build-nav');
+  else buildNav.setAttribute('aria-expanded',String(root.classList.contains('build-nav')));
+  const tabs=el('cmd').querySelector('.pocket-tabs');
+  if(!compact || !tabs || !root.matches('.selmode:not(.guiding,.mapmode,.cardup)'))
+    root.classList.remove('tabs-open');
+  if(tabs)tabs.setAttribute('aria-expanded',String(root.classList.contains('tabs-open')));
+  const s=app.s, h=s?.generals?.[0];
+  portrait.hidden=!compact || !h || root.matches('.hudoff,.busy,.guiding,.cardup,.mapmode');
+  if(!s || !h || portrait.hidden)return;
+  const hp=Math.ceil(100*h.hp/h.maxHp);
+  const wait=Math.ceil(h.downUntil-s.time);
+  const officer=h.officer?.id??'rowan';
+  const label=generalName(s,0);
+  const key=JSON.stringify([hp,wait>0?wait:0,officer,label]);
+  if(portrait.dataset.key===key)return;
+  portrait.dataset.key=key;
+  portrait.disabled=hp<=0 || wait>0;
+  portrait.style.setProperty('--health',hp+'%');
+  portrait.style.setProperty('--health-color',hp<30?'#ff8066':hp<60?'#ffca65':'#83ddae');
+  portrait.querySelector('i')!.dataset.portrait=officer;
+  portrait.querySelector('span')!.textContent=portrait.disabled?Math.max(0,wait)+'s':'General';
+  portrait.title=portrait.disabled?label+' recovering, '+Math.max(0,wait)+' seconds':'Select and find General '+label+', '+hp+'% health';
+  portrait.setAttribute('aria-label',portrait.title);
+}
 let previous='',bearing=0;
 export function syncHud(kind:string,progress:number,research:string) {
   const root=el('app');
@@ -189,6 +225,7 @@ export function syncHud(kind:string,progress:number,research:string) {
   }else if(speedPicker.isConnected)speedPicker.remove();
   root.classList.toggle('placing',!!app.place||!!app.order);
   if(cameraOpen&&(!active()||root.matches('.busy,.cardup,.hudoff')||el('screen').classList.contains('on')))toggleCamera(false);
+  syncPocket(root);
   const learn=el('nav-learn');
   learn.classList.toggle('studying',progress>=0);
   learn.style.setProperty('--progress',Math.round(progress*100)+'%');

@@ -184,7 +184,7 @@ export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
     const count = task?.txt.match(/^\d+(?:\/\d+|%)/)?.[0];
     const amount = count && !label.includes(count) ? count : '';
     return `<div class="mission-mini${next?.urgent || r.verdict === 'danger' ? ' urgent' : ''}">
-      <button id="mis-head" data-a="mis" aria-label="Your mission, chapter ${chap}, ${progress} objectives" title="${chap} · ${progress}">
+      <button id="mis-head" data-a="mis" style="--chapter-progress:${p.total ? 100*p.done/p.total : 100}%" aria-label="Your mission, chapter ${chap}, ${progress} objectives" title="${chap} · ${progress}">
         <img src="${img('ui_goal')}" alt=""><b>${p.total ? 'Ch. ' + (p.ch + 1) : '✓'}</b>
       </button>
       <button id="mis-next" data-a="${target ? 'mgo:' + target : 'mis'}">

@@ -83,6 +83,7 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
   if(s.multiplayer)art.prepare(s,seat);
   let point:Target|undefined,pointTime=0,paintAt=0,layoutAt=0,small=false;
   let width=0,height=0,box:Bounds,stamp='',size=0;
+  let shortExpanded=false;
   function layout(){
     const base=parent.getBoundingClientRect();
     box=hook.bounds();
@@ -101,15 +102,19 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
       if(rect.width&&rect.right-base.left>box.w-202&&rect.bottom-base.top<height*.64)start=Math.max(start,rect.bottom-base.top+6);
     }
     const available=Math.min(end,height)-start-10;
-    const max=width<600?Math.round(width*.295):Math.round(Math.min(width*.174,height*.22));
+    const max=width<600?Math.round(width*(s.multiplayer ? .255 : .295)):Math.round(Math.min(width*.174,height*.22));
     size=Math.min(Math.max(102,max),184,Math.max(90,Math.floor(available-48)));
     small=available<138;
-    const key=[start,size,small,folded,width,height].join(':');
+    // At these sizes a full chart can cover the home garrison during orders.
+    const short=s.multiplayer?height<360&&width>height:
+      width<=360&&height<=670&&parent.classList.contains('selmode');
+    const hideTray=small||folded||(short&&!shortExpanded);
+    const key=[start,size,small,hideTray,width,height].join(':');
     if(stamp!==key){
       stamp=key;
       root.style.setProperty('--mm-size',size+'px');
       root.style.top=Math.max(4,Math.ceil(start))+'px';
-      tray.hidden=folded||small;
+      tray.hidden=hideTray;
       restore.hidden=!tray.hidden;
       if(!s.multiplayer)parent.style.setProperty("--map-clearance",(tray.hidden?46:size+8)+"px");
       restore.ariaLabel=small?'Open battle map':'Show minimap';
@@ -224,7 +229,7 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
   large.onclick=e=>{if(e.detail===0&&(e.clientX||e.clientY))pick(e,large,false)};
   dial.onclick=e=>{if(e.detail===0)open()};
   find('fold').onclick=()=>{folded=true;layout();restore.focus({preventScroll:true})};
-  restore.onclick=()=>{if(small)open();else{folded=false;layout();paint()}};
+  restore.onclick=()=>{if(small)open();else{folded=false;shortExpanded=height<360||width<=360;layout();paint()}};
   find('expand').onclick=open;
   find('close').onclick=close;
   dialog.oncancel=e=>{e.preventDefault();close()};

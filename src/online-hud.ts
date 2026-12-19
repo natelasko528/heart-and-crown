@@ -32,6 +32,7 @@ import './online-squads.css';
 import './online-realms.css';
 import { roomHero } from './online-hero';
 import { matchFleet } from './online-fleet';
+import './online-pocket.css';
 
 type Panel = 'partial' | 'chart' | 'group' | 'quests' | 'fleet' | 'ledger' | 'treaty' | 'upgrades' | 'exchange' | '' | 'build' | 'recruit' | 'study' | 'scores' | 'menu' | 'forfeit' | 'result';
 type Point = { x: number; y: number };
@@ -77,7 +78,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     <div class="mh-top">
       ${button('home', `${picture('banner_' + seat)}<span><b>${player(seat)}</b><small>${stat('keep')}</small></span>`)}
       <button class="mh-stock" data-match="ledger" aria-label="Resources, income and loyalty" title="Resources, income and loyalty">
-        ${[...RES, 'pop'].map(r => `<span>${picture('ico_' + r, r)}${stat(r)}</span>`).join('')}</button>
+        ${[...RES, 'pop'].map(r => `<span>${picture('ico_' + r, r)}<small aria-hidden="true" class="mh-stock-name">${r==='pop'?'People':r}</small>${stat(r)}</span>`).join('')}</button>
       ${button('scores', `${picture('ui_pact')}<span><b>Realms</b><small>${stat('time')}</small></span>`)}
       ${action('menu', 'Menu', 'ui_menu')}
     </div>
@@ -196,11 +197,13 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   const locateTitle=locate.querySelector('span')!,locateDetail=locate.querySelector('small')!;
   let lastLocated:number|undefined,nextLocated:number|undefined;
   function fieldBounds(){
-    const origin=map.getBoundingClientRect().top;
-    const start=Math.max(top.getBoundingClientRect().bottom,questButton.getBoundingClientRect().bottom,
-      signalOpen.getBoundingClientRect().bottom);
+    const frame=map.getBoundingClientRect(),origin=frame.top;
+    const strip=top.getBoundingClientRect().bottom;
+    const shortcut=(signalOpen.hidden?squadOpen:signalOpen).getBoundingClientRect();
+    app.onlineShortcut=shortcut.width?{left:shortcut.left-frame.left,bottom:shortcut.bottom-origin}:null;
+    const start=Math.max(strip,questButton.getBoundingClientRect().bottom,shortcut.bottom);
     const edge=shortcutsBar.hidden?bottom:shortcutsBar;
-    return {start:start-origin,end:edge.getBoundingClientRect().top-origin};
+    return {strip:strip-origin,start:start-origin,end:edge.getBoundingClientRect().top-origin};
   }
   function visit(c:Company){
     lastLocated=c.id;
@@ -263,6 +266,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     dock.hidden = rival!==undefined || !!marking || !!placing || commanding() || fleet.active();
     orders.hidden = !dock.hidden;
     map.classList.toggle('mh-aim', dock.hidden);
+    hud.classList.toggle('mh-field-command',commanding()||rival!==undefined);
+    hud.classList.remove('mh-in-contact');
     if(marking){
       orders.innerHTML=`<div class="mh-instruction">${inputText('Tap a location to signal allies')}${close}</div>
         <div class="mh-pair">${button('mark:attack','Attack')}${button('mark:defend','Defend')}</div>`;
@@ -281,13 +286,12 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     } else if(fleet.active()){
       orders.innerHTML=fleet.bar();
     } else if (commanding()) {
-      const summary=commander?'<span class="mh-command-label">':
-        `<button type="button" data-match="fold" class="mh-command-label" aria-expanded="${!folded}" title="${folded?'Show':'Hide'} orders">`;
+      const summary=`<button type="button" data-match="fold" class="mh-command-label" aria-expanded="${!folded}" title="${folded?'Show':'Hide'} orders">`;
       orders.innerHTML = `<div class="mh-instruction">${summary}
           <b>${stat('squad')}${stat('identity')}</b>
           <span class="mh-guidance">${stat('selected')}${stat('cue')}</span>
-        ${commander?'</span>':'</button>'}${mode==='patrol'&&secondPost&&!secondPost.pending?button('retry','Retry','mh-shortcut'):''}${commander?'':(secondPost?'':button('chart','Map','mh-shortcut'))+button('group','Group','mh-shortcut')}${close}</div>
-        <div class="mh-dock"${folded&&!commander?' hidden':''}>${action('move','Move','ui_compass')}${action('attack','Attack','ord_assault')}
+        </button>${mode==='patrol'&&secondPost&&!secondPost.pending?button('retry','Retry','mh-shortcut'):''}${commander?'':(secondPost?'':button('chart','Map','mh-shortcut'))+button('group','Group','mh-shortcut')}${close}</div>
+        <div class="mh-dock"${folded?' hidden':''}>${action('move','Move','ui_compass')}${action('attack','Attack','ord_assault')}
         ${commander ? action('rally','Rally','ui_goal') : action('scout','Scout','ord_scout')}${action('hold','Hold','ord_hold')}${action('recall','Recall','ord_recall')}${commander?action('hero','First person','ui_army'):action('guard','Guard','ui_muster')+action('patrol','Patrol','ui_speed')}</div>`;
       find(`[data-match="${mode}"]`).setAttribute('aria-pressed','true');
     } else orders.replaceChildren();
@@ -742,6 +746,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         available.find(c=>c.order.tt==='general'&&c.order.kind==='attack')?.order.id;
       const focused=focusId!==undefined&&s.war[seat][focusId]&&(mode==='move'||mode==='attack')&&visibleLeader(s,seat,focusId);
       set('selected',who);
+      hud.classList.toggle('mh-in-contact',!!focused);
       set('cue',focused?'Target '+Math.ceil(focused.hp)+' HP':inputText(cue));
     }
     if (panel === 'scores' || panel === 'result') {
@@ -1231,7 +1236,12 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   };
 
   const mini=liveMap(root,s,seat,{
-    bounds(){const {start,end}=fieldBounds();return {top:start+6,bottom:end,w:view.width}},
+    bounds(){
+      // The right-hand map can share a row with left-aligned objectives.
+      // liveMap measures shortcut collisions separately from camera framing.
+      const {strip,end}=fieldBounds();
+      return {top:strip+6,bottom:end,w:view.width};
+    },
     pan:unfollow,
     order:()=>fleet.active()?'Order ship':!commanding()?'':mode==='move'?(commander?'Send general':'Move selection'):
       ({guard:'Guard',patrol:'Patrol',attack:'Attack',scout:'Scout'})[mode],

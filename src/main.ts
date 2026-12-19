@@ -22,6 +22,7 @@ import './mobile.css';
 import './command.css';
 import './panels.css';
 import './artwork.css';
+import './pocket.css';
 import { archiveHtml, crownsHtml, recent, resultFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
 import { challengeHtml, recordTime, replayFor, pickRace, sameSetup, type Replay } from './challenge';
 import { replaceContents, coverHud, keyboardButton } from './focus';

@@ -4,6 +4,7 @@ import type { LightSetting, WeatherSetting } from './settings';
 export type Tab = '' | 'build' | 'army' | 'learn' | 'realm' | 'menu' | 'fleet' | 'banners';
 export const app = {
   onlineSeat: 0,
+  onlineShortcut: null as {left:number;bottom:number}|null,
   s: null as State | null,
   cam: { x: 0, y: 0, z: 0.9 },
   speed: 1,

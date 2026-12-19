@@ -22,6 +22,7 @@ export default async function exercise({page,wait,state,tapSel,viewMode,shot}){
     await checkPhoneHud(page,'map','#clock','#nav-build');
     const visible=await page.$$eval('#clock,#speed [data-a="speed:t"]',els=>els.filter(el=>el.clientWidth>0).length);
     assert.equal(visible,1,'Only one Resume at '+width);
+    assert.equal(await page.$$eval('#chips .stock-name',labels=>labels.filter(e=>e.offsetWidth).length),7,'Resource names on the idle map');
     await shot(viewMode+'-map-'+width);
     if(width===320){
       await tap('#speed-picker');
@@ -34,9 +35,33 @@ export default async function exercise({page,wait,state,tapSel,viewMode,shot}){
     await tap('#nav-build');
     await page.waitForSelector('#card-lumber',{visible:true});
     await shot(viewMode+'-build-'+width);
-    if(width===844){
+    for(const [type,end] of [['monastery','cathedral'],['barracks','tower'],['market','infirmary'],['quarry','granary'],['cottage','lumber']]){
+      const sel='build-sections button[data-first='+type+']';
+      await tap(sel);
+      if([390,844,568].includes(width)&&['monastery','barracks'].includes(type))await shot(viewMode+'-'+type+'-'+width);
+      assert.equal(await page.$eval(sel,b=>b.getAttribute('aria-current')),'true','active '+sel+' '+width);
+      if(width>=600){
+        const members=await page.$$eval('#cards .in-section',cards=>cards.map(c=>c.id));
+        assert.equal(members.length,3);
+        assert.equal(members[0],'card-'+type);
+        assert.equal(members[2],'card-'+end);
+        const band=await page.$eval('#build-bands .current',el=>el.textContent);
+        assert.equal(band,await page.$eval(sel,el=>el.textContent),'Visible buildings match the selected section');
+      }
+      for(const id of [type,end]){
+        assert.ok(await page.$eval('#card-'+id,c=>{
+          const r=c.getBoundingClientRect(), tray=document.getElementById('cards').getBoundingClientRect();
+          return r.left>=tray.left-1&&r.right<=tray.right+1;
+        }),id+' fully visible '+width);
+      }
+    }
+    if(width===844||width===568){
       const playable=await page.evaluate(()=>document.querySelector('#sheet').getBoundingClientRect().top-document.querySelector('#top').getBoundingClientRect().bottom);
-      assert.ok(playable>=154,'Landscape map leaves '+playable+'px above Build');
+      assert.ok(playable>=(width===844?154:160),'Landscape map leaves '+playable+'px above Build');
+    }
+    if(width===568){
+      await tap('#build-tabs');
+      await checkPhoneHud(page,'navigation from Build','#nav-army','#build-tabs');
     }
     const issues=await page.evaluate(()=>{
       const errors=[];
@@ -66,6 +91,8 @@ export default async function exercise({page,wait,state,tapSel,viewMode,shot}){
     await tap(sel);
     await page.waitForSelector(sel+'[aria-pressed="true"]',{visible:true});
     await checkPhoneHud(page,'placement',sel,'#confirm');
+    const land=await page.evaluate(()=>document.getElementById('bottom').getBoundingClientRect().top-document.getElementById('chips').getBoundingClientRect().bottom);
+    assert(land>=120,'Placement should leave visible land on both sides of the plot, got '+land);
   }
   await shot(viewMode+'-preview-568');
   await tap('#confirm');

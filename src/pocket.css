@@ -1,0 +1,148 @@
+/* Phone map and command deck. Sheets, onboarding and wide desks keep
+   their labelled inventory and permanent tabs. */
+#app #cmd .orders .pocket-tabs,#app #float #pocket-general {display:none}
+@media(max-width:599px),(orientation:landscape) and (max-height:499px){
+  html:not(.wide) #app {
+    --pine:linear-gradient(165deg,#1d3c37fa,#132a28fc 48%,#0d1c1dfc);
+    --dial:radial-gradient(ellipse at 45% 0%,#2e5047,#0d2020 85%);
+  }
+  html:not(.wide) #app #top #chips,
+  html:not(.wide) #app #bottom #nav,
+  html:not(.wide) #app #cmd:has(>.orders) {
+    background:var(--pine);border-color:#c5a367;
+    box-shadow:inset 0 1px #f8e7b721,0 0 8px #07151088
+  }
+  html:not(.wide) #app #bottom #nav button.on {
+    background:linear-gradient(#d7ad5d42,#eed49808);box-shadow:inset 0 2px #f6d496
+  }
+  html:not(.wide) #app #bottom #nav-learn.studying:after {
+    content:"";position:absolute;inset:auto 12% 1px;height:3px;border-radius:3px;
+    background:linear-gradient(to right,#8ee3d3 var(--progress),#ffffff38 var(--progress))
+  }
+  html:not(.wide) #app #top #strip #clock:not(.paused) span {background:var(--pine)}
+  html:not(.wide) #app #bottom #float #pocket-general:not([hidden]) {
+    display:flex;align-items:center;justify-content:center;position:relative;
+    flex:0 0 48px;height:44px;min-width:44px;padding:0;border:0;
+    background:none;box-shadow:none;overflow:visible
+  }
+  #app #bottom #float #pocket-general::before {
+    content:'';position:absolute;inset:auto;width:44px;height:44px;border-radius:50%;
+    background:conic-gradient(var(--health-color) var(--health),#4d3227 0);
+    box-shadow:0 0 0 1px #d5b87b,0 1px 6px #071910;top:-4px
+  }
+  #app #bottom #float #pocket-general i.hero-medal {
+    display:block;position:relative;width:38px;height:38px;top:-4px;margin:0;
+    box-shadow:0 0 0 1px #162520
+  }
+  #app #bottom #float #pocket-general span {
+    position:absolute;display:block;bottom:-4px;font:700 12px/14px Georgia,serif;
+    padding:0 4px;background:#102524;border:1px solid #bc9b60;color:#ffedbe;border-radius:5px
+  }
+  #app #bottom #float #pocket-general:disabled i {filter:grayscale(1)}
+  #app #bottom #float:has(#speed.open) #pocket-general:not([hidden]) {display:none}
+  html:not(.wide) #app.selmode:not(.guiding,.mapmode,.cardup):has(.pocket-tabs) #cmd .pocket-tabs {
+    display:flex;flex:0 0 46px;gap:2px;padding:0;font-size:12px
+  }
+  #app #cmd .orders .pocket-tabs svg {width:18px;height:18px}
+  #app #cmd .pocket-tabs[aria-expanded=true] {background:#eac77f;color:#182724}
+  html:not(.wide) #app.selmode:not(.guiding,.mapmode,.cardup) #cmd .order-head:has(.pocket-tabs) {
+    grid-template-columns:minmax(0,1fr) 44px 60px 46px;gap:3px
+  }
+  #app #cmd .field-note>span {flex:1}
+  html:not(.wide) #app.selmode:not(.guiding,.mapmode,.cardup,.tabs-open):has(.pocket-tabs) #nav {display:none}
+  html:not(.wide) #app.selmode:not(.guiding,.mapmode,.cardup,.tabs-open):has(.pocket-tabs) #cmd {padding-bottom:calc(4px + var(--sab))}
+}
+@media(max-width:599px) {
+  #app.selmode:not(.guiding):has(#field-clock) #top :is(#mis,#strip) {display:none}
+  #app #bottom #float,#app #bottom #float .fl {gap:clamp(3px,1.2vw,6px)}
+  #app #bottom #float:has(#pocket-general:not([hidden])) #armyall {padding-inline:5px}
+  #app #bottom #float #armyall img.herald {width:25px;height:25px}
+  #app #bottom #float #weather-note:not([hidden]) {max-width:calc(100vw - 220px)}
+}
+@media(max-width:599px) and (orientation:portrait) {
+  #app:not(.guiding,.cardup,.placing):not(:has(#sheet>*)) #top #chips .chip {height:52px;gap:0}
+  #app.selmode:not(.guiding,.cardup,.placing):not(:has(#sheet>*)) #top #chips .chip {height:44px}
+  #app.selmode #top #chips .chip .stock-name {font-size:12px;line-height:12px}
+  #app.selmode #top #chips .chip b {font-size:13px;line-height:13px}
+  #app.selmode #top #chips .chip img.stock-art {width:19px;height:19px}
+  #app #top #chips .chip .stock-name {line-height:13px}
+  #app:not(.selmode,.busy) #top #chips .chip img.stock-art {height:21px;width:21px}
+  #app #top #chips .chip img.stock-art {max-width:24px;max-height:24px}
+}
+@media(max-width:375px) {
+  #app #bottom #float:has(#pocket-general:not([hidden])) #armyall img.herald {display:none}
+  #app #bottom #float #armyall i {font-size:13px}
+  #app #cmd .order-head:has(.pocket-tabs) #cmd-info .portrait {display:none}
+  #app #cmd .order-head:has(.pocket-tabs) #cmd-info {grid-template-columns:minmax(0,1fr) auto}
+}
+.field-art {display:none}
+@media(max-width:599px),(orientation:landscape) and (max-height:499px){
+  html:not(.wide) #app #cmd .field-art {
+    width:clamp(21px,6vw,24px);height:clamp(21px,6vw,24px);display:block;
+    object-fit:contain;border-radius:50%;box-shadow:0 0 0 1px #d6b37675;pointer-events:none
+  }
+  html:not(.wide) #app #cmd .field-buttons button:not(#field-rally,[aria-pressed=true]){
+    background:linear-gradient(#29413b,#162b28)
+  }
+  html:not(.wide) #app #cmd .general-orders .field-buttons button {
+    gap:2px;padding:2px 0;font-size:clamp(12px,3.3vw,14px)
+  }
+}
+@media(max-width:359px) {
+  #app #bottom #float,#app #bottom #float .fl {gap:3px}
+}
+
+/* On a short screen the command hint fits between status and actions.
+   The bottom row keeps its motor positions as orders change. */
+@media(min-width:540px) and (orientation:landscape) and (max-height:499px){
+  #app #cmd .general-orders {
+    grid-template-columns:minmax(158px,27%) 90px minmax(0,1fr) 52px 46px 44px;
+    grid-template-areas:"unit enter note clock tabs close" "actions actions actions actions actions actions";
+    column-gap:4px;
+  }
+  #app #cmd :is(.field-head,.field-note) {display:contents}
+  #app #cmd #field-focus {grid-area:unit}
+  #app #cmd #field-enter {grid-area:enter;font-size:14px;padding:0 4px}
+  #app #cmd #field-clock {grid-area:clock;width:100%}
+  #app #cmd #field-close {grid-area:close}
+  #app #cmd .field-note span {grid-area:note;align-self:center;padding-inline:3px;font-size:clamp(12px,1.8vw,14px);text-wrap:balance}
+  #app #cmd .field-note .pocket-tabs {grid-area:tabs}
+  #app #cmd .field-buttons {grid-area:actions}
+  #app #cmd .field-buttons button {flex-direction:row;column-gap:6px}
+}
+@media(max-width:359px) {
+  #app #bottom #float #armyall i span {display:none}
+  #app #bottom #float #armyall i::first-letter {text-transform:uppercase}
+  #app #bottom #float:has(#pocket-general:not([hidden])) #armyall {padding-inline:6px}
+}
+@media(max-width:599px) {
+  #app #top #mis .mission-mini:not(.urgent) {background:var(--pine)}
+  #app #top #mis .mission-mini #mis-head img {
+    box-sizing:border-box;border-radius:50%;padding:2px;height:25px;width:25px;
+    background:conic-gradient(#f6d188 var(--chapter-progress),#acc5ad40 0)
+  }
+  #app #top #mis .mission-mini #mis-next {gap:2px}
+  #app #top #mis .mission-mini #mis-next span {color:#ffdc92}
+  #app #top #mis .mission-mini #mis-next:active {background:#f6d18838}
+}
+@media(max-width:599px) {
+  /* Press feedback must never shrink the hit rectangle. */
+  #app #cmd .orders button:active,#app #float .fl button:active,#app #nav button:active {
+    scale:none;filter:brightness(1.18)
+  }
+}
+
+/* The objective floats beside the steward on short landscape screens.
+   Reserve the steward's measured height even when Army scrolls to details. */
+@media(orientation:landscape) and (min-width:600px) and (max-height:499px){
+  html:not(.wide) #app:has(#mis:not(:empty)) #tut.on:not(.over) {
+    left:calc(min(40vw,330px) + max(8px,env(safe-area-inset-left)) + 6px);
+    right:max(8px,env(safe-area-inset-right));width:auto
+  }
+  html:not(.wide) #app:has(#mis:not(:empty)) #tut.on.fold:not(.over) {right:auto}
+}
+@media(orientation:landscape) and (max-height:499px){
+  html:not(.wide) #app:has(#tut.on) #sheet[data-panel=army]:has(#traincards) {
+    max-height:min(52dvh,calc(100dvh - var(--topH) - var(--tutH) - 68px - var(--sab)))!important
+  }
+}

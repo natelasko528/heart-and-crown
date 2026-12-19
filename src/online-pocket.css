@@ -1,0 +1,137 @@
+/* Private matches keep the same order and hotkeys across device sizes. */
+@media (max-width:960px), (max-height:530px) {
+  .mh {
+    --mh-fill:linear-gradient(162deg,#25453cfb,#112a28fd 54%,#0d2222fd);
+    --mh-rim:1px solid #c69b61ce;
+    --mh-text:#fff3d8;
+    --mh-brass:#f7d598;
+  }
+  .mh .mh-top {
+    background:linear-gradient(135deg,#183934fa,#0c2020fc 78%);
+    box-shadow:0 3px 9px #0618155c,inset 0 -2px #0b14144d;
+  }
+  .mh .mh-top button {min-height:44px}
+  .mh .mh-top [data-match=menu] {min-width:44px}
+  .mh .mh-top [data-match=home] img {width:35px;height:35px}
+  .mh .mh-top [data-match=home] small {white-space:nowrap}
+  .mh .mh-bottom {
+    background:linear-gradient(176deg,#25483f,#102321 91%);
+    border-top-color:#d9b16f;
+    box-shadow:0 -3px 10px #02161355,inset 0 2px #ffe5ba0d;
+  }
+  .mh .mh-dock button {min-width:44px;min-height:48px;gap:2px}
+  .mh .mh-dock button+button {border-radius:0;border-left-color:#efd19324}
+  .mh .mh-dock button[aria-pressed=true],.mh .mh-dock button:active:not(:disabled) {
+    background:linear-gradient(#ffe3a0,#dca858);
+    color:#172923;box-shadow:inset 0 0 0 1px #ffe3a4,0 1px 4px #081412b3;
+    border-radius:7px;
+  }
+  .mh .mh-dock button[aria-pressed=true] img {filter:drop-shadow(0 1px 1px #2d1d0d66)}
+  .mh .mh-orders .mh-instruction {margin-bottom:2px}
+  .mh .mh-quest-button {border-radius:9px;background:linear-gradient(130deg,#182f2cee,#112523ed)}
+  .mh .mh-command-label b {text-wrap:balance}
+  .mh .mh-guidance {line-height:1.22;column-gap:7px}
+  .mh-in-contact [data-stat=cue] {color:#ffb790}
+  .mh .mh-shortcut {background:#0d2321a1}
+  .mh .mh-fieldslots:not(:has([data-match^="slot:"]:not([hidden]))) {
+    left:var(--mh-inset);transform:none;
+  }
+  .mh .mh-fieldslots [data-match=locate] {border-radius:9px}
+  .mh .mh-fieldslots [data-match=locate] small {color:var(--mh-text)}
+  .mh .mh-rival .mh-instruction {padding-block:1px 3px}
+  .mh .mh-rival .mh-pair {gap:5px;padding:1px 3px 2px}
+  .mh .mh-rival .mh-pair button {min-width:0;line-height:1.18}
+  .mh .mh-sheet {border-color:#cea365}
+  .mh .mh-sheet .mh-heading {background:#081d1c57;color:#fee2aa}
+}
+@media(max-width:609px) and (min-height:481px), (max-width:544px) {
+  .mh .mh-top {gap:0;padding-bottom:0}
+  .mh .mh-top button.mh-stock {padding:0}
+  .mh .mh-top:not(.mh-warning) button.mh-stock {background-color:#0c191934}
+  .mh .mh-stock > span {font-size:clamp(12px,3.2vw,14px)}
+  .mh .mh-stock img {width:20px;height:20px}
+  .mh .mh-quest-button {top:calc(var(--sat) + 96px)}
+  .mh .mh-layer:not(:has(.mh-group,.mh-teams,.mh-many,.mh-chart)) {padding-top:calc(var(--sat) + 96px)}
+  /* In battle, surface provisions and population. The same ledger button
+     opens the complete resource breakdown, rates and loyalty in one tap. */
+  .mh.mh-field-command .mh-top {
+    flex-wrap:nowrap;gap:1px;
+  }
+  .mh.mh-field-command .mh-top [data-match=home] {
+    flex:1 1 95px;min-width:44px;max-width:168px;gap:4px;
+    justify-content:flex-start;margin-right:0;
+  }
+  .mh.mh-field-command .mh-top [data-match=home] b {font-size:15px}
+  .mh.mh-field-command .mh-top [data-match=home] small {font-size:11px}
+  .mh.mh-field-command .mh-top .mh-stock {
+    order:0;border:0;flex:1 0 72px;max-width:118px;
+  }
+  .mh.mh-field-command .mh-top:not(.mh-warning) .mh-stock {
+    box-shadow:inset 1px 0 #ffdaa622,inset -1px 0 #ffdaa622;
+  }
+  .mh.mh-field-command .mh-stock > span {flex-direction:column;gap:1px;white-space:nowrap}
+  .mh.mh-field-command .mh-stock > span:not(:first-child,:last-child) {display:none}
+  .mh.mh-field-command .mh-top [data-match=scores] {min-width:55px;padding-inline:2px}
+  .mh.mh-field-command .mh-top [data-match=scores] img {display:none}
+  .mh.mh-field-command .mh-top [data-match=scores] b {font-size:13px}
+  .mh.mh-field-command .mh-quest-button {top:calc(var(--sat) + 51px)}
+  .mh.mh-field-command .mh-layer:not(:has(.mh-group,.mh-teams,.mh-many,.mh-chart)) {padding-top:calc(var(--sat) + 51px)}
+  .mh .mh-quest-button[data-match=quests] {
+    padding:3px 7px;gap:5px;max-width:min(182px,100% - 210px);
+    font-size:12px;line-height:1.2;text-wrap:balance;
+  }
+  .mh .mh-quest-button[data-match=quests] b {display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase}
+  .mh .mh-quest-button[data-match=quests] img {width:23px;height:23px}
+  .mh .mh-bottom>.mh-dock button {font-size:clamp(11px,3.17vw,14px);min-height:51px}
+  .mh .mh-bottom .mh-dock img {width:25px;height:25px}
+  .mh .mh-orders:has([data-match=hero]) .mh-dock button {font-size:12px;padding-inline:1px}
+  .mh .mh-orders .mh-dock [data-match=hero] {flex:1.72}
+  .mh .mh-bottom>.mh-dock [data-match=army] {
+    border-top:2px solid var(--mh-brass);background:#dfbb7414;color:#ffdd9d;
+  }
+}
+@media(max-width:400px){
+  .mh.mh-field-command .mh-top:has(.mc-mic:not([hidden])) [data-match=home] img,
+  .mh.mh-field-command .mh-top:has(.mc-mic:not([hidden])) .mh-stock>span:last-child {display:none}
+  .mh.mh-field-command .mh-top:has(.mc-mic:not([hidden])) .mh-stock {flex-basis:46px;max-width:52px}
+}
+@media(max-width:370px){
+  .mh.mh-field-command .mh-top [data-match=home] img {display:none}
+  .mh .mh-quest-button[data-match=quests] img {display:none}
+  .mh .mh-quest-button[data-match=quests] {padding-inline:5px}
+  .mh .mh-bottom>.mh-dock [data-match=general] {flex:1.11}
+  .mh .mh-bottom>.mh-dock button {letter-spacing:-.025em}
+}
+@media(max-height:480px) and (min-width:545px){
+  .mh .mh-quest-button {top:calc(var(--sat) + 49px)}
+  .mh .mh-bottom>.mh-dock button {min-height:44px}
+  .mh .mh-orders:has([data-match=hero]) {
+    display:grid;grid-template-columns:minmax(185px,.95fr) 1.65fr;align-items:center;
+  }
+  .mh .mh-orders:has([data-match=hero]) .mh-command-label {font-size:12px}
+  .mh .mh-orders:has([data-match=hero]) .mh-instruction {margin:0;border:0;gap:1px;padding-inline:4px}
+  .mh .mh-orders:has([data-match=hero]) .mh-dock button {font-size:12px;flex-direction:column;padding:0;gap:2px}
+  .mh .mh-orders:has([data-match=hero]) .mh-dock [data-match=hero] {flex:1.5}
+  .mh .mh-orders:has([data-match=hero]) .mh-dock img {width:23px;height:23px}
+  .mh .mh-orders:has([data-match=fold][aria-expanded=false]) {display:block}
+}
+
+/* Name each resource without adding another row to the command header. */
+.mh .mh-stock>span .mh-stock-name {display:none}
+@media(max-width:609px) and (min-height:481px), (max-width:544px) {
+  .mh .mh-top .mh-stock>span {
+    flex-direction:column;gap:0;font-size:12px;line-height:13px;font-variant-numeric:tabular-nums
+  }
+  .mh .mh-top .mh-stock>span img {height:17px;width:17px}
+  .mh .mh-stock>span .mh-stock-name {
+    display:block;text-transform:capitalize;font:600 12px/13px Georgia,serif;color:#e7cf9c
+  }
+}
+@media(orientation:landscape) and (min-width:545px) and (max-height:480px){
+  .mh .mh-top button.mh-stock {gap:1px;padding-inline:0}
+  .mh .mh-top .mh-stock>span {gap:0;line-height:13px;font-size:12px}
+  .mh .mh-top .mh-stock>span img {height:17px;width:17px}
+  .mh .mh-stock>span .mh-stock-name {
+    display:block;text-transform:capitalize;font:600 12px/13px Georgia,serif;color:#e7cf9c
+  }
+}

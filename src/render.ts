@@ -1106,8 +1106,11 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
   if (b.type === 'keep' && nameKeep(b.owner === app.onlineSeat)) {
     // At overview zoom the name can sit directly across the defenders.
     // The shield above the gate remains available for orientation.
-    const crowded=s.multiplayer && app.sel.length && s.companies.some(c=>
-      c.owner===app.onlineSeat && Math.abs(c.x-b.x-.5)<1.8 && Math.abs(c.y-b.y-1)<1.1 && app.sel.includes(c.id));
+    const general=s.generals?.[app.onlineSeat];
+    const crowded=s.multiplayer && (
+      (general && general.hp>0 && Math.abs(general.x-b.x-.5)*TS*app.cam.z<65 && Math.abs(general.y-b.y-1)*TS*app.cam.z<65) ||
+      (app.sel.length && s.companies.some(c=>
+        c.owner===app.onlineSeat && Math.abs(c.x-b.x-.5)<1.8 && Math.abs(c.y-b.y-1)<1.1 && app.sel.includes(c.id))));
     if(!crowded)label(b.owner === app.onlineSeat ? 'Your keep' : k.name, cx, by + 14, k.color);
   }
 }
@@ -1129,7 +1132,17 @@ function keepShield(x: number, y: number, color: string) {
 function bar(cx: number, y: number, w: number, f: number, col: string) { ctx.fillStyle = '#000a'; ctx.fillRect(cx - w / 2 - 1, y - 1, w + 2, 7); ctx.fillStyle = col; ctx.fillRect(cx - w / 2, y, w * Math.max(0, Math.min(1, f)), 5); }
 /** A name on the map: white on a solid dark plate (about 15:1), so it reads over grass, snow and fields alike. */
 function plate(ctx2: CanvasRenderingContext2D, txt: string, x: number, y: number, size: number) { const w = ctx2.measureText(txt).width + size * 0.8, h = size * 1.4; ctx2.fillStyle = '#1a120bdd'; ctx2.beginPath(); roundRect(ctx2, x - w / 2, y - size * 1.02, w, h, size * 0.4); ctx2.fill(); }
-function label(t: string, x: number, y: number, col: string) { const z = app.cam.z, size = Math.round(13 / Math.max(0.6, z)); ctx.font = `700 ${size}px Georgia,serif`; ctx.textAlign = 'center'; plate(ctx, t, x, y, size); ctx.lineWidth = 3; ctx.strokeStyle = '#000c'; ctx.strokeText(t, x, y); ctx.fillStyle = '#fff'; ctx.fillText(t, x, y); void col; }
+function label(t: string, x: number, y: number, col: string) {
+  const z = app.cam.z, size = Math.round(13 / Math.max(0.6, z));
+  ctx.font = `700 ${size}px Georgia,serif`;
+  // Withhold a clipped name while the Signal or Squads shortcut covers it.
+  // Use bounds measured by the HUD so rendering never forces DOM layout.
+  if(app.s?.multiplayer && app.onlineShortcut){
+    const [px,py]=project(x/TS,y/TS);
+    const {left,bottom}=app.onlineShortcut;
+    if(py-size*z<bottom && px+(ctx.measureText(t).width+size)*z/2>left)return;
+  }
+  ctx.textAlign = 'center'; plate(ctx, t, x, y, size); ctx.lineWidth = 3; ctx.strokeStyle = '#000c'; ctx.strokeText(t, x, y); ctx.fillStyle = '#fff'; ctx.fillText(t, x, y); void col; }
 
 interface Badge {
   c: Company; v: CompanyPose; size: number; rx: number; ry: number;
@@ -1481,6 +1494,8 @@ const yieldBadges = new Map<string, HTMLCanvasElement>();
 // Both maps pass projected tile centres in CSS pixels. Rasterize once per
 // backing resolution and blit at an integer pixel, even during a pinch.
 export function placementLabels(g: CanvasRenderingContext2D, type: BType, sites: PlacementSite[], unit: number, stride: number, goal: boolean) {
+  // A single checked farm and its own rate take precedence in a short map strip.
+  if(type==='farm' && H<360 && app.place && app.place.x>=0)return null;
   const markers = type === 'farm' && !goal && sites.length > 8 && stride < 82 ? farmMarkers(sites) : null;
   const width = Math.max(30, Math.min(58, Math.floor(Math.min(unit, stride * 1.25)) - 4));
   const compact = width < 48;
@@ -1530,8 +1545,23 @@ export function placementLabels(g: CanvasRenderingContext2D, type: BType, sites:
   };
 }
 
-export function selectedSite(g: CanvasRenderingContext2D, x: number, y: number) {
+export function selectedSite(g: CanvasRenderingContext2D, x: number, y: number, sites:PlacementSite[]) {
   g.save();
+  const p=app.place;
+  if(p?.type==='farm' && H<360 && x>0 && x<W){
+    const site=sites.find(t=>t.x===p.x && t.y===p.y);
+    if(site && site.district){
+      const name=site.district==='frontier'?'Frontier':'Local';
+      const text=name+' · '+Math.round(site.v*60);
+      g.font='700 13px system-ui,sans-serif';
+      const w=Math.ceil(g.measureText(text).width)+20;
+      const left=x+w+6<W?x:x-w;
+      g.beginPath();roundRect(g,left,y-11,w,22,6);
+      g.fillStyle='#312412';g.fill();g.lineWidth=1.5;g.strokeStyle='#ffdb56';g.stroke();
+      g.fillStyle='#fff2cb';g.textBaseline='middle';g.textAlign='center';
+      g.fillText(text,left+w/2+(left===x?3:-3),y);
+    }
+  }
   g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2);
   g.fillStyle = '#ffdb56'; g.fill(); g.strokeStyle = '#29190c'; g.lineWidth = 1.5; g.stroke();
   g.beginPath(); g.moveTo(x - 3.5, y); g.lineTo(x - 1, y + 2.5); g.lineTo(x + 3.5, y - 2.5);
@@ -1627,7 +1657,7 @@ function drawPlacement(s: State, now: number, labels = false) {
     }
   }
   if (labels) {
-    if (p.x >= 0) selectedSite(ctx, ((p.x + .5) * TS - x0) * z, ((p.y + .81) * TS - y0) * z);
+    if (p.x >= 0) selectedSite(ctx, ((p.x + .5) * TS - x0) * z, ((p.y + .81) * TS - y0) * z, pc.list);
     ctx.restore();
   }
 }

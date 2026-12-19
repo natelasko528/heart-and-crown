@@ -1,3 +1,4 @@
+import { buildSections, shelfOrder, sectionBands } from './pocket-build';
 import { visibleLeader } from './rival';
 import { issueGeneralAttack } from './sim/target-general';
 import { bannerNames, bannerSheet } from './banners';
@@ -337,6 +338,7 @@ function fieldAction(s:State,action:string){
   if(action==='rally')sfx.horn();
   if(action==='explore'&&h.field)orderMark(h.field.x+.5,h.field.y+.5,'move');
 }
+const pocketTabs = `<button type="button" class="pocket-tabs" data-a="pocket-tabs" aria-controls="nav" aria-expanded="false">${glyph('tabs')}Tabs</button>`;
 function fieldBar(s:State){
   const h=generals(s)[0],a=officerBonus(s,0);
   const strength=s.companies.filter(c=>inspiredBy(h,c,a.radius)).length;
@@ -348,20 +350,20 @@ function fieldBar(s:State){
   const line=intent?'Tap a foe, camp or land':rival?
     'Attacking '+esc(generalName(s,rival.owner))+' · '+Math.ceil(rival.hp)+' HP':camp?'Bandit camp · '+Math.ceil(camp.hp)+' / '+camp.maxHp+' HP':
     h.field||h.order!=='hold'?fieldLabel(h)+' · Tap land to redirect':'Tap land to move or a foe to attack';
-  const btn=(id:string,label:string,attrs='')=>`<button id="field-${id}" data-a="field:${id}" ${attrs}>${label}</button>`;
+  const btn=(id:string,label:string,attrs='',art='')=>`<button id="field-${id}" data-a="field:${id}" ${attrs}>${art?`<img class="field-art" src="${img(art)}" alt="">`:''}${label}</button>`;
   return `<section class="orders general-orders" aria-label="General orders">
     <div class="field-head">
       ${btn('focus',`<i class="hero-medal" data-portrait="${h.officer?.id??'rowan'}" aria-hidden="true"></i><span><b>${name}</b><small>${Math.ceil(h.hp)} HP <em>${a.radius?strength+' inspired':'No bonus'}</em></small></span>`,'title="Find your general"')}
       ${btn('enter','First person',fieldView.failed?'disabled title="First person needs WebGL 2"':'')}
       ${btn('close','×','aria-label="Deselect general"')}
     </div>
-    <div class="field-note"><span>${line}</span><button data-a="speed:t" id="field-clock" aria-label="${app.speed?'Pause':'Resume'}">${orderIcon(app.speed?'pause':'play')}${app.speed?app.speed+'×':'Play'}</button></div>
+    <div class="field-note"><span>${line}</span><button data-a="speed:t" id="field-clock" aria-label="${app.speed?'Pause':'Resume'}">${orderIcon(app.speed?'pause':'play')}${app.speed?app.speed+'×':'Play'}</button>${pocketTabs}</div>
     <div class="field-buttons">
-      ${btn('attack',intent?'Cancel':'Attack','aria-pressed="'+intent+'"')}
-      ${btn('explore','Explore','aria-pressed="'+(h.field?.kind==='explore')+'"')}
-      ${btn('hold','Hold')}
-      ${btn('rally',buff?'Rally '+buff+'s':wait?'In '+wait+'s':'Rally',wait?'disabled aria-label="Rally recharging"':'')}
-      ${btn('manage','Manage')}
+      ${btn('attack',intent?'Cancel':'Attack','aria-pressed="'+intent+'"','ord_assault')}
+      ${btn('explore','Explore','aria-pressed="'+(h.field?.kind==='explore')+'"','ord_scout')}
+      ${btn('hold','Hold','','ord_hold')}
+      ${btn('rally',buff?'Rally '+buff+'s':wait?'In '+wait+'s':'Rally',wait?'disabled aria-label="Rally recharging"':'','ui_muster')}
+      ${btn('manage','Manage','','ui_realm')}
     </div>
   </section>`;
 }
@@ -531,7 +533,15 @@ export function initUI(actions: { atlas: () => void; story: () => void; quit: ()
         if (M.deliverMaps(s,true)) { app.ui++; refresh(); sfx.good(); }
         else sfx.deny();
         return;
+      case 'build-tabs':
+        $('app').classList.toggle('build-nav');
+        app.ui++; refresh(); return;
+      case 'pocket-tabs':
+        $('app').classList.toggle('tabs-open');
+        app.ui++; refresh(); return;
+      case 'pocket-general':
       case 'study-explore': {
+        if (!canLeadArmy(s,0)) return;
         const h = generals(s)[0];
         selectGeneral(s);
         if (generalMap.realm === s) focusRiver(h.x, h.y);
@@ -1388,7 +1398,7 @@ function formationBar(s: State, sel: Company[]) {
   const row = compact ? '' : `<div class="order-grid ${more ? 'secondary' : 'primary'}" role="group" aria-label="Orders">
     ${actions}${orderButton('more', more ? 'Less' : 'More', 'more', `aria-expanded="${more}"`)}</div>`;
   return `<div class="orders">${extra || compact ? '' : selHintLine()}
-    <div class="order-head">${status}${pause}${close}</div>${row}
+    <div class="order-head">${status}${pause}${close}${pocketTabs}</div>${row}
     ${extra ? `<div id="order-extra" class="${orderPanel}">${extra}</div>` : ''}</div>`;
 }
 function enemyHint(s: State, c: Company) {
@@ -1639,15 +1649,16 @@ function keepRaceChip(s: State): string {
   const name = own ? 'Your keep' : `${esc(poss(s.kingdoms[kb.owner].name))} keep`, hp = Math.round(kb.hp / kb.maxHp * 100);
   return `<button class="toast battle ${own ? 'bad' : 'warn'}" data-a="toast:${kb.x},${kb.y}" id="keeprace"><span class="bt">🏰 ${name} · ${hp}% · stormed</span><span class="why race">${own ? 'Taking it: ' : 'Keep: '}${esc(r.text)}</span></button>`;
 }
-// In a short landscape window the Build shelf can cover the entire settlement.
+// The Build shelf can cover the settlement on short and narrow screens.
 // Temporarily fit the keep in the visible strip, unless the player is looking
 // elsewhere. Only return the camera if the player left it where we put it.
 let shelfView: { before: typeof app.cam; after: typeof app.cam; width: number; height: number } | undefined;
 function frameCommandShelf(k: Kingdom) {
   const cam = app.cam;
   const shelf = app.tab === 'build' ? $('cards') : app.tab === 'army' ? $('traincards') : null;
-  const open = !!shelf && !app.place && view.height < 500 &&
-    view.width > view.height && !isWide();
+  const shortLandscape = view.height < 500 && view.width > view.height;
+  const smallTown = app.tab === 'build' && view.width < 600 && view.height <= 700;
+  const open = !!shelf && !app.place && (shortLandscape || smallTown) && !isWide();
   if (shelfView && !open) {
     const {before,after,width,height} = shelfView;
     if (view.width === width && view.height === height && Math.hypot(cam.x-after.x,cam.y-after.y) < .01 &&
@@ -1658,11 +1669,11 @@ function frameCommandShelf(k: Kingdom) {
   const x=k.hx+.5, y=k.hy+.5, [px,py]=project(x,y);
   const f=freeWindow();
   if (Math.abs(px-f.w/2)>density()*1.5 || Math.abs(py-view.height/2)>density()*1.5 ||
-      py<(f.top+f.bottom)/2 || f.bottom-f.top<64) return;
+      py<f.top+(f.bottom-f.top)*.33 || f.bottom-f.top<64) return;
   const before={...cam};
   // Leave room for the flag above the roof and the general below the keep.
   cam.z = Math.min(cam.z,(f.bottom-f.top)/(active() ? 205 : 202));
-  anchor(x,y,f.w/2,f.top+(f.bottom-f.top)*.43);
+  anchor(x,y,f.w/2,f.top+(f.bottom-f.top)*(shortLandscape ? .4 : .43));
   clampCam();
   shelfView={before,after:{...cam},width:view.width,height:view.height};
 }
@@ -1840,7 +1851,7 @@ export function refresh() {
     selKey = sk; const cs = selected(s); if (cs.length) keepTileVisible(Math.floor(cs.reduce((a, c) => a + c.x, 0) / cs.length), Math.floor(cs.reduce((a, c) => a + c.y, 0) / cs.length)); } } // the bar that just appeared must not hide the troops it commands
   { const n = companiesOf(s, 0).length, show = n > 0 && !troops, sa = $('selall'); if (sa.hidden === show) sa.hidden = !show;
     const aa = $('armyall'), bq = $('boxq'), total=n+Number(canLeadArmy(s,0));
-    if (aa.hidden === show) aa.hidden = !show; if (aa.dataset.n !== String(total)) { aa.dataset.n = String(total); aa.querySelector('i')!.textContent = 'All army ' + total; }
+    if (aa.hidden === show) aa.hidden = !show; if (aa.dataset.n !== String(total)) { aa.dataset.n = String(total); aa.querySelector('i')!.innerHTML = '<span>All </span>army ' + total; }
     const showBox = show && !isFine(); if (bq.hidden === showBox) bq.hidden = !showBox; bq.classList.toggle('on', app.boxNext); }
   // the sheet: keep each card row where the finger left it, and start a different sheet from its top
   const sh = $('sheet'); const row = sh.querySelector('.cards') as HTMLElement | null; if (row && row.id) rowX[row.id] = row.scrollLeft;
@@ -1884,7 +1895,7 @@ export function refresh() {
     if (pk) keepTileVisible(app.place!.x, app.place!.y);
   }
 }
-export function resetUI() { clearShip(); shelfView=undefined;
+export function resetUI() { $('app').classList.remove('tabs-open'); clearShip(); shelfView=undefined;
   pausedConstruction = newBuilding = undefined;
   targetHint = null;
   lastSpeed = app.speed || 1; volleySpeed = 0;
@@ -2006,13 +2017,18 @@ function breakdown(s: State, k: Kingdom, key: string): string {
 }
 
 function buildSheet(s: State, k: Kingdom): string {
-  const cards = BUILD_ORDER.map(t => { const un = unlockedB(k, t), c = costOfB(s, k, t), d = B[t]; const uniqueDone = d.unique && countOf(s, 0, t) > 0;
+  const order=shelfOrder();
+  let ready=0;
+  const cards = order.map(t => { const un = unlockedB(k, t), c = costOfB(s, k, t), d = B[t]; const uniqueDone = d.unique && countOf(s, 0, t) > 0;
     const need = k.era < d.era ? ERA_NAMES[d.era] : d.tech && !has(k, d.tech) ? TECH[d.tech].name : '';
     const why = need && k.era >= d.era ? 'Learn ' + need : need;
+    const affordable = canAfford(k, c);
+    if (un && !uniqueDone && affordable) ready++;
     const action = uniqueDone ? 'disabled' : !un ? `aria-label="${d.name} needs ${need}. Show the next study"` : '';
-    return `<button class="card${!un || uniqueDone ? ' lock' : ''}${un && !canAfford(k, c) ? ' poor' : ''}" data-a="build:${t}" ${action} id="card-${t}" title="${esc(d.name + ': ' + d.desc + (why ? ' (' + why + ')' : '')).replace(/"/g, '&quot;')}"><img class="sp" src="${img(buildingSprite(s, { type: t, owner: 0 }))}" alt=""><b>${d.name}</b>${un ? (uniqueDone ? '<small>Built</small>' : costHtml(k, c)) : `<small class="unlock">${why}&nbsp;›</small>`}${un && t === 'lumber' && woodless(s, k) && (c.stone || c.gold) ? '<small>Includes timber shortfall</small>' : ''}</button>`; }).join('');
+    return `<button class="card${!un || uniqueDone ? ' lock' : ''}${un && !affordable ? ' poor' : ''}" data-a="build:${t}" ${action} id="card-${t}" title="${esc(d.name + ': ' + d.desc + (why ? ' (' + why + ')' : '')).replace(/"/g, '&quot;')}"><img class="sp" src="${img(buildingSprite(s, { type: t, owner: 0 }))}" alt=""><b>${d.name}</b>${un ? (uniqueDone ? '<small>Built</small>' : costHtml(k, c)) : `<small class="unlock">${why}&nbsp;›</small>`}${un && t === 'lumber' && woodless(s, k) && (c.stone || c.gold) ? '<small>Includes timber shortfall</small>' : ''}</button>`; }).join('');
   const pager = '<span class="shelf-controls"><button data-a="shelf:-1" aria-label="Previous buildings" aria-controls="cards">‹</button><span id="shelf-page" aria-live="polite"></span><button data-a="shelf:1" aria-label="Next buildings" aria-controls="cards">›</button></span>';
-  return head('Build', 'ui_build', pager, true) + `<div class="cards" id="cards">${cards}</div><p class="note" style="margin:0">Each repeat costs a little more.</p>`;
+  const heading=order===BUILD_ORDER?'Build':'<span class="build-name">Build</span><button data-a="build-tabs" id="build-tabs" aria-controls="nav" aria-expanded="false">Tabs</button>';
+  return head(heading, 'ui_build', (order===BUILD_ORDER?'':buildSections(ready))+pager, true) + (order===BUILD_ORDER?'':sectionBands) + `<div class="cards" id="cards">${cards}</div><p class="note" style="margin:0">Each repeat costs a little more.</p>`;
 }
 // While a building is being placed the sheet shrinks to this bar, so the map is free. The card list comes back with Back / Done.
 // Both previews use the same set of legal tiles as a tap on the map.

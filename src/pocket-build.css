@@ -1,0 +1,126 @@
+build-sections,.build-ready {display:none}
+@media(max-width:599px),(orientation:landscape) and (max-height:499px){
+  html:not(.wide) #app #sheet[data-panel=build]:has(#cards) {
+    background:linear-gradient(145deg,#183633,#0d2021);
+    padding-bottom:4px;
+  }
+  html:not(.wide) #app #sheet[data-panel=build]:has(#cards) h2 {
+    flex-wrap:wrap;row-gap:0;margin-bottom:3px;
+    padding-block:0;min-height:44px;
+  }
+  html:not(.wide) #app #sheet #cards+.note {display:none}
+  html:not(.wide) #app #sheet build-sections {
+    display:flex;align-items:stretch;justify-content:space-between;
+    order:1;flex:1 0 100%;border-top:1px solid #ebc58445;
+  }
+  html:not(.wide) #app #sheet build-sections button {
+    min-width:44px;min-height:44px;flex:1;padding:0 1px;
+    background:transparent;box-shadow:none;border-radius:0;border:0;
+    font:600 clamp(12px,3.4vw,14px)/1 system-ui,sans-serif;color:#d4e0d8;
+  }
+  html:not(.wide) #app #sheet build-sections button[aria-current=true] {
+    box-shadow:inset 0 -3px #e3b970;
+    background:linear-gradient(transparent,#debf7024);color:#ffe1a0
+  }
+  html:not(.wide) #app #sheet build-sections button:active {background:#997e4944}
+  html:not(.wide) #app #sheet #cards .card {
+    gap:2px;overflow:hidden;justify-content:center;
+    background:radial-gradient(ellipse 74% 81% at 50% 13%,#fff8e3,#e8d2a5 90%);
+    border:1px solid #d3af6c;box-shadow:inset 0 0 0 2px #fff9e558,0 2px 3px #0003;
+    color:#2c2316;position:relative;
+  }
+  html:not(.wide) #app #sheet #cards .card img.sp {filter:drop-shadow(0 2px 1px #45270744)}
+  html:not(.wide) #app #sheet #cards .card b {text-wrap:balance}
+  html:not(.wide) #app #sheet #cards .card .cost {
+    color:#143d2e;justify-content:center;align-items:center;font-weight:750;
+    font-variant-numeric:tabular-nums;
+  }
+  html:not(.wide) #app #sheet #cards .card .cost .no {
+    padding:2px 4px;background:#782923;color:#fff0d7;border-radius:5px;
+  }
+  html:not(.wide) #app #sheet #cards .card.poor {border-color:#e68769;background:#e4c6a9}
+  html:not(.wide) #app #sheet #cards .card.lock {
+    opacity:1;background:linear-gradient(#30443d,#182f2b);color:#f1e7d0;
+    border-color:#887a57;box-shadow:inset 0 0 0 2px #07191445;
+  }
+  html:not(.wide) #app #sheet #cards .card.lock img.sp {opacity:.85;filter:grayscale(.48)}
+  html:not(.wide) #app #sheet #cards .card.lock small {color:#ffd796}
+  html:not(.wide) #app #sheet #cards .card:active {border-color:white;box-shadow:inset 0 0 0 2px #eca641}
+}
+@media(min-width:375px) and (orientation:portrait) and (max-width:599px) {
+  html:not(.wide) #app #sheet .build-ready {
+    display:inline;color:#b9e8ce;font:600 12px/1 system-ui,sans-serif;
+  }
+}
+@media(orientation:landscape) and (max-height:499px) {
+  html:not(.wide) #app #sheet[data-panel=build]:has(#cards) h2 {flex-wrap:nowrap;column-gap:4px}
+  html:not(.wide) #app #sheet build-sections {order:0;flex:1;border:0}
+  html:not(.wide) #app #sheet build-sections button {font-size:clamp(12px,1.6vw,14px)}
+  html:not(.wide) #app #sheet[data-panel=build]:has(#cards) h2>img {display:none}
+}
+@media(orientation:landscape) and (max-width:543px){
+  html:not(.wide) #app #sheet build-sections {display:none}
+}
+@media(orientation:landscape) and (min-width:600px) and (max-height:499px) {
+  html:not(.wide) #app #sheet[data-panel=build] #cards .card b {
+    font-size:14px;letter-spacing:-.15px;
+  }
+}
+
+/* Line each landscape caption up with its span of visible cards. */
+#build-bands {display:none}
+@media(min-width:430px) and (max-width:599px),(orientation:landscape) and (min-width:600px) and (max-height:499px){
+  html:not(.wide) #app #sheet #build-bands {
+    position:relative;display:block;height:16px;margin:0;pointer-events:none;overflow:hidden
+  }
+  #build-bands span {
+    position:absolute;top:0;border-radius:3px;font:700 13px/16px system-ui,sans-serif;
+    text-align:center;background:#40534c;color:#f5f0dd
+  }
+  #build-bands span.current {background:#ffda80;color:#281609}
+  html:not(.wide) #app #sheet #cards .card.in-section {
+    border-color:#ffda80;box-shadow:inset 0 2px #ffda80,0 0 0 1px #ffda80
+  }
+  html:not(.wide) #app #sheet[data-panel=build]:has(#cards) h2 {margin-bottom:1px}
+  html:not(.wide) #app #sheet[data-panel=build]:has(#cards) {padding-bottom:2px}
+}
+@media(orientation:landscape) and (min-width:544px) and (max-height:499px) {
+  html:not(.wide) #app #sheet #cards {padding-block:2px 1px}
+  html:not(.wide) #app #sheet #cards .card {
+    display:grid;grid-template-columns:auto minmax(0,1fr);padding:1px 2px;
+    align-items:center;align-content:center;min-height:61px;--build-art:29px;
+  }
+  html:not(.wide) #app #sheet #cards .card :is(.cost,small) {grid-column:1/-1;justify-self:center}
+  html:not(.wide) #app #sheet #cards .card b {white-space:normal;font-size:14px;line-height:1.1}
+}
+@media(orientation:landscape) and (min-width:544px) and (max-width:599px) {
+  /* Keep a playable strip of ground above the shortest Build tray. */
+  #app:not(.guiding):has(#cards) #top #mis {display:none}
+  #app:not(.guiding):has(#cards) #top #strip {grid-row:1;margin-top:var(--sat);align-self:center;margin-right:4px}
+  #app:not(.guiding):has(#cards) #top #chips {grid-column:1;padding-inline:0}
+  html:not(.wide) #app:has(#cards) #top #chips .stock-art {width:19px;height:19px}
+  html:not(.wide) #app:has(#cards) #top #chips .chip {gap:1px;--stock-art:19px}
+}
+#app #sheet #build-tabs {display:none}
+@media(orientation:landscape) and (min-width:544px) and (max-height:359px){
+  html:not(.wide) #app:not(.guiding):has(#cards) .build-name {display:none}
+  html:not(.wide) #app:not(.guiding) #sheet #build-tabs {
+    display:block;min-width:44px;min-height:44px;padding:0 4px;
+    border:1px solid #c6a36788;background:#102522;color:#f9d585;font:700 13px Georgia,serif
+  }
+  html:not(.wide) #app:not(.guiding) #sheet #build-tabs[aria-expanded=true] {background:#e5c684;color:#18302e}
+  html:not(.wide) #app:not(.guiding,.build-nav):has(#build-tabs) #nav,
+  html:not(.wide) #app:not(.guiding):has(.pbar) #nav {display:none}
+  html:not(.wide) #app:not(.guiding,.build-nav):has(#build-tabs) #bottom,
+  html:not(.wide) #app:not(.guiding):has(.pbar) #bottom {padding-bottom:var(--sab)}
+}
+@media(orientation:landscape) and (min-width:544px) and (max-height:359px){
+  /* Exactly one section at a time, with its name already in the header. */
+  html:not(.wide) #app #sheet[data-panel=build] #cards {--count:3}
+  html:not(.wide) #app #sheet[data-panel=build] #build-bands {display:none}
+  html:not(.wide) #app #sheet[data-panel=build] #cards .card {
+    min-height:48px;padding-inline:5px;gap:2px 5px;--build-art:34px
+  }
+  html:not(.wide) #app #sheet #cards .card img.sp {grid-row:1/3}
+  html:not(.wide) #app #sheet #cards .card :is(.cost,small) {grid-column:2}
+}
