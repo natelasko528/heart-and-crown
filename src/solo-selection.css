@@ -105,3 +105,9 @@
   #app #cmd #order-extra.info {max-height:148px;scrollbar-width:thin}
   #app #cmd #order-extra.info .kchips:not(.solo-roster){grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+#app #cmd .orders :is(#nearby-units,.solo-roster) button {
+  font-variant-numeric:tabular-nums;
+  font-size:14px;
+  font-weight:750;
+}
+#app #cmd .orders .solo-roster button:active {outline:2px solid #ffcb86;outline-offset:-2px}

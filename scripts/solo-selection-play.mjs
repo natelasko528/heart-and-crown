@@ -54,6 +54,14 @@ export default async function qa({page,ff,wait,shot,viewMode,audit}){
   await clickTroop();await press(page,'#nearby-all');
   assert.deepEqual(await selected(),ids);await press(page,'#cmd-info');
   await checkControls('roster');
+  // The entire numbered portrait must remove the company. The small cross
+  // is a visual hint, not a separate touch target.
+  const tiles=await page.evaluate(()=>[...document.querySelectorAll('.solo-roster button')].map(b=>{
+    const r=b.getBoundingClientRect();
+    return r.width>=44&&r.height>=44&&[.22,.5,.78].every(a=>
+      b.contains(document.elementFromPoint(r.x+r.width*a,r.y+r.height*.64)));
+  }));
+  assert.deepEqual(tiles,Array(ids.length).fill(true));
   await press(page,'#unselect-'+ids[3]);
   assert.deepEqual(await selected(),ids.filter(id=>id!==ids[3]));
   await press(page,'#sel-previous');assert.deepEqual(await selected(),ids);

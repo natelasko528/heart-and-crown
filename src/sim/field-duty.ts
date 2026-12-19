@@ -75,9 +75,19 @@ export function startDuty(s:State,c:Company){
     const depot=s.buildings.some(b=>store(c,b)&&range(c,b)<=1.75);
     if(depot){
       c.ammo=SHOTS;
+      // Only resume the original siege if the depot trip was not replaced
+      // and the enemy is still at war. A truce must survive resupply.
+      if(!s.kingdoms[c.owner].human&&c.order.kind==='move'&&c.then?.kind==='assault'){
+        const prior=c.then;
+        c.then=undefined;
+        if(s.kingdoms[prior.k]?.alive&&s.war[c.owner][prior.k])orderCompany(s,c,prior);
+      }
       toast(s,c.owner,'Trebuchets resupplied.','good',Math.floor(c.x),Math.floor(c.y));
     }else if(c.ammo===0&&c.order.kind!=='move'&&c.order.kind!=='recall'){
-      if(!s.kingdoms[c.owner].human&&s.tick%5===0)resupply(s,c);
+      if(!s.kingdoms[c.owner].human&&s.tick%5===0){
+        const prior=c.order;
+        if(resupply(s,c)&&prior.kind==='assault')c.then=prior;
+      }
       else if(c.order.kind!=='hold'){
         hold(s,c);
         toast(s,c.owner,'Trebuchets out of shots. Select them in Army and choose Resupply.','warn',Math.floor(c.x),Math.floor(c.y));

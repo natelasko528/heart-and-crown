@@ -1,6 +1,7 @@
 // Optional solo fields. An absent count always means a fresh, fully stocked unit.
 import type { Company, State } from './sim';
-export const SHOTS=10;
+// About a minute of sustained volleys before the crew needs a new load.
+export const SHOTS=24;
 export const ranks=['Recruit','Seasoned','Veteran'] as const;
 export function rank(c:Company){return (c.xp??0)>=200?2:(c.xp??0)>=80?1:0}
 export function wear(c:Company){return Math.max(0,((c.fatigue??0)-40)/60)}

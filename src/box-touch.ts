@@ -88,6 +88,7 @@ function preview(){
       position(wheel,clamp(a.x-17,4,r.width-38),a.y>88?a.y-75:a.y+37);
     },
     draw(r:DOMRect,a:Point,b:Point,mode:BoxMode,{marks,army}:ReturnType<typeof snapshot>){
+      const chart=document.getElementById('minimap')?.getBoundingClientRect();
       mount(r,'armed');
       root.dataset.mode=mode;
       position(frame,Math.min(a.x,b.x),Math.min(a.y,b.y));
@@ -117,8 +118,10 @@ function preview(){
       const above=Math.min(a.y,b.y)-100,below=Math.max(a.y,b.y)+48;
       const x=clamp((a.x+b.x)/2-94,5,r.width-193);
       const free=(y:number)=>marks.every(m=>m.x<x-20||m.x>x+208||m.y<y-18||m.y>y+64);
-      const y=[above,below,50,r.height-96,5,r.height-41].find(y=>y>=5&&y<=r.height-41&&free(y));
-      position(label,x,y??5);
+      const space=[above,below,50,r.height-96,5,r.height-41].filter(y=>y>=5&&y<=r.height-41&&free(y));
+      const y=space.find(y=>!chart?.width||x+192<=chart.left-r.left||x>=chart.right-r.left+4||
+        y>=chart.bottom-r.top+4||y+40<=chart.top-r.top);
+      position(label,x,y??space[0]??5);
     },
     clear(){root.remove();for(const pin of pins.values())pin.remove();pins.clear()}
   };
@@ -165,7 +168,7 @@ export function bindBoxTouch(map:HTMLElement,h:Hooks){
         haptic(12);
       }
       ui.draw(rect,press.origin,bounded(end),mode,read());
-    }else if(now-began>=120){
+    }else if(now-began>=42){
       ui.progress(rect,press.origin,clamp((now-began)/(press.deadline-began),0,1));
     }
   }

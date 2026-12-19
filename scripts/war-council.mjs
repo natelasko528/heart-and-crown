@@ -57,6 +57,10 @@ try{
   console.log('All four seats joined');
   await readyRoom(pages);
   await h.select('#duration','30');
+  // A guest can still be looking at a pre-confirmation roster. Wait until
+  // every client displays the new rules before asking it to consent again.
+  await Promise.all(pages.slice(1).map(p=>p.waitForFunction(()=>
+    document.querySelector('#room-plan')?.textContent.includes('30 min'))));
   await every(p=>p.waitForFunction(()=>document.querySelectorAll('#room-list li').length===4&&
     document.querySelectorAll('#room-list li small').length===4&&
     !Array.from(document.querySelectorAll('#room-list li small')).some(el=>el.textContent.startsWith('Ready'))));
