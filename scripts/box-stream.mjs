@@ -18,6 +18,28 @@ export default async function stream({page,ff,wait}){
     const before=digest(),delay=app.settings.boxDelay;
     const x=Math.round(innerWidth*.36),y=Math.round(innerHeight*.44);
     if(document.elementFromPoint(x,y)!==map)throw Error('Field point covered');
+    // Test capture across a genuine map/HUD boundary. The release stays
+    // within tap slop, but must never fall through the minimap to terrain.
+    const tray=document.querySelector('#minimap').getBoundingClientRect();
+    const edge=tray.left,yEdge=Math.round(tray.top+tray.height*.45);
+    if(document.elementFromPoint(edge-3,yEdge)!==map||document.elementFromPoint(edge+3,yEdge)===map)
+      throw Error('Expected visible map/minimap edge');
+    const contact=(type,time,cx,cy)=>{
+      const event=new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:5022,
+        pointerType:'touch',isPrimary:true,clientX:cx,clientY:cy});
+      Object.defineProperty(event,'timeStamp',{value:time});map.dispatchEvent(event);
+    };
+    contact('pointerdown',0,edge-3,yEdge);
+    contact('pointerup',80,edge+3,yEdge);
+    if(digest()!==before)throw Error('HUD edge release reached the map');
+    for(const kind of ['amove','patrol','hold']){
+      for(const [elapsed,delta] of [[delay+30,0],[80,50]]){
+        app.order={kind};
+        contact('pointerdown',0,x,y);contact('pointerup',elapsed,x+delta,y);
+        if(digest()!==before||app.order?.kind!==kind||app.order?.x!==undefined)throw Error('Tool consumed hold/swipe '+kind);
+        app.order=null;
+      }
+    }
     let observed=0;
     const leaked=()=>{observed++};
     map.addEventListener('pointerdown',leaked);

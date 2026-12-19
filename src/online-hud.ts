@@ -4,7 +4,7 @@ import { liveMap } from './minimap';
 import { snowDepth } from './sim/snow';
 import { marchFactor } from './sim/terrain';
 import { duty, postParty } from './online-troops';
-import { bindBoxTouch, companyAnchor, fieldHit, selectables, type ArmySet, type BoxMode } from './box-touch';
+import { bindBoxTouch, isToolTap, companyAnchor, fieldHit, selectables, type ArmySet, type BoxMode } from './box-touch';
 import './online-quests.css';
 import { historyPanel, beaconBrief, beaconLayer } from './online-history';
 import { beaconClock } from './online-dominion';
@@ -790,7 +790,11 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }
     if(!safePrompt.hidden&&!commanding())set('safe-count','Tap your troops');
     if (commanding()) {
-      const g = general(), selected = units().filter(c => app.sel.includes(c.id));
+      const g = general(), selected = selectables(s,seat).filter(c => app.sel.includes(c.id));
+      if(selected.length!==app.sel.length){
+        app.sel=selected.map(c=>c.id);
+        app.selC=app.sel[0]??0;
+      }
       if(leaderSelected()&&!canLeadArmy(s,seat))generalMap.army=null;
       if(leaderSelected()&&!selected.length){
         select(true,[],false);
@@ -1245,7 +1249,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       case 'army':
         if(!units().some(c=>!duty(s,c))&&canLeadArmy(s,seat))select(true,[],true);
         else if(!units().length&&(squads.hasSaved()||squads.hasUndo())){group.clear();groupLeader=false;open('group')}
-        else select(false,units().map(c => c.id),true,undefined,true);
+        else select(false,selectables(s,seat).map(c => c.id),true,undefined,true);
         break;
       case 'general': select(true,[],true); break;
       case 'retry':
@@ -1364,12 +1368,14 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     const r = map.getBoundingClientRect();
     return {x:e.clientX-r.left,y:e.clientY-r.top};
   };
+  let toolDown:PointerEvent|undefined;
   let drag = 0;
   map.onpointerdown = e => {
     lastCompanyTap=undefined;
     unfollow();
     if (e.isPrimary) pointers.clear();
     map.setPointerCapture(e.pointerId);
+    toolDown=e;
     pointers.set(e.pointerId, point(e));
     drag = pointers.size > 1 ? Infinity : 0;
   };
@@ -1390,7 +1396,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     clampCam();
   };
   map.onpointerup = e => {
-    if (!pointers.delete(e.pointerId) || drag > 7 || pointers.size) return;
+    if (!pointers.delete(e.pointerId) || drag > 7 || pointers.size || !isToolTap(map,toolDown,e)) return;
     const p = point(e);
     if (e.button === 2 && app.place) back();
     else tap(p.x,p.y);

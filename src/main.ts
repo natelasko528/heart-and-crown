@@ -1,4 +1,4 @@
-import { bindBoxTouch } from './box-touch';
+import { bindBoxTouch, isToolTap } from './box-touch';
 import { selectionTools, soloArmy } from './solo-selection';
 import { embassy, campaignResult, chapterIntro } from './embassy';
 import { HOUSES, nextRealm, type House } from './sim/dominion';
@@ -808,6 +808,7 @@ screen.addEventListener('click', async ev => {
 // ---- pointer. Touch: one finger pans, two pinch and twist, a tap selects, a long press drags a box. Mouse: a click selects, places and orders;
 //      a left or right drag pans. Middle drag or Alt+left drag orbits and tilts in 3D. A right click orders the selected companies
 //      or cancels placement, Shift+drag draws a selection box, Shift+click adds to the selection, the wheel zooms at the cursor. ----
+let toolDown:PointerEvent|undefined;
 const cv = $('c') as HTMLCanvasElement; const ptr = new Map<number, { x: number; y: number }>(); let moved = 0, downAt = 0, rotating = false, multi = false, lastWhy = 0, lasso = false, mbtn = 0;
 const tip = $('tip');
 function hideTip() { tip.innerHTML = ''; app.hover = null; cv.style.cursor = ''; }
@@ -830,7 +831,7 @@ const touchBox = bindBoxTouch(cv,{
 });
 cv.addEventListener('pointerdown', e => { const mouse = e.pointerType === 'mouse'; if (mouse && e.button > 2) return; hideTip(); if (e.isPrimary) ptr.clear(); /* a lost pointerup must not turn the next touch into a pinch */ try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); lasso = false; app.lasso = null; mbtn = mouse ? e.button : 0;
   rotating = mouse && active() && (e.button===1 || e.button===0 && e.altKey);
-  if (ptr.size === 1) { moved = 0; downAt = performance.now(); multi = false; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (ptr.size === 1) { toolDown=e; moved = 0; downAt = performance.now(); multi = false; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     if (rotating) cv.style.cursor='grabbing';
     else if (mouse) { if (e.button === 0 && e.shiftKey && app.s && !app.place && !screen.classList.contains('on')) { lasso = true; app.lasso = { x0: x, y0: y, x1: x, y1: y }; } else if (e.button === 0 && app.s) cv.style.cursor = 'grab'; else if (app.s) cv.style.cursor = 'grabbing'; } // Shift+drag is the mouse's drag-box
   } else {
@@ -886,7 +887,7 @@ cv.addEventListener('pointermove', e => {
 });
 const up = (e: PointerEvent) => { const had = ptr.has(e.pointerId); ptr.delete(e.pointerId); const L = lasso ? app.lasso : null; if (L) app.boxNext = false; lasso = false; app.lasso = null; const mouse = e.pointerType === 'mouse'; if (mouse) cv.style.cursor = ''; if (!had || !app.s) return;
   if (L && Math.abs(L.x1 - L.x0) + Math.abs(L.y1 - L.y0) > 28) { noteMapTap(e.clientX, e.clientY); boxSelect(app.s, L.x0, L.y0, L.x1, L.y1); refresh(); return; } // a press that never moved is still a tap
-  if (ptr.size === 0 && !multi && !rotating && moved < (mouse ? 6 : 12) && performance.now() - downAt < 4000) { const r = cv.getBoundingClientRect(); noteMapTap(e.clientX, e.clientY); if (mouse && mbtn === 2) rightClick(e.clientX - r.left, e.clientY - r.top); else if (!mouse || mbtn === 0) tap(e.clientX - r.left, e.clientY - r.top, mouse && (e.shiftKey || e.ctrlKey || e.metaKey)); } };
+  if (ptr.size === 0 && !multi && !rotating && moved < (mouse ? 6 : 12) && performance.now() - downAt < 4000 && isToolTap(cv,toolDown,e)) { const r = cv.getBoundingClientRect(); noteMapTap(e.clientX, e.clientY); if (mouse && mbtn === 2) rightClick(e.clientX - r.left, e.clientY - r.top); else if (!mouse || mbtn === 0) tap(e.clientX - r.left, e.clientY - r.top, mouse && (e.shiftKey || e.ctrlKey || e.metaKey)); } };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); lasso = false; app.lasso = null; });
 // the wheel zooms at the cursor; a trackpad pinch arrives as a wheel with Ctrl held and small steps
 cv.addEventListener('wheel', e => { e.preventDefault(); if(touchBox.tracking())return; const r = cv.getBoundingClientRect(), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY; zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? 0.012 : 0.0016))); clampCam(); hideTip(); }, { passive: false });
@@ -973,7 +974,7 @@ addEventListener('keydown', e => {
     if(e.key==='Escape'&&!e.repeat){online.back();e.preventDefault()}
     return;
   }
-  if(touchBox.active()&&e.key!=='Escape'){e.preventDefault();return}
+  if(touchBox.tracking()&&e.key!=='Escape'){e.preventDefault();return}
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !typing(e.target) && app.s && !screen.classList.contains('on')) { e.preventDefault(); if (!e.repeat) selectArmy(app.s); refresh(); return; } // Ctrl+A: the whole army
   if (typing(e.target)) {
     if (e.target === $('seed') && e.key === 'Enter') { e.preventDefault(); press('[data-s="start"]'); }
@@ -1150,15 +1151,15 @@ function frameBody(t: number) {
     online.frame();
     return;
   }
-  if(!touchBox.active())controllers(Math.min(dt,.09));
+  if(!touchBox.tracking())controllers(Math.min(dt,.09));
   if (rotateBlocked && !view.field) return; const s = app.s;
   const commander=updateHero(s,dt,screen.classList.contains('on'));
-  if(commander||touchBox.active())held.clear();else keyPan(dt);
+  if(commander||touchBox.tracking())held.clear();else keyPan(dt);
   if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
   if (s) setBattleTime(s, acc);
   if (s && commander) heroFrame(s);
   if (!screen.classList.contains('on')) {
-    if (s && !commander && !touchBox.active()) { followCutter(s); followScout(s, dt); }
+    if (s && !commander && !touchBox.tracking()) { followCutter(s); followScout(s, dt); }
     draw(dt, t / 1000);
     rotateCompass();
     if (s) {

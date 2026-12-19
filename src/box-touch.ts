@@ -43,6 +43,15 @@ export function fieldHit(map:HTMLElement,x:number,y:number,r=map.getBoundingClie
   const el=document.elementFromPoint(x+r.left,y+r.top);
   return !!el && map.contains(el);
 }
+// A tool can request the next tap without opting into drag selection.
+// Pointer capture routes even a release over HUD chrome back to the map.
+export function isToolTap(map:HTMLElement,down:PointerEvent|undefined,up:PointerEvent){
+  if(up.pointerType==='mouse')return true;
+  if(!down||down.pointerId!==up.pointerId||up.timeStamp-down.timeStamp>=holdDelay(app.settings.boxDelay)||
+    Math.hypot(up.clientX-down.clientX,up.clientY-down.clientY)>=10)return false;
+  const r=map.getBoundingClientRect();
+  return fieldHit(map,up.clientX-r.left,up.clientY-r.top,r);
+}
 const clamp=(v:number,min:number,max:number)=>Math.min(Math.max(min,v),Math.max(min,max));
 let armed=false;
 export const isBoxActive=()=>armed;
@@ -116,7 +125,7 @@ function preview(){
       root.dataset.count=String(count);
       const verb=mode==='replace'?'Select':mode==='add'?'Add':'Remove';
       const troops=army.ids.length;
-      const composition=army.general?'General'+(troops?' + '+troops:''):troops+' '+(troops===1?'company':'companies');
+      const composition=army.general?(troops?count+' · incl. General':'General'):troops+' '+(troops===1?'company':'companies');
       const caption=verb+' · '+(marks.length?composition:spansBox(a,b)?'None inside':'Drag a box');
       if(label.textContent!==caption)label.textContent=caption;
       // Keep the caption outside the drag and leave room for raised banners.
@@ -192,6 +201,8 @@ export function bindBoxTouch(map:HTMLElement,h:Hooks){
       if(mouse&&(e.button!==0||(!next&&!(e.shiftKey&&h.shiftBox))))return;
       if(!e.isPrimary)return;
       h.start();
+      // Stop camera easing at the view the finger actually touched.
+      if(active()){view.target=view.yaw;view.tilt=view.pitch}
       field=h.field();
       prior=h.selected();
       prior={ids:prior.ids.slice(),general:prior.general};
@@ -271,7 +282,7 @@ export function bindBoxTouch(map:HTMLElement,h:Hooks){
       finish();
       if(result.marks.length)h.apply(result.army);
     }else{
-      const tap=!press.panning;
+      const tap=!press.panning&&fieldHit(map,p.x,p.y,rect);
       finish();
       if(tap)h.tap(p.x,p.y,e);
     }
