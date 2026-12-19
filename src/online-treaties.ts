@@ -1,13 +1,14 @@
 // Room diplomacy is replayed in host order. Only the two living human seats
 // can change their agreement, and an answer always names the exact proposal.
-import { RES, type ResKey } from './sim/data';
-import { chronicle, countOf, fmtTime, storeCap, type Kingdom, type State } from './sim/sim';
+import { DT, RES, type ResKey } from './sim/data';
+import { chronicle, countOf, firstSide, endReign, fmtTime, storeCap, type Kingdom, type State } from './sim/sim';
 import { gateTerrain, landPath } from './sim/terrain';
 
 export type Cargo = Exclude<ResKey, 'gold'>;
 export const CARGO: Cargo[] = ['food', 'timber', 'stone', 'iron'];
 // Each load is worth roughly nine gold at base market prices.
 export const LOAD: Record<ResKey, number> = { food: 30, timber: 24, stone: 18, iron: 10, gold: 10 };
+export const ESCORT_TICKS = Math.ceil(1/DT);
 export const TERMS = { offer: 30, alliance: 180, lock: 60, notice: 15, cooldown: 30, route: 120, interval: 20, aid:40, bonus: 1, marketBonus: 3 } as const;
 
 export type TreatyOrder = { kind: 'treaty'; target: number } & (
@@ -22,7 +23,7 @@ type Offer = { id: number; from: number; until: number } &
   (Shipment | { give?: never; want?: never });
 type Alliance = { id: number; until: number; canEnd: number; ending: boolean };
 type Route = Shipment & {
-  id: number; from: number; until: number; next: number; delivered: number; paused: string; path: number[]; danger?:number; raider?:number; stopped?:number;
+  id: number; from: number; until: number; next: number; delivered: number; paused: string; path: number[]; danger?:number; raider?:number; stopped?:number; guarded?:number;
 };
 export function caravanAt(s:State,r:Route,now:number){
   const path=r.path;
@@ -37,6 +38,7 @@ interface Pair {
 }
 declare module './sim/sim' {
   interface State {
+    escorted?: number;
     treaties?: { serial: number; pairs: Pair[]; nextBonus?: Record<number, number>; nextAid?:Record<number, number> };
   }
 }
@@ -56,7 +58,7 @@ export function treatyDigest(s: State): unknown {
 export function treatyView(s: State, seat: number, target: number) {
   const valid = !!s.multiplayer && seat !== target && human(s, seat) && human(s, target);
   const pair = valid ? pairOf(s, seat, target) : undefined;
-  const locked = valid && !!s.coop;
+  const locked = valid && (!!s.coop || (!!s.teams && firstSide(s,s.kingdoms[seat])===firstSide(s,s.kingdoms[target])));
   const alliance = pair?.alliance && !reached(s, pair.alliance.until) ? pair.alliance : undefined;
   const allied = locked || !!alliance;
   const offer = pair?.offer && !reached(s, pair.offer.until) ? pair.offer : undefined;
@@ -77,6 +79,7 @@ export function treatyWhy(s: State, seat: number, o: TreatyOrder): string {
   if (!o || typeof o !== 'object' || Array.isArray(o) || o.kind !== 'treaty') return invalid;
   if (!s.multiplayer || s.over || seat === o.target || !human(s, seat) || !human(s, o.target))
     return 'Choose another active human player.';
+  if (s.teams && firstSide(s,s.kingdoms[seat])!==firstSide(s,s.kingdoms[o.target])) return 'Teams are locked. Choose your ally.';
   const keys = Object.keys(o);
   const fields = (...extra: string[]) =>
     keys.length === 3 + extra.length && ['kind', 'target', 'action', ...extra].every(key => keys.includes(key));
@@ -231,6 +234,13 @@ function intercept(s:State,p:Pair,r:Route){
   const point=caravanAt(s,r,s.time);
   if(!point||r.raider!==undefined)return;
   const guards=escortCount(s,p.a,p.b,point);
+  // Require a full second within escort range across the middle half.
+  // This allows guarding bends and fords instead of one exact midpoint.
+  // Protection at the departure and arrival gates cannot count.
+  if(s.escorted!==undefined && guards){
+    const left=(r.next-s.time)/TERMS.interval;
+    if(left>.25 && left<=.75)r.guarded=Math.min(ESCORT_TICKS,(r.guarded??0)+1);
+  }
   let attackers=0,first=-1;
   const count=(u:{x:number;y:number;owner:number;hp:number})=>{
     if(u.owner<0 || u.hp<=0 || !s.kingdoms[u.owner].alive)return;
@@ -271,8 +281,13 @@ function deliver(s: State, pair: Pair, route: Route) {
     transfer(to, from, want);
     const first = caravanIncome(s, from), second = caravanIncome(s, to);
     route.delivered++;
+    if (s.escorted!==undefined && route.guarded===ESCORT_TICKS) {
+      s.escorted++;
+      if(s.escorted===3) endReign(s,from,'escort','The allied rulers escorted three caravans to safety.');
+    }
     report(s, pair, `${from.name} sent ${load(give)} (+${first} gold). ${to.name} sent ${load(want)} (+${second} gold).`);
   }
+  delete route.guarded;
   route.paused = why;
   delete route.danger;
   delete route.raider;
@@ -330,6 +345,7 @@ export function tickTreaties(s: State): void {
     })){
       route.path=[];
       route.paused='Wall across the road.';
+      delete route.guarded;
       delete route.danger;
       report(s,pair,'A wall blocked your caravan. Checking for a detour next trip.');
     }
@@ -337,6 +353,7 @@ export function tickTreaties(s: State): void {
     // A final load may arrive exactly at the route deadline, never after it
     // or after safe passage ends. A missed journey cannot be banked.
     if (reached(s, route.next) && s.time <= route.until + 1e-7) deliver(s, pair, route);
+    if (s.over) return;
     if (reached(s, route.until)) {
       delete pair.route;
       report(s, pair, `Route closed after ${route.delivered} deliveries.`);

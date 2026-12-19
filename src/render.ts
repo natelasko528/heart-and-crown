@@ -1192,6 +1192,7 @@ function prepareCompany(s: State, c: Company, time: number, dt: number, detail: 
     if (detail && !lowFx && Math.random() < step * (mounted ? .16 : .08))
       emit('fx_dust', v.x - v.face * 10, v.y + 6, { vy: -5, max: .48, size: 7, grow: 9, a: .39 });
   } else if (!attack.target && v.scan < time) {
+    if(c.order.heading!==undefined&&Math.abs(Math.sin(c.order.heading))>.2)v.face=Math.sign(Math.sin(c.order.heading));
     // Stagger idle lookouts. The previous scan ran once per unit per frame.
     v.scan = time + .6 + (c.id % 9) * .047;
     let best = 6.5 * 6.5;

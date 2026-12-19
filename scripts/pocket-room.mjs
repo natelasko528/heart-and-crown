@@ -1,5 +1,6 @@
 // After a build, run node scripts/pocket-room.mjs. LIVE can be a deployed origin.
 // Two independent touch profiles use the relay. No invitation appears in logs or screenshots.
+import {readyRoom} from './ready-room.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -53,6 +54,7 @@ try{
   await tap(g,'[data-room=join]');
   await g.waitForFunction(()=>document.querySelector('#waiting')?.textContent.includes('Joined'));
   await h.waitForFunction(()=>document.querySelectorAll('#room-list li').length===2);
+  await readyRoom([h,g]);
   await tap(h,'[data-room=start]');
   const both=(fn,...args)=>Promise.all([h,g].map(p=>p.waitForFunction(fn,{},...args)));
   await both(()=>__hc.app.s?.tick>=2);

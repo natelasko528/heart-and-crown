@@ -1,4 +1,5 @@
 // Exercise the public invitation and map controls in independent browser profiles.
+import {readyRoom} from './ready-room.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -103,7 +104,8 @@ try{
     await g.waitForFunction(n=>document.querySelector('#seat-count').textContent.includes(n+' AI kingdoms') &&
       document.querySelector('#room-plan').textContent.includes('Straits · 30 min'),{},count);
   }
-  await shot(h,'ready');await tap(h,room('start'));
+  await shot(h,'ready');await readyRoom(pages);
+  await tap(h,room('start'));
   await Promise.all(pages.map(p=>p.waitForFunction(()=>window.__hc.app.s?.tick>=3)));
   for(const [i,p] of pages.entries()){assert.equal((await state(p)).seat,i);await shot(p,'seat-'+i)}
   const g=pages[1];

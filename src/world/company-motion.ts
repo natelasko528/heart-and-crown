@@ -21,7 +21,7 @@ function smooth(t:number){
 
 export function actor(c:Company,now:number,tick:number):Actor {
   return {x:c.x,z:c.y,goalX:c.x,goalZ:c.y,fromX:c.x,fromZ:c.y,
-    angle:0,hp:c.hp,time:now,tick,step:c.id*2.39996,speed:0,hurt:-10,brace:0,charge:0,route:0,lanes:[]};
+    angle:c.order?.heading??0,hp:c.hp,time:now,tick,step:c.id*2.39996,speed:0,hurt:-10,brace:0,charge:0,route:0,lanes:[]};
 }
 
 // The display follows the last two simulation samples. Accumulate each stride
@@ -45,8 +45,9 @@ export function advance(a:Actor,c:Company,b:BattleState,now:number,tick:number,r
   const volley=c.type==='archers'?c.abT:undefined;
   const aim=volley??focal;
   const u=aim?aim.x-c.x:dx,v=aim?aim.y-c.y:dz;
-  if(u*u+v*v>.00025){
-    const turn=Math.atan2(u,v)-a.angle;
+  const heading=u*u+v*v>.00025 ? Math.atan2(u,v) : c.order?.heading;
+  if(heading!==undefined){
+    const turn=heading-a.angle;
     a.angle+=Math.atan2(Math.sin(turn),Math.cos(turn))*(snap?1:1-Math.exp(-dt*19));
   }
   if(move<1&&!reduced)a.step=(a.step+move*(c.type==='siege'?1/(.87*.125):tau/(horse?horseStride:footStride)))%tau;

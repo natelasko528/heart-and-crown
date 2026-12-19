@@ -1,5 +1,6 @@
 // Run after npm run build. Four independent browser profiles join over the
 // encrypted room relay. Only the two middle seats negotiate an alliance.
+import {readyRoom} from './ready-room.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -53,6 +54,7 @@ async function player(seat){
 try{
   for(let i=0;i<4;i++)await player(i);
   const [host,a,b,rival]=pages;
+  await readyRoom(pages);
   await tap(host,'[data-room=start]');
   await Promise.all(pages.map(p=>p.waitForFunction(()=>__hc.app.s?.tick>=3)));
   const room='Meet at <bridge> & ford';

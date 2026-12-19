@@ -1,3 +1,5 @@
+import { validItinerary } from './maneuvers';
+import { validateSteward } from './steward';
 import { validBanners } from './banners';
 import { validThreats } from './duel';
 import { validSaga } from './saga';
@@ -67,7 +69,7 @@ export function looksLikeSave(s: State): boolean {
       ![s.seed, s.time, s.pace, s.limit, s.nextEventAt, s.graceUntil, s.ambAt].every(Number.isFinite) ||
       s.time < 0 || s.pace <= 0 || s.limit <= 0 || ![0, 1, 2].includes(s.difficulty) ||
       typeof s.tutorial !== 'boolean' || typeof s.headless !== 'boolean') return false;
-  if (!Array.isArray(s.kingdoms) || !s.kingdoms.every(k=>k && validBanners(k.banners,s.nextId))) return false;
+  if (!Array.isArray(s.kingdoms) || !s.kingdoms.every(k=>k && validBanners(k.banners,s.nextId) && validateSteward(s,k))) return false;
   const cells = s.w * s.h;
   const ids = new Set<number>();
   function register(id: number) {
@@ -158,6 +160,8 @@ export function looksLikeSave(s: State): boolean {
     && v.maxHp > 0 && path(v.path) && v.order && Number.isInteger(v.order.tx) && Number.isInteger(v.order.ty)
     && ['move', 'patrol', 'trade', 'hold', 'return'].includes(v.order.kind)))) return false;
   const company = (c: Company) => onMap(c) && register(c.id) && order(c.order,ks.length) && path(c.path)
+    && [c.order,c.resume,c.then].every(o=>validItinerary(s,o)&&
+      (o?.meeting===undefined||(!s.multiplayer&&o.meeting===true&&o.kind==='move'&&!o.trip&&c.owner===0)))
     && [c.hp, c.maxHp, c.fight, c.repath].every(Number.isFinite) && c.maxHp > 0
     && [c.pace, c.mor, c.cohesion].every(optionalNumber) && attack(c.swing,ks.length)
     && (c.resume === undefined || order(c.resume,ks.length)) && (c.then === undefined || order(c.then,ks.length))

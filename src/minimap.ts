@@ -145,7 +145,7 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
     army.disabled=!point||!any||!land;
     send.disabled=!charted;
     look.disabled=!point;
-    let label=lost?'Target lost · Choose another spot':'Choose a spot to view or give orders';
+    let label=lost?'Target lost · Choose another spot':'Choose a spot on the map';
     if(point){
       let region='Unexplored · Scout first';
       if(s.explored[id]){

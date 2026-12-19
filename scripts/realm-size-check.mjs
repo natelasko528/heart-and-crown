@@ -1,6 +1,7 @@
 // PORT=7823 OUT=/tmp/realms node scripts/realm-size-check.mjs
 // Set DIST to test another build and BASELINE=1 to compare the previous single-list layout.
 // Use four private profiles. Only read game state, never inject orders.
+import {readyRoom} from './ready-room.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -184,6 +185,7 @@ try {
     await host.waitForFunction(n => document.querySelectorAll('#room-list li').length === n, {}, i + 1);
   }
   await all(p => p.waitForFunction(() => document.querySelector('#seat-count')?.textContent.includes('4 AI kingdoms')));
+  await readyRoom(pages);
   await tap(host, room('start'), true);
   await all(realms);
 

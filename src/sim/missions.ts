@@ -1,3 +1,4 @@
+import { staffed } from './steward';
 // The mission chain: chapters of concrete objectives that walk the player through a whole match, and the race status
 // ("who is winning, and what should I do about it"). Pure state logic, no DOM. Progress lives in state.mis as plain data,
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
@@ -1008,7 +1009,7 @@ function fullStaffOutput(s:State, k:Kingdom, b:Building) {
   return baseOutput(s,k,b) * (.7 + .006 * k.loyalty) * winter * (1 + edictYield(k, b.type));
 }
 export function builtText(s: State, k: Kingdom, b: Building): { text: string; res: string } {
-  const d = B[b.type]; if (d.out) return { text: `+${Math.round(fullStaffOutput(s,k,b)*k.rates.staff)} ${d.out} a minute`, res: d.out };
+  const d = B[b.type]; if (d.out) return { text: `+${Math.round(fullStaffOutput(s,k,b)*staffed(k,b.type))} ${d.out} a minute`, res: d.out };
   switch (b.type) {
     case 'cottage': return { text: `+${d.housing} homes`, res: 'pop' };
     case 'barracks': {
@@ -1028,8 +1029,8 @@ export function buildingNow(s: State, k: Kingdom, b: Building): string {
   if (b.owner !== k.id) { if (b.type === 'cathedral') return `${o.name} is at stage ${b.stage} of ${CATHEDRAL_STAGES}. At stage ${CATHEDRAL_STAGES} they win. Razing it sends them back to the first stone.`; if (b.type === 'keep') return `The seat of ${o.name}. Take it and their realm and treasury are yours.`; return d.out ? `It feeds ${o.name} with ${d.out}. Razing it pays you plunder and slows them.` : ''; }
   if (b.type === 'cathedral') return b.stage >= CATHEDRAL_STAGES ? 'Complete.' : `Stage ${b.stage} of ${CATHEDRAL_STAGES} is done: ${Math.round(victoryInfo(s, k).cathedral * 100)}% of the way to victory by the spire, and +${b.stage * 2} loyalty.`;
   if (!isDone(b)) { const left = Math.ceil((1 - b.prog) * d.time / (k.rates.labour ?? 1)); return `Ready in ${left}s. ${d.out ? `Base yield · ${Math.round(baseOutput(s, k, b))} ${d.out} a minute before staffing and loyalty.` : ''}`; }
-  if (d.out) { const full = fullStaffOutput(s,k,b), now = full*r.staff;
-    const drag = r.staff < 0.97 ? ` It could give ${Math.round(full)} with every job filled (now ${Math.round(r.staff * 100)}%): build cottages.` : b.type === 'farm' && s.time < k.famineUntil ? ' The hard winter is biting.' : k.loyalty < 50 ? ' Higher loyalty would raise it.' : '';
+  if (d.out) { const full = fullStaffOutput(s,k,b), staff = staffed(k,b.type), now = full*staff;
+    const drag = staff < 0.97 ? ` It could give ${Math.round(full)} with every job filled (now ${Math.round(staff * 100)}%): build cottages.` : b.type === 'farm' && s.time < k.famineUntil ? ' The hard winter is biting.' : k.loyalty < 50 ? ' Higher loyalty would raise it.' : '';
     const use = d.out === 'learning' ? (k.researching ? ` toward ${TECH[k.researching].name}` : ', wasted until you choose a study') : b.type === 'university' ? '' : '';
     return `${VERB[b.type] ?? 'Giving'} ${Math.round(now)} ${d.out} a minute right now${use}.${b.type === 'university' ? ' It costs 30 gold a minute in salaries.' : ''}${drag}`; }
   switch (b.type) {

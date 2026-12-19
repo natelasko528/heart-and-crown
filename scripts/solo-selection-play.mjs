@@ -58,8 +58,17 @@ export default async function qa({page,ff,wait,shot,viewMode,audit}){
   assert.deepEqual(await selected(),ids.filter(id=>id!==ids[3]));
   await press(page,'#sel-previous');assert.deepEqual(await selected(),ids);
   await press(page,'#cmd-x');await press(page,'#nav-army');
-  await wait(500); // Let the training panel settle after opening it.
-  await press(page,'#army-previous');assert.deepEqual(await selected(),ids);
+  // On short screens this button is below the training cards. Wait for
+  // scroll snap to settle, then hit-test its centre just before the tap.
+  await page.waitForSelector('#army-previous',{visible:true});
+  await page.$eval('#army-previous',b=>b.scrollIntoView({block:'center',behavior:'instant'}));
+  await wait(720);
+  const previous=await page.$eval('#army-previous',b=>{
+    const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+    if(!b.contains(document.elementFromPoint(x,y)))throw Error('Army selection recall obscured');
+    return [x,y];
+  });
+  await tapField(previous);assert.deepEqual(await selected(),ids);
   assert.deepEqual(await orders(page,0),baseline);
   console.log('PASS choosing 5 piled units, individual removal and one-touch recall without orders',viewMode);
   await press(page,'#cmd-x');

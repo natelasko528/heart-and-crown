@@ -1163,6 +1163,8 @@ initLifecycle({
 });
 /** Android back: close whatever is open, step back through pages, open the menu on the bare map. Never leaves a realm. */
 function androidBack(): boolean {
+  const board=document.querySelector<HTMLDialogElement>('#march-board[open]');
+  if(board){board.close();return true}
   const drawing=touchBox.active();
   touchBox.cancel();
   if (drawing || app.boxNext || app.lasso) {

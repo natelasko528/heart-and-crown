@@ -1,6 +1,7 @@
 // Two independent local co-op profiles. Chromium synthesizes the mic audio.
 // Optional FIREFOX=1 uses Playwright. Set NO_ICE=1 to verify mic controls
 // and a failed peer route on CI hosts where Chromium has no usable ICE.
+import {readyRoom} from './ready-room.mjs';
 import puppeteer from 'puppeteer-core';
 import {createRequire} from 'node:module';
 import {preview} from 'vite';
@@ -79,6 +80,7 @@ try{
   await g.$eval('#seat-code',(el,code)=>{el.value=code},key);
   await tap(g,'[data-room=join]');
   await g.waitForFunction(()=>document.querySelector('#waiting')?.textContent.includes('Joined'));
+  await readyRoom([h,g]);
   await tap(h,'[data-room=start]');
   const both=fn=>Promise.all([h,g].map(p=>p.waitForFunction(fn)));
   await both(()=>__hc.app.s?.tick>=1);

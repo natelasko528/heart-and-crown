@@ -1,4 +1,5 @@
 // Two fresh touch profiles. Use a different PORT for each simultaneous run.
+import {readyRoom} from './ready-room.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -49,7 +50,8 @@ try{
  await g.$eval('#seat-code',(el,code)=>{el.value=code},code);
  await tap(g,'@join');
  await g.waitForFunction(()=>document.querySelector('#waiting')?.textContent.includes('Joined'));
- await shot(g,'guest');await tap(h,'@start');
+ await shot(g,'guest');await readyRoom([h,g]);
+  await tap(h,'@start');
  const all=fn=>Promise.all([h,g].map(p=>p.waitForFunction(fn)));
  await all(()=>__hc.app.s?.tick>=1);
  console.log('Joined',coop?'co-op':'versus',await g.evaluate(()=>__hc.app.s.kingdoms.length),'realms');

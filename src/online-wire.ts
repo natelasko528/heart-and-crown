@@ -10,9 +10,9 @@ export function parseKey(raw:string) {
   return /^[A-HJ-NP-Z2-9]{24}$/.test(code)?code:'';
 }
 const text=new TextEncoder(), decoder=new TextDecoder();
-// Focus orders carry a target kingdom instead of an attack tile. Reject
-// older peers on connect, before their simulation can disagree with ours.
-const version=8;
+// Version 9 requires consent and a match round on top of the seat link.
+// Reject older peers before accepting votes or gameplay orders.
+const version=9;
 const maxWire=18000;
 const maxPending=160;
 const grace=40000;
@@ -56,7 +56,9 @@ export class SeatLink {
   private sending=false;
   private born=performance.now();
   private loadingUntil=0;
-  private relayInterval=650;
+  // Poll the lobby at the same cadence as a four-seat match. A 650 ms
+  // interval rounds up to 800 ms, delaying a fresh vote or fallback ack.
+  private relayInterval=550;
   loading(yes:boolean,seats?:number){
     this.loadingUntil=yes?performance.now()+60000:0;
     // The pump runs every 200 ms. Poll active duels every other pump, while

@@ -22,7 +22,7 @@ import { walkable } from './sim/terrain';
 import { braced } from './sim/battle';
 import { fieldLabel } from './sim/general-orders';
 import { armyInfo, matchStudy, availableTechs, countOf, bAtXY, canAfford, canPlace, companiesOf, costOfB, costOfU,
-  fmtTime, getB, prestige, storeCap, teamPrestige, tradeQuote, techCost, trainingSeconds, unlockedB, unlockedU, type Company, type State } from './sim/sim';
+  firstSide, fmtTime, getB, prestige, storeCap, teamPrestige, tradeQuote, techCost, trainingSeconds, unlockedB, unlockedU, type Company, type State } from './sim/sim';
 import { project, active, centre, density, dragAngles, homeZoom, pan, pick, prepare3D, view, zoom } from './world/view';
 import './online-hud.css';
 import { drawChart } from './online-chart';
@@ -49,7 +49,9 @@ const close = button('close', '<span aria-label="Close">×</span>', 'mh-close');
 
 export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Order, reply?:(accepted:boolean)=>void) => void, leave: () => void, names?: readonly string[]) {
   const me = s.kingdoms[seat], player = (id: number) => escapeText(names?.[id] || s.kingdoms[id].name);
-  const goal = s.coop ? 'Defeat all AI keeps together or win on combined prestige.' : 'Last keep or highest prestige wins. Allies still compete for one crown.';
+  const teamGame=s.coop||s.teams;
+  const goal = s.teams ? (seat<2?'Lions':'Stags')+' · Break both enemy keeps or win on combined prestige.' :
+    s.escorted!==undefined ? 'Guard three caravans to win early. Open Quests for escort instructions.' : teamGame ? 'Defeat all AI keeps together or win on combined prestige.' : 'Last keep or highest prestige wins. Allies still compete for one crown.';
   const relation = (id:number) => treatyView(s,seat,id);
   const peers = s.kingdoms.filter(k=>k.human&&k.id!==seat);
   const hasAlly = ()=>peers.some(k=>relation(k.id).allied);
@@ -372,7 +374,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       `${picture('ico_learning','learning')}${techCost(s,id)}`)).join('') || 'All studies complete.';
   }
   // Defeat clears the war flags, but a spectator still belongs to the human team.
-  const friendly = (k: State['kingdoms'][number]) => s.coop ? k.human : k.id===seat || relation(k.id).allied;
+  const friendly = (k: State['kingdoms'][number]) => teamGame ? firstSide(s,k)===firstSide(s,me) : k.id===seat || relation(k.id).allied;
   function standings() {
     const signal = panel==='scores' && me.alive && !s.over && hasAlly();
     const side = (name:string, label:string, allied:boolean) => {
@@ -385,7 +387,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     };
     function entry(k: State['kingdoms'][number]) {
       const id=k.id;
-      const diplo=panel==='scores'&&!s.over&&me.alive&&k.alive&&k.human&&id!==seat;
+      const diplo=panel==='scores'&&!s.over&&me.alive&&k.alive&&k.human&&id!==seat&&(!s.teams||friendly(k));
       const ping=signal&&k.alive;
       return `<div class="mh-entry${k.human?' mh-human':''}${diplo?' mh-envoy':''}" style="--realm-color:${k.color}">
         ${button('jump:'+id,`
@@ -397,10 +399,10 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
           ${ping?button('ping:'+id,friendly(k)?'Call defense':'Mark attack'):''}</div>`:''}
       </div>`;
     }
-    const friends=side('friendly','Your side',true),enemies=side('enemy',s.coop?'Enemies':'Rivals',false);
+    const friends=side('friendly','Your side',true),enemies=side('enemy',teamGame?'Enemies':'Rivals',false);
     return {
       links:friends.link+enemies.link,
-      rows:`<div class="mh-sides${s.coop?' mh-teams':''}">${friends.rows}${enemies.rows}</div>`
+      rows:`<div class="mh-sides${teamGame?' mh-teams':''}">${friends.rows}${enemies.rows}</div>`
     };
   }
   let realmSide='friendly';
@@ -544,8 +546,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         ${me.alive ? 'Surrender to concede your keep.' : ''}</p>
         ${button('close',me.alive ? 'Keep playing' : 'Keep watching','mh-primary')}${me.alive ? button('surrender','Surrender','mh-danger') : ''}${button('leave','Leave for title','mh-danger')}`;
     } else if (panel === 'scores' || panel === 'result') {
-      const win = s.over && (s.coop?s.kingdoms[s.over.winner].human:s.over.winner===seat);
-      title = panel==='scores' ? 'Realms & trade' : !s.over ? 'Keep fallen' : win ? s.coop?'Team victory':'Victory' : s.coop?'Team defeat':'Defeat';
+      const win = s.over && (teamGame?friendly(s.kingdoms[s.over.winner]):s.over.winner===seat);
+      title = panel==='scores' ? 'Realms & trade' : !s.over ? 'Keep fallen' : win ? teamGame?'Team victory':'Victory' : teamGame?'Team defeat':'Defeat';
       const result = s.over ? `${escapeText(s.over.why)}` : 'Your keep has fallen. The other realms are still fighting.';
       const {links,rows}=standings();
       legend=`<div class="mh-legend">${links}${button('side:more','Scroll ↓','mh-cue')}
@@ -554,20 +556,22 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       body = `<div class="mh-standings${s.kingdoms.length>4?' mh-many':''}">
         <div class="mh-jump-tip">${inputText('Tap a realm name to find its keep.')}</div>
         <div class="mh-rules" id="mh-prestige" ${showRules?'':'hidden'}><span class="mh-compact-goal">${goal} </span>Population +1 each · Finished building +2 · Study +8 · Kill +5 · Raze +3 · Keep capture +90.
-          ${s.coop?'Add scores for surviving teammates.':'Each surviving ruler competes individually.'} A seeded draw breaks ties at the deadline.</div>
+          ${teamGame?'Add scores for surviving teammates.':'Each surviving ruler competes individually.'} A seeded draw breaks ties at the deadline.</div>
         <div class="mh-overview">
           ${panel==='result'?picture(win?'screen_victory':'screen_defeat'):''}
           <div><p>${panel==='result'?result:goal}</p>
-            ${s.coop?`<div class="mh-totals"><span>Surviving realms · </span>${stat('teams')}</div>`:''}</div>
+            ${teamGame?`<div class="mh-totals"><span>Surviving realms · </span>${stat('teams')}</div>`:''}</div>
           ${panel==='scores'&&me.alive&&!s.over?`<div class="mh-pair mh-economy">${button('exchange',picture('market')+'Market exchange')}${hasAlly()?button('mark:defend','Signal map'):button('home','Find my keep')}</div>`:''}
         </div>${rows}</div>`;
-      if(panel==='result')footer=button(s.over?'leave':'exit','Return to title','mh-primary');
+      if(panel==='result')footer=s.over?
+        '<div class="room-again">'+button('leave','Return to title')+'<button class="mh-primary" data-room="rematch">Rematch</button></div>':
+        button('exit','Return to title','mh-primary');
     } else {
       title = panel === 'build' ? 'Build' : panel === 'recruit' ? 'Recruit' : 'Study';
       body = `<div class="mh-sub">${stat('summary')}</div><div class="mh-list">${catalog()}</div>`;
     }
     layer.innerHTML = `<section role="dialog" aria-modal="true" aria-label="${title}" class="mh-sheet mh-${panel}">
-      <div class="mh-heading"><b>${title}${panel==='scores'&&s.coop?'<small class="mh-compact-total" data-stat="compact-teams"></small>':''}</b><div class="mh-note" role="status"></div>${panel==='quests'?button('quest-task','','mh-shortcut'):''}${panel==='group'?button('close','Cancel','mh-close mh-cancel'):close}</div>${legend}<div class="mh-scroll">${body}</div>${footer}</section>`;
+      <div class="mh-heading"><b>${title}${panel==='scores'&&teamGame?'<small class="mh-compact-total" data-stat="compact-teams"></small>':''}</b><div class="mh-note" role="status"></div>${panel==='quests'?button('quest-task','','mh-shortcut'):''}${panel==='group'?button('close','Cancel','mh-close mh-cancel'):close}</div>${legend}<div class="mh-scroll">${body}</div>${footer}</section>`;
     if(panel==='chart'){
       const canvas=find('.mh-chart canvas');
       canvas.onclick=e=>{
@@ -815,8 +819,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       set('cue',focused?'Target '+Math.ceil(focused.hp)+' HP':inputText(cue));
     }
     if (panel === 'scores' || panel === 'result') {
-      if(s.coop){
-        const score='Humans '+teamPrestige(s,true)+' pts · AI '+teamPrestige(s,false)+' pts';
+      if(teamGame){
+        const score=(s.teams?'Lions ':'Humans ')+teamPrestige(s,true)+' pts · '+(s.teams?'Stags ':'AI ')+teamPrestige(s,false)+' pts';
         set('teams',score);set('compact-teams',score);
       }
       for(const b of layer.querySelectorAll<HTMLButtonElement>('.mh-call')){
@@ -845,10 +849,10 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
             sig.recipients.includes(seat) && relation(p.id).allied;
         });
         set('alert'+k.id,sender && !s.over ? (names?.[sender.id] || sender.name)+' calls for '+(s.signals![sender.id].call==='attack'?'an attack':'defense') : '');
-        const won = s.over && (s.coop ? s.kingdoms[s.over.winner].human === k.human : s.over.winner === k.id);
-        const status = won ? s.coop?'Winning team':'Winner' : !k.alive ? 'Defeated' : ERA_NAMES[k.era];
+        const won = s.over && (teamGame ? firstSide(s,s.kingdoms[s.over.winner]) === firstSide(s,k) : s.over.winner === k.id);
+        const status = won ? teamGame?'Winning team':'Winner' : !k.alive ? 'Defeated' : ERA_NAMES[k.era];
         const side=k.id===seat?'You · ':!k.alive?''
-          :s.coop?(friendly(k)?'Ally · ':'Enemy · ')
+          :teamGame?(friendly(k)?'Ally · ':'Enemy · ')
           :!me.alive||s.over?'Rival · '
           :alliance?(alliance.ending?'War in ':'Ally for ')+fmtTime(Math.max(0,Math.ceil(alliance.until-s.time)))+' · '
           :s.war[seat][k.id]?'At war · ':'Truce · ';
@@ -1311,7 +1315,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     else if (hitGeneral(s,px,py,seat)) select(true,[],false);
     else {
       const dist = (p: Point) => Math.hypot(p.x-fx,p.y-fy);
-      const c = units().sort((a,b) => dist(a)-dist(b))[0];
+      const c = selectables(s,seat).sort((a,b) => dist(a)-dist(b))[0];
       if (c && dist(c) < Math.max(.55,21/density())){
         if(touch&&!duty(s,c))lastCompanyTap={id:c.id,at:touch.timeStamp};
         return select(false,[c.id],false);

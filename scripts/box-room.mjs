@@ -13,10 +13,10 @@ const out=process.env.OUT||'/tmp/box-room-'+port;
 mkdirSync(out,{recursive:true});
 const server=process.env.LIVE?null:await preview({build:{outDir:process.env.DIST||'dist'},preview:{port,strictPort:true},logLevel:'error'});
 const url=(process.env.LIVE||'http://localhost:'+port)+'/multiplayer?view=';
-const browser=await puppeteer.launch({acceptInsecureCerts:!!process.env.LIVE,
+const browser=await puppeteer.launch({protocolTimeout:55000,acceptInsecureCerts:!!process.env.LIVE,
   executablePath:process.env.CHROME_PATH||'/usr/bin/chromium',
   args:['--no-sandbox','--mute-audio','--disable-background-timer-throttling','--disable-renderer-backgrounding',
-    '--disable-backgrounding-occluded-windows',...(view==='3d'?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:['--disable-gpu'])]});
+    '--disable-backgrounding-occluded-windows',...(view==='3d'?['--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-gpu-compositing']:['--disable-gpu'])]});
 const errors=[];
 async function player(i){
   const p=await (await browser.createBrowserContext()).newPage();
@@ -57,10 +57,11 @@ try{
   }
   await host.waitForSelector('[data-room=start]:enabled');
   await press(host,'[data-room=start]');
+  await guest.bringToFront();
   console.log('Started',players,'player room. Waiting for',view,'guest.');
   await Promise.all(all.map(async (p,i)=>{
     try{
-      await p.waitForFunction(()=>__hc.app.s?.tick>=3&&!__hc.view.pending,{timeout:view==='3d'?120000:65000});
+      await p.waitForFunction(()=>__hc.app.s?.tick>=3&&!__hc.view.pending,{polling:250,timeout:view==='3d'?100000:65000});
     }catch(error){
       console.error('Start timeout, seat',i,await p.evaluate(()=>({tick:__hc.app.s?.tick,loading:!!__hc.view.pending,
         failed:__hc.view.failed,ui:document.body.innerText.slice(0,200)})),errors);
@@ -68,19 +69,20 @@ try{
       throw error;
     }
   }));
-  await guest.bringToFront();
   const seat=players-1;
   assert.equal(await guest.evaluate(()=>__hc.app.onlineSeat),seat);
+  console.log('Host and guest are ticking.');
   const original=await orders(host,seat);
   try{
     await exercise(guest,name=>guest.screenshot({path:out+'/'+name+'.png'}),view);
   }catch(error){
+    console.error('Gesture failure',error);
     await guest.screenshot({path:out+'/failure.png'});
     throw error;
   }
   // Let any erroneous guest command reach the host before checking it.
   const tick=await guest.evaluate(()=>__hc.app.s.tick);
-  await host.waitForFunction(tick=>__hc.app.s.tick>=tick+6,{},tick);
+  await host.waitForFunction(tick=>__hc.app.s.tick>=tick+6,{polling:200},tick);
   for(const p of all){
     if(p!==guest)assert.deepEqual(await p.evaluate(()=>__hc.app.sel),[]);
     assert.deepEqual(await orders(p,seat),original);
@@ -107,10 +109,10 @@ try{
     const wire=await guest.createCDPSession(),start=Date.now()/1000-.2;
     const [x,y]=spot;
     try{
-      for(const time of [start,start+.15]){
-        await wire.send('Input.dispatchTouchEvent',{type:'touchStart',timestamp:time,touchPoints:[{x,y,id:1}]});
-        await wire.send('Input.dispatchTouchEvent',{type:'touchEnd',timestamp:time+.05,touchPoints:[]});
-      }
+      await Promise.all([start,start+.15].flatMap(time=>[
+        wire.send('Input.dispatchTouchEvent',{type:'touchStart',timestamp:time,touchPoints:[{x,y,id:1}]}),
+        wire.send('Input.dispatchTouchEvent',{type:'touchEnd',timestamp:time+.05,touchPoints:[]})
+      ]));
       await guest.waitForFunction(()=>__hc.app.sel.length===2,{timeout:5000});
     }catch(error){
       await guest.screenshot({path:out+'/same-type-failure.png'});

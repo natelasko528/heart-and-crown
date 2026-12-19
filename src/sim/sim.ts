@@ -1,4 +1,6 @@
-import { arrange, joinBanner, type Banners } from './banners';
+import { meetGeneral, nextPost, type Facing, type Itinerary } from './maneuvers';
+import { arrange, joinBanner, selectedBanner, type Banners } from './banners';
+import { allocation, kitDiscount, staffed, stewardTick, trainingLanes } from './steward';
 // Headless-capable simulation. State is one plain serializable object; nothing here touches the DOM.
 import { attackDue, beginAttack, braced, cancelWindup, disrupt, formations, recordHit, expireAttack, posted, strengthFactor, type Attack } from './battle';
 export { battleState, battleEvents, type BattleHit, type BattleState, type BattleTarget } from './battle';
@@ -21,7 +23,7 @@ export interface Building { launch?: Launch; id: number; type: BType; owner: num
   gateAt?: number /* a keep: when the first blow fell on it whole */; tier?: number; up?: number; upTo?: number; sick?: number; rest?: boolean; evAt?: number; evLast?: string; /* a cathedral: when its next site decision comes, and the last one */ }
 // Orders. move: go there even under fire. amove: go there, fighting anything hostile on the way. attack: a chosen company
 // (tt 'c') or outlaw lair (tt 'camp'), by id. patrol: walk between (tx,ty) and (px,py). guard: stand by a friendly building (id).
-export interface Order { kind: 'hold' | 'scout' | 'raid' | 'assault' | 'recall' | 'move' | 'amove' | 'attack' | 'patrol' | 'guard'; tx: number; ty: number; k: number; id?: number; tt?: 'c' | 'camp' | 'general'; px?: number; py?: number; leg?: number; regroupUntil?: number; }
+export interface Order { trip?: Itinerary; meeting?: true; heading?:number; kind: 'hold' | 'scout' | 'raid' | 'assault' | 'recall' | 'move' | 'amove' | 'attack' | 'patrol' | 'guard'; tx: number; ty: number; k: number; id?: number; tt?: 'c' | 'camp' | 'general'; px?: number; py?: number; leg?: number; regroupUntil?: number; }
 // Outlaw lairs: bandit camps send raids at every realm; ruins hold loot guarded by brigands. They belong to no realm (owner -1).
 export interface CombatEvent { id?: number; by?: number; source?: number; byGeneral?: true; t: number; k: 'flank' | 'route' | 'rally' | 'wall' | 'volley' | 'charge' | 'pots' | 'kill' | 'shock'; o: number; ty: UType; x: number; y: number }
 export interface Camp { id: number; kind: 'camp' | 'ruin'; x: number; y: number; hp: number; maxHp: number; next: number; gar: number; dmgBy?: Record<number, number>; }
@@ -72,6 +74,7 @@ export interface GameEvent { id: string; until: number; data: any; }
 export type Layout = 'classic' | 'straits';
 export interface State {
   multiplayer?: boolean; // Charted terrain, allied sight and no solo campaign hooks.
+  teams?: boolean; // Fixed multiplayer pairs. Seats 0 and 1 fight seats 2 and 3.
   coop?: boolean; // Human realms form one team and computer realms the other.
   layout?: Layout;
   ships?: Ship[];
@@ -141,7 +144,9 @@ export function costOfB(s: State, k: Kingdom, type: BType): Cost {
 export const woodless = (s: State, k: Kingdom) => !econCfg.legacy && k.era >= 1 && countOf(s, k.id, 'lumber') === 0;
 export function costOfU(k: Kingdom, type: UType): Cost {
   const c: Cost = {}; const mul = (has(k, 'levy_law') ? 0.75 : 1) * (k.road === 'conquest' ? ROAD_PERK.sword.unit : 1); // the Road of the Sword
-  for (const r of RES) if (U[type].cost[r]) c[r] = Math.round(U[type].cost[r]! * mul / 5) * 5; return c;
+  for (const r of RES) if (U[type].cost[r]) c[r] = Math.round(U[type].cost[r]! * mul / 5) * 5;
+  kitDiscount(k,type,c);
+  return c;
 }
 export const techCost = (s: State, id: string) => Math.round(TECH[id].cost * (TECH[id].era === 0 ? 1 : s.pace) / 5) * 5;
 export const atkMul = (k: Kingdom) => (has(k, 'crusading_zeal') ? 1.2 : 1) * (k.edict === 'war' ? 1.2 : k.edict === 'scholars' ? 0.8 : 1);
@@ -473,7 +478,7 @@ function finishUpgrade(s: State, b: Building) {
   b.tier = b.upTo ?? tierOf(b) + 1; b.up = undefined; b.upTo = undefined;
   const now = tierDef(b)!;
   k.rates = computeRates(s, k); const d = B[b.type];
-  toast(s, b.owner, `${d.name} upgraded to ${now.name} · ${upgradeEffect(now, k.rates.staff)}.${now.workers > (was?.workers ?? 0) ? ' It needs one more worker.' : ''}`, 'good', b.x, b.y);
+  toast(s, b.owner, `${d.name} upgraded to ${now.name} · ${upgradeEffect(now, staffed(k,b.type))}.${now.workers > (was?.workers ?? 0) ? ' It needs one more worker.' : ''}`, 'good', b.x, b.y);
 }
 
 // ---- storage, great works and rebuilding: sinks for the late game
@@ -979,10 +984,13 @@ export function computeRates(s: State, k: Kingdom): Rates {
   const sums: Record<string, number> = {}; const cnt: Record<string, number> = {};
   let need = 0, cap = 0, happy = 0, cottages = 0, foodCap = 250, barracks = 0, unis = 0, monasteries = 0, markets = 0, cathedralStage = 0, infirm = 0;
   const mine: Building[] = [];
+  let priorityJobs = 0;
   let localHousing = 0, frontierFarm = false, hasGranary = false;
   for (const b of s.buildings) if (b.owner === k.id && isDone(b)) {
     const benefit = foundingBenefit(s, b);
-    mine.push(b); need += workCrew(b, benefit); cap += housingOf(b);
+    const crew = workCrew(b,benefit);
+    mine.push(b); need += crew; cap += housingOf(b);
+    if (!s.multiplayer && k.priority && B[b.type].out === k.priority) priorityJobs += crew;
     if (benefit === 'local' && b.type === 'farm') localHousing = LOCAL_HOUSING;
     if (benefit === 'frontier') {
       if (b.type === 'farm') frontierFarm = true;
@@ -995,6 +1003,8 @@ export function computeRates(s: State, k: Kingdom): Rates {
     if (b.type === 'monastery') monasteries++; if (b.type === 'market') markets++; if (b.type === 'cathedral') cathedralStage = b.stage; if (b.type === 'infirmary') infirm++;
   }
   const staff = need > 0 ? Math.min(1, k.pop / need) : 1;
+  const staffing = allocation(k,need,priorityJobs);
+  const crewRate = (b: Building) => staffing ? (B[b.type].out === staffing.first ? staffing.favored : staffing.other) : staff;
   const loyMul = 0.7 + 0.006 * k.loyalty;
   const famine = winterCropFactor(s, k, hasGranary);
   const tmul: Record<string, number> = {
@@ -1004,13 +1014,13 @@ export function computeRates(s: State, k: Kingdom): Rates {
   };
   const wk = k.works ?? [];
   const ups: Record<string, number> = {};
-  let mk = 0; for (const b of mine) { const o = B[b.type].out; if (!o) continue; let y = yieldAt(s, k.id, b.type, b.x, b.y).v * tmul[b.type] * staff * loyMul * tierMul(b); if (b.type === 'market' && ++mk > 3) y *= 0.5; /* a fourth market and beyond compete for the same trade */ sums[b.type] = (sums[b.type] ?? 0) + y; cnt[b.type] = (cnt[b.type] ?? 0) + 1; if (tierOf(b) > 1) ups[b.type] = (ups[b.type] ?? 0) + 1; }
+  let mk = 0; for (const b of mine) { const o = B[b.type].out; if (!o) continue; let y = yieldAt(s, k.id, b.type, b.x, b.y).v * tmul[b.type] * crewRate(b) * loyMul * tierMul(b); if (b.type === 'market' && ++mk > 3) y *= 0.5; /* a fourth market and beyond compete for the same trade */ sums[b.type] = (sums[b.type] ?? 0) + y; cnt[b.type] = (cnt[b.type] ?? 0) + 1; if (tierOf(b) > 1) ups[b.type] = (ups[b.type] ?? 0) + 1; }
   const put = (key: string, label: string, v: number) => { if (Math.abs(v) > 0.0005) parts[key].push([label, v]); };
   for (const t of Object.keys(sums)) put(B[t as BType].out!, `${B[t as BType].plural} ×${cnt[t]}${ups[t] ? ` (${ups[t]} upgraded)` : ''}`, sums[t]);
   // what specialisations add besides their output: gold for dressed stone and garden produce, iron from charcoal, larder room, a hospice's goodwill
   { const ex: Record<string, [number, string]> = {}; let hosp = 0;
-    for (const b of mine) { const e = tierDef(b)?.extra; if (!e) continue; const nm = tierDef(b)!.name; if (e.gold) ex[nm] = [(ex[nm]?.[0] ?? 0) + e.gold, 'gold']; if (e.iron) ex[nm] = [(ex[nm]?.[0] ?? 0) + e.iron, 'iron']; if (e.foodCap) foodCap += e.foodCap; if (e.loyalty) hosp += e.loyalty; }
-    for (const [nm, [v, r]] of Object.entries(ex)) put(r, `${nm}s`, v / 60 * staff); if (hosp) put('loyalty', 'Hospices', Math.min(6, hosp)); }
+    for (const b of mine) { const e = tierDef(b)?.extra; if (!e) continue; const nm = tierDef(b)!.name; if (e.gold) ex[nm] = [(ex[nm]?.[0] ?? 0) + e.gold * (staffing ? crewRate(b) : 1), 'gold']; if (e.iron) ex[nm] = [(ex[nm]?.[0] ?? 0) + e.iron * (staffing ? crewRate(b) : 1), 'iron']; if (e.foodCap) foodCap += e.foodCap; if (e.loyalty) hosp += e.loyalty; }
+    for (const [nm, [v, r]] of Object.entries(ex)) put(r, `${nm}s`, v / 60 * (staffing ? 1 : staff)); if (hosp) put('loyalty', 'Hospices', Math.min(6, hosp)); }
   { const gh = k.civic?.guildhall ?? 0, aq = k.civic?.aqueduct ?? 0; if (gh) put('gold', `Guildhalls ×${gh}`, gh * CIVIC_FX.guildhall.gold / 60); if (aq) cap += aq * CIVIC_FX.aqueduct.homes; }
   const ed = k.edict;
   for (const type of ['farm', 'lumber', 'quarry'] as const) {
@@ -1064,6 +1074,7 @@ export function computeRates(s: State, k: Kingdom): Rates {
   put('pop', 'Local farm', localHousing);
   parts.pop.push(['Jobs to fill', -need]); if (idle) parts.pop.push([`Idle hands, now labourers (building +${Math.round((labour - 1) * 100)}% faster)`, idle]);
   return {
+    ...(staffing && {staffing}),
     net: { food: sum('food'), timber: sum('timber'), stone: sum('stone'), iron: sum('iron'), gold: sum('gold') }, learning: sum('learning'),
     popCap: cap + localHousing, need, staff, loyTarget: Math.max(0, Math.min(100, sum('loyalty'))), foodCap, capCompanies: armyCap(k, barracks, frontierFarm), frontierFarm, parts, idle, labour, endow: endowG,
   };
@@ -1176,7 +1187,18 @@ function econ(s: State, k: Kingdom) {
   }
   if ((!k.human || s.headless) && (s.tick + k.id * 7) % 25 === 0) aiEconomy(s, k); // rivals feast, trade, upgrade and choose works by the same rules
   // training
-  if (k.training.length) { const q = k.training[0]; q.t -= trainingStep(k); if (q.t <= 1e-8) { k.training.shift(); joinBanner(s,k,spawnCompany(s, k, q.type)); } }
+  if (k.training.length) {
+    // No successor gets the same tick as the trainee it just replaced.
+    let active = Math.min(k.training.length, trainingLanes(s,k));
+    for (let i=0; i<active;) {
+      const q = k.training[i];
+      q.t -= trainingStep(k);
+      if (q.t > 1e-8) { i++; continue; }
+      k.training.splice(i,1);
+      active--;
+      joinBanner(s,k,spawnCompany(s,k,q.type));
+    }
+  }
 }
 
 export function availableTechs(k: Kingdom): string[] {
@@ -1231,8 +1253,8 @@ function studyQueue(s: State, k: Kingdom) {
 
 // ---------- armies ----------
 const trainingStep = (k: Kingdom) => DT * (k.edict === 'war' ? 1.4 : 1);
-export function trainingSeconds(k: Kingdom) {
-  const remaining = k.training[0]?.t ?? 0;
+export function trainingSeconds(k: Kingdom, index = 0) {
+  const remaining = k.training[index]?.t ?? 0;
   return Math.max(0, Math.ceil((remaining - 1e-8) / trainingStep(k))) * DT;
 }
 export function trainCompany(s: State, k: Kingdom, type: UType): string {
@@ -1241,6 +1263,7 @@ export function trainCompany(s: State, k: Kingdom, type: UType): string {
   { const ai = armyInfo(s, k); if (ai.full) return `Company limit reached: ${ai.raised + ai.training} of ${ai.cap}${ai.training ? ` (${ai.training} in training)` : ''}. ${ai.fix}`; }
   if (k.pop < 5) return 'Too few people to recruit';
   const c = costOfU(k, type); if (!canAfford(k, c)) return 'Not enough resources';
+  if (k.smithy?.kits) k.smithy.kits--;
   pay(k, c); k.pop -= 2; k.training.push({ type, t: U[type].time });
   k.rates=computeRates(s,k);
   return '';
@@ -1253,7 +1276,8 @@ export function spawnCompany(s: State, k: Kingdom, type: UType) {
   if (!walkable(s, c.x, c.y)) { c.x = sx + .5; c.y = sy + .5; }
   c.order = { kind: 'hold', tx: sx, ty: sy, k: -1 };
   toast(s, k.id, `${U[type].name} are ready for orders.`, 'good', k.hx, k.hy);
-  if (k.rally) {
+  if (!s.multiplayer && k.id===0 && k.banners?.reinforce) meetGeneral(s,c);
+  else if (k.rally) {
     const others=companiesOf(s,k.id).filter(o=>o!==c && (o.order.kind==='hold'||o.order.kind==='move'));
     const reachable=formationAccess(s,[c]);
     const spots=formationCandidates(s,k.rally.x,k.rally.y).filter(([x,y])=>reachable(c,x,y));
@@ -1338,6 +1362,12 @@ function formationAccess(s: State, cs: Company[]) {
  * Sort only the nearest reachable footprint. Sorting the entire search
  * radius could send the front rank several tiles past the destination. */
 export function orderGroup(s: State, cs: Company[], kind: 'move' | 'amove' | 'hold' | 'guard' | 'patrol', tx: number, ty: number, extra: Partial<Order> = {}) {
+  const assigned=planGroup(s,cs,kind,tx,ty,extra);
+  for(const {c,o} of assigned)orderCompany(s,c,o);
+  if(kind==='move'||kind==='amove')keepTogether(assigned.map(a=>a.c),tx+.5,ty+.5);
+}
+// Used by both the planner and ordinary orders. Previewing slots never moves a company.
+export function planGroup(s:State,cs:Company[],kind:'move'|'amove'|'hold'|'guard'|'patrol',tx:number,ty:number,extra:Partial<Order>={},line?:Facing,strict=false){
   // A single-file bank can need more than four tiles. Keep looking past
   // disconnected ground until each company has a reachable slot.
   const radius = Math.max(4, cs.length - 1);
@@ -1345,14 +1375,19 @@ export function orderGroup(s: State, cs: Company[], kind: 'move' | 'amove' | 'ho
   const far = kind === 'patrol' && extra.px !== undefined && extra.py !== undefined
     ? formationCandidates(s, extra.px, extra.py, false, radius) : undefined;
   const reachable = formationAccess(s, cs);
+  if(strict&&cs.some(c=>!reachable(c,tx,ty)))return [];
   const rank = (c:Company) => c.type==='siege' ? 2 : c.type==='archers' ? 1 : 0;
-  const dx = cs.reduce((v,c)=>v+tx+.5-c.x,0);
-  const dy = cs.reduce((v,c)=>v+ty+.5-c.y,0);
+  const dx = line?.dy ?? cs.reduce((v,c)=>v+tx+.5-c.x,0);
+  const dy = line ? -line.dx : cs.reduce((v,c)=>v+ty+.5-c.y,0);
   const form = (kind==='amove'||kind==='move'||kind==='guard') &&
     Math.hypot(dx,dy) > cs.length && cs.some(c=>rank(c)!==rank(cs[0]));
-  const shape = cs.length>1 && (kind==='move'||kind==='amove') && cs.every(c=>c.owner===cs[0].owner)
-    ? s.kingdoms[cs[0].owner]?.banners?.shape : undefined;
-  if (shape && shape!=='Ranks') {
+  const realm = cs.length>1 && (kind==='move'||kind==='amove') && cs.every(c=>c.owner===cs[0].owner)
+    ? s.kingdoms[cs[0].owner] : undefined;
+  const slot=realm?.banners?.shapes?selectedBanner(s,realm,cs):-1;
+  const shape=realm?.banners?.shapes?.[slot]??realm?.banners?.shape;
+  if(line) {
+    arrange('Line',slots,cs.length,tx,ty,dx,dy,line.width);
+  } else if (shape && shape!=='Ranks') {
     arrange(shape,slots,cs.length,tx,ty,dx,dy);
   } else if (form) {
     // Compare radial distance without the map's horizontal sorting bias.
@@ -1367,7 +1402,7 @@ export function orderGroup(s: State, cs: Company[], kind: 'move' | 'amove' | 'ho
     front.sort((a,b)=>(b[0]-a[0])*dx+(b[1]-a[1])*dy);
     slots.splice(0,slots.length,...front,...rest);
   }
-  const left = cs.slice(), assigned: Company[] = [];
+  const left = cs.slice(), assigned: {c:Company;o:Order}[] = [];
   for (const [x, y] of slots) {
     if (!left.length) break;
     let bi = -1, bd = Infinity;
@@ -1385,10 +1420,9 @@ export function orderGroup(s: State, cs: Company[], kind: 'move' | 'amove' | 'ho
       if (i < 0) continue;
       [o.px, o.py] = far.splice(i, 1)[0];
     }
-    orderCompany(s, c, o);
-    assigned.push(c);
+    assigned.push({c,o});
   }
-  if (kind === 'move' || kind === 'amove') keepTogether(assigned, tx + .5, ty + .5);
+  return assigned;
 }
 /** Can this company walk to that tile at all? (Used to refuse an order instead of leaving troops standing.) */
 export function canReach(s: State, c: Company, tx: number, ty: number) {
@@ -1624,7 +1658,9 @@ function hitBuilding(s: State, c: Company, b: Building, cycle: number) {
   hurtBuilding(s, b, perSecond * works * power * cycle, c.owner);
 }
 function holdHere(c: Company, tx = Math.floor(c.x), ty = Math.floor(c.y)) {
+  const trip=c.order.trip,line=trip?.posts[trip.index].line;
   c.order = {kind: 'hold', tx, ty, k: -1};
+  if(line)c.order.heading=Math.atan2(line.dy,-line.dx);
   c.path = [];
 }
 function finishWithdrawal(s: State, c: Company, tx?: number, ty?: number) {
@@ -2086,6 +2122,7 @@ function tickCompany(s: State, c: Company) {
     tickOutlaw(s, c); return;
   }
   const k = s.kingdoms[c.owner], def = U[c.type]; const st = c.type === 'siege' ? 2 : c.stance ?? 0, agg = st === 0;
+  if(c.order.meeting && !s.multiplayer)meetGeneral(s,c);
   // Old saves can contain an assault winding up before the envoy leaves.
   // Stand down before that blow lands, even between the rival's decisions.
   if (c.order.kind === 'assault' && c.order.k === 0 &&
@@ -2168,8 +2205,8 @@ function tickCompany(s: State, c: Company) {
       c.resume = { ...o }; c.rest = s.time; c.order = { kind: 'move', tx: rx, ty: ry, k: -1 }; c.path = []; c.tgt = undefined; if (throttled(s, k, 'fallback', 12)) toast(s, k.id, `Your battered ${def.name} fall back to rally out of bowshot. They rejoin when their wounds are bound.`, 'warn', Math.floor(c.x), Math.floor(c.y)); return; }
     c.order = { kind: 'recall', tx: k.hx, ty: k.hy + 1, k: -1 }; c.path = []; toast(s, k.id, `Your battered ${def.name} are falling back.`, 'warn', Math.floor(c.x), Math.floor(c.y)); return; }
   if (o.kind === 'hold' || o.kind === 'guard') { if (o.kind === 'guard' && o.id && !getB(s, o.id)) o.kind = 'hold'; if (!posted(c) && Math.hypot(c.x - o.tx - 0.5, c.y - o.ty - 0.5) > 0.3) moveToward(s, c, o.tx + 0.5, o.ty + 0.5); return; }
-  if (o.kind === 'move') { if (marchTo(s, c, o.tx, o.ty)) finishWithdrawal(s, c); return; }
-  if (o.kind === 'amove') { if (R > 0 && strikeNearby(s, c)) return; if (marchTo(s, c, o.tx, o.ty)) holdHere(c); return; }
+  if (o.kind === 'move') { if (marchTo(s, c, o.tx, o.ty) && !nextPost(s,c)) finishWithdrawal(s, c); return; }
+  if (o.kind === 'amove') { if (R > 0 && strikeNearby(s, c)) return; if (marchTo(s, c, o.tx, o.ty) && !nextPost(s,c)) holdHere(c); return; }
   if (o.kind === 'patrol') { if (R > 0 && strikeNearby(s, c)) return; const far = !!o.leg && o.px !== undefined && o.py !== undefined; if (marchTo(s, c, far ? o.px! : o.tx, far ? o.py! : o.ty)) o.leg = o.leg ? 0 : 1; return; }
   if (o.kind === 'recall') { const [hx2, hy2] = homeSlot(s, k, c); if (Math.hypot(c.x - hx2 - 0.5, c.y - hy2 - 0.5) > 0.6) moveToward(s, c, hx2 + 0.5, hy2 + 0.5); else if (!c.resume) finishWithdrawal(s, c, hx2, hy2); else if (c.hp >= c.maxHp * COMBAT.healed) { c.order = c.resume; c.resume = undefined; c.path = []; } return; }
   if (o.kind === 'scout') {
@@ -2863,13 +2900,15 @@ function warnApproach(s:State) {
 }
 export const prestige = (s: State, k: Kingdom) => Math.round(k.pop + s.buildings.filter(b => b.owner === k.id && (!s.multiplayer || isDone(b))).length * 2 + k.techs.length * 8 + victoryInfo(s, k).cathedral * 150 + k.stats.kills * 5 + k.stats.razed * 3 + (k.stats.keeps ?? 0) * 90 + projOf(s, k.id, 'hold') * 20 + (k.civic?.monument ?? 0) * 25 + (k.id === 0 && !s.headless && !s.multiplayer ? s.ambDone * 10 : 0));
 
+export const firstSide = (s: State, k: Kingdom) => s.teams ? k.id < 2 : k.human;
+
 export function teamPrestige(s: State, human: boolean): number {
-  return s.kingdoms.reduce((sum, k) => k.alive && k.human === human ? sum + prestige(s, k) : sum, 0);
+  return s.kingdoms.reduce((sum, k) => k.alive && firstSide(s, k) === human ? sum + prestige(s, k) : sum, 0);
 }
 
 function finishTeam(s: State, human: boolean, type: 'conquest' | 'prestige', result: string) {
-  const winner = s.kingdoms.find(k => k.alive && k.human === human)!;
-  const side = human ? 'The allied rulers' : 'The computer rulers';
+  const winner = s.kingdoms.find(k => k.alive && firstSide(s, k) === human)!;
+  const side = s.teams ? (human ? 'The lions' : 'The stags') : human ? 'The allied rulers' : 'The computer rulers';
   endReign(s, winner, type, `${side} ${result}`);
 }
 
@@ -2879,6 +2918,7 @@ export function step(s: State) {
   // Avoid a whole extra second on the reign clock after thousands of fractional steps.
   if (Math.abs(s.limit - s.time) < 1e-7) s.time = s.limit;
   for (const k of s.kingdoms) if (k.alive) econ(s, k);
+  if (!s.multiplayer) stewardTick(s,s.kingdoms[0]);
   let completedCathedral: number | undefined;
   for (const b of s.buildings) {
     if (b.type === 'cathedral') {
@@ -2968,7 +3008,7 @@ export function step(s: State) {
     for (const k of s.kingdoms) for (const o of s.kingdoms) if (k.id !== o.id && s.pact[k.id][o.id]) s.rel[k.id][o.id] = Math.min(100, s.rel[k.id][o.id] + 0.05); else if (k.id !== o.id && !s.war[k.id][o.id] && s.rel[k.id][o.id] < 0) s.rel[k.id][o.id] += 0.03;
   }
   if (s.time >= s.limit) {
-    if (s.coop) {
+    if (s.coop || s.teams) {
       const players = teamPrestige(s, true), rivals = teamPrestige(s, false);
       if (players === rivals) {
         const human = mulberry(s.seed ^ 0x43524f57)() < .5;
@@ -3041,16 +3081,16 @@ function lookouts(s:State,owner:number,visit:(x:number,y:number,r:number)=>boole
   }
   return false;
 }
-function endReign(s: State, k: Kingdom, type: string, why: string) {
+export function endReign(s: State, k: Kingdom, type: string, why: string) {
   s.over = { winner: k.id, type, time: s.time, why };
   s.event = null;
   if (!s.multiplayer && !s.headless) missionHook(s);
   chronicle(s, why, 'end');
 }
 function checkVictory(s: State, completedCathedral?: number) {
-  if (s.coop) {
-    const human = s.kingdoms.some(k => k.alive && k.human);
-    const rival = s.kingdoms.some(k => k.alive && !k.human);
+  if (s.coop || s.teams) {
+    const human = s.kingdoms.some(k => k.alive && firstSide(s, k));
+    const rival = s.kingdoms.some(k => k.alive && !firstSide(s, k));
     if (human !== rival) finishTeam(s, human, 'conquest', 'have taken every opposing keep.');
     return;
   }
@@ -3066,12 +3106,13 @@ function checkVictory(s: State, completedCathedral?: number) {
 }
 
 // ---------- new game ----------
-export interface GameOpts { players?: number; coop?: boolean; layout?: Layout; pace?: 'short' | 'standard' | 'long'; seed: number; size: MapSize; difficulty: number; tutorial: boolean; headless?: boolean; personalities?: Personality[]; }
+export interface GameOpts { players?: number; coop?: boolean; teams?: boolean; layout?: Layout; pace?: 'short' | 'standard' | 'long'; seed: number; size: MapSize; difficulty: number; tutorial: boolean; headless?: boolean; personalities?: Personality[]; }
 export function newGame(o: GameOpts): State {
   const { dim, rivals } = MAP_SIZES[o.size], nK = o.players ?? rivals + 1;
-  const { terrain, starts } = genMap(o.seed, dim, dim, nK, o.layout, o.coop);
+  const { terrain, starts } = genMap(o.seed, dim, dim, nK, o.layout, o.coop || o.teams);
   const s: State = {
     ...(o.coop ? { coop: true, multiplayer: true } : {}),
+    ...(o.teams ? { teams: true, multiplayer: true } : {}),
     v: 1, layout: o.layout ?? 'classic', seed: o.seed, rng: (o.seed * 2654435761) >>> 0, tick: 0, time: 0, w: dim, h: dim, size: o.size, terrain, bAt: new Array(dim * dim).fill(0),
     buildings: [], companies: [], kingdoms: [], war: [], pact: [], rel: [], warSince: [], truce: [], explored: new Array(dim * dim).fill(0), log: [], toasts: [], toastN: 0,
     event: null, nextEventAt: o.tutorial ? 230 : 80, over: null, difficulty: o.difficulty, nextId: 1, tutorial: o.tutorial, headless: !!o.headless,

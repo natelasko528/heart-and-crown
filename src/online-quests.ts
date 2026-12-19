@@ -184,6 +184,7 @@ export function questNotice(s: State) {
 export function questLine(s: State, seat: number) {
   const q = s.roomQuest;
   if (!q || s.over) return 'Quests';
+  if(s.escorted!==undefined)return 'Escorts '+s.escorted+'/3 · Quests';
   if (q.result) {
     const won = q.result.winners.includes(seat);
     return (won ? '+'+prize(q.wins[seat]-1)+' gold' : q.result.winners.length ? 'Claimed' : 'Expired')+' · '+next(s,q);
@@ -225,7 +226,14 @@ export function questPanel(s: State, seat: number, player: (id: number) => strin
     'First to the target wins. Finish on the same game tick (0.2s) to share victory. Each earns full gold.';
   const scoring = timed(g) ? 'Up to two companies per realm earn time together. Routing troops and passengers don’t count.' :
     'Each adds one point. Only net gains this chapter count. Finish construction to earn points.';
-  return `<article class="mq"><section>
+  const escort=s.escorted===undefined?'':`<div class="mq-goal">
+    <b>Escort · ${s.escorted}/3 guarded deliveries</b>
+    <span>Open Realms and arrange a trade with an ally. Station troops on the middle of the road.
+    Keep a general or company from either trading realm within 2½ tiles of the wagon for one second during the middle half of its journey.
+    Only successful exchanges count. Escort three for an early team win, or win by conquest or prestige.</span>
+    <progress aria-label="Escorted deliveries" value="${s.escorted}" max="3"></progress>
+  </div>`;
+  return `<article class="mq"><section>${escort}
     <header><img alt="" src="${img('ev_'+tales[q.tale][0])}"><div>
       <small>${s.coop?'Team quest':'Race'} · Part ${q.chapter===1?1:2} of 2</small><b>${title}</b></div><strong>${status}</strong></header>
     <p>${story}</p>

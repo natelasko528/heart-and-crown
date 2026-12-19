@@ -18,18 +18,18 @@ import { bAtXY, canPlace, canReach, chronicle, computeRates, hostile, newGame,
 import { walkable } from './sim/terrain';
 
 export type MatchRules = {
-  mode: 'versus' | 'coop';
+  mode: 'versus' | 'coop' | 'teams' | 'escort';
   layout: Layout;
   minutes: 15 | 30 | 45;
   difficulty: 0 | 1 | 2;
 };
-export const defaultMinutes = (mode: MatchRules['mode']) => mode==='coop' ? 30 : 15;
+export const defaultMinutes = (mode: MatchRules['mode']) => mode==='coop'||mode==='escort' ? 30 : 15;
 export const defaults: MatchRules = { mode:'versus', layout:'classic', minutes:defaultMinutes('versus'), difficulty:1 };
 export type MatchConfig = { seed: number; players: number } & Partial<MatchRules>;
 export function validRules(input: unknown): input is MatchRules {
   if(!input || typeof input!=='object' || Array.isArray(input))return false;
   const r=input as MatchRules;
-  return Object.keys(r).length===4 && (r.mode==='versus'||r.mode==='coop') &&
+  return Object.keys(r).length===4 && (r.mode==='versus'||r.mode==='coop'||r.mode==='teams'||r.mode==='escort') &&
     (r.layout==='classic'||r.layout==='straits') && [15,30,45].includes(r.minutes) &&
     [0,1,2].includes(r.difficulty);
 }
@@ -56,15 +56,16 @@ export const SKIRMISH_BUILDINGS: BType[] = BUILD_ORDER.filter(t => t !== 'cathed
 export function createMatch({ seed, players, ...options }: MatchConfig): State {
   const rules = {...defaults,minutes:defaultMinutes(options.mode ?? 'versus'),...options};
   if(!validRules(rules)) throw new RangeError('Invalid match rules');
-  const coop = rules.mode==='coop', total = coop ? players*2 : players;
-  if (!Number.isInteger(players) || players < 2 || players > 4 ||
+  const teams = rules.mode==='teams', coop = rules.mode==='coop'||rules.mode==='escort', total = coop ? players*2 : players;
+  if (!Number.isInteger(players) || players < 2 || players > 4 || (teams && players !== 4) ||
       !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid match settings');
-  const s = newGame({ seed, players: total, coop, layout:rules.layout,
+  const s = newGame({ seed, players: total, coop, teams, layout:rules.layout,
     size: coop ? players===4?'grand':'large' : players===4?'medium':'small',
     pace: 'short', difficulty: coop ? rules.difficulty : 1, tutorial: false,
     personalities: ['expansionist', 'warlord', 'expansionist', 'merchant'].slice(0,players)
       .concat(['warlord','expansionist','merchant','warlord']) as import('./sim/data').Personality[] });
   s.multiplayer = true;
+  if (rules.mode==='escort') s.escorted=0;
   s.limit = rules.minutes*60;
   s.graceUntil = 0;
   s.explored.fill(1);
@@ -82,14 +83,16 @@ export function createMatch({ seed, players, ...options }: MatchConfig): State {
       k.color=['#ea8436','#28afa4','#ce4e85','#998355'][i];
     }
     k.nextCalamity = s.limit + CALAMITY.warn;
-    s.war[k.id] = s.kingdoms.map(other => Number(coop ? k.human !== (other.id<players) : k.id !== other.id));
+    s.war[k.id] = s.kingdoms.map(other => Number(teams ? (k.id<2)!==(other.id<2) : coop ? k.human !== (other.id<players) : k.id !== other.id));
     // The usual recruit jitter would give the opening companies different starts.
     const first = spawnCompany(s, k, 'militia');
     first.x = first.order.tx + .5;
     first.y = first.order.ty + .5;
     k.rates = computeRates(s, k);
   }
-  chronicle(s, coop ? 'Break the AI keeps together or lead on team prestige.' : 'The crowns are at war. The last keep standing wins.', 'start');
+  chronicle(s, teams ? 'Lions against Stags. Break both rival keeps or lead on team prestige.' :
+    s.escorted!==undefined ? 'Open a trade route with an ally. Escort three caravans for an early team victory.' :
+    coop ? 'Break the AI keeps together or lead on team prestige.' : 'The crowns are at war. The last keep standing wins.', 'start');
   tickQuests(s);
   return s;
 }
@@ -275,7 +278,7 @@ function attackTarget(s: State, seat: number, tx: number, ty: number): CompanyOr
 // Exclude private map signals. They never affect simulation or other orders.
 export function matchDigest(s: State): string {
   const state = [
-    s.seed, s.coop, s.difficulty, s.limit, s.layout, treatyDigest(s), questDigest(s),
+    s.seed, s.coop, s.teams, s.escorted, s.difficulty, s.limit, s.layout, treatyDigest(s), questDigest(s),
     s.pact, s.rel, s.truce, s.warSince, s.tick, s.rng, s.nextId, s.terrain, s.war, s.over?.winner, s.over?.type,
     s.kingdoms.map(k => [k.alive, k.res, k.pop, k.popAcc, k.loyalty, k.era, k.techs,
       k.researching, k.rprog, k.training, k.stats, k.weariness, k.alarm, k.levied,

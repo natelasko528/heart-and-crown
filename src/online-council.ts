@@ -1,7 +1,7 @@
 import { isVisible } from './render';
 import { img } from './app';
 
-import { caravanAt, CARGO, LOAD, TERMS, shipmentForecast, treatyView, type Cargo } from './online-treaties';
+import { ESCORT_TICKS, caravanAt, CARGO, LOAD, TERMS, shipmentForecast, treatyView, type Cargo } from './online-treaties';
 import { B, RES, type ResKey } from './sim/data';
 import { countOf, fmtTime, storeCap, tradeQuote, upgradeInfo, type State } from './sim/sim';
 import { battleTime } from './world/time';
@@ -23,6 +23,7 @@ export function negotiation(s:State, seat:number, target:number, player:string) 
   const head=`<div class="mh-partner">${art(allied?'ui_pact':'ui_war')}<span><b>${player}</b>
     <small>${k.name} · ${stat('relation')}</small></span>${act('scores','All realms')}</div>`;
   if(!k.alive)return head+'<p>This realm has fallen.</p>';
+  if(s.teams&&!locked)return head+'<p>Teams are locked. Choose your ally to trade or send aid.</p>';
   let main='';
   if(offer){
     const mine=offer.from===seat;
@@ -43,6 +44,7 @@ export function negotiation(s:State, seat:number, target:number, player:string) 
       <div class="mh-pair"><label>You send${cargo('give','food',CARGO)}</label><label>You receive${cargo('want','timber',CARGO)}</label></div>
       ${act('trade','Offer trade route','mh-primary')}`;
   }
+  if(s.escorted!==undefined)main+='<p>Escort three deliveries to win. Guard the middle half of the road within 2½ tiles of the wagon for one second.</p>';
   if(allied)main+='<div class="mh-forecast">'+stat('forecast')+'</div>';
   const gift=allied?`<h3>Send aid · 40s cooldown</h3><div class="mh-pair">${cargo('aid','gold',RES)}${act('gift','Send aid')}</div>`:'';
   const end=!locked&&alliance&&!alliance.ending?act('end:'+alliance.id,'End alliance · 15s notice','mh-danger'):'';
@@ -76,7 +78,8 @@ export function updateTreaty(s:State,seat:number,target:number,layer:HTMLElement
     }
   }
   if(route){
-    set('deliveries',route.delivered+' delivered');
+    set('deliveries',s.escorted===undefined?route.delivered+' delivered':
+      'Guarded '+Math.round((route.guarded??0)*100/ESCORT_TICKS)+'% · Team '+s.escorted+'/3');
     const last=route.next>=Math.min(s.limit,alliance?.until??Infinity)-1e-7;
     set('arrival',last?'No further deliveries · Ends in '+countdown(Math.min(route.until,s.limit)):route.raider!==undefined?'Intercepted · No cargo lost. Retry in '+countdown(route.next):(!route.path.length?'Road blocked · Check again':route.paused?'Retry underway · Arrival':'Next trip')+' in '+countdown(route.next)+' · Ends in '+countdown(route.until));
   }

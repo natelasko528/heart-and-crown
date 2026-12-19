@@ -1,0 +1,32 @@
+#steward { font-variant-numeric:tabular-nums; }
+#steward h3 {margin:10px 0 6px;font-size:17px}
+#steward button,#sheet .sw-link {
+  background:#f7e6bf; border:1px solid #937444; color:#392612;
+  border-radius:8px; min-width:0; min-height:44px; font-size:14px; font-weight:bold; line-height:1.15;
+  padding:6px 4px; width:100%; touch-action:manipulation;
+}
+#steward button[aria-pressed=true], #steward button:active, #sheet .sw-link:active {
+  background:#1c3e34; border-color:#20392f; color:#ffe4aa;
+}
+#steward button:disabled {color:#806e56;background:#e6dac0;border-color:#ae9c7f}
+#steward .sw-nav, #steward .sw-jobs {display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px}
+#steward .sw-jobs {grid-template-columns:repeat(2,1fr);grid-auto-flow:row;margin:6px 0}
+#steward .sw-jobs button {text-align:left;padding:8px}
+#steward .sw-jobs span {display:block;font-weight:400;font-size:13px}
+#steward .sw-bar {margin-top:5px;border-radius:5px;background:#0002;overflow:hidden;height:4px}
+#steward .sw-bar i {display:block;height:100%;background:#426854}
+#steward [aria-pressed=true] .sw-bar i {background:#f4bd69}
+#steward .sw-line {display:flex;align-items:center;gap:6px;justify-content:space-between;flex-wrap:wrap;margin:6px 0}
+#steward .sw-line button {width:auto;padding-inline:12px}
+#steward .cost {font-size:14px;margin:0}
+#steward ol {padding:0;list-style:none;margin:0}
+#steward li {padding:4px 0;border-top:1px solid #95774175}
+#steward figure {margin:6px 0;padding:8px 8px 2px;background:#19372e;color:#ffe8b6;border-radius:8px;font-size:14px;font-weight:600}
+#steward figure svg {width:100%;max-height:124px;display:block}
+#steward figure .sw-line {font-size:12px;font-weight:400;margin-top:0}
+#steward .sw-res {margin:6px 0}
+#steward .sw-res button {font-size:13px;padding-inline:0}
+@media (max-width:375px) {
+  #steward .sw-nav button {padding-inline:0;font-size:13px}
+  #steward .sw-res {grid-template-columns:repeat(3,1fr);grid-auto-flow:row}
+}

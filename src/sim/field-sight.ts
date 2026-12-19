@@ -1,4 +1,4 @@
-import { reveal, type State } from './sim';
+import { firstSide, reveal, type State } from './sim';
 
 // Each bit represents a kingdom. An ally can lend its own scouts, never
 // the scouts of a third crown with which it has a separate agreement.
@@ -6,9 +6,9 @@ export function sightOwners(s: State, seat: number): number {
   if (!s.multiplayer) return 1 << seat;
   const viewer = s.kingdoms[seat];
   if (!viewer) return 0;
-  if (s.coop) {
+  if (s.coop || s.teams) {
     let team = 0;
-    for (const k of s.kingdoms) if (k.human===viewer.human && k.alive) team |= 1 << k.id;
+    for (const k of s.kingdoms) if (firstSide(s,k)===firstSide(s,viewer) && k.alive) team |= 1 << k.id;
     return team;
   }
   if (!viewer.alive) return 0;
