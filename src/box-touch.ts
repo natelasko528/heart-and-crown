@@ -277,5 +277,5 @@ export function bindBoxTouch(map:HTMLElement,h:Hooks){
   window.addEventListener('blur',reset,options);
   window.addEventListener('resize',cancel,options);
   document.addEventListener('visibilitychange',reset,options);
-  return {cancel,active:()=>live,destroy(){reset();stop.abort()}};
+  return {cancel,active:()=>live,tracking:()=>pointers.size>0,destroy(){reset();stop.abort()}};
 }

@@ -751,7 +751,7 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
         if(app.sel.length)orderPanel='info';
         break;
       }
-      case 'selkind': { const ids = companiesOf(s, 0).filter(c => c.type === arg).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
+      case 'selkind': { const ids = selectables(s,0).filter(c => c.type === arg).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
       case 'sieyes': { const a = siegeAsk; const b = a ? getB(s, a.id) : undefined; if (a && b && performance.now() - a.at > 400) attackBuilding(s, selected(s), b, true); break; }
       case 'sieno': siegeAsk = null; break;
       case 'plan': planStep(s, +arg); break;
@@ -941,7 +941,7 @@ function visibleInField(c:{x:number;y:number},f:ReturnType<typeof freeWindow>){
 }
 function inView(s:State){
   const frame=freeWindow();
-  return companiesOf(s,0).filter(c=>visibleInField(c,frame));
+  return selectables(s,0).filter(c=>visibleInField(c,frame));
 }
 function selectInView(s: State) {
   const visible=inView(s);
@@ -955,7 +955,7 @@ function selectInView(s: State) {
   sfx.muster();app.tab='';app.selB=0;
 }
 export function selectArmy(s: State) {
-  const ids=companiesOf(s,0).map(c=>c.id);
+  const ids=selectables(s,0).map(c=>c.id);
   if(!ids.length){
     if(canLeadArmy(s,0))selectGeneral(s);
     else {sfx.deny();say('No companies ready. The general is recovering.','warn')}
@@ -966,7 +966,7 @@ export function selectArmy(s: State) {
 /** Drag-box from a long press: every company of yours inside it. */
 export function boxSelect(s: State, x0: number, y0: number, x1: number, y1: number) {
   const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
-  const inb = companiesOf(s, 0).filter(c => { const [x, y] = scr(c); return x >= ax - 10 && x <= bx + 10 && y - 8 >= ay - 14 && y - 8 <= by + 14; });
+  const inb = selectables(s,0).filter(c => { const [x, y] = scr(c); return x >= ax - 10 && x <= bx + 10 && y - 8 >= ay - 14 && y - 8 <= by + 14; });
   if (inb.length) { setSel(inb.map(c => c.id)); app.tab = ''; app.selB = 0; sfx.muster(); } else sfx.deny(); app.ui++;
 }
 const realmOf = (s: State, owner: number) => owner < 0 ? 'Outlaws' : s.kingdoms[owner].name;
@@ -1311,7 +1311,7 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
       // Taking command of a company just landed should require one tap.
       if(!cmd && !app.sail && !isWater(s,tx,ty)){
         const company=pickAt(s,fx,fy).own;
-        if(company){setSel([company.id]);return}
+        if(company){if(selectables(s,0).includes(company))setSel([company.id]);return}
       }
       const action=app.sail||(!isWater(s,tx,ty)&&ship.passenger?'land':'move');
       const why=action==='land'?landTroops(s,ship,tx,ty):orderShip(s,ship,action,tx,ty);
@@ -1326,9 +1326,14 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
   }
   const hit = pickAt(s, fx, fy, exact), now = performance.now(); app.ask = null;
   if (hit.own && !(cmd && sel.length)) { const c = hit.own;
+    if(!selectables(s,0).includes(c)){
+      interruptTap();
+      say('This company is on duty.','info');
+      return;
+    }
     if (lastOwnTap.id === c.id && now - lastOwnTap.at < 480) { const same = inView(s).filter(o => o.type === c.type); setSel([...new Set([c.id, ...same.map(o => o.id)])]); sfx.muster(); lastOwnTap = { id: 0, at: 0 }; } // double tap: all of that kind in view
     else if (!am && app.sel.length === 1 && (() => { const cur = s.companies.find(o => o.id === app.sel[0]); return !!cur && Math.hypot(cur.x - c.x, cur.y - c.y) < 0.7; })()) { // tapping a pile again steps through every company in it (from the one now selected, whichever the tap landed nearest)
-      const cur = s.companies.find(o => o.id === app.sel[0])!; const pile = companiesOf(s, 0).filter(o => Math.hypot(o.x - cur.x, o.y - cur.y) < 0.7 || Math.hypot(o.x - c.x, o.y - c.y) < 0.7).sort((a, b) => a.id - b.id); const nx = pile[(pile.indexOf(cur) + 1) % pile.length]; setSel([nx.id]); lastOwnTap = { id: nx.id, at: now }; }
+      const cur = s.companies.find(o => o.id === app.sel[0])!; const pile = selectables(s,0).filter(o => Math.hypot(o.x - cur.x, o.y - cur.y) < 0.7 || Math.hypot(o.x - c.x, o.y - c.y) < 0.7).sort((a, b) => a.id - b.id); const nx = pile[(pile.indexOf(cur) + 1) % pile.length]; setSel([nx.id]); lastOwnTap = { id: nx.id, at: now }; }
     else { setSel(am ? (app.sel.includes(c.id) ? app.sel.filter(i => i !== c.id) : [...app.sel, c.id]) : [c.id]); lastOwnTap = { id: c.id, at: now }; } // a tap takes command of that company alone; with "+ Add" on, it joins or leaves the selection
     if(!am&&!exact&&lastOwnTap.id)selectionTools.showNearby(s,c.id);
     app.tab = ''; app.selB = 0; app.breakdown = ''; return; }

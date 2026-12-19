@@ -512,7 +512,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
         <div class="mh-company-list"><div class="mh-roster"></div>
         ${button('recruit','Recruit companies','mh-primary')}</div>`;
     }else if(panel==='quests'){
-      title='Quests';chapterHTML=beaconBrief(s)+questPanel(s,seat,player);body=chapterHTML;
+      title='Quests';chapterHTML=questPanel(s,seat,player);
+      body=s.beaconControl?beaconBrief(s)+'<div class="mh-quest-live">'+chapterHTML+'</div>':chapterHTML;
     }else if(panel==='fleet'){
       title='Fleet';body=fleet.sheet();
     }else if(panel==='ledger'){
@@ -696,10 +697,21 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       const label=questShortcut(s,units().length>0);
       if(shortcut.textContent!==label)shortcut.textContent=label;
       shortcut.hidden=!label;
-      const markup=beaconBrief(s)+questPanel(s,seat,player);
+      // Keep beacon targets mounted while the quest countdown changes,
+      // including when a finger is down across a simulation tick.
+      if(s.beaconControl){
+        const clock=find('.mq-goal b'),title='Dominion · '+beaconClock(s);
+        if(clock.textContent!==title)clock.textContent=title;
+        s.beaconControl.posts.forEach((p,i)=>{
+          const button=find('[data-match="beacon:'+i+'"]');
+          const label=String.fromCharCode(65+i)+' · '+(p.owner<0?p.owner===-2?'Contested':'Open':s.kingdoms[p.owner].name);
+          if(button.textContent!==label)button.textContent=label;
+        });
+      }
+      const markup=questPanel(s,seat,player);
       if(markup!==chapterHTML){
         const scroll=find('.mh-scroll'),pos=scroll.scrollTop;
-        scroll.innerHTML=chapterHTML=markup;scroll.scrollTop=pos;
+        (s.beaconControl?find('.mh-quest-live'):scroll).innerHTML=chapterHTML=markup;scroll.scrollTop=pos;
       }
     }
     if(panel==='exchange')updatePrices(s,seat,layer,set);
@@ -1437,7 +1449,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }
     // Never rotate the world under a placement, a tap or a drag. A player
     // can opt back into 3D for this match, even on a software renderer.
-    if (!manualView && !s.over && !panel && !pointers.size && !control.active() && !boxMode && !app.place &&
+    if (!manualView && !s.over && !panel && !pointers.size && !control.tracking() && !boxMode && !app.place &&
         active() && view.world?.overloaded && !document.hidden) {
       switchView();
       notice('Switched to 2D for smoother play. Restore 3D in Menu.',6000);

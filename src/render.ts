@@ -106,6 +106,7 @@ let lastProfile=app.settings.rendering;
 let lowFx = false; let scaleCap = SCALE_MAX, scaleCeil = SCALE_MAX, slowFor = 0, fastFor = 0, probeUntil = 0, frameMs = 16, autoScale = true;
 export function resetScale() { denseOverview = false; lowFx = false; lastFrameAt = 0; scaleCap = scaleCeil = SCALE_MAX; slowFor = fastFor = 0; probeUntil = 0; frameMs = 16; if (cv) resize(); }
 function resize() {
+  stillRealm=null;
   const r = cv.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; pxD = Math.max(1, Math.sqrt(MAX_PX / (r.width * r.height))); const budget=app.settings.rendering==='battery'?1:app.settings.rendering==='quality'?2.25:SCALE_MAX;
   const d=Math.min(budget,scaleCap===SCALE_MAX?budget:scaleCap,devicePixelRatio||1,pxD,denseOverview?1:budget);
   // Hold the same world point under the centre when rotating or resizing.
@@ -710,9 +711,19 @@ function changeRenderer(s:State,depth:boolean){
     }
   } else view.world?.leaveMap();
 }
+// A paused flat map has no simulated motion. Keep the pointer overlay at
+// browser refresh speed without repainting thousands of unchanged sprites.
+// Never delay an order, camera move, placement preview or selection change.
+let stillRealm:State|null=null,stillAt=-1,stillKey='';
 export function draw(dt: number, now: number) {
   if (!ctx) return;
   const s=app.s;
+  if(s&&!app.speed&&!active()&&!depthFrame&&!s.multiplayer&&!app.place&&!app.order&&!app.hover&&!app.lasso&&!view.pending){
+    const key=[s.tick,app.ui,app.cam.x,app.cam.y,app.cam.z,W,H,dpr,app.sel.join(','),app.selB,app.selE,
+      app.settings.light,app.settings.weather,app.settings.rendering,app.settings.palette,app.settings.clarity].join('/');
+    if(stillRealm===s&&key===stillKey&&now>=stillAt&&now-stillAt<.08)return;
+    stillAt=now;stillRealm=s;stillKey=key;
+  }else stillRealm=null;
   ctx.setTransform(dpr,0,0,dpr,0,0);
   if(s && active()!==depthFrame)changeRenderer(s,active());
   if(s && active()){
