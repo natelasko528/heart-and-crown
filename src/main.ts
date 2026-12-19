@@ -889,8 +889,9 @@ const up = (e: PointerEvent) => { const had = ptr.has(e.pointerId); ptr.delete(e
   if (ptr.size === 0 && !multi && !rotating && moved < (mouse ? 6 : 12) && performance.now() - downAt < 4000) { const r = cv.getBoundingClientRect(); noteMapTap(e.clientX, e.clientY); if (mouse && mbtn === 2) rightClick(e.clientX - r.left, e.clientY - r.top); else if (!mouse || mbtn === 0) tap(e.clientX - r.left, e.clientY - r.top, mouse && (e.shiftKey || e.ctrlKey || e.metaKey)); } };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); lasso = false; app.lasso = null; });
 // the wheel zooms at the cursor; a trackpad pinch arrives as a wheel with Ctrl held and small steps
-cv.addEventListener('wheel', e => { e.preventDefault(); if(touchBox.active())return; const r = cv.getBoundingClientRect(), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY; zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? 0.012 : 0.0016))); clampCam(); hideTip(); }, { passive: false });
+cv.addEventListener('wheel', e => { e.preventDefault(); if(touchBox.tracking())return; const r = cv.getBoundingClientRect(), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY; zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? 0.012 : 0.0016))); clampCam(); hideTip(); }, { passive: false });
 function cameraControl(action:string) {
+  if(touchBox.tracking())touchBox.cancel();
   if(!active() || !app.s || screen.classList.contains('on')) return;
   hideTip();
   if (action==='reset') {

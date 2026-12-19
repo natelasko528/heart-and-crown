@@ -77,6 +77,17 @@ export default async function qa({page,ff,wait,shot,viewMode,audit}){
     return [x,y];
   });
   await tapField(previous);assert.deepEqual(await selected(),ids);
+  // Simulate assignment during a selection. Recall must filter out
+  // unavailable companies before any subsequent order can reach them.
+  await page.evaluate(id=>{
+    const {app}=__hc;app.s.companies.find(c=>c.id===id).proj=1;app.ui++;
+  },ids[1]);
+  await page.waitForFunction(id=>!__hc.app.sel.includes(id),{},ids[1]);
+  assert.deepEqual(await selected(),ids.filter(id=>id!==ids[1]));
+  await page.evaluate(id=>{
+    const {app}=__hc;delete app.s.companies.find(c=>c.id===id).proj;app.ui++;
+  },ids[1]);
+  assert.deepEqual(await selected(),ids.filter(id=>id!==ids[1]));
   assert.deepEqual(await orders(page,0),baseline);
   console.log('PASS choosing 5 piled units, individual removal and one-touch recall without orders',viewMode);
   await press(page,'#cmd-x');

@@ -95,6 +95,7 @@ function preview(){
       frame.style.width=Math.abs(a.x-b.x)+'px';
       frame.style.height=Math.abs(a.y-b.y)+'px';
       for(const [id,pin] of pins)if(!marks.some(m=>m.id===id)){pin.remove();pins.delete(id)}
+      const stacks=new Map<string,{pin:HTMLElement;count:number}>();
       for(const {id,x,y} of marks){
         let pin=pins.get(id);
         if(!pin){
@@ -105,6 +106,11 @@ function preview(){
           pins.set(id,pin);
         }
         position(pin,x,y);
+        const key=Math.round(x/20)+','+Math.round(y/18);
+        pin.removeAttribute('data-stack');
+        const stack=stacks.get(key);
+        if(stack)stack.pin.dataset.stack=String(++stack.count);
+        else stacks.set(key,{pin,count:1});
       }
       const count=army.ids.length+Number(army.general);
       root.dataset.count=String(count);
@@ -277,6 +283,12 @@ export function bindBoxTouch(map:HTMLElement,h:Hooks){
   map.addEventListener('pointerdown',down,options);
   map.addEventListener('pointermove',move,options);
   for(const event of ['pointerup','lostpointercapture','pointercancel'] as const)map.addEventListener(event,up,options);
+  // A second finger on a HUD control can move the camera without
+  // reaching the map's pinch handler. Never commit against a changed view.
+  document.addEventListener('pointerdown',e=>{
+    if(pointers.size&&e.target instanceof Node&&!map.contains(e.target))cancel();
+  },options);
+  window.addEventListener('hc-camera',cancel,options);
   window.addEventListener('blur',reset,options);
   window.addEventListener('resize',cancel,options);
   document.addEventListener('visibilitychange',reset,options);

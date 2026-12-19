@@ -144,6 +144,14 @@ export async function exercise(page,shot,renderer){
     assert(await mixed(),'Tiny, empty and cancelled boxes preserve selection');
     assert.deepEqual(await orders(page,seat),baseline,'No stray order on cancellation');
     assert.deepEqual(await camera(page),firstCam,'No stray pan on cancellation');
+    if(!room){
+      await hold(origin);await touch.move(hi);
+      await page.evaluate(()=>window.dispatchEvent(new Event('hc-camera')));
+      await touch.lift();await gone();
+      assert.deepEqual(await selected(),[id]);
+      assert(await mixed(),'A camera change must cancel the drag');
+      assert.deepEqual(await orders(page,seat),baseline,'Camera interruption must not order');
+    }
     const gap=Math.max(...a.map((n,i)=>Math.abs(n-b[i])));
     assert(gap>18,'Opening units must be individually targetable');
     const pad=Math.min(25,Math.floor(gap*.55));

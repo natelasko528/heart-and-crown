@@ -1399,7 +1399,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   map.oncontextmenu = e => e.preventDefault();
   map.onwheel = e => {
     e.preventDefault();
-    if(control.active())return;
+    if(control.tracking())return;
     const p = point(e);
     zoom(p.x,p.y,Math.exp(Math.max(-.5,Math.min(.5,-e.deltaY*(e.deltaMode ? .032 : .002)))));
     clampCam();

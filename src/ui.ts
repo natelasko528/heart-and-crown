@@ -852,7 +852,8 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
   });
 }
 // ---- direct command: select companies on the map, then tap where they should go or what they should attack ----
-export const selected = (s: State): Company[] => s.companies.filter(c => c.owner === 0 && app.sel.includes(c.id));
+export const selected = (s: State): Company[] => app.sel.length
+  ? selectables(s,0).filter(c=>app.sel.includes(c.id)) : [];
 let selAt = 0;
 /** An order mark on the map, with a short buzz under the finger (the vibration setting). */
 const orderMark = (fx: number, fy: number, kind: 'move' | 'atk' | 'guard') => { markAt(fx, fy, kind); haptic(kind === 'atk' ? 18 : 10); };
@@ -907,6 +908,10 @@ function marchLeader(s:State,mode:Parameters<typeof leadArmy>[2],x=0,y=0,guide?:
   if(why)warnTarget('General stayed behind. '+why);
 }
 export function setSel(ids: number[],army?:State) {
+  if(ids.length&&app.s){
+    const ready=new Set(selectables(app.s,0).map(c=>c.id));
+    ids=ids.filter(id=>ready.has(id));
+  }
   selectionTools.nearby=undefined;
   generalMap.army=army&&ids.length&&canLeadArmy(army,0)?army:null;
   generalMap.select(null); clearShip(); orderPanel = ''; if (ids.length) { haptic(8); selHint(); } selAt = performance.now(); app.sel = ids; app.selC = ids[0] ?? 0; app.ask = null; if (ids.length) app.selE = 0; app.ui++; }

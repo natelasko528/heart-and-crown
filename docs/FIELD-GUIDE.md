@@ -182,3 +182,27 @@ Route suggestions flag visible hostile forts within range. Compare exposed route
 Attack timing, travel, impacts and recovery share the simulation clock across both views. Pause holds the battlefield. Company movement drives stride length, horses change gait and crews react to hits. Watch the mill, fields, grazing animals and boats for motion between battles. Some animation is specific to each renderer.
 
 The operating system's reduced-motion preference suppresses decorative motion and keeps essential static cues. **Menu → Settings** contains music and effects volume, screen shake and the switch between the two views. A saved attack resumes from its current phase. Old sounds and impact particles are temporary.
+
+## Field command preview
+
+All players in a room need the same build. The solo systems below are separate from private-match rules. Return to the title before changing builds so your current game has a chance to save.
+
+### Solo command
+
+* **Army → Banners → Plot route** lets you edit a march. A Move leg bypasses distractions. An Advance leg engages enemies along the way. Loop a patrol or drag a front to set the formation width and facing. A banner remembers its formation. Assign the general as a rendezvous if you want recruits to follow a moving force.
+* **Army** shows experience, fatigue and the ammunition left in siege engines. Rest exhausted companies, send trebuchets back to a keep or barracks for supplies and use the tower panel to shelter foot troops. A finished wall blocks scouting until a breach opens.
+* **General** lets you train command abilities, outfit an officer and assign a retinue. In first person use **Lock**, **Next** and **Dodge**. Push the movement stick as you dodge to choose a direction. Watch stamina before committing to another approach.
+* **Fleet → Orders** lets you arrange up to five ships, escort a barge, set a crossing for several companies or turn a cutter for a broadside. A blockade can interrupt harbor income.
+* **Realm → Steward** manages worker priorities, construction plans and resource history. More barracks let you train in parallel. With Iron Working, check the smithy in Army to supply recruits.
+* **New game** offers four houses and a branching campaign. **Realm → Embassy** opens exchanges and village envoys. Check the full price before signing a counteroffer. Watch the shore for enemy transports.
+
+### Private games
+
+* Guests choose **Ready** after joining. A roster or rules change requires fresh confirmation. Vote on a map before the host starts. A tie goes to the host.
+* Try locked **2v2** teams for shared vision and victory, **Escort** to protect trade caravans together, or **Dominion** to hold two beacons for three minutes. Use the quest panel to find the beacons. Vote for a rematch on the results screen.
+* A guest who refreshes the same tab has up to 40 seconds to return while the host is still online. Allow session storage. The room pauses for verified replay of missed commands. A return ticket is single use. There is no host migration.
+* Use the postgame timeline and save a replay to revisit orders. Playback includes the actions of all sides and may reveal strategy or hidden positions. Share a replay only if you want that information to be seen. Private map pings, room credentials, player names, chat and voice are excluded.
+
+### Presentation
+
+Settings saves the touch delay, camera speeds, command size, tactical palette, graphics preset, performance readout and sound mix on this device. Larger controls adapt to available space. The performance display samples recent animation frames. It cannot measure physical screen latency. Weather volume sits under the main sound controls.
