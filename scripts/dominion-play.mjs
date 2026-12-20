@@ -46,6 +46,20 @@ export default async function dominion({page,tapSel,shot,wait,evalJs,ff}){
   await evalJs(()=>{const s=__hc.app.s;s.over={winner:0,type:'conquest',time:s.time,why:'The valley is secured.'}});
   await page.waitForSelector('[data-s="passage:tide"]',{visible:true});
   await shot('branch');
+  if(process.env.RESTORE_CHAPTER==='1'){
+    await tap('title');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await tap('history');
+    await page.waitForSelector('[data-s="continue-chapter:0:tide"]',{visible:true});
+    await shot('archive');
+    await tap('continue-chapter:0:pass');
+    await tap('brief-go');
+    await page.waitForFunction(()=>__hc.app.s?.dominion?.chapter==='pass');
+    assert.equal(await evalJs(()=>__hc.app.s.dominion.house),'anvil');
+    assert.equal(await evalJs(()=>__hc.app.s.layout),'classic');
+    console.log('Victory closed, reloaded, both choices in the Hall. The hidden abbey reopened with the same house.');
+    return;
+  }
   await tap('passage:tide');await shot('next');await tap('brief-go');
   await page.waitForFunction(()=>__hc.app.s?.dominion?.chapter==='tide');
   assert.equal(await evalJs(()=>__hc.app.s.layout),'straits');

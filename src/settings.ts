@@ -80,7 +80,15 @@ export function loadSettings() {
   if (typeof saved.musicWas === 'number') st.musicWas = vol(saved.musicWas, d.music);
   return { hasViewPreference: typeof saved.three === 'boolean' };
 }
-export function saveSettings() { try { localStorage.setItem(KEYS.settings, JSON.stringify(app.settings)); } catch { /* private mode / full */ } }
+let settingsUnsaved=false;
+export function saveSettings() {
+  try {
+    localStorage.setItem(KEYS.settings, JSON.stringify(app.settings));
+    settingsUnsaved=false;
+  } catch { settingsUnsaved=true; }
+  const notice=typeof document==='undefined'?null:document.getElementById('settings-unsaved');
+  if(notice)notice.hidden=!settingsUnsaved;
+}
 
 /** Clear local game data. The enclosing transaction also clears the save revision. */
 export function deleteAllData() {
@@ -120,6 +128,7 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
   return `<div class="mbar prefs-head"><h1>Settings</h1><button data-s="set-close" aria-label="Close settings">×</button></div>
     <div class="preferences parch">
       ${o.note ? `<p role="status">${esc(o.note)}</p>` : ''}
+      <p id="settings-unsaved" role="status" ${settingsUnsaved?'':'hidden'}>Settings apply to this session only. Free up storage or allow site data, then change a setting to try again.</p>
       <div class="sky-pickers">${skyPicker('light')}${skyPicker('weather')}</div>
       <small>Snow slows marches, especially on hills. Private matches share automatic weather.</small>
       <section>

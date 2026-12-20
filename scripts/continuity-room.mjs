@@ -79,6 +79,11 @@ try{
   }
   await g.reload({waitUntil:'domcontentloaded'});
   await g.waitForSelector('#recovery',{visible:true});
+  if(process.env.RELOAD_WAIT==='1'){
+    await g.reload({waitUntil:'domcontentloaded'});
+    await g.waitForSelector('#recovery',{visible:true});
+    console.log('Guest reloaded again while waiting for the host to pause.');
+  }
   await shot(g,'rejoining');
   await g.waitForFunction(()=>window.__hc?.app.s?.tick>0);
   if(process.env.RELOAD_TRANSFER==='1'){

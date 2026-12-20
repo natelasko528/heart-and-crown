@@ -7,9 +7,9 @@ export const validTicketKey=(k:unknown):k is string=>typeof k==='string'&&k.leng
 
 // Only this tab keeps a short-lived return capability. Never put it into a
 // URL, save file, message to another seat, screenshot or exported journal.
-export function remember(key:string,seat:number,seed:number,round:number){
+export function remember(key:string,seat:number,seed:number,round:number,expires=Date.now()+TICKET_LIFE){
   try{
-    sessionStorage.setItem(TICKET_STORE,JSON.stringify({key,seat,seed,round,expires:Date.now()+TICKET_LIFE}));
+    sessionStorage.setItem(TICKET_STORE,JSON.stringify({key,seat,seed,round,expires}));
     return true;
   }catch{return false}
 }

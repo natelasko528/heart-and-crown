@@ -11,9 +11,10 @@ export default async function exercise({page,wait,state,tapSel,viewMode,shot,ff}
   };
   const order = name => tap('[data-a="steward:'+name+'"]');
   const realm = () => page.evaluate(()=>window.__hc.app.s.kingdoms[0]);
+  // Transforms can return 43.999985 CSS pixels for a 44px box.
   const review = async name => {
     const size = await page.$eval('#steward',e=>[e.clientWidth,e.scrollWidth,Math.min(...[...e.querySelectorAll('button')].map(b=>b.getBoundingClientRect().height))]);
-    assert(size[0] >= size[1]-1 && size[2] >= 44, name+' size '+size.join(','));
+    assert(size[0] >= size[1]-1 && size[2] >= 44-0.001, name+' size '+size.join(','));
     if(name.startsWith('history') || name.startsWith('jobs')){
       const visible = await page.evaluate(()=>{
         const selector=document.querySelector('.sw-res')
@@ -24,7 +25,7 @@ export default async function exercise({page,wait,state,tapSel,viewMode,shot,ff}
         const top=sh.querySelector('h2').getBoundingClientRect().bottom;
         return [...document.querySelectorAll(selector)].filter(el=>{
           const r=el.getBoundingClientRect();
-          return r.top<top-1||r.bottom>bottom-3||r.width<44||r.height<44||
+          return r.top<top-1||r.bottom>bottom-3||r.width<44-0.001||r.height<44-0.001||
             !el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
         }).map(el=>[el.innerText,el.getBoundingClientRect().toJSON(),top,bottom]);
       });

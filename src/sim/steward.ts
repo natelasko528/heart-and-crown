@@ -77,9 +77,9 @@ export function forgeCheck(s: State, k: Kingdom) {
 }
 export function orderKits(s: State, k: Kingdom, amount: number) {
   if (!solo(s,k) || !Number.isInteger(amount) || amount < 0) return false;
+  if (amount + (k.smithy?.kits ?? 0) + (k.smithy?.remaining ?? 0) > KIT.limit) return false;
   const f = k.smithy ??= { kits:0, remaining:0, elapsed:0 };
   if (amount === 0) { f.remaining = f.elapsed = 0; return true; }
-  if (amount + f.kits + f.remaining > KIT.limit) return false;
   f.remaining += amount;
   return true;
 }

@@ -10,6 +10,18 @@ export default async function run({page,wait,shot,ff}){
   for(const id of ['clock','nav-army','train-militia'])await press(page,'#'+id);
   await ff(16);await wait(550);await press(page,'#sheet .x');
   for(const id of ['nav-menu','menu-settings'])await press(page,'#'+id);
+  await page.evaluate(()=>{
+    const original=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(k,v){
+      if(k==='hc_settings'){
+        Storage.prototype.setItem=original;
+        throw new DOMException('Full','QuotaExceededError');
+      }
+      return original.call(this,k,v);
+    };
+  });
+  await page.select('#set-rendering','quality');
+  assert(await page.$eval('#settings-unsaved',e=>!e.hidden));
   const options={rendering:'battery',hud:'largest',palette:'accessible',diagnostics:'on',weatherMix:'mute',spatial:'center',turnSpeed:'fast',panSpeed:'slow',zoomSpeed:'slow',boxDelay:650};
   for(const [k,v] of Object.entries(options)){
     const key=k==='boxDelay'?'box-delay':k,sel='#set-'+key;
@@ -20,6 +32,8 @@ export default async function run({page,wait,shot,ff}){
     },k);
     assert.deepEqual(result,{fits:true,current:v,saved:v},k);
   }
+  assert(await page.$eval('#settings-unsaved',e=>e.hidden));
+  console.log('Storage write failure was shown and cleared on a successful retry.');
   await page.$eval('#set-hud',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
   await wait(400);await shot('preferences');
   await press(page,'[data-s="set-close"]');

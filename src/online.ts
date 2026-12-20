@@ -140,10 +140,11 @@ export function openOnline(exit:()=>void,code=''){
   }
   function onHide(){
     if(closed)return;
-    // A verified checkpoint header rotates the ticket before the body
-    // arrives. A refresh must abandon the partial body without forfeiting.
-    if(!host&&phase==='recover'&&ticket&&recovering&&receiving&&
-      remember(ticket,recovering.seat,recovering.seed,recovering.round)){
+    // Before the header, keep the unspent ticket's original expiry. Once
+    // the host rotates it, only the new capability can resume a partial body.
+    if(!host&&phase==='recover'&&recovering&&
+      remember(ticket||recovering.key,recovering.seat,recovering.seed,recovering.round,
+        ticket?undefined:recovering.expires)){
       recovering=receiving=undefined;
       players[0].wire.close(false);
       return;

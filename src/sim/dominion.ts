@@ -59,13 +59,17 @@ export function inherit(s:State,c:Charter) {
   for(const r of RES)k.res[r]+=(gifts[r]??0)+(supplies[r]??0);
 }
 export function nextRealm(s:State,choice:string){
-  const chapter=s.dominion?.chapter;
-  if(!chapter||!s.over||s.over.winner!==0||s.multiplayer)return;
+  if(!s.over||s.over.winner!==0||s.multiplayer)return;
+  return nextChapter({...charter(s),seed:s.seed,won:true},choice);
+}
+export function nextChapter(result:Charter & {seed:number;won:boolean},choice:string){
+  const {chapter,house,seed,won}=result;
+  if(!won||!chapter)return;
   const next:Chapter|undefined=CHAPTERS[chapter].next.find(id=>id===choice);
   if(!next)return;
   // Distinct deterministic routes, independent of simulation random draws.
   const sea=next==='tide'||next==='script';
-  return {chapter:next,house:s.dominion?.house,tutorial:false,seed:1+(s.seed-1+(sea?73841:157361))%999999,
+  return {chapter:next,house,tutorial:false,seed:1+(seed-1+(sea?73841:157361))%999999,
     layout:sea?'straits' as const:'classic' as const};
 }
 

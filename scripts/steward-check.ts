@@ -65,6 +65,9 @@ function build(s: State, type: BType) {
 {
   const s=fresh(), k=s.kingdoms[0];
   build(s,'barracks'); k.res.iron=12;
+  const pristine=JSON.stringify(k);
+  assert(!orderKits(s,k,KIT.limit+1));
+  assert.equal(JSON.stringify(k),pristine);
   assert(orderKits(s,k,2));
   assert(!orderKits(s,k,KIT.limit));
   step(s); assert.equal(k.smithy?.elapsed,0);

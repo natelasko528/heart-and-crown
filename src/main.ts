@@ -1,7 +1,7 @@
 import { bindBoxTouch, isToolTap } from './box-touch';
 import { selectionTools, soloArmy } from './solo-selection';
 import { embassy, campaignResult, chapterIntro } from './embassy';
-import { HOUSES, nextRealm, type House } from './sim/dominion';
+import { HOUSES, nextChapter, nextRealm, type House } from './sim/dominion';
 import { liveMap } from './minimap';
 import { setSoloSnow } from './sim/snow';
 import { pollPad, suspendPad } from './pad-state';
@@ -591,6 +591,16 @@ screen.addEventListener('click', async ev => {
     window.setTimeout(()=>{confirm.disabled=false},420);
   }
   else if (a === 'realm-erase') await eraseRealm(el);
+  else if(a==='continue-chapter'&&!app.s){
+    const record=historyList[Number(arg)];
+    if(!record)return;
+    const next=nextChapter(record,el.dataset.s!.split(':')[2]);
+    if(!next)return;
+    const {size,difficulty,pace}=record;
+    Object.assign(opts,{size,difficulty,pace},next);
+    replay=undefined;
+    confirmNewRealm();
+  }
   else if(a==='passage'&&app.s?.over){
     const next=nextRealm(app.s,arg);
     if(!next)return;

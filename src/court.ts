@@ -70,6 +70,11 @@ function openingLine(r: Reign) {
   return `<br>${name} opening`;
 }
 
+function chapterChoices(r:Reign,index:number){
+  if(!r.won||!r.chapter||!CHAPTERS[r.chapter].next.length)return '';
+  return `<div class="hc-next"><b>Continue your campaign</b>${CHAPTERS[r.chapter].next.map(id=>
+    `<button class="btn" data-s="continue-chapter:${index}:${id}"><b>${CHAPTERS[id].name}</b><small>${CHAPTERS[id].story}</small></button>`).join('')}</div>`;
+}
 export function archiveHtml(history: Reign[]) {
   const list = history.slice(0,RECENT_REIGNS);
   const older = history.slice(RECENT_REIGNS);
@@ -78,7 +83,7 @@ export function archiveHtml(history: Reign[]) {
     const crowns=ROAD_ORDER.filter(road=>times[road]).map(road=>roadNames[road]);
     return `<button class="item" data-s="replay:${i+RECENT_REIGNS}">
       <span class="t"><b>Map #${r.seed}${r.layout==='straits'?' · Straits':''} · ${crowns.length}/3 crowns</b>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name}${r.tutorial?' · Guided':''}<br>${crowns.join(' · ')||'Prestige'}</span>
-      <strong>Replay ›</strong></button>`;
+      <strong>Replay ›</strong></button>${chapterChoices(r,i+RECENT_REIGNS)}`;
   }).join('')}</div></details>` : '';
   const total = list.length, wins = list.filter(r => r.won).length;
   const best = Math.max(0, ...list.map(r => r.score));
@@ -88,7 +93,7 @@ export function archiveHtml(history: Reign[]) {
       `<button class="item" data-s="replay:${i}"><img class="ic" src="${img('diff_' + r.difficulty)}" alt="">
       <span class="t"><b>${r.won ? 'Victory' : 'Defeat'} · ${roads[r.road]}</b>
       ${recordTime(r.time)} · ${r.score} prestige<br>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name} · #${r.seed}${r.layout==='straits'?' · Straits':''}${openingLine(r)}${r.house?'<br>'+HOUSES[r.house].name:''}${r.chapter?' · '+CHAPTERS[r.chapter].name:''}</span>
-      <strong>Replay ›</strong></button>`).join('')}</div>
+      <strong>Replay ›</strong></button>${chapterChoices(r,i)}`).join('')}</div>
     <p>Changing the rules clears the goal. This device keeps the last ${RECENT_REIGNS} reigns and up to ${RECORD_MAPS} earlier winning maps.</p></div>`;
 }
 
