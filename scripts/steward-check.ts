@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { DT, RES, type BType } from '../src/sim/data';
 import { canPlace, computeRates, costOfB, costOfU, demolish, newGame, placeBuilding, step, trainCompany, type State } from '../src/sim/sim';
-import { adjustPlan, entry, jobs, KIT, orderKits, queueSite, setPriority, staffed, stewardTick, trainingLanes, validateSteward } from '../src/sim/steward';
+import { adjustPlan, balanceHistory, entry, jobs, KIT, orderKits, queueSite, setPriority, staffed, stewardTick, trainingLanes, validateSteward } from '../src/sim/steward';
 import { canResume, looksLikeSave } from '../src/sim/checkpoint';
 import '../src/sim/missions';
 import '../src/sim/ai';
@@ -105,6 +105,13 @@ function build(s: State, type: BType) {
   assert.deepEqual(before,k.res);
   assert(adjustPlan(s,k,'start',0));
   assert(looksLikeSave(restore(s)) && canResume(s));
+  const edited=restore(s), ruler=edited.kingdoms[0];
+  assert(adjustPlan(edited,ruler,'up',a.y*edited.w+a.x));
+  assert.deepEqual(ruler.worksPlan?.sites,[a,b]);
+  assert(adjustPlan(edited,ruler,'cancel',b.y*edited.w+b.x));
+  assert.deepEqual(ruler.worksPlan?.sites,[a]);
+  assert.deepEqual(ruler.res,before);
+  assert(looksLikeSave(edited));
   const saved=restore(s), owner=saved.kingdoms[0];
   owner.res.timber=0;
   saved.tick=5; stewardTick(saved,owner);
@@ -125,6 +132,38 @@ function build(s: State, type: BType) {
   assert.equal(owner.res.timber,100-quote.timber!);
   saved.kingdoms[0].worksPlan!.sites[0].x=-1;
   assert(!looksLikeSave(saved));
+}
+{
+  const s=fresh(), k=s.kingdoms[0];
+  // Capture actual inventory endpoints using the full simulation. A purchase
+  // on a sample tick must affect the live figure without rewriting the ledger.
+  assert.equal(balanceHistory(s,k,'timber').change,0);
+  step(s);
+  const opening={...k.res};
+  while (s.tick<10/DT) step(s);
+  const sampled={...k.res};
+  assert.equal(k.ledger?.length,2);
+  assert.deepEqual(k.ledger?.[0].stock,RES.map(key=>opening[key]));
+  assert.deepEqual(k.ledger?.[1].stock,RES.map(key=>sampled[key]));
+  const quote=costOfB(s,k,'farm');
+  const {x,y}=plot(s,'farm');
+  assert(placeBuilding(s,k,'farm',x,y));
+  assert.equal(k.res.timber,sampled.timber-quote.timber!);
+  const timber=balanceHistory(s,k,'timber');
+  assert.equal(timber.rows.length,2);
+  assert.equal(timber.change,k.res.timber-opening.timber);
+  assert(timber.change<0 && timber.net>0);
+  assert.deepEqual(k.ledger?.[1].stock,RES.map(key=>sampled[key]));
+  step(s);
+  const saved=restore(s);
+  for (const r of RES) {
+    const trend=balanceHistory(s,k,r);
+    assert.equal(trend.rows.length,3);
+    assert.equal(trend.current,k.res[r]);
+    assert.equal(trend.change,k.res[r]-opening[r]);
+    assert(Math.abs(trend.net-k.rates.net[r]*60)<1e-7);
+    assert.deepEqual(balanceHistory(saved,saved.kingdoms[0],r),trend);
+  }
 }
 {
   const s=fresh(), k=s.kingdoms[0];

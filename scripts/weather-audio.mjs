@@ -76,6 +76,70 @@ export default async function weatherAudio({ page, evalJs }) {
   assert.ok(near.calls[0] > .1 && far.calls[0] > near.calls[0] + .5, 'Thunder follows the flash at a distance');
   assert.ok(near.peak > storm.peak && near.peak < 1, 'Thunder should be audible without clipping');
 
+  // The first two channels are the actual master. Meter weather separately
+  // and split dry combat effects before the room reflections reach them.
+  const mixes = await evalJs(async () => {
+    const { app, view } = window.__hc, { Engine } = window.__hcAudio;
+    const original = { s: app.s, settings: app.settings, cam: app.cam };
+    const size = { width:view.width, height:view.height, field:view.field };
+    const rate = 44100, jobs = [];
+    try {
+      Object.assign(view,{width:640,height:480,field:false});
+      app.s = {seed:1,time:0};
+      app.cam = {x:0,y:0,z:1};
+      for (const weatherMix of ['mute','soft','half','normal']) {
+        app.settings = {...original.settings,three:false,weather:'storm',light:'night',weatherMix,spatial:'stereo'};
+        const ctx = new OfflineAudioContext(5,rate*5,rate);
+        const engine = new Engine(ctx), split = ctx.createChannelSplitter(2), meters = ctx.createChannelMerger(5);
+        engine.amb.weatherBus.connect(meters,0,2);
+        engine.sfxIn.connect(split);
+        split.connect(meters,0,3); split.connect(meters,1,4);
+        meters.connect(ctx.destination);
+        engine.setState({screen:'game'});
+        engine.setVol(true,0,.75,0);
+        for (let t=0;t<5;t+=.08) {
+          // Restore the same full and muted levels on every running engine.
+          if(t>=3)app.settings.weatherMix=t<4?'normal':'mute';
+          engine.tick(t);
+        }
+        // Same tile, observed first on the left and then on the right.
+        const point={x:5,y:5};
+        app.cam.x=240; engine.playEffect('clash',.4,point);
+        app.cam.x=-240; engine.playEffect('clash',1.25,point);
+        app.settings.spatial='center'; engine.playEffect('clash',2.1,point);
+        jobs.push({weatherMix,ctx});
+      }
+    } finally {
+      Object.assign(view,size); Object.assign(app,original);
+    }
+    return Promise.all(jobs.map(async ({weatherMix,ctx})=>{
+      const output=await ctx.startRendering();
+      const rms=(channel,from,to)=>{
+        const samples=output.getChannelData(channel);
+        const start=Math.round(rate*from),end=Math.round(rate*to);
+        let sum=0;
+        for(let i=start;i<end;i++)sum+=samples[i]**2;
+        return Math.sqrt(sum/(end-start));
+      };
+      const pair=t=>[rms(3,t,t+.3),rms(4,t,t+.3)];
+      return {weatherMix,weather:rms(2,.6,3),startup:rms(2,0,.6),
+        restored:rms(2,3.6,3.95),faded:rms(2,4.7,5),
+        left:pair(.4),right:pair(1.25),center:pair(2.1),master:rms(0,.4,.7)};
+    }));
+  });
+  console.log('Weather and camera-relative combat RMS',mixes);
+  const normal=mixes[3].weather;
+  assert(normal>.001,'Weather signal absent');
+  for(const [index,m] of mixes.entries()){
+    const gain=[0,.25,.5,1][index];
+    assert(Math.abs(m.weather/normal-gain)<.001,m.weatherMix+' weather level');
+    assert(Math.abs(m.restored/mixes[3].restored-1)<.001&&m.faded<.00001,'Weather must respond during play');
+    assert(m.left[0]>2*m.left[1]&&m.right[1]>2*m.right[0],'Combat must move with the camera');
+    assert(Math.abs(m.center[0]-m.center[1])<.00001,'Center option must balance combat');
+    assert(Math.min(...m.left,...m.right,...m.center,m.master)>.0001,'Missing combat with '+m.weatherMix+' weather');
+  }
+  assert(mixes[0].startup<.000001,'Muted weather must start silent');
+
   // Play the real instruments and weather together. Leave the stereo master
   // on channels 0/1 and meter each bus separately on two spare channels.
   const mix = await evalJs(async () => {

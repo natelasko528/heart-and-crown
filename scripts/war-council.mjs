@@ -116,6 +116,23 @@ try{
   assert.equal(new Set(seeds).size,1);
   await every(async p=>assert(await p.evaluate(()=>__hc.app.s.teams&&__hc.app.s.kingdoms.every(k=>k.alive))));
   await shot(a,'rematch');
+  // A second chat listener left over from round one can send or show a
+  // message twice. Use a guest sender so the host relay is exercised too.
+  await every(p=>tap(p,'.mh-top .mc-open'));
+  const body='New reign, same allies.';
+  await a.type('.mc-text input',body);
+  await tap(a,'.mc-text [type=submit]');
+  await every(p=>p.waitForFunction(value=>Array.from(document.querySelectorAll('.mc-log span'))
+    .some(n=>n.textContent===value),{},body));
+  const tick=await h.evaluate(()=>__hc.app.s.tick);
+  await every(p=>p.waitForFunction(n=>__hc.app.s.tick>=n+6,{},tick));
+  await every(async p=>{
+    const cards=await p.$$eval('.mc-log span',nodes=>nodes.map(n=>n.textContent));
+    assert.equal(cards.filter(text=>text===body).length,1,'Exactly one copy at each seat after rematch');
+    assert.equal(await p.$$eval('.mh-top .mc-open',nodes=>nodes.length),1);
+  });
+  console.log('One post-rematch guest message arrived exactly once on each seat.');
+  await shot(h,'rematch-chat');
   assert.deepEqual(errors,[]);
   console.log('Four touch profiles confirmed teams, shared victory, reversible votes and a synchronized rematch PASS');
 }catch(e){

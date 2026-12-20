@@ -1,7 +1,7 @@
 import { isVisible } from './render';
 import { img } from './app';
 
-import { ESCORT_TICKS, caravanAt, CARGO, LOAD, TERMS, shipmentForecast, treatyView, type Cargo } from './online-treaties';
+import { ESCORT_TICKS, canEscort, caravanAt, CARGO, LOAD, TERMS, shipmentForecast, treatyView, type Cargo } from './online-treaties';
 import { B, RES, type ResKey } from './sim/data';
 import { countOf, fmtTime, storeCap, tradeQuote, upgradeInfo, type State } from './sim/sim';
 import { battleTime } from './world/time';
@@ -44,7 +44,7 @@ export function negotiation(s:State, seat:number, target:number, player:string) 
       <div class="mh-pair"><label>You send${cargo('give','food',CARGO)}</label><label>You receive${cargo('want','timber',CARGO)}</label></div>
       ${act('trade','Offer trade route','mh-primary')}`;
   }
-  if(s.escorted!==undefined)main+='<p>Escort three deliveries to win. Guard the middle half of the road within 2½ tiles of the wagon for one second.</p>';
+  if(s.escorted!==undefined)main+='<p>Escort three deliveries to win. Any teammate can guard the middle half of the road within 2½ tiles of the wagon for one second.</p>';
   if(allied)main+='<div class="mh-forecast">'+stat('forecast')+'</div>';
   const gift=allied?`<h3>Send aid · 40s cooldown</h3><div class="mh-pair">${cargo('aid','gold',RES)}${act('gift','Send aid')}</div>`:'';
   const end=!locked&&alliance&&!alliance.ending?act('end:'+alliance.id,'End alliance · 15s notice','mh-danger'):'';
@@ -141,7 +141,7 @@ export function caravanLayer(hud:HTMLElement,s:State,seat:number){
     const [x,y]=project(0,0),[a,b]=project(1,1);
     const key=[x,y,a,b].join('/');
     for(const pair of s.treaties.pairs){
-      const observer=pair.a!==seat && pair.b!==seat;
+      const observer=!canEscort(s,pair.a,pair.b,seat);
       const route=pair.route;
       const id=pair.a*8+pair.b;
       const at=route&&caravanAt(s,route,battleTime(s));

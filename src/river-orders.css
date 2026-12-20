@@ -12,3 +12,5 @@
   #sheet .fleet-pair .fleet-row img {width:34px;height:36px}
   #sheet .fleet-pair .fleet-row {gap:4px}
 }
+
+#sheet .helm .river-btn[data-a*=",group,"] {background:#194239;color:#ffe4a2}

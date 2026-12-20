@@ -124,6 +124,96 @@ try{
     await guest.screenshot({path:out+'/same-type.png'});
     console.log('Double-tap selected both spearmen without ordering movement');
   }
+  if(!process.env.LIVE&&players===2&&view==='2d'&&process.env.DIRECT!=='1'){
+    // Hold only this local guest's next relay poll. The temporary formation
+    // never goes through a match tick. Restore it before resuming the link.
+    await guest.evaluate(()=>{
+      const fetch=window.fetch;
+      window.fetch=(url,...args)=>{
+        if(url!=='/api/room')return fetch(url,...args);
+        return new Promise(resolve=>{window.resumeRelay=()=>{window.fetch=fetch;resolve(fetch(url,...args))}});
+      };
+    });
+    await guest.waitForFunction(()=>!!window.resumeRelay);
+    await new Promise(r=>setTimeout(r,850));
+    const before=await orders(host,seat);
+    const ids=await guest.evaluate(seat=>{
+      const {app,center}=__hc,s=app.s,h=s.generals[seat],c=s.companies.find(c=>c.owner===seat);
+      app.cam.z=1;
+      center(h.x-.5,h.y-.5,.50);
+      const originals=s.companies;
+      const stack=Array.from({length:5},(_,i)=>({...structuredClone(c),x:h.x,y:h.y,id:s.nextId+i}));
+      const busy={...stack[0],id:s.nextId+5,proj:1};
+      const ally={...stack[0],id:s.nextId+6,owner:0};
+      s.companies=[...originals.filter(v=>v.owner!==seat),...stack,busy,ally];
+      window.restoreStack=()=>{s.companies=originals;window.resumeRelay()};
+      return stack.map(c=>c.id);
+    },seat);
+    await new Promise(r=>setTimeout(r,500));
+    const at=await guest.evaluate(seat=>{
+      const h=__hc.app.s.generals[seat],r=document.querySelector('.mh-map').getBoundingClientRect();
+      const [x,y]=__hc.project(h.x,h.y);
+      return [r.x+x,r.y+y];
+    },seat);
+    const cam=()=>guest.evaluate(()=>[__hc.app.cam.x,__hc.app.cam.y,__hc.app.cam.z]);
+    const initial=await cam();
+    const roster='.mh-nearby:not([hidden])';
+    const wire=await guest.createCDPSession();
+    const shortTap=async(x,y)=>{
+      const t=Date.now()/1000-.07;
+      await Promise.all([
+        wire.send('Input.dispatchTouchEvent',{type:'touchStart',timestamp:t,touchPoints:[{x,y,id:1}]}),
+        wire.send('Input.dispatchTouchEvent',{type:'touchEnd',timestamp:t+.06,touchPoints:[]})
+      ]);
+    };
+    const pick=async selector=>{
+      const center=await guest.$eval(selector,b=>{
+        b.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+        const r=b.getBoundingClientRect();
+        return [r.left+r.width/2,r.top+r.height/2];
+      });
+      await shortTap(...center);
+    };
+    const show=async()=>{
+      await shortTap(...at);
+      await guest.waitForSelector(roster,{visible:true,timeout:3000});
+    };
+    try{
+      await show();
+      const choices=await guest.$$eval(roster+' button',buttons=>buttons.map(b=>{
+        const r=b.getBoundingClientRect();
+        return {key:b.dataset.match,size:Math.min(r.width,r.height)};
+      }));
+      assert.deepEqual(choices.map(c=>c.key),['nearby:all','nearby:general',...ids.map(id=>'nearby:'+id),'close']);
+      assert(choices.every(c=>c.size>=44));
+      await guest.screenshot({path:out+'/stack.png'});
+      for(const id of ids){
+        await pick(roster+' [data-match="nearby:'+id+'"]');
+        assert.deepEqual(await guest.evaluate(()=>__hc.app.sel),[id]);
+        await show();
+      }
+      await pick(roster+' [data-match="nearby:general"]');
+      assert(await guest.$('.mh-orders [data-match=hero]'));
+      await show();
+      await pick(roster+' [data-match="nearby:all"]');
+      assert.deepEqual(await guest.evaluate(()=>__hc.app.sel),ids);
+      assert.match(await guest.$eval('[data-stat=squad]',el=>el.textContent),/^General/);
+      assert.deepEqual(await cam(),initial);
+      await show();
+      await pick(roster+' [data-match=close]');
+      await guest.waitForSelector(roster,{hidden:true});
+      await show();
+      await shortTap(at[0]+80,at[1]);
+      await guest.waitForSelector(roster,{hidden:true});
+      await press(guest,'.mh-orders [data-match=close]');
+    }catch(error){
+      await guest.screenshot({path:out+'/stack-failure.png'});
+      throw error;
+    }finally{await wire.detach();await guest.evaluate(()=>window.restoreStack())}
+    await guest.waitForFunction(tick=>__hc.app.s?.tick>=tick+5,{timeout:25000},await host.evaluate(()=>__hc.app.s.tick));
+    for(const p of all)assert.deepEqual(await orders(p,seat),before);
+    console.log('Five stacked companies and general, individual taps, mixed group, dismiss, no camera change or order on either peer PASS');
+  }
   assert.deepEqual(errors,[]);
   console.log(players,'players, ally excluded, selection local and no commands on any peer');
 }finally{await browser.close();await server?.close()}

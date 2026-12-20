@@ -20,3 +20,25 @@
 .mh .mh-beacon-list button{min-width:78px}
 .mh-quests .mq-goal>span{display:block;margin-top:4px}
 .mh-watch button:disabled{opacity:.54}
+
+/* Let the timeline use the standings area until the player folds it again. */
+.mh-result:has(.mh-history[open]) > .mh-legend,
+.mh-result .mh-standings:has(.mh-history[open]) > :not(.mh-history) {display:none}
+.mh-result .mh-history[open] {margin:0}
+.mh-result .mh-history summary {min-height:44px;line-height:1.2;padding:12px 0}
+.mh-record {display:grid;gap:10px;align-items:start}
+.mh-record .mh-archive {display:grid;gap:6px;padding-bottom:8px}
+.mh-record .mh-archive button {min-height:44px}
+.mh-record small {font-size:13px;line-height:1.25;color:#efe4c9}
+.mh-events {min-width:0;overflow-wrap:anywhere;grid-row:1}
+.mh-events ol {margin:0}
+.mh-events li {font:500 15px/1.25 system-ui,sans-serif}
+.mh-events time {min-width:3em;font-variant-numeric:tabular-nums}
+.mh-pages {display:flex;align-items:center;justify-content:space-between;gap:4px;padding-bottom:5px}
+.mh-pages small {text-align:center;font-variant-numeric:tabular-nums}
+.mh-pages button {min-width:54px;min-height:44px}
+@media(min-width:590px){
+  .mh-record {grid-template-columns:minmax(0,1fr) minmax(144px,24%);gap:16px}
+  .mh-events {grid-area:1/1}
+  .mh-record .mh-archive {grid-area:1/2}
+}

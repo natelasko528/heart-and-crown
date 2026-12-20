@@ -91,7 +91,7 @@ export interface State {
   v: number; seed: number; rng: number; tick: number; time: number; w: number; h: number; size: MapSize;
   terrain: number[]; bAt: number[]; buildings: Building[]; companies: Company[]; kingdoms: Kingdom[];
   war: number[][]; pact: number[][]; rel: number[][]; warSince: number[][]; truce: number[][];
-  explored: number[]; log: { t: number; text: string; kind: string }[];
+  explored: number[]; log: { t: number; text: string; kind: string }[]; omittedEvents?: number;
   toasts: { n: number; t: number; text: string; kind: string; x?: number; y?: number; pic?: string; title?: string; reward?: string; go?: { a: string; label: string } }[]; toastN: number;
   event: GameEvent | null; nextEventAt: number;
   over: null | { winner: number; type: string; time: number; why: string };
@@ -127,7 +127,16 @@ export function toast(s: State, k: number, text: string, kind = 'info', x?: numb
   if (s.multiplayer || s.headless || k !== 0) return;
   s.toasts.push({ n: ++s.toastN, t: s.time, text, kind, x, y, pic, title, go, reward }); if (s.toasts.length > 40) s.toasts.shift();
 }
-export function chronicle(s: State, text: string, kind = 'note') { s.log.push({ t: s.time, text, kind }); if (s.log.length > 400) s.log.splice(1, 1); }
+// Solo history is part of the save format. A match can keep a much longer
+// timeline locally without sending the history over the wire.
+export const MATCH_EVENTS=4096;
+export function chronicle(s: State, text: string, kind = 'note') {
+  s.log.push({t:s.time,text,kind});
+  if(s.log.length>(s.multiplayer?MATCH_EVENTS:400)){
+    s.log.splice(1,1); // Keep the opening objective.
+    if(s.multiplayer)s.omittedEvents=(s.omittedEvents??0)+1;
+  }
+}
 function throttled(s: State, k: Kingdom, key: string, gap: number) { if ((k.warn[key] ?? -1e9) + gap > s.time) return false; k.warn[key] = s.time; return true; }
 export const countOf = (s: State, k: number, type: BType, doneOnly = false) => { let n = 0; for (const b of s.buildings) if (b.owner === k && b.type === type && (!doneOnly || isDone(b))) n++; return n; };
 export const canAfford = (k: Kingdom, c: Cost) => RES.every(r => k.res[r] >= (c[r] ?? 0) - 1e-6);

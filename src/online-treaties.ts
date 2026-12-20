@@ -39,6 +39,7 @@ interface Pair {
 declare module './sim/sim' {
   interface State {
     escorted?: number;
+    legacyEscort?: true; // Replays recorded with two-partner escort rules.
     treaties?: { serial: number; pairs: Pair[]; nextBonus?: Record<number, number>; nextAid?:Record<number, number> };
   }
 }
@@ -218,12 +219,18 @@ function caravanIncome(s: State, k: Kingdom) {
   return gold;
 }
 
+// Only Escort shares route visibility and guard duty with the whole team.
+export function canEscort(s:State,a:number,b:number,seat:number){
+  return seat===a||seat===b||(!s.legacyEscort&&s.escorted!==undefined&&s.coop&&
+    human(s,a)&&human(s,b)&&human(s,seat));
+}
+
 // Interception denies this exchange. No stock is withdrawn until settlement.
 // A company on either side can escort the caravan, including a nearby general.
 export function escortCount(s:State,a:number,b:number,point:{x:number;y:number}){
   let guards=0;
   const count=(u:{owner:number;hp:number;x:number;y:number})=>{
-    if((u.owner===a||u.owner===b)&&u.hp>0&&Math.hypot(point.x-u.x,point.y-u.y)<=2.5)guards++;
+    if(u.hp>0&&canEscort(s,a,b,u.owner)&&Math.hypot(point.x-u.x,point.y-u.y)<=2.5)guards++;
   };
   for(const c of s.companies)if(c.route===undefined)count(c);
   for(const g of s.generals??[])count(g);

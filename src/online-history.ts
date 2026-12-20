@@ -8,12 +8,58 @@ import { beaconClock, POST_RADIUS } from './online-dominion';
 import { type Playback } from './online-journal';
 import './online-history.css';
 
+const PAGE=24;
+function historyRows(s:State,page:number){
+  const end=s.log.length-page*PAGE;
+  const start=Math.max(0,end-PAGE);
+  const rows=s.log.slice(start,end).map(e=>
+    `<li><time>${fmtTime(e.t+1e-7)}</time><span>${escapeText(e.text)}</span></li>`).join('');
+  return {rows,range:(start+1)+'–'+end+' of '+s.log.length};
+}
+
 export function historyPanel(s:State){
-  return `<details class="mh-history"><summary>Timeline · ${s.log.length} events</summary>
-    <button data-room="download">Save command replay</button>
-    <small>Includes both sides’ orders. No names, chat, voice or ally signals.</small>
-    <ol>${s.log.map(e=>`<li><time>${fmtTime(e.t+1e-7)}</time>${escapeText(e.text)}</li>`).join('')}</ol>
-    </details>`;
+  const {rows,range}=historyRows(s,0);
+  const omitted=s.omittedEvents??0;
+  return `<details class="mh-history">
+    <summary>Timeline · ${s.log.length} ${omitted?'saved ':''}events</summary>
+    <div class="mh-record">
+      <div class="mh-archive">
+        <button data-room="download">Save replay</button>
+        <small>All players’ orders. Excludes names, chat, voice and signals.</small>
+        ${omitted?`<small>Opening and latest events shown. ${omitted} older ${omitted===1?'event omitted':'events omitted'}.</small>`:''}
+      </div>
+      <div class="mh-events">
+        ${s.log.length>PAGE?`<div class="mh-pages"><button data-history="older">Earlier</button>
+          <small role="status">${range}</small><button data-history="newer" disabled>Later</button></div>`:''}
+        <ol aria-label="Match events">${rows}</ol>
+      </div>
+    </div>
+  </details>`;
+}
+
+// Page only the result list. Keep Rematch, the download and the keyboard
+// focus mounted while browsing a long game on a small screen.
+export function bindHistory(layer:HTMLElement,s:State){
+  const panel=layer.querySelector<HTMLDetailsElement>('.mh-history');
+  if(!panel)return;
+  const scroller=panel.closest<HTMLElement>('.mh-scroll')!;
+  let page=0;
+  panel.ontoggle=()=>{scroller.scrollTop=0};
+  const earlier=panel.querySelector<HTMLButtonElement>('[data-history=older]');
+  const later=panel.querySelector<HTMLButtonElement>('[data-history=newer]');
+  if(!earlier||!later)return;
+  const last=Math.ceil(s.log.length/PAGE)-1;
+  function show(next:number){
+    page=Math.max(0,Math.min(next,last));
+    const {rows,range}=historyRows(s,page);
+    panel!.querySelector('ol')!.innerHTML=rows;
+    panel!.querySelector('.mh-pages small')!.textContent=range;
+    earlier!.disabled=page===last;
+    later!.disabled=page===0;
+    scroller.scrollTop=0;
+  }
+  earlier.onclick=()=>show(page+1);
+  later.onclick=()=>show(page-1);
 }
 
 export function saveReplay(data:string){

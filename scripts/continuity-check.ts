@@ -4,7 +4,7 @@ import { Journal, Playback, Receiver, fragments } from '../src/online-journal';
 import { HOLD_TICKS, tickBeacons } from '../src/online-dominion';
 import { inviteKey } from '../src/online-wire';
 import { remember, takeTicket, TICKET_STORE, TICKET_LIFE } from '../src/online-recovery';
-import { canReach } from '../src/sim/sim';
+import { canReach, chronicle, MATCH_EVENTS } from '../src/sim/sim';
 
 const storage = new Map<string,string>();
 Object.assign(globalThis,{sessionStorage:{
@@ -38,7 +38,31 @@ for(let i=0;i<HOLD_TICKS;i++)tickBeacons(s);
 assert.equal(s.over!.type,'dominion');assert.equal(s.over!.winner,0);
 console.log('Single-use ticket expiry, reachable beacons, contest reset and a full 180-second hold PASS');
 
+for(const players of [2,3,4]){
+  const rules={...defaults,mode:'escort' as const};
+  const state=createMatch({...rules,players,seed:4});
+  const data=new Journal(4,players,rules).snapshot(state);
+  assert.equal(JSON.parse(data).format,players>2?'hc-replay-2':'hc-replay-1');
+  assert.equal(new Playback(data).state.legacyEscort,undefined);
+  const old=data.replace('hc-replay-2','hc-replay-1');
+  const prior=new Playback(old);
+  assert.equal(prior.state.legacyEscort,players>2?true:undefined);
+  assert.equal(prior.journal.snapshot(prior.state),old);
+}
+console.log('Team escorts and legacy route protection load for two to four seats PASS');
 const config={...defaults,minutes:45 as const};
+// Extended result history must retain early entries in a long skirmish.
+// At the bounded memory limit the UI gets the exact number omitted.
+const history=createMatch({players:2,seed:45,...config});
+const opening=history.log.length;
+for(let n=1;n<=405;n++)chronicle(history,'Event '+n);
+assert.equal(history.log.length,opening+405);
+assert.equal(history.log[opening].text,'Event 1');
+for(let n=406;n<=MATCH_EVENTS+12;n++)chronicle(history,'Event '+n);
+assert.equal(history.log.length,MATCH_EVENTS);
+assert.equal(history.omittedEvents,opening+12);
+assert.equal(history.log[history.log.length-1]?.text,'Event '+(MATCH_EVENTS+12));
+console.log('Extended timeline preserves 405 events and reports exact omissions at the bound.');
 const game=createMatch({players:2,seed:45,...config});
 const events=new Journal(45,2,config);
 const send=(o:Order)=>{
@@ -88,16 +112,30 @@ assert.equal(matchDigest(short.state),matchDigest(game));
 const long=createMatch({...config,seed:22,players:2});
 const book=new Journal(22,2,config);
 while(!long.over){
-  if(long.tick===100||long.tick===2200||long.tick===6700){
-    const action:Order={kind:'troops',mode:'move',ids:[long.companies[0].id],x:long.kingdoms[0].hx,y:long.kingdoms[0].hy};
-    assert.equal(applyOrder(long,0,action),'');book.append(long.tick,0,action);
+  // Both seats issue simultaneous commands every five simulation seconds.
+  // Companies periodically halt, then resume moving to their keeps.
+  if(long.tick%25===0){
+    for(const owner of [0,1]){
+      const k=long.kingdoms[owner],c=long.companies.find(c=>c.owner===owner&&c.hp>0)!;
+      const action:Order={kind:'troops',mode:long.tick%75?'move':'hold',ids:[c.id],x:k.hx,y:k.hy};
+      assert.equal(applyOrder(long,owner,action),'');
+      book.append(long.tick,owner,action);
+    }
+  }
+  if(long.tick===6750){
+    const mid=new Playback(book.snapshot(long));
+    await mid.restore(()=>true,()=>{});
+    assert.equal(matchDigest(mid.state),matchDigest(long));
+    assert.equal(mid.journal.length,book.length);
+    assert.deepEqual(mid.state.log,long.log);
   }
   tickMatch(long);
 }
 assert.equal(long.tick,13500);
+assert.equal(book.length,1080);
 const replay=new Playback(book.snapshot(long));
 await replay.restore(()=>true,()=>{});
 assert.equal(matchDigest(replay.state),matchDigest(long));
 assert.deepEqual(replay.state.log,long.log);
 assert.deepEqual(replay.state.over,long.over);
-console.log('Full 45-minute match and command recording matched every timeline event, victory and final digest PASS');
+console.log('Simulated 45 minutes, 1080 orders, two seats and a midgame restore matched the timeline, victory and final digest PASS');

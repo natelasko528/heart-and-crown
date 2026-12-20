@@ -1,7 +1,7 @@
 import { SHIPS, orderShip, type Ship } from './sim/navy';
 import { U } from './sim/data';
 import type { State } from './sim/sim';
-import { CAPACITY, commandStation, ferryRoster, setFormation, squadrons, startConvoy, turnCutter, wing, withheld } from './sim/river-orders';
+import { CAPACITY, cancelConvoy, commandStation, convoyPartners, convoyShips, ferryRoster, setFormation, squadrons, startConvoy, turnCutter, wing, withheld } from './sim/river-orders';
 import './river-orders.css';
 
 const friendly = (s:State,id:number) => s.ships?.find(v=>v.id===id && !v.owner && v.hp>0);
@@ -21,9 +21,13 @@ export function riverCommand(s:State,action:string,id:number,values:string[]) {
   const v=friendly(s,id);
   if(!v || s.multiplayer) return 'Ship unavailable.';
   const other=friendly(s,+values[0]);
-  if(action==='hold') return orderShip(s,v,'hold');
+  if(action==='hold') return v.convoy?cancelConvoy(s,v):orderShip(s,v,'hold');
   if(action==='turn') return turnCutter(s,v,values[0]==='right');
-  if(action==='ferry') return startConvoy(s,v,values.map(Number));
+  if(action==='ferry') {
+    const paired=values[0]==='group';
+    const partners=paired?(values[1]??'').split('.').map(Number):[];
+    return startConvoy(s,v,values.slice(paired?2:0).map(Number),partners);
+  }
   if(action==='formation') {
     const role=squadrons.find(t=>t===values[0]);
     if(role) return setFormation(s,v,role);
@@ -51,14 +55,24 @@ export function helmSheet(s:State,id:number) {
   if(v.type==='barge') {
     const q=v.convoy;
     if(q) {
-      special=`<p>${q.returning?'Returning to collect troops.':q.goal===undefined?'Once aboard, choose Land and tap a shore.':'Ferrying troops.'} ${q.pending.length} waiting. Ending the convoy keeps boarded troops safe aboard.</p>`;
+      const group=convoyShips(s,v);
+      const waiting=group.reduce((n,o)=>n+o.convoy!.pending.length,0);
+      special=`<p>${q.standby?'Standing by for the other barges.':q.returning?'Returning to collect troops.':q.goal===undefined?'Once aboard, choose Land and tap a shore.':'Ferrying troops.'} ${waiting} waiting.</p>
+        ${group.length>1?'<p>Crossing together · '+group.map(name).join(', ')+'. One landing guides them all.</p>':''}
+        <p>End convoy stops all participating barges. Troops already aboard stay aboard.</p>`;
     } else {
       const crew=ferryRoster(s,v);
+      const partners=convoyPartners(s,v,crew).map(m=>m.ship);
+      const ids=crew.map(c=>c.id).join(',');
       const list=crew.map(c=>U[c.type].name).join(', ');
       special=`<h3>Ferry convoy</h3>${v.passenger || v.pickup || v.cargo ? '<p>Finish this crossing or delivery first.</p>' : `
-        <p>Gather two or more idle companies within six tiles of the barge. Choose the destination once. They cross one at a time.</p>
+        <p>Gather two or more idle companies within six tiles of the barge. Choose the landing once. Each barge returns for waiting troops.</p>
         ${list?'<p><b>Ready</b> · '+list+'</p>':''}
-        ${button('ferry',crew.length<2?'Waiting for troops':'Ferry '+crew.length+' companies',crew.map(c=>c.id).join(','),undefined,crew.length<2)}
+        ${partners.length?`<p>Idle partners · ${partners.map(name).join(', ')}</p>`:''}
+        <div class="helm-row">
+          ${partners.length?button('ferry','Send '+crew.length+' companies on '+(partners.length+1)+' barges','group,'+partners.map(o=>o.id).join('.')+','+ids):''}
+          ${button('ferry',crew.length<2?'Waiting for troops':'Ferry '+crew.length+' companies on this barge',ids,undefined,crew.length<2)}
+        </div>
         ${v.order.kind==='trade'?'<p>Starting a convoy ends trade.</p>':''}`}`;
     }
   } else {

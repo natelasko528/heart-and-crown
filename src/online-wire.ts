@@ -10,9 +10,9 @@ export function parseKey(raw:string) {
   return /^[A-HJ-NP-Z2-9]{24}$/.test(code)?code:'';
 }
 const text=new TextEncoder(), decoder=new TextDecoder();
-// Version 10 introduces checkpoint recovery, journal sequencing and Dominion.
+// Version 11 lets every allied ruler guard a team caravan in Escort.
 // Reject older peers before accepting votes or gameplay orders.
-const version=10;
+const version=11;
 const maxWire=18000;
 const maxPending=160;
 const grace=40000;

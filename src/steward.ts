@@ -1,6 +1,6 @@
 import { B, DT, RES, U, type Cost, type ResKey } from './sim/data';
 import { canAfford, costOfB, trainingSeconds, type Kingdom, type State } from './sim/sim';
-import { adjustPlan, entry, forgeCheck, jobs, KIT, orderKits, PLAN_MAX, setPriority, siteIssue, trades, trainingLanes, waitingForBuilders } from './sim/steward';
+import { adjustPlan, balanceHistory, forgeCheck, jobs, KIT, orderKits, PLAN_MAX, setPriority, siteIssue, trades, trainingLanes, waitingForBuilders } from './sim/steward';
 import './steward.css';
 
 type CostHtml = (k: Kingdom, c: Cost) => string;
@@ -31,8 +31,8 @@ function workers(s: State, k: Kingdom) {
   });
   const need = k.rates.need;
   return `<h3>${k.pop} people · ${need} jobs</h3>
-    <p>${need > k.pop ? 'Choose which jobs to fill first.' : 'All jobs are filled. Set a priority for future shortages.'} The remaining workers split their time across all other jobs.</p>
     <div class="sw-jobs">${rows.join('')}</div>
+    <p>${need > k.pop ? 'Choose which jobs to fill first.' : 'All jobs are filled. Set a priority for future shortages.'} The remaining workers split their time across all other jobs.</p>
     ${button('job-equal','Share workers evenly', !k.priority)}
     <p class="note">Barracks and other support buildings take workers too. Extra people speed construction.</p>`;
 }
@@ -70,40 +70,48 @@ function forge(s: State, k: Kingdom, bill: CostHtml) {
   const recruits = k.training.map((unit,i) => `<div class="kv"><span>${U[unit.type].name}</span><b>${i < lanes ? Math.ceil(trainingSeconds(k,i))+'s left' : 'Waiting'}</b></div>`).join('');
   return `<h3>Equipment · ${kits} ready · ${remaining} ordered</h3>
     <div class="sw-line"><b>One kit · ${KIT.ticks*DT}s</b>${bill(k,{iron:KIT.iron,timber:KIT.timber})}</div>
-    <p>Each new company automatically uses one kit. Save ${KIT.saving} timber on spearmen or ${KIT.saving} gold on other recruits.</p>
-    <p><b>${wait || (remaining ? 'Next kit in '+Math.ceil((KIT.ticks-elapsed)*DT)+'s.' : 'The smithy is ready.')}</b> Orders wait until ready. Materials are charged at completion.</p>
     <div class="sw-nav">${button('batch-1','Order 1',undefined,!open)}${button('batch-5','Order 5',undefined,open<5)}${button('batch-0','Stop',undefined,!remaining)}</div>
+    <p><b>${wait || (remaining ? 'Next kit in '+Math.ceil((KIT.ticks-elapsed)*DT)+'s.' : 'The smithy is ready.')}</b> Orders wait until ready. Materials are charged at completion.</p>
+    <p>Each new company automatically uses one kit. Save ${KIT.saving} timber on spearmen or ${KIT.saving} gold on other recruits.</p>
     <h3>Training · ${Math.min(k.training.length,lanes)} / ${lanes}</h3>
     <p>Each completed barracks trains one company at a time. Without a barracks the keep can still raise spearmen.</p>
     ${recruits}<button data-a="tab:army">Recruit troops ›</button>`;
 }
 
 function history(s: State, k: Kingdom, resource: string) {
-  const res: ResKey = RES.find(r => r === resource) ?? 'food', idx = RES.indexOf(res);
-  const rows = [...(k.ledger ?? [])], current = entry(s,k);
-  if (rows[rows.length-1]?.tick === current.tick) rows.pop();
-  rows.push(current);
-  const start = rows[0].tick, span = current.tick-start;
+  const res: ResKey = RES.find(r => r === resource) ?? 'food';
+  const { rows, stock, income, expense, current, change, net } = balanceHistory(s,k,res);
+  const last = rows.length-1, start = rows[0].tick, span = s.tick-start;
   const clock = (t: number) => Math.floor(t*DT/60)+':'+String(Math.floor(t*DT%60)).padStart(2,'0');
-  function chart(label: string, ...sets: number[][]) {
-    const peak = Math.max(1,...sets.flat());
+  const signed = (n: number) => (amount(n)>0?'+':'')+amount(n);
+  function chart(label: string, caption: string, ...sets: number[][]) {
+    const values = sets.flat();
+    // Pad the visible stock interval so small changes to large stores are readable.
+    const floor = sets[0] === stock ? Math.max(0,Math.floor(Math.min(...values))-1) : 0;
+    const peak = Math.max(floor+1, Math.ceil(Math.max(...values)));
     const paths = sets.map((data,i) => {
       const points = data.map((v,j) => {
-        const x = 8+284*(rows[j].tick-start)/(span||1), y = 73-64*v/peak;
+        const x = 8+284*(rows[j].tick-start)/(span||1), y = 73-64*(v-floor)/(peak-floor);
         return x.toFixed(1)+','+y.toFixed(1);
       });
-      const [cx,cy] = points[points.length-1].split(',');
-      return `<g stroke="${i ? '#f4bb76' : '#92ecbf'}"><polyline points="${points.join(' ')}" stroke-width="2.5" fill="none"${i?' stroke-dasharray="5 3"':''}/><circle cx="${cx}" cy="${cy}" r="2.5" fill="white"/></g>`;
+      const [cx,cy] = points[last].split(',');
+      return `<g stroke="${i ? '#f4bb76' : '#92ecbf'}"><polyline points="${points.join(' ')}" stroke-width="2.5" vector-effect="non-scaling-stroke" fill="none"${i?' stroke-dasharray="5 3"':''}/><circle cx="${cx}" cy="${cy}" r="2.5" fill="white"/></g>`;
     });
-    return `<figure><figcaption>${label}</figcaption>
-      <svg viewBox="0 0 300 80" role="img" aria-label="${label} from ${clock(start)} to ${clock(current.tick)}, scale zero to ${amount(peak)}">
+    return `<figure><figcaption>${caption}</figcaption>
+      <svg viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="${label} from ${clock(start)} to ${clock(s.tick)}, scale ${floor} to ${peak}">
         <path d="M8 9H292 M8 41H292 M8 73H292" stroke="#ffffff40"/>${paths.join('')}</svg>
-      <div class="sw-line"><span>${clock(start)}</span><span>0 – ${amount(peak)}</span><span>${clock(current.tick)}</span></div></figure>`;
+      <div class="sw-line"><span>${clock(start)}</span><span>Scale ${floor} – ${peak}</span><span>${clock(s.tick)}</span></div></figure>`;
   }
+  const name = title(res);
+  const caption = `<b>${name} ${amount(current)}</b><span>${span ? 'Change '+signed(change) : 'First sample'}</span><span>${signed(net)}/min</span>`;
+  const rate = `<span>Income ${amount(income[last])}/min</span><span>Costs ${amount(expense[last])}/min</span>`;
+  const people = 'People · '+k.pop;
   return `<div class="sw-nav sw-res">${RES.map(r=>button('history-'+r,title(r),r===res)).join('')}</div>
+    <div class="sw-charts">
+      ${chart(name+' in store, change '+signed(change)+', net '+signed(net)+' per minute',caption,stock)}
+      ${chart(name+' income and running costs per minute',rate,income,expense)}
+    </div>
     ${span < 1 ? '<p>Resume play to trace your economy. The steward records a point every ten seconds.</p>' : ''}
-    ${chart(title(res)+' in store · '+amount(current.stock[idx]),rows.map(row=>row.stock[idx]))}
-    ${chart('Income '+amount(current.income[idx])+' · Costs '+amount(current.expense[idx])+' / min',rows.map(row=>row.income[idx]),rows.map(row=>row.expense[idx]))}
-    <p>Solid line for income, dashes for running costs. One-time purchases change stores only.</p>
-    ${chart('People · '+current.population,rows.map(row=>row.population))}`;
+    <p>Change includes purchases over the time shown. The current rate counts income (solid line) minus running costs (dashes).</p>
+    ${chart(people,people,rows.map(row=>row.population))}`;
 }

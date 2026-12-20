@@ -1,0 +1,20 @@
+/* Keep All and Done in reach as the player scrolls a crowded stack. */
+.mh .mh-bottom:has(.mh-nearby:not([hidden]))>:not(.mh-nearby) {display:none}
+.mh .mh-bottom .mh-nearby:not([hidden]) {
+  /* While Select only is active its dock normally hides all siblings. */
+  display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;gap:3px;
+  align-items:stretch;margin:2px;
+}
+.mh .mh-nearby>div {
+  display:flex;gap:2px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;
+  touch-action:pan-x;
+}
+.mh .mh-nearby button {
+  flex:1 0 44px;min-width:44px;min-height:52px;padding:3px 2px;gap:2px;
+  flex-direction:column;line-height:1.1;border:var(--mh-rim);background:#122c28;
+}
+.mh .mh-nearby>div button {touch-action:pan-x}
+.mh .mh-nearby button[aria-pressed=true] {background:#f8d28b;color:#152923}
+.mh .mh-nearby img {height:25px;width:32px;object-fit:cover;border-radius:4px}
+.mh .mh-nearby .hero-medal {height:25px;width:25px}
+.mh .mh-nearby>button:first-child {color:var(--mh-brass)}

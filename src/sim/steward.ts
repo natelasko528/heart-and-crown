@@ -143,6 +143,23 @@ export function entry(s: State, k: Kingdom): Entry {
   return {tick:s.tick,population:k.pop,stock:RES.map(r=>k.res[r]),income,expense};
 }
 
+// Include the current balance even when a purchase lands between samples.
+// Replace the last sample in the view only, never mutate the saved ledger.
+export function balanceHistory(s: State, k: Kingdom, resource: ResKey) {
+  const index = RES.indexOf(resource);
+  const current = entry(s,k);
+  const rows = (k.ledger ?? []).filter(row => row.tick < current.tick);
+  rows.push(current);
+  const stock = rows.map(row => row.stock[index]);
+  const income = rows.map(row => row.income[index]);
+  const expense = rows.map(row => row.expense[index]);
+  return {
+    rows, stock, income, expense, current: current.stock[index],
+    change: current.stock[index] - stock[0],
+    net: current.income[index] - current.expense[index],
+  };
+}
+
 export function stewardTick(s: State, k: Kingdom) {
   if (!solo(s,k)) return;
   const plan = k.worksPlan;

@@ -229,7 +229,7 @@ export function questPanel(s: State, seat: number, player: (id: number) => strin
   const escort=s.escorted===undefined?'':`<div class="mq-goal">
     <b>Escort · ${s.escorted}/3 guarded deliveries</b>
     <span>Open Realms and arrange a trade with an ally. Station troops on the middle of the road.
-    Keep a general or company from either trading realm within 2½ tiles of the wagon for one second during the middle half of its journey.
+    Keep a general or company from any allied realm within 2½ tiles of the wagon for one second during the middle half of its journey.
     Only successful exchanges count. Escort three for an early team win, or win by conquest or prestige.</span>
     <progress aria-label="Escorted deliveries" value="${s.escorted}" max="3"></progress>
   </div>`;

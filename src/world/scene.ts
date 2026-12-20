@@ -109,6 +109,12 @@ export class World {
   private lastSignature=0;
   private lastScale=0;
   private resolution=new MatchResolution();
+  // Camera work continues when the simulation is paused. Track that cost
+  // separately so resting on a menu cannot train the in-game frame budget.
+  private pauseResolution=new MatchResolution();
+  private pausedPose='';
+  private movingUntil=0;
+  private cameraScale=1;
   get overloaded(){return this.resolution.overloaded}
   private adaptive=new URLSearchParams(location.search).get('quality')!=='ultra';
   private frame=-100;
@@ -416,7 +422,7 @@ export class World {
     const w=view.width,h=view.height;
     const budget=this.cpu?(demo?900000:this.inField?147456:410000):(demo?1800000:2050000);
     const preset=app.settings.rendering;
-    const adaptive=this.resolution.factor(!!app.s?.multiplayer,this.inField);
+    const adaptive=Math.min(this.cameraScale,this.resolution.factor(!!app.s?.multiplayer,this.inField));
     const quality=demo?1:preset==='battery'?Math.min(.75,adaptive):preset==='quality'&&!this.cpu?Math.min(1.16,adaptive*1.16):adaptive;
     const gpuScale=quality*Math.min(devicePixelRatio||1,2,Math.sqrt(budget/(w*h)));
     if(this.lastScale!==gpuScale||this.renderer.domElement.width!==Math.round(w*gpuScale)||this.renderer.domElement.height!==Math.round(h*gpuScale)){
@@ -594,10 +600,23 @@ export class World {
       this.pausedField=key;
     }else this.pausedField='';
     const [x,z]=field?[leader.x,leader.y]:centre();
+    this.cameraScale=1;
+    if(this.adaptive&&!field&&!s.multiplayer&&!app.speed&&!s.over&&!document.hidden){
+      const pose=[x,z,density(),view.yaw,view.pitch].join('/');
+      if(this.pausedPose && this.pausedPose!==pose){
+        this.pauseResolution.sample(ctx.dt);
+        this.movingUntil=time+.4;
+      }
+      this.pausedPose=pose;
+      if(time<this.movingUntil)this.cameraScale=this.pauseResolution.factor(false,false);
+    }else{
+      this.pausedPose='';
+      this.movingUntil=0;
+    }
     if(!field && (this.cpu||!app.speed||reduce.matches)){
       // Keep pointer feedback and the simulation independent of costly CPU
       // rasterization. Any change of framing or placement redraws at once.
-      const key=[sightKey,view.width,view.height,x,z,density(),view.yaw,view.pitch,this.lastSignature,leaders[0]?.officer?.id,leaders[0]?.rallyUntil,
+      const key=[sightKey,view.width,view.height,x,z,density(),view.yaw,view.pitch,this.cameraScale,app.settings.rendering,this.lastSignature,leaders[0]?.officer?.id,leaders[0]?.rallyUntil,
         app.settings.weather,app.settings.light,app.settings.clarity,s.buildings.length,s.companies.length,s.ships?.length,app.place?.type,app.place?.x,app.place?.y,app.speed,reduce.matches].join('/');
       const busy=leaders.some(g=>g.hp>0&&(g.owner===app.onlineSeat||ctx.visible(s,Math.floor(g.x),Math.floor(g.y)))&&
           (g.field || g.order!=='hold' || g.rallyUntil>now || g.strikeAt>now || now-g.hurtAt<.5))||

@@ -42,7 +42,7 @@ export default async function exercise({page,evalJs,wait,tapSel,tapTile,ff,shot,
     for(let x=5;x<=22;x++)s.terrain[14*s.w+x]=4;
     for(let i=0;i<6;i++){
       const x=8+i,home=sim.placeBuilding(s,s.kingdoms[0],'harbor',x,14,true);
-      s.ships.push({id:s.nextId++,owner:0,home:home.id,type:i?'cutter':'barge',x:x+.5,y:14.5,hp:80,maxHp:80,
+      s.ships.push({id:s.nextId++,owner:0,home:home.id,type:i && i!==5?'cutter':'barge',x:x+.5,y:14.5,hp:80,maxHp:80,
         heading:0,path:[],order:{kind:'hold',tx:x,ty:14},cargo:0});
     }
     for(let x=8;x<=9;x++)s.companies.push({id:s.nextId++,type:'militia',owner:0,x:x+.5,y:13.5,hp:100,maxHp:110,
@@ -64,17 +64,37 @@ export default async function exercise({page,evalJs,wait,tapSel,tapTile,ff,shot,
   await act('formation,'+leader+',wedge');
   assert((await fleet()).slice(2).every(v=>v.station.role==='wedge'));
   await check('squadron');
+  const helper=followers.at(-1);
+  await act('release,'+leader+','+helper);
+  assert(!(await fleet()).at(-1).station);
   await tap('#sheet h2 [data-a="tab:fleet"]');
   await act('open,'+barge);
+  await page.$eval('#sheet [data-a^="helm:ferry,"]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+  await wait(240);
   await check('barge');
-  await act('ferry,'+barge+','+troops.join(','));
+  const single=process.env.SINGLE_BARGE==='1';
+  await act('ferry,'+barge+','+(single?'':'group,'+helper+',')+troops.join(','));
   assert.equal((await fleet())[0].passenger.id,troops[0]);
   assert.equal(await evalJs(()=>__hc.app.sail),'land');
   await evalJs(()=>__hc.center(16.5,15.5,.40));
   await wait(200);await tapTile(16,15);
   assert.equal((await fleet())[0].convoy.goal,await evalJs(()=>15*__hc.app.s.w+16));
+  const sent=await fleet();
+  if(single)assert(!sent.at(-1).convoy);
+  else{
+    assert.equal(sent.at(-1).convoy.goal,sent[0].convoy.goal);
+    assert.equal(sent.at(-1).pickup,troops[1]);
+    await ff(5);
+    const crossing=await fleet();
+    assert.equal(crossing.at(-1).passenger.id,troops[1]);
+    assert(crossing.at(-1).landing && crossing[0].landing);
+    assert.notDeepEqual(crossing.at(-1).landing,crossing[0].landing);
+    await shot(viewMode+'-orders-crossing');
+  }
   await ff(55);
   assert(!(await fleet())[0].convoy);
   const arrived=await evalJs(ids=>__hc.app.s.companies.filter(c=>ids.includes(c.id)).map(c=>Math.floor(c.y)),troops);
   assert.deepEqual(arrived,[15,15]);
+  assert(!(await fleet()).at(-1).convoy);
+  console.log('PASS '+(single?'single-barge round trips':'two-barge convoy on one landing order')+' with distinct destinations');
 }

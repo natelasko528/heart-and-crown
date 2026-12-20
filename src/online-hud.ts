@@ -6,14 +6,14 @@ import { marchFactor } from './sim/terrain';
 import { duty, postParty } from './online-troops';
 import { bindBoxTouch, isToolTap, companyAnchor, fieldHit, selectables, type ArmySet, type BoxMode } from './box-touch';
 import './online-quests.css';
-import { historyPanel, beaconBrief, beaconLayer } from './online-history';
+import { historyPanel, bindHistory, beaconBrief, beaconLayer } from './online-history';
 import { beaconClock } from './online-dominion';
 import { questPanel, questNotice, questLine, questShortcut } from './online-quests';
 import { app, img, inputText } from './app';
 import { escapeText } from './court';
 import { canLeadArmy } from './sim/army-orders';
 import { generalMap } from './hero-view';
-import { hitGeneral } from './general-markers';
+import { hitGeneral, leaderFeet } from './general-markers';
 import { battleTime } from './world/time';
 import { caravanAt, escortCount, treatyView, type Cargo } from './online-treaties';
 import { caravanLayer, exchange, improvements, negotiation, updatePrices, updateTreaty } from './online-council';
@@ -37,6 +37,7 @@ import { roomHero } from './online-hero';
 import { matchFleet } from './online-fleet';
 import './online-pocket.css';
 import './online-selection.css';
+import './online-nearby.css';
 
 type Panel = 'partial' | 'chart' | 'group' | 'quests' | 'fleet' | 'ledger' | 'treaty' | 'upgrades' | 'exchange' | '' | 'build' | 'recruit' | 'study' | 'scores' | 'menu' | 'forfeit' | 'result';
 type Point = { x: number; y: number };
@@ -94,6 +95,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     <button type="button" hidden class="mh-quest-button mh-squad-open" data-match="signal" title="Send an allied signal">
       ${picture('ui_pact')}${stat('call')}</button>
     <div class="mh-bottom">
+      <div class="mh-nearby" hidden role="group" aria-label="Choose among overlapping units"></div>
       <div class="mh-box-prompt" hidden>
         <span role="status"><b>${stat('box-title')}</b> · Drag around your troops</span>
         ${button('box-cancel','Cancel')}
@@ -173,6 +175,15 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   const layer = find('.mh-layer'), toast = find('.mh-toast');
   const top = find('.mh-top'), bottom = find('.mh-bottom');
   const boxPrompt=find('.mh-box-prompt'), safePrompt=find('.mh-select-only');
+  const chooser=find('.mh-nearby');
+  let nearby:ArmySet|undefined;
+  function dismissNearby(){
+    if(!nearby)return;
+    nearby=undefined;
+    chooser.hidden=true;
+    chooser.replaceChildren();
+    fieldShortcuts();
+  }
   let boxMode: BoxMode|null=null;
   let lastCompanyTap: {id:number; at:number}|undefined;
   function clearBox(){
@@ -182,6 +193,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     fieldShortcuts();
   }
   function interruptSelection(){
+    dismissNearby();
     lastCompanyTap=undefined;
     control.cancel();
     clearBox();
@@ -309,6 +321,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     if(squads.hotkey(e))e.preventDefault();
   }
   function reset() {
+    dismissNearby();
     rival=undefined;focusRequest++;
     fleet.reset();
     marking='';clearPosts();
@@ -584,6 +597,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }
     layer.innerHTML = `<section role="dialog" aria-modal="true" aria-label="${title}" class="mh-sheet mh-${panel}">
       <div class="mh-heading"><b>${title}${panel==='scores'&&teamGame?'<small class="mh-compact-total" data-stat="compact-teams"></small>':''}</b><div class="mh-note" role="status"></div>${panel==='quests'?button('quest-task','','mh-shortcut'):''}${panel==='group'?button('close','Cancel','mh-close mh-cancel'):close}</div>${legend}<div class="mh-scroll">${body}</div>${footer}</section>`;
+    if(panel==='result')bindHistory(layer,s);
     if(panel==='chart'){
       const canvas=find('.mh-chart canvas');
       canvas.onclick=e=>{
@@ -606,7 +620,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   // Update counters and costs in place so a tick never replaces a pressed button.
   let previousTechs = '';
   function fieldShortcuts() {
-    const hide=!!(boxMode||!safePrompt.hidden||rival!==undefined||panel||marking||app.place||fleet.active()||commander||s.over||!me.alive||following>=0);
+    const hide=!!(nearby||boxMode||!safePrompt.hidden||rival!==undefined||panel||marking||app.place||fleet.active()||commander||s.over||!me.alive||following>=0);
     let show=false;
     if(!hide){
       show=squads.field(shortcutsBar,squadSlot);
@@ -1004,6 +1018,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   function back() {
     if(boxMode||control.tracking()){interruptSelection();return}
+    if(nearby){interruptSelection();return}
     if(mini.back()||hero.back())return;
     if(!panel&&!safePrompt.hidden){safePrompt.hidden=true;commandBar();return}
     if(following>=0)return unfollow();
@@ -1026,6 +1041,16 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
   }
   function handle(action: string) {
     const [id,arg] = action.split(':');
+    if(id==='nearby'&&nearby){
+      const group=nearby;
+      interruptSelection();
+      // Recheck after the tap. A unit may have died or boarded in the meantime.
+      const ids=selectables(s,seat).filter(c=>group.ids.includes(c.id)&&(arg==='all'||arg===String(c.id))).map(c=>c.id);
+      const leader=(arg==='all'||arg==='general')&&group.general&&canLeadArmy(s,seat);
+      if(ids.length||leader)applyArmy({ids,general:leader});
+      else notice('That unit is no longer available.');
+      return;
+    }
     if(id!=='close')interruptSelection();
     unfollow();
     if(id==='unfollow')return;
@@ -1279,11 +1304,42 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }
     else if (e.target === layer) back();
   });
+  // First tap still selects immediately. Keep the compact alternatives in
+  // place while the match runs, including when the selected company is moving.
+  function chooseAt(unit:Company|'general',touch?:PointerEvent){
+    const lead=unit==='general';
+    const pick=()=>select(lead,lead?[]:[unit.id],false);
+    if(!touch)return pick();
+    if(!lead)lastCompanyTap={id:unit.id,at:touch.timeStamp};
+    const frame=map.getBoundingClientRect();
+    const feet=canLeadArmy(s,seat)?leaderFeet(general()!):undefined;
+    const anchor=lead?feet:companyAnchor(unit);
+    if(!anchor)return;
+    const near=([x,y]:[number,number])=>Math.hypot(x-anchor[0],y-anchor[1])<=30&&fieldHit(map,x,y,frame);
+    const members=selectables(s,seat).filter(c=>c===unit||near(companyAnchor(c)));
+    const leader=!!feet&&(lead||near(feet));
+    pick();
+    const count=members.length+Number(leader);
+    if(count<2)return;
+    nearby={ids:members.map(c=>c.id),general:leader};
+    const item=(id:string,label:string,art:string,text:string,selected:boolean)=>
+      `<button type="button" data-match="nearby:${id}" aria-label="${label}" aria-pressed="${selected}">${art}${text}</button>`;
+    chooser.innerHTML=button('nearby:all','All '+count+'<br>here')+
+      '<div>'+(leader?item('general','Select general','<i class="hero-medal" aria-hidden="true"></i>','Gen.',lead):'')+
+      members.map(c=>item(String(c.id),'Select '+U[c.type].name+' #'+c.id,picture('card_'+c.type),'#'+c.id,c===unit)).join('')+
+      '</div>'+button('close','Done');
+    chooser.hidden=false;
+    fieldShortcuts();
+  }
   function tap(px: number, py: number, touch?: PointerEvent) {
     const previous=lastCompanyTap;
     lastCompanyTap=undefined;
     if (s.over || !me.alive || panel) return;
-    if(safePrompt.hidden&&!marking&&!app.place&&!fleet.active()&&(mode==='attack'||mode==='move')){
+    // A ground tap dismisses the choices without ordering the active unit.
+    // The same-type second tap is still allowed through.
+    const choosing=!!nearby;
+    if(choosing)dismissNearby();
+    if(!choosing&&safePrompt.hidden&&!marking&&!app.place&&!fleet.active()&&(mode==='attack'||mode==='move')){
       const enemy=generalAtPointer(s,px,py,seat);
       if(enemy!==undefined){
         if(commanding())return focusEnemy(enemy);
@@ -1293,9 +1349,8 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }
     // A second tap on the same company is a local selection, never a Move
     // broadcast. Keep the first tap immediate and leave active orders alone.
-    if((!safePrompt.hidden||touch&&!commanding())&&mode==='move'&&canLeadArmy(s,seat)&&hitGeneral(s,px,py,seat)){
-      select(true,[],false);
-      return;
+    if(!choosing&&(!safePrompt.hidden||touch&&!commanding())&&mode==='move'&&canLeadArmy(s,seat)&&hitGeneral(s,px,py,seat)){
+      return chooseAt('general',touch);
     }
     if((touch||!safePrompt.hidden)&&mode==='move'){
       const frame=map.getBoundingClientRect();
@@ -1316,12 +1371,9 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       }
       // When orders are showing, a precise tap on another friendly formation
       // changes selection. Ground taps, even nearby, still send the order.
-      if(nearest){
-        if(touch)lastCompanyTap={id:nearest.id,at:touch.timeStamp};
-        select(false,[nearest.id],false);
-        return;
-      }
+      if(nearest&&!choosing)return chooseAt(nearest,touch);
     }
+    if(choosing)return;
     if(!safePrompt.hidden){notice('Select only · Tap friendly troops or Done for orders.',1900);return}
     const [fx,fy] = marking || app.place || commanding() && mode !== 'attack' ? screenToTile(px,py) : pick(px,py);
     const x = Math.floor(fx), y = Math.floor(fy);
@@ -1349,8 +1401,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       const dist = (p: Point) => Math.hypot(p.x-fx,p.y-fy);
       const c = selectables(s,seat).sort((a,b) => dist(a)-dist(b))[0];
       if (c && dist(c) < Math.max(.55,21/density())){
-        if(touch&&!duty(s,c))lastCompanyTap={id:c.id,at:touch.timeStamp};
-        return select(false,[c.id],false);
+        return chooseAt(c,touch);
       }
       const b = bAtXY(s,x,y);
       if(b?.owner===seat && b.type==='harbor')return open('fleet');
@@ -1368,7 +1419,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     consume:clearBox,
     apply:applyArmy,
     tap,
-    interrupt:()=>{lastCompanyTap=undefined},
+    interrupt:()=>{lastCompanyTap=undefined;dismissNearby()},
     start:unfollow,
     shiftBox:true
   });
@@ -1428,11 +1479,11 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
       return {top:strip+6,bottom:end,w:view.width};
     },
     pan:()=>{interruptSelection();unfollow()},
-    order:()=>!safePrompt.hidden||boxMode?'':fleet.active()?'Order ship':!commanding()?'':mode==='move'?(commander?'Send general':'Move selection'):
+    order:()=>nearby||!safePrompt.hidden||boxMode?'':fleet.active()?'Order ship':!commanding()?'':mode==='move'?(commander?'Send general':'Move selection'):
       ({guard:'Guard',patrol:'Patrol',attack:'Attack',scout:'Scout'})[mode],
-    canFocus:()=>safePrompt.hidden&&!boxMode&&!fleet.active()&&(!commanding()||mode==='attack'||mode==='move'),
+    canFocus:()=>!nearby&&safePrompt.hidden&&!boxMode&&!fleet.active()&&(!commanding()||mode==='attack'||mode==='move'),
     send(kind,x,y,preferredOwner){
-      if(!safePrompt.hidden||boxMode)return;
+      if(nearby||!safePrompt.hidden||boxMode)return;
       interruptSelection();
       unfollow();
       if(kind==='army'||kind==='general')handle(kind);
@@ -1447,7 +1498,7 @@ export function matchHud(root: HTMLElement, s: State, seat: number, send: (o: Or
     }
   });
   function update() {
-    if((boxMode||control.active()||lastCompanyTap)&&!canBox())interruptSelection();
+    if((nearby||boxMode||control.active()||lastCompanyTap)&&!canBox())interruptSelection();
     if(hero.update()){mini.update(false);return}
     mini.update(!panel&&!app.place&&!marking&&!hud.querySelector('dialog[open]'));
     if(fleet.update())commandBar();

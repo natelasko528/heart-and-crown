@@ -140,6 +140,14 @@ export function openOnline(exit:()=>void,code=''){
   }
   function onHide(){
     if(closed)return;
+    // A verified checkpoint header rotates the ticket before the body
+    // arrives. A refresh must abandon the partial body without forfeiting.
+    if(!host&&phase==='recover'&&ticket&&recovering&&receiving&&
+      remember(ticket,recovering.seat,recovering.seed,recovering.round)){
+      recovering=receiving=undefined;
+      players[0].wire.close(false);
+      return;
+    }
     if(!host&&ticket&&state&&!state.over&&state.kingdoms[mySeat]?.alive&&
       remember(ticket,mySeat,state.seed,round)){
       // Closing a tab and refreshing both trigger pagehide. Intentional
@@ -301,7 +309,9 @@ export function openOnline(exit:()=>void,code=''){
         const m=data as Record<string,unknown>;
         if(m.t!=='return'||m.seed!==state.seed||m.seat!==p.seat||m.round!==round||typeof m.gzip!=='boolean')return;
         p.standby=undefined;p.key=inviteKey();
-        p.wire.close(false);p.wire=wire;p.ready=false;p.until=performance.now()+120000;
+        p.wire.close(false);p.wire=wire;p.ready=false;
+        p.transfer=undefined;
+        p.until??=performance.now()+120000; // A retry cannot extend the recovery deadline.
         wire.loading(true,names.length);
         void sendCheckpoint(p,m.gzip);
       },
@@ -354,6 +364,9 @@ export function openOnline(exit:()=>void,code=''){
         names=m.names;revision=m.revision;ticket=m.key;
         receiving=new Receiver(m.count,m.gzip);
         recoveryDigest=m.digest;recoveryTick=m.tick;
+        // Store only the fresh capability. No game state is installed until
+        // the complete journal is replayed and the final digest matches.
+        remember(ticket,t.seat,t.seed,t.round);
         p.wire.loading(true,names.length);
       }else if(m.t==='part'&&receiving){
         receiving.add(m.index,m.part);
@@ -459,7 +472,7 @@ export function openOnline(exit:()=>void,code=''){
       const s=state;
       if(!s||s.over)return;
       for(const p of players){
-        if(p.ready&&p.wire.stalled&&p.wire.connected&&s.kingdoms[p.seat].alive)standby(p);
+        if((p.ready||p.transfer)&&p.wire.stalled&&p.wire.connected&&s.kingdoms[p.seat].alive)standby(p);
         else if(p.standby){p.standby.close(false);p.standby=undefined}
       }
       if(now-starting>60000){

@@ -26,7 +26,45 @@
 #steward figure .sw-line {font-size:12px;font-weight:400;margin-top:0}
 #steward .sw-res {margin:6px 0}
 #steward .sw-res button {font-size:13px;padding-inline:0}
+#steward figure figcaption {display:flex;align-items:baseline;justify-content:space-between;gap:2px 6px;flex-wrap:wrap}
+#steward figure figcaption span {color:#e7f2df;font-size:13px}
+#steward figure figcaption span:last-child {color:#adf4ce}
+#steward .sw-charts figure:last-child figcaption span:last-child {color:#f4bb76}
+#steward figure svg {height:clamp(64px,10dvh,104px)}
+#steward .sw-res {grid-template-columns:repeat(5,minmax(0,1fr))}
 @media (max-width:375px) {
   #steward .sw-nav button {padding-inline:0;font-size:13px}
-  #steward .sw-res {grid-template-columns:repeat(3,1fr);grid-auto-flow:row}
+  #steward .sw-res button {font-size:12px}
+  #steward figure {padding-inline:6px}
+}
+/* The generic sheet snaps at 40% of the screen, which can cut through
+   the graph. Keep navigation, resource choices and one full graph in view. */
+@media (max-height:740px) and (orientation:portrait) {
+  html:not(.wide) #app #sheet:has(#steward) {
+    max-height:min(58dvh,314px)!important;
+  }
+}
+@media (min-width:540px) and (max-height:500px) {
+  /* The offscreen keep arrow would overlap the Steward header. */
+  #app:has(#steward) #keepar {visibility:hidden}
+  html:not(.wide) #app #sheet:has(#steward) {
+    max-height:min(238px,calc(100dvh - 109px - var(--sab,0px) - var(--sat,0px)))!important;
+  }
+  #steward:has(.sw-res) {display:grid;grid-template-columns:1fr 1fr;column-gap:10px;align-items:start}
+  #steward:has(.sw-res)>:not(.sw-nav) {grid-column:1/-1}
+  #steward .sw-res {margin:0}
+  #steward .sw-nav button {padding-inline:0;font-size:13px}
+  #steward .sw-charts {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #steward figure svg {height:clamp(41px,calc(100dvh - 274px),65px)}
+  #steward .sw-jobs {grid-template-columns:repeat(3,1fr);margin-top:2px}
+  #steward .sw-jobs button {min-height:45px;padding:3px 6px}
+  #steward .sw-jobs span:not(.sw-bar) {float:right}
+  #steward .sw-jobs .sw-bar {clear:both}
+  #steward h3 {font-size:15px;margin:4px 0}
+}
+@media (min-width:540px) and (max-width:680px) and (max-height:500px) {
+  #steward figure,#steward figure figcaption span,#steward .sw-nav button {font-size:12px}
+  #steward figure {padding:4px}
+  #steward .sw-jobs {gap:2px}
+  #steward h3 {margin-block:2px}
 }

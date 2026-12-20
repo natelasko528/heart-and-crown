@@ -61,10 +61,30 @@ try{
   const tick=await h.evaluate(()=>__hc.app.s.tick);
   await shot(g,'before-refresh');
   console.log('Two profiles joined, guest placed one farm and host started research.');
+  if(process.env.RELOAD_TRANSFER==='1'){
+    // Stop immediately after the replacement key is stored, before the
+    // first recovery body can arrive. Persist only a test flag.
+    await g.evaluateOnNewDocument(()=>{
+      if(sessionStorage.getItem('interrupted'))return;
+      const save=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(key,value){
+        save.call(this,key,value);
+        if(this===sessionStorage&&key==='hc_live_seat_v1'&&document.getElementById('recovery')&&!window.__hc?.app.s){
+          save.call(this,'interrupted','1');
+          Storage.prototype.setItem=save;
+          queueMicrotask(()=>location.reload());
+        }
+      };
+    });
+  }
   await g.reload({waitUntil:'domcontentloaded'});
   await g.waitForSelector('#recovery',{visible:true});
   await shot(g,'rejoining');
   await g.waitForFunction(()=>window.__hc?.app.s?.tick>0);
+  if(process.env.RELOAD_TRANSFER==='1'){
+    assert.equal(await g.evaluate(()=>sessionStorage.getItem('interrupted')),'1');
+    console.log('Second reload during transfer restored the guest with the replacement ticket.');
+  }
   assert.equal(await g.evaluate(()=>__hc.app.onlineSeat),1);
   assert.equal(await g.evaluate(()=>__hc.app.s.seed),seed);
   assert(await g.evaluate(key=>JSON.parse(sessionStorage.getItem('hc_live_seat_v1')).key!==JSON.parse(key).key,old));
@@ -79,9 +99,40 @@ try{
   assert(await other.evaluate(()=>!__hc.app.s));
   await every(async p=>assert(await p.evaluate(()=>!__hc.app.s.over)));
   console.log('Reusing a spent ticket failed without displacing the active ruler.');
+  // Stress only the local guest's results list. The host's live log and
+  // exported replay remain authoritative and unmodified for the next check.
+  if(!process.env.LIVE)await g.evaluate(()=>{
+    const {log,time}=__hc.app.s;
+    for(let i=1;i<=55;i++)log.push({t:time,text:'Milestone '+i,kind:'note'});
+  });
   await tap(g,'[data-match=menu]');await tap(g,'[data-match=exit]');await tap(g,'[data-match=surrender]');
   await every(p=>p.waitForSelector('.mh-history summary'));
-  await h.$eval('.mh-history',el=>el.open=true);
+  await h.tap('.mh-history summary');
+  await h.waitForSelector('.mh-history[open]',{visible:true});
+  if(!process.env.LIVE){
+    await g.tap('.mh-history summary');
+    await g.waitForSelector('[data-history=older]',{visible:true});
+    const items=()=>g.$$eval('.mh-history li',rows=>rows.map(r=>r.querySelector('span').innerText));
+    const last=await items();
+    assert.equal(last.length,24);
+    assert(last.includes('Milestone 55'));
+    await tap(g,'[data-history=older]');
+    const middle=await items();
+    await tap(g,'[data-history=older]');
+    assert(await g.$eval('[data-history=older]',el=>el.disabled));
+    assert.deepEqual([...(await items()),...middle,...last],await g.evaluate(()=>__hc.app.s.log.map(e=>e.text)));
+    await tap(g,'[data-history=newer]');await tap(g,'[data-history=newer]');
+    assert.deepEqual(await items(),last);
+    await shot(g,'paged-history');
+    console.log('Guest history fixture preserved all entries across three reversible pages.');
+  }
+  const visible=await h.evaluate(()=>{
+    const viewport=document.querySelector('.mh-result .mh-scroll').getBoundingClientRect();
+    return [...document.querySelectorAll('.mh-history li')].filter(li=>{
+      const r=li.getBoundingClientRect();return r.top>=viewport.top-1&&r.bottom<=viewport.bottom+1;
+    }).length;
+  });
+  assert(visible>=3,'At least three events should fit on the landscape results screen. Found '+visible);
   const entries=await h.evaluate(()=>document.querySelectorAll('.mh-history li').length);
   assert.equal(entries,await h.evaluate(()=>__hc.app.s.log.length));
   await h.evaluate(()=>{

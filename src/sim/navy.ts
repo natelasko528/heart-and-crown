@@ -5,7 +5,7 @@ import { COMBAT, DT, RES, T, TACT, U, VOLLEY, type Cost } from './data';
 import { armsAtk, armsMail, atkMul, canAfford, fireMul, findPath, getB, orderCompany, hostile, hurtBuilding, hurtCompany, isDone, rangeOf, reveal, toast, walled,
   storeCap, type Building, type Company, type State } from './sim';
 import { banks } from './waterways';
-import { blockaded, convoyLanded, followFleet, gunDeck, updateConvoy } from './river-orders';
+import { blockaded, convoyLanded, followFleet, gunDeck, releaseConvoy, shareConvoyGoal, updateConvoy } from './river-orders';
 
 // One grant per human reign, even when two cutters arrive in the same tick.
 // A captain may defer the choice and collect it in Fleet after losing a ship.
@@ -438,7 +438,7 @@ function rendezvous(s: State, v: Ship, specific?: Company) {
   if (!available(s, v) || v.passenger || v.pickup || v.cargo) return;
   const distance = (c: Company) => Math.hypot(c.x - v.x, c.y - v.y);
   const candidates = s.companies.filter(c => (!specific || c === specific) && c.owner === v.owner &&
-    c.hp > 0 && c.route === undefined && !c.abT && !c.tut && !U[c.type].outlaw && distance(c) <= PICKUP_RANGE &&
+    c.hp > 0 && c.route === undefined && c.proj === undefined && !c.abT && !c.tut && !U[c.type].outlaw && distance(c) <= PICKUP_RANGE &&
     !s.ships?.some(other => other.pickup === c.id || other.convoy?.pending.includes(c.id))).sort((a, b) => distance(a) - distance(b));
   if (!candidates.length) return;
   const coast = shores(s, v, PICKUP_RANGE);
@@ -469,14 +469,14 @@ export function nearestPassenger(s: State, v: Ship): Company | undefined {
 
 // Give real movement orders to both parties. Neither can board until the
 // barge reaches its berth and the company reaches the adjoining land tile.
-export function embark(s: State, v: Ship, c?: Company): string {
+export function embark(s: State, v: Ship, c?: Company, repeat=false): string {
   if (!available(s, v)) return 'Choose a trade barge';
   if (v.passenger || v.pickup) return 'This barge already has a company assigned';
   if (v.cargo) return 'Return to the harbor to deliver the gold first';
   const meeting = rendezvous(s, v, c);
   if (!meeting) return 'Bring a company within 6 tiles of the barge near an open shore';
   const {cell, x, y} = meeting;
-  const why = orderShip(s, v, 'move', cell % s.w, Math.floor(cell / s.w));
+  const why = orderShip(s, v, 'move', cell % s.w, Math.floor(cell / s.w),repeat);
   if (why) return why;
   v.pickup = meeting.c.id;
   v.meeting = {x, y, until: s.time + 35};
@@ -487,7 +487,7 @@ export function embark(s: State, v: Ship, c?: Company): string {
 
 function meetCompany(s: State, v: Ship) {
   const c = s.companies.find(c => c.id === v.pickup), m = v.meeting;
-  if (!m || !c || c.owner !== v.owner || c.hp <= 0 || c.route !== undefined || s.time >= m.until ||
+  if (!m || !c || c.owner !== v.owner || c.hp <= 0 || c.route !== undefined || c.proj !== undefined || s.time >= m.until ||
       c.order.tx !== m.x || c.order.ty !== m.y || !['move','hold'].includes(c.order.kind) ||
       (c.order.kind === 'move' && c.order.id !== v.id) || s.bAt[m.y * s.w + m.x] || isWater(s, m.x, m.y)) {
     stop(s, v);
@@ -521,16 +521,12 @@ export function landingWhy(s: State, v: Ship, x: number, y: number): string {
 }
 
 export function landTroops(s: State, v: Ship, x: number, y: number, repeat=false): string {
-  const convoy=v.convoy;
   const berth = landing(s, v, x, y);
   if (typeof berth === 'string') return berth;
-  const why = orderShip(s, v, 'move', berth.cell % s.w, Math.floor(berth.cell / s.w));
+  const why = orderShip(s, v, 'move', berth.cell % s.w, Math.floor(berth.cell / s.w),true);
   if (why) return why;
-  if(convoy) {
-    if(!repeat) convoy.goal=y*s.w+x;
-    v.convoy=convoy;
-  }
   v.landing = {x, y};
+  if(v.convoy && !repeat)shareConvoyGoal(s,v,y*s.w+x);
   if (!v.path.length) disembark(s, v);
   return '';
 }
@@ -543,7 +539,7 @@ function disembark(s: State, v: Ship) {
   if (Math.abs(x - Math.floor(v.x)) + Math.abs(y - Math.floor(v.y)) !== 1 ||
       isWater(s, x, y) || s.bAt[y * s.w + x] || s.camps?.some(q => q.x === x && q.y === y) ||
       s.companies.some(q => Math.floor(q.x) === x && Math.floor(q.y) === y)) {
-    delete v.convoy;
+    releaseConvoy(s,v);
     toast(s, v.owner, 'Shore occupied. Troops remain aboard. Choose another landing.', 'warn', x, y);
     return;
   }
@@ -572,10 +568,10 @@ function stop(s: State, v: Ship) {
 
 // Validating a new destination never changes an existing order or its cargo.
 // A revised trade run always starts at home, even if ordered from midstream.
-export function orderShip(s: State, v: Ship, kind: ShipOrder, tx?: number, ty?: number): string {
+export function orderShip(s: State, v: Ship, kind: ShipOrder, tx?: number, ty?: number, keepConvoy=false): string {
   if (s.over || !s.ships?.includes(v) || v.hp <= 0 || !s.kingdoms[v.owner]?.alive) return 'Ship unavailable';
   if (v.passenger && (kind === 'trade' || kind === 'patrol')) return 'Land the company first';
-  if (kind === 'hold') { delete v.station; delete v.convoy; stop(s, v); return ''; }
+  if (kind === 'hold') { delete v.station; releaseConvoy(s,v); stop(s, v); return ''; }
   const home = getB(s, v.home);
   if (!home || home.owner !== v.owner || !shipCapacity(s, home)) return 'Home harbor lost';
   if (kind === 'return') {
@@ -613,7 +609,7 @@ export function orderShip(s: State, v: Ship, kind: ShipOrder, tx?: number, ty?: 
       (!path.length || (v.x !== path[0] % s.w + .5 && v.y !== Math.floor(path[0] / s.w) + .5))) {
     path.unshift(index(s, v));
   }
-  delete v.station; delete v.convoy;
+  delete v.station; if(!keepConvoy)releaseConvoy(s,v);
   stop(s, v);
   v.order = {kind, tx, ty, from, inbound};
   v.path = path;
@@ -637,6 +633,7 @@ export function tickNavy(s: State) {
   for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && isDone(b)) shoreFire(s, b, fleet);
   if (fleet.some(v => v.hp <= 0)) {
     for (const v of fleet) if (v.hp <= 0) {
+      releaseConvoy(s,v);
       stop(s, v);
       if (v.passenger) {
         const c = v.passenger;
@@ -687,7 +684,7 @@ function shipyard(s: State, dock: Building) {
 // Surviving crews can transfer to a vacant berth on the same stretch of water.
 // A part-built ship already occupies its berth.
 function rehome(s: State, v: Ship) {
-  delete v.station; delete v.convoy;
+  delete v.station; releaseConvoy(s,v);
   let best: Building | undefined, length = Infinity;
   for (const dock of s.buildings) {
     if (dock.owner !== v.owner || dock.type !== 'harbor' ||

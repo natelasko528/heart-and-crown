@@ -59,9 +59,10 @@ for(const layout of ['classic','straits'] as const){
   assert(t.over!.winner>=2);
 }
 
-function convoy(players:number,layout:'classic'|'straits',guarded:boolean){
+function convoy(players:number,layout:'classic'|'straits',guarded:boolean,owner=0,legacy=false){
   const s=createMatch({players,mode:'escort',seed:20,layout});
   assert(s.coop&&s.escorted===0);
+  if(legacy)s.legacyEscort=true;
   const a=s.kingdoms[0],b=s.kingdoms[1];
   Object.assign(a.res,{food:110,timber:0});
   Object.assign(b.res,{food:0,timber:90});
@@ -73,19 +74,24 @@ function convoy(players:number,layout:'classic'|'straits',guarded:boolean){
   // Keep production and movement stationary to test actual cargo, caravan
   // positions and escort checkpoints independently from combat and AI.
   for(const c of [...s.companies,...s.generals!]) { c.x=-10;c.y=-10; }
-  if(guarded) Object.assign(s.companies.find(c=>c.owner===0)!,point);
+  if(guarded) Object.assign(s.companies.find(c=>c.owner===owner)!,point);
   for(let i=0;i<3*TERMS.interval/DT;i++){
     s.tick++;s.time=s.tick*DT;tickTreaties(s);
   }
   assert.equal(route.delivered,3);
-  assert.equal(s.escorted,guarded?3:0);
-  if(guarded){assert.equal(s.over?.type,'escort');assert(s.kingdoms[s.over!.winner].human)}
+  const credited=guarded&&(!legacy||owner<2);
+  assert.equal(s.escorted,credited?3:0);
+  if(credited){assert.equal(s.over?.type,'escort');assert(s.kingdoms[s.over!.winner].human)}
   else assert.equal(s.over,null);
   return matchDigest(s);
 }
 for(const layout of ['classic','straits'] as const)for(const count of [2,3,4]){
   assert.equal(convoy(count,layout,true),convoy(count,layout,true));
   convoy(count,layout,false);
+  for(let seat=2;seat<count;seat++){
+    convoy(count,layout,true,seat);
+    convoy(count,layout,true,seat,true);
+  }
 }
 console.log('Lobby ballots, fixed teams, shared prestige, guarded and unguarded caravans for 2–4 rulers PASS');
 

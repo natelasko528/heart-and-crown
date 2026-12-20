@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { DT, T } from '../src/sim/data';
 import { armyRoster, newGame, placeBuilding, step, type State, type Company } from '../src/sim/sim';
-import { embark, landTroops, orderShip, SHIPS, tickNavy, type Ship } from '../src/sim/navy';
+import { embark, nearestPassenger, landTroops, orderShip, SHIPS, tickNavy, type Ship } from '../src/sim/navy';
 import { looksLikeSave, canResume } from '../src/sim/checkpoint';
-import { blockaded, commandStation, ferryRoster, gunDeck, setFormation, startConvoy, turnCutter, wing } from '../src/sim/river-orders';
+import { blockaded, cancelConvoy, commandStation, convoyPartners, ferryRoster, gunDeck, setFormation, startConvoy, turnCutter, wing } from '../src/sim/river-orders';
 import '../src/sim/ai';
 
 const Y=14;
@@ -33,6 +33,19 @@ function ticks(s:State,n:number) {
   for(let i=0;i<n;i++){s.tick++;s.time+=DT;tickNavy(s)}
 }
 const copy=(s:State):State=>JSON.parse(JSON.stringify(s));
+{
+  const s=channel(),v=vessel(s,'barge',6);
+  const assigned=company(s,6),available=company(s,10);
+  assigned.proj=1;
+  assert.equal(nearestPassenger(s,v)?.id,available.id,'Single boarding must skip a guard on duty');
+  assert(embark(s,v,assigned),'Specific boarding must reject guards too');
+  assert.equal(embark(s,v,available),'');
+  assert.equal(v.pickup,available.id);
+  available.proj=2;
+  ticks(s,2);
+  assert(!v.passenger&&!v.pickup,'A new assignment cancels a pending boarding');
+  assert.deepEqual(s.companies.map(c=>c.id),[assigned.id,available.id]);
+}
 {
   const s=channel(),lead=vessel(s,'cutter',10), others=[6,7,8,9,11].map(x=>vessel(s,'cutter',x));
   for(const member of others.slice(0,4))assert.equal(commandStation(s,lead,member,'wake'),'');
@@ -132,6 +145,108 @@ const copy=(s:State):State=>JSON.parse(JSON.stringify(s));
   s.multiplayer=true;
   assert(!blockaded(s,dock));assert(commandStation(s,v,enemy,'escort'));
 }
+{
+  const s=channel(),barges=[6,7,8].map(x=>vessel(s,'barge',x));
+  const [lead,partner,last]=barges,spare=vessel(s,'barge',11),hostile=vessel(s,'barge',12,1);
+  assert.equal(orderShip(s,spare,'move',13,Y),'');
+  const crew=[6,7,8,9,10].map(x=>company(s,x)), ids=crew.map(c=>c.id);
+  const partners=convoyPartners(s,lead,crew).map(p=>p.ship.id);
+  assert.deepEqual(partners,[partner.id,last.id],'Only nearby idle friendly barges participate');
+  for(const invalid of [[partner.id,hostile.id],[partner.id,partner.id],[partner.id,spare.id]]){
+    const before=JSON.stringify(s);
+    assert(startConvoy(s,lead,ids,invalid));
+    assert.equal(JSON.stringify(s),before,'Reject a stale partner list before boarding');
+  }
+  assert.equal(startConvoy(s,lead,ids,partners),'');
+  assert.deepEqual(barges.map(v=>v.passenger?.id),ids.slice(0,3));
+  assert(embark(s,spare,crew[3]),'A third party may not claim a waiting company');
+  assert(landTroops(s,lead,14,Y),'Invalid bank must not dispatch the others');
+  assert(barges.every(v=>!v.landing && v.convoy?.goal===undefined));
+  assert.equal(landTroops(s,lead,16,Y+1),'');
+  assert(barges.every(v=>v.landing && v.convoy?.goal===16+(Y+1)*s.w));
+  assert.equal(new Set(barges.map(v=>v.landing!.x)).size,3,'Distinct landing cells reserved');
+  ticks(s,4);
+  assert(barges.every((v,i)=>v.x>6.5+i),'The first wave sails together');
+  assert(looksLikeSave(s) && canResume(s));
+  for(const mutate of [
+    (v:Ship)=>v.convoy!.pending.push(crew[4].id), // Already reserved by another
+    (v:Ship)=>v.convoy!.pending.push(crew[1].id), // Already aboard another
+    (v:Ship)=>v.convoy!.group=0,
+    (v:Ship)=>v.convoy!.goal=3
+  ]){
+    const bad=copy(s); mutate(bad.ships![0]);assert(!looksLikeSave(bad));
+  }
+  const resumed=copy(s);
+  for(let i=0;i<380;i++){
+    step(resumed);
+    assert.deepEqual(armyRoster(resumed,0).map(c=>c.id).sort(),ids.slice().sort());
+  }
+  assert(resumed.ships!.every(v=>!v.convoy && !v.passenger));
+  assert(resumed.companies.filter(c=>c.owner===0).every(c=>Math.floor(c.y)===Y+1));
+  assert.equal(new Set(resumed.companies.filter(c=>!c.owner).map(c=>c.x)).size,5);
+  assert.equal(cancelConvoy(s,partner),'');
+  assert(barges.every(v=>v.passenger && !v.landing && v.order.kind==='hold' && !v.convoy));
+  assert.deepEqual(armyRoster(s,0).map(c=>c.id).sort(),ids.slice().sort(),'Cancellation keeps aboard troops');
+  assert.equal(embark(s,spare,crew[3]),'','Waiting troops released');
+}
+{
+  const s=channel(),lead=vessel(s,'barge',6),partner=vessel(s,'barge',7);
+  const crew=[6,7,8,9].map(x=>company(s,x)),ids=crew.map(c=>c.id);
+  assert.equal(startConvoy(s,lead,ids,[partner.id]),'');
+  assert.equal(landTroops(s,lead,17,Y+1),'');
+  ticks(s,4);lead.hp=0;ticks(s,1);
+  assert.equal(s.ships!.length,1);
+  assert.deepEqual(partner.convoy!.pending.slice().sort(),ids.slice(2).sort(),'Survivor inherits shore reservations');
+  assert.deepEqual(armyRoster(s,0).map(c=>c.id).sort(),ids.slice(1).sort(),'Only the passenger aboard the lost ship dies');
+  assert(looksLikeSave(s)&&canResume(s));
+  const resumed=copy(s);
+  for(let i=0;i<400;i++)step(resumed);
+  const landed=resumed.companies.filter(c=>!c.owner && Math.floor(c.y)===Y+1);
+  assert.deepEqual(landed.map(c=>c.id).sort(),ids.slice(1).sort());
+  assert(!resumed.ships![0].convoy && !resumed.ships![0].passenger);
+}
+{
+  const s=channel(),lead=vessel(s,'barge',6),partner=vessel(s,'barge',7);
+  const crew=[6,8,9].map(x=>company(s,x)),ids=crew.map(c=>c.id);
+  assert.equal(startConvoy(s,lead,ids,[partner.id]),'');
+  assert.equal(partner.pickup,ids[1]);
+  partner.hp=0;ticks(s,1);
+  assert.deepEqual(lead.convoy!.pending.slice().sort(),ids.slice(1).sort(),'Cancelled pickup stays on the bank');
+  assert.equal(landTroops(s,lead,16,Y+1),'');
+  for(let i=0;i<400;i++)step(s);
+  assert.deepEqual(s.companies.filter(c=>c.owner===0&&Math.floor(c.y)===Y+1).map(c=>c.id).sort(),ids.slice().sort());
+}
+{
+  const s=channel(),lead=vessel(s,'barge',6),partner=vessel(s,'barge',7);
+  const ids=[6,7,8].map(x=>company(s,x).id);
+  assert.equal(startConvoy(s,lead,ids,[partner.id]),'');
+  assert.equal(landTroops(s,lead,16,Y+1),'');
+  ticks(s,53);
+  assert(lead.convoy!.returning && partner.convoy!.standby);
+  assert(looksLikeSave(s) && canResume(s));
+  lead.hp=0;ticks(s,1);
+  assert.deepEqual(partner.convoy!.pending,[ids[2]]);
+  const resumed=copy(s);
+  for(let i=0;i<220;i++)step(resumed);
+  assert(!resumed.ships![0].convoy);
+  assert.deepEqual(resumed.companies.filter(c=>c.owner===0&&Math.floor(c.y)===Y+1).map(c=>c.id).sort(),ids.slice().sort(),
+    'A standby barge replaces a lost returning ship even after a save');
+}
+{
+  const s=channel(),lead=vessel(s,'barge',6),partner=vessel(s,'barge',7);
+  const ids=[6,7].map(x=>company(s,x).id);
+  assert.equal(startConvoy(s,lead,ids,[partner.id]),'');
+  assert.equal(landTroops(s,lead,15,Y+1),'');
+  ticks(s,4);
+  // Retarget to a narrow beach with only one free landing cell.
+  for(let x=4;x<=19;x++)if(x!==11)company(s,x);
+  assert.equal(landTroops(s,lead,11,Y-1),'');
+  assert.equal(partner.order.kind,'hold');
+  assert(!partner.convoy && !partner.landing && partner.passenger?.id===ids[1]);
+  ticks(s,80);
+  assert.equal(partner.passenger?.id,ids[1]);
+  assert.equal(s.companies.find(c=>c.id===ids[0])?.y,Y-.5);
+}
 for(const [heading,damage,side] of [[0,15,'port'],[Math.PI,15,'starboard'],[Math.PI/2,10,undefined]] as const) {
   const s=channel(), v=vessel(s,'cutter',6),enemy=vessel(s,'barge',8,1);
   v.heading=heading;
@@ -150,4 +265,4 @@ for(const [heading,damage,side] of [[0,15,'port'],[Math.PI,15,'starboard'],[Math
   assert.equal(enemy.maxHp-enemy.hp,10);
   assert(turnCutter(s,v,true));
 }
-console.log('River orders passed. Five-ship formations, automatic round trips, escorts, blockades, broadsides, cancellation, reload and online isolation.');
+console.log('River orders passed. Five-ship formations, multi-barge transfers, loss recovery, automatic round trips, escorts, blockades, broadsides, cancellation, reload and online isolation.');

@@ -454,10 +454,14 @@ class Player {
 class Ambience {
   readonly weather: WeatherAudio;
   readonly weatherBus: GainNode;
+  private weatherLevel = weatherGain[app.settings.weatherMix] ?? 1;
   private fire: GainNode; private out: GainNode; private birds = 0; private pops = 0; private nextBird = 0; private nextPop = 0;
   constructor(private e: Engine) {
     const c = e.ctx; this.out = c.createGain(); this.out.connect(e.ambIn);
     this.weatherBus=c.createGain();
+    // Start at the saved level so muted weather cannot leak during the
+    // first fade. Subsequent changes still ramp to avoid clicks.
+    this.weatherBus.gain.value=this.weatherLevel;
     this.weatherBus.connect(this.out);
     this.weather = new WeatherAudio(c, e.noise, this.weatherBus, mulberry(8149));
     const src = c.createBufferSource(), filter = c.createBiquadFilter();
@@ -467,6 +471,11 @@ class Ambience {
     src.connect(filter).connect(this.fire).connect(this.out); src.start(0);
   }
   set(birds: number, fire: number, t: number) {
+    const level = weatherGain[app.settings.weatherMix] ?? 1;
+    if(level!==this.weatherLevel) {
+      this.weatherLevel=level;
+      this.weatherBus.gain.setTargetAtTime(level,t,.06);
+    }
     this.fire.gain.setTargetAtTime(fire * 0.3, t, 1.2);
     this.birds = birds; this.pops = fire;
   }
@@ -487,6 +496,19 @@ class Ambience {
 }
 export class Engine {
   eventBus?:GainNode;
+  // Give each event its own pan so overlapping releases stay independent.
+  // Sample the current map camera once, when the event is scheduled.
+  playEffect(name:string, t:number, point?:{x:number;y:number}) {
+    if(!point || !this.ctx.createStereoPanner)return effect(this,name,t);
+    const stereo=this.ctx.createStereoPanner();
+    stereo.pan.value=app.settings.spatial==='center'||view.field||!view.width?0:
+      clamp((project(point.x,point.y)[0]/view.width-.5)*1.7,-.85,.85);
+    const bus=this.ctx.createGain();
+    bus.connect(stereo).connect(this.sfxRack.strip('fx'));
+    this.eventBus=bus;
+    try{effect(this,name,t)}
+    finally{this.eventBus=undefined}
+  }
   rand = mulberry(20260711); noise: AudioBuffer; waves: { rec: PeriodicWave; viol: PeriodicWave; gurdy: PeriodicWave };
   musicIn: GainNode; musicWet: GainNode; sfxIn: GainNode; sfxWet: GainNode; ambIn: GainNode; master: GainNode; sfxRack: Rack;
   private musicVol: GainNode[]; private sfxVolN: GainNode[]; private bufs = new Map<string, AudioBuffer>(); private players = new Map<string, Player>(); private amb: Ambience;
@@ -628,8 +650,6 @@ export class Engine {
     }
     for (const p of this.players.values()) p.advance(now, until);
     const audible = !!key && this.vol.sfx > 0;
-    const levelWeather=weatherGain[app.settings.weatherMix]??1;
-    this.amb.weatherBus.gain.setTargetAtTime(levelWeather,now,.06);
     this.amb.weather.advance(now, until, wind, rain, direction, snow, strike, audible);
     this.amb.set(audible ? birds : 0, audible ? fire : 0, now); this.amb.advance(now, until);
   }
@@ -1013,7 +1033,7 @@ const nextOk: Record<string, number> = {}; let battleBudget = 0, battleT = 0, ra
 let pendingTap = false;
 // trebuchet, impact, collapse and burn are rare and tell the story of a siege: they draw on their own budget so clash and hit cannot starve them
 const RARE = new Set(['trebuchet', 'impact', 'collapse', 'burn']);
-function fire(name: string, delay = 0, pan?:number) {
+function fire(name: string, delay = 0, point?:{x:number;y:number}) {
   const st = settings(); if (!st.on || st.sfx <= 0 || !unlocked || hidden() || !live || !actx || actx.state === 'closed') return;
   try {
     const now = actx.currentTime, world = WORLD.has(name);
@@ -1024,17 +1044,7 @@ function fire(name: string, delay = 0, pan?:number) {
     nextOk[name] = now + (GAP[name] ?? 0.1) * (world ? 1 + Math.random() * 1.2 : 1);
     const strip = live.sfxRack.strip('fx'); if (world) strip.gain.setTargetAtTime(0.45 + 0.55 * clamp((app.cam.z - 0.34) / 0.8, 0, 1), now, 0.05);   // the field is quieter from high above
     if (!world) pendingTap = false;
-    // A dedicated bus per audible event keeps overlapping releases on
-    // opposite sides of the field independent, including synthesized layers.
-    if(pan!==undefined&&actx.createStereoPanner){
-      const stereo=actx.createStereoPanner();
-      stereo.pan.value=pan;
-      const bus=actx.createGain();
-      bus.connect(stereo).connect(strip);
-      live.eventBus=bus;
-    }
-    try{effect(live, name, now + .008 + delay)}
-    finally{live.eventBus=undefined}
+    live.playEffect(name,now + .008 + delay,point);
   } catch { /* ignore */ }
 }
 // First-person effects stay at ear distance even if the map camera was
@@ -1191,9 +1201,7 @@ export function buildingAudio(s: State, enabled: boolean, hears: (s: State, x: n
 }
 export const sfx = {
   positional(cue:string,x:number,y:number){
-    const pan=app.settings.spatial==='center'||view.field||!view.width?0:
-      clamp((project(x,y)[0]/view.width-.5)*1.7,-.85,.85);
-    fire(cue,0,pan);
+    fire(cue,0,{x,y});
   },
   petition: fx('sagaTwice'), ferry: fx('sagaSignal'), verdict: fx('sagaLast'),
   heroHurt: () => heroSound('hurt'),
