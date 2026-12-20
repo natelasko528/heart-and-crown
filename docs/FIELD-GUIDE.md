@@ -206,3 +206,8 @@ All players in a room need the same build. The solo systems below are separate f
 ### Presentation
 
 Settings saves the touch delay, camera speeds, command size, tactical palette, graphics preset, performance readout and sound mix on this device. Larger controls adapt to available space. The performance display samples recent animation frames. It cannot measure physical screen latency. Weather volume sits under the main sound controls.
+
+
+## The River Oath
+
+Tap once to unlock the soundtrack. **Menu → Settings** lets you change music independently of effects and weather. As you sail, scout, build prosperity or pursue studies, the music follows sustained activity. Brief skirmishes can pass without a change. In multiplayer, your own ruler’s battles and nearby visible threats drive the combat music. The game downloads tracks as needed and can fall back to synthesized music offline.

@@ -31,7 +31,7 @@ import { archiveHtml, crownsHtml, recent, resultFor, setupFor, setupHtml, titleH
 import { challengeHtml, recordTime, replayFor, pickRace, sameSetup, type Replay } from './challenge';
 import { replaceContents, coverHud, keyboardButton } from './focus';
 import { app, img, inputHtml } from './app';
-import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf, hostile } from './sim/sim';
+import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf, hostile, seesTile, firstSide } from './sim/sim';
 import './sim/ai';
 import { DT, ERA_NAMES } from './sim/data';
 import { canResume, looksLikeSave } from './sim/checkpoint';
@@ -471,21 +471,41 @@ function confirmNewRealm() {
   prepareRealm();
 }
 
-// what the score should know about the realm: war, danger close to home, calamity
-function musicState(s: State) {
-  const k = s.kingdoms[0], troops = companiesOf(s, 0), ships = s.ships?.filter(v => v.owner === 0 && v.hp > 0) ?? [];
+// The field score follows the local ruler, including in a recorded match.
+function musicState(s: State, seat = 0) {
+  const k = s.kingdoms[seat], troops = companiesOf(s, seat), ships = s.ships?.filter(v => v.owner === seat && v.hp > 0) ?? [];
   // Zero is also the initial fight timestamp of a company that has never fought.
-  const recent = (t?: number) => !!t && s.time - t < 2;
-  const danger = troops.some(c => recent(c.fight)) || ships.some(v => recent(v.shot) || recent(v.hurtAt)) ||
-    recent(k.alarm?.t) || s.companies.some(c => c.owner !== 0 && (c.owner < 0 || s.war[0][c.owner]) && Math.hypot(c.x - k.hx, c.y - k.hy) < 7);
+  const recent = (t?: number) => !!t && t <= s.time && s.time - t < 2;
+  const nearKeep = (unit: { owner: number; hp: number; x: number; y: number }) =>
+    unit.hp > 0 && hostile(s, seat, unit.owner) && Math.hypot(unit.x - k.hx, unit.y - k.hy) < 7 &&
+    seesTile(s, seat, Math.floor(unit.x), Math.floor(unit.y));
+  const danger = k.alive && (troops.some(c => recent(c.fight)) ||
+    ships.some(v => recent(v.shot) || recent(v.hurtAt)) || recent(k.alarm?.t) ||
+    s.companies.some(nearKeep) || !!s.ships?.some(nearKeep));
   return {
-    screen: 'game' as const, era: k.era, war: s.war[0].some(Boolean), danger,
+    screen: 'game' as const, era: k.era, war: !s.multiplayer && s.war[seat].some(Boolean), danger,
     calamity: s.time < k.famineUntil || s.time < k.plagueUntil || k.loyalty < 25 || k.starving,
     sailing: ships.some(v => v.order.kind !== 'hold' || !!v.passenger),
     exploring: troops.some(c => c.order.kind === 'scout'),
     prosperous: k.pop >= 14 && k.loyalty >= 65 && k.rates.net.food >= 0,
     studying: !!k.researching,
   };
+}
+
+// Room modes begin at war. Use visible threats and seat-local combat signals
+// instead of scoring the opening, lobby and every quiet minute as a battle.
+let roomMusicState: State | null = null, roomMusicSeat = -1, roomMusicWinner: number | undefined, roomMusicAt = 0;
+function updateRoomMusic(s: State | null, seat: number, t: number) {
+  const winner = s?.over?.winner;
+  const changed = s !== roomMusicState || seat !== roomMusicSeat || winner !== roomMusicWinner;
+  if (!changed && (!s || winner !== undefined || t < roomMusicAt + 1000)) return;
+  roomMusicState = s; roomMusicSeat = seat; roomMusicWinner = winner; roomMusicAt = t;
+  if (!s) { music.setState({ screen: 'title' }); return; }
+  if (winner === undefined) { music.setState(musicState(s, seat)); return; }
+  const won = s.coop || s.teams
+    ? firstSide(s, s.kingdoms[winner]) === firstSide(s, s.kingdoms[seat])
+    : winner === seat;
+  music.setState({ screen: 'end', won });
 }
 function title() {
   // Reading the previous save here would reset the lock revision while the
@@ -1152,6 +1172,7 @@ function frameBody(t: number) {
   if(online){
     const remainder=online.remainder();
     const s=app.s;
+    updateRoomMusic(s,app.onlineSeat,t);
     if(s){
       setBattleTime(s,remainder);draw(dt,t/1000);
       if(!s.over&&!document.hidden&&app.settings.sound&&app.settings.sfxVol>0){

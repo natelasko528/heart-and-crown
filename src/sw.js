@@ -18,6 +18,7 @@ const PREFIX = 'hc-' + self.registration.scope + '|';
 const CACHE = PREFIX + VERSION;
 const ourCache = k => k.startsWith(PREFIX) || (new URL(self.registration.scope).pathname === '/' && /^hc-[a-f0-9]{12}$/.test(k));
 const abs = u => new URL(u, self.registration.scope).href;
+const music = new Set(__HC_MUSIC__.map(abs));
 const versioned = u => /^static\//.test(u) || /\?v=/.test(u); // the URL changes whenever the bytes do
 
 async function precache(cache, old, path) {
@@ -96,6 +97,11 @@ self.addEventListener('fetch', event => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(key, req.mode === 'navigate' ? { ignoreSearch: true } : undefined);
     if (hit) return hit;
-    return fetch(req);
+    const response = await fetch(req);
+    if (music.has(req.url) && response.status === 200 && !response.redirected) {
+      try { await cache.put(req.url, response.clone()); }
+      catch { /* Optional audio can still play when storage is full. */ }
+    }
+    return response;
   })());
 });

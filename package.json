@@ -38,7 +38,7 @@
     "test:transport": "node scripts/qa.mjs scripts/transport-e2e.mjs",
     "test:selection": "tsx scripts/box-check.ts && VIEW=2d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/box-stream.mjs && VIEW=2d DPR=1 VW=320 VH=568 node scripts/qa.mjs scripts/solo-selection-play.mjs && VIEW=2d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/box-play.mjs && VIEW=3d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/box-play.mjs && node scripts/box-room.mjs",
     "test:first-tap": "node scripts/qa.mjs scripts/first-tap.mjs && VIEW=2d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/raid-tap.mjs && VIEW=2d INPUT=mouse DPR=1 VW=1280 VH=830 node scripts/qa.mjs scripts/input-modes.mjs",
-    "test:audio": "node scripts/qa.mjs scripts/weather-audio.mjs && node scripts/qa.mjs scripts/music-check.mjs && node scripts/qa.mjs scripts/hero-audio.mjs && node scripts/qa.mjs scripts/story-sound.mjs",
+    "test:audio": "node scripts/qa.mjs scripts/orchestral-check.mjs && node scripts/qa.mjs scripts/weather-audio.mjs && node scripts/qa.mjs scripts/music-check.mjs && node scripts/qa.mjs scripts/hero-audio.mjs && node scripts/qa.mjs scripts/story-sound.mjs",
     "test:storm": "node scripts/qa.mjs scripts/storm-e2e.mjs",
     "test:strategy": "tsx scripts/economy-check.ts && tsx scripts/commissions-check.ts && tsx scripts/study-sites-check.ts && tsx scripts/voyage-check.ts && tsx scripts/trade-safety-check.ts && tsx scripts/challenge-check.ts && tsx scripts/discovery-check.ts && tsx scripts/openings-check.ts && tsx scripts/founding-check.ts",
     "test:strategy-ui": "node scripts/qa.mjs scripts/strategy-e2e.mjs && node scripts/qa.mjs scripts/town-e2e.mjs && node scripts/qa.mjs scripts/record-e2e.mjs && node scripts/qa.mjs scripts/maps-e2e.mjs",

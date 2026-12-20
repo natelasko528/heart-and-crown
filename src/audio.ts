@@ -1,6 +1,7 @@
 // Hearth & Crown mixes bundled recordings and instruments synthesised at runtime with Web Audio.
 //
 //   Engine   one audio graph on any BaseAudioContext (live or offline): buses, reverb, compressor, limiter
+//   score    recorded stereo cues through the music bus, with synthesized fallback and offline rendering
 //   voices   lute and harp (Karplus-Strong, rendered once per pitch), recorder, viol, hurdy-gurdy drone, horn,
 //            frame drum / tabor / war drum, small bells and a tolling church bell
 //   pieces   written in scale degrees, arranged per pass; a look-ahead scheduler plays them and crossfades
@@ -9,6 +10,7 @@
 //
 // The live wrapper at the bottom owns the single AudioContext, unlocks it on the first gesture and reads
 // app.settings ({ sound, music, sfxVol }) on every pump, so callers only flip settings.
+import { OrchestralScore } from './orchestral';
 import { weatherGain } from './field-preferences';
 import { project, view } from './world/view';
 import { app } from './app';
@@ -378,7 +380,7 @@ class ScorePlan {
 
   // A new activity can take over after the phrase. While it continues, let a
   // whole piece play, then alternate it with another tune that fits the realm.
-  calm(s: MusicState, night: boolean, now: number, player: Player | null, age: number) {
+  calm(s: MusicState, night: boolean, now: number, player: Pick<Player,'key'|'lastPhrase'|'phraseEnd'> | null, age: number) {
     const focus = night ? 'vigil' : s.sailing ? 'river' : s.exploring ? 'road'
       : s.prosperous ? 'market' : s.studying ? 'cloister' : 'peace';
     if (focus !== this.focus) { this.focus = focus; this.since = now; }
@@ -515,9 +517,12 @@ export class Engine {
   cur: string | null = null; count = 0; probe: AudioNode | null = null;   // QA: a steady signal fed through every piece's fader instead of notes, to measure crossfades on their own
   private st: MusicState | null = null; private curSince = -99; private urgent = false;
   private score = new ScorePlan();
+  private recording?:OrchestralScore;
+  pauseLoad(){this.recording?.pauseLoad()}
+  retryMusic(){this.recording?.retry()}
   private muted: Player | null = null;
   private vol = { on: true, music: 0.75, sfx: 0.75 }; private duckUntil = 0;
-  constructor(public ctx: Ctx) {
+  constructor(public ctx: Ctx, recordings=false) {
     const c = ctx, g = (v = 1) => { const n = c.createGain(); n.gain.value = v; return n; };
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const nd = this.noise.getChannelData(0), nr = mulberry(7); for (let i = 0; i < nd.length; i++) nd[i] = nr() * 2 - 1;
     const wave = (h: number[]) => c.createPeriodicWave(new Float32Array(h.length + 1), Float32Array.from([0, ...h]));
@@ -532,6 +537,7 @@ export class Engine {
     const air = c.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 3200; air.gain.value = 3.5; this.musicIn.connect(mv).connect(air).connect(mix); this.musicWet.connect(mw).connect(hall); this.sfxIn.connect(sv).connect(mix); this.sfxWet.connect(sw).connect(hall);
     this.ambIn.connect(sv); const ambWet = g(0.12); this.ambIn.connect(ambWet).connect(sw);
     this.musicVol = [mv, mw]; this.sfxVolN = [sv, sw]; this.sfxRack = new Rack(this, this.sfxIn, this.sfxWet); this.amb = new Ambience(this); this.setVol(true, 0.75, 0.75, 0);
+    if(recordings)this.recording=new OrchestralScore(ctx,this.musicIn);
   }
   // A stone hall: a handful of early reflections, then a diffuse tail that darkens as it decays.
   private impulse(): AudioBuffer {
@@ -587,6 +593,7 @@ export class Engine {
     if (!this.st || this.st.screen !== s.screen || (s.screen === 'end' && this.st.won !== s.won)) {
       this.urgent = true;
       this.score = new ScorePlan();
+      this.recording?.pauseLoad();
       this.muted = null;
     }
     this.st = { ...s };
@@ -596,6 +603,7 @@ export class Engine {
   // changed, and schedule everything that falls due in the next LOOK seconds.
   tick(now: number) {
     const s = this.st, until = now + LOOK; let key: string | null = null, level = 0, wind = 0, birds = 0, fire = 0, rain = 0;
+    const current=this.recording?.key??this.cur;
     let night = s?.night;
     let strike: Sky['strike'] = null, direction = 0, snow = false;
     if (s && this.vol.on) {
@@ -605,13 +613,13 @@ export class Engine {
         const battle = this.score.battle.update(s.danger, now);
         // A release extends its own tune. It must never revive a superseded
         // campaign for a single bar when war and famine end together.
-        const campaign = this.score.campaign.update(s.war, now) && (s.war || this.cur === 'war');
-        const hardship = this.score.hardship.update(s.calamity, now) && (s.calamity || this.cur === 'calamity');
+        const campaign = this.score.campaign.update(s.war, now) && (s.war || current === 'war');
+        const hardship = this.score.hardship.update(s.calamity, now) && (s.calamity || current === 'calamity');
         if (battle || (campaign && !hardship)) { key = 'war'; level = battle ? 1 : 0; wind = 0.45; fire = level ? 1 : 0.4; }
         else if (hardship) { key = 'calamity'; wind = 1; }
         else { key = 'peace'; level = clamp(Math.floor(s.era ?? 0), 0, 3); wind = 0.5; birds = 1; }
         if (app.s) {
-          const sky = skyAt(battleTime(app.s), app.s.seed, app.s.multiplayer?{}:app.settings,app.s.time<(app.s.kingdoms?.[0]?.famineUntil??0));
+          const sky = skyAt(battleTime(app.s), app.s.seed, app.s.multiplayer?{}:app.settings,app.s.time<(app.s.kingdoms?.[app.onlineSeat]?.famineUntil??0));
           night ??= sky.label === 'Night';
           snow = sky.snow>.12;
           direction = sky.direction;
@@ -624,10 +632,17 @@ export class Engine {
     }
     const old = this.cur ? this.player(this.cur) : null;
     if (s && key === 'peace' && this.vol.music > 0.001) {
-      key = this.score.calm(s, !!night, now, this.urgent ? null : old ?? this.muted, old ? now - this.curSince : 0);
+      const phrase=this.recording?.phrase(now)??old??this.muted;
+      const age=this.recording ? now-this.recording.since : old ? now-this.curSince : 0;
+      key = this.score.calm(s, !!night, now, this.urgent ? null : phrase, age);
       if (key !== 'peace') level = 0;
     }
-    const want = this.vol.music > 0.001 ? key : null;
+    let want = this.vol.music > 0.001 ? key : null;
+    if(this.recording&&!this.recording.update(want,level,now)){
+      // A muted or loading recording never starts the procedural score.
+      want=null;
+      this.urgent=false;
+    }
     if (want !== this.cur) {
       // Wait for the chosen downbeat to enter the schedule window. If the
       // situation changes in the meantime, there is no queued switch to undo.
@@ -655,7 +670,9 @@ export class Engine {
   }
   info() {
     const p = this.cur ? this.player(this.cur) : null;
-    return { piece: this.cur, since: this.curSince, level: p?.level ?? 0, pass: p?.pass ?? 0, phraseEnd: p?.phraseEnd,
+    const recording=this.recording?.info();
+    return { piece: this.recording?.key??this.cur, since: this.recording?.since??this.curSince, level: recording?.level??p?.level??0,
+      recording, pass: recording?.loops??p?.pass??0, phraseEnd: p?.phraseEnd,
       scheduled: this.count, players: [...this.players.values()].map(p => ({ key: p.key, active: p.active, on: p.on })), buffers: this.bufs.size };
   }
 }
@@ -1010,20 +1027,21 @@ function pump() {
     // master switch off: fade out, then put the context to sleep so a silent game costs nothing
     if (!s.on) { if (actx.state === 'running') { live.setVol(false, s.music, s.sfx); live.tick(actx.currentTime); if (!offAt) offAt = actx.currentTime; else if (actx.currentTime - offAt > 0.4) actx.suspend(); } return; }
     offAt = 0; if (actx.state !== 'running') { if (unlocked && !hidden()) actx.resume(); return; }
-    if (hidden()) { actx.suspend(); return; }
+    if (hidden()) { live.pauseLoad(); actx.suspend(); return; }
     live.setVol(true, s.music, s.sfx); live.tick(actx.currentTime);
   } catch { /* never let audio break the game */ }
 }
 function unlock() {
   if (dead) return; unlocked = true;
   try {
-    if (!actx) { const AC: typeof AudioContext | undefined = window.AudioContext || (window as any).webkitAudioContext; if (!AC) { dead = true; return; } actx = new AC({ latencyHint: 'interactive' }); live = new Engine(actx); if (wanted) live.setState(wanted); setInterval(pump, 80); loadSamples(actx); }
+    if (!actx) { const AC: typeof AudioContext | undefined = window.AudioContext || (window as any).webkitAudioContext; if (!AC) { dead = true; return; } actx = new AC({ latencyHint: 'interactive' }); live = new Engine(actx,true); if (wanted) live.setState(wanted); setInterval(pump, 80); loadSamples(actx); }
     if (actx.state !== 'running' && !hidden() && settings().on) { const p = actx.resume(); if (p && p.then) p.then(pump, () => { }); }
   } catch { dead = true; actx = null; live = null; }
 }
 if (hasWin) {
   for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, unlock, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => { if (!actx || !unlocked) return; try { if (hidden()) actx.suspend(); else if (settings().on) actx.resume(); } catch { } });
+  window.addEventListener('online',()=>live?.retryMusic());
+  document.addEventListener('visibilitychange', () => { if (!actx || !unlocked) return; try { if (hidden()) { live?.pauseLoad(); actx.suspend(); } else if (settings().on) actx.resume(); } catch { } });
 }
 // Effects that can fire many times a second share budgets: a minimum gap per effect (with some scatter so
 // repeats do not tick like a clock) and a ceiling on battle sounds per second.
@@ -1246,7 +1264,7 @@ export const sfx = {
   },
 };
 /** The app went to the background (true) or came back (false): silence everything at once, resume on return. */
-export function audioAway(on: boolean) { away = on; try { if (!actx || !unlocked) return; if (on) actx.suspend(); else if (settings().on && !hidden()) actx.resume(); } catch { /* ignore */ } }
+export function audioAway(on: boolean) { away = on; try { if (!actx || !unlocked) return; if (on) {live?.pauseLoad(); actx.suspend();} else if (settings().on && !hidden()) actx.resume(); } catch { /* ignore */ } }
 export const music = {
   /** Tell the score what is happening. Cheap; call it as often as you like, the engine debounces and crossfades. */
   setState(s: MusicState) { wanted = { ...s }; try { live?.setState(s); } catch { /* ignore */ } },
