@@ -10,9 +10,9 @@ export function parseKey(raw:string) {
   return /^[A-HJ-NP-Z2-9]{24}$/.test(code)?code:'';
 }
 const text=new TextEncoder(), decoder=new TextDecoder();
-// Version 11 lets every allied ruler guard a team caravan in Escort.
+// Version 12 reserves the next single-use ticket before a guest returns.
 // Reject older peers before accepting votes or gameplay orders.
-const version=11;
+const version=12;
 const maxWire=18000;
 const maxPending=160;
 const grace=40000;

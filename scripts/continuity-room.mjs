@@ -61,15 +61,34 @@ try{
   const tick=await h.evaluate(()=>__hc.app.s.tick);
   await shot(g,'before-refresh');
   console.log('Two profiles joined, guest placed one farm and host started research.');
+  if(process.env.RELOAD_HEADER==='1'){
+    // Stall only the host's first compressed checkpoint, after acceptance.
+    // No seat keys, command bodies or relay packets are read by this hook.
+    await h.evaluate(()=>{
+      const compress=window.CompressionStream,read=Response.prototype.arrayBuffer;
+      window.CompressionStream=class extends compress {
+        constructor(format){
+          super(format);
+          window.CompressionStream=compress;
+          Response.prototype.arrayBuffer=async function(){
+            Response.prototype.arrayBuffer=read;
+            await new Promise(resolve=>window.releaseCheckpoint=resolve);
+            return read.call(this);
+          };
+        }
+      };
+    });
+  }
   if(process.env.RELOAD_TRANSFER==='1'){
-    // Stop immediately after the replacement key is stored, before the
+    // Stop immediately after the checkpoint header is stored, before the
     // first recovery body can arrive. Persist only a test flag.
     await g.evaluateOnNewDocument(()=>{
       if(sessionStorage.getItem('interrupted'))return;
+      let writes=0;
       const save=Storage.prototype.setItem;
       Storage.prototype.setItem=function(key,value){
         save.call(this,key,value);
-        if(this===sessionStorage&&key==='hc_live_seat_v1'&&document.getElementById('recovery')&&!window.__hc?.app.s){
+        if(this===sessionStorage&&key==='hc_live_seat_v1'&&document.getElementById('recovery')&&!window.__hc?.app.s&&++writes===2){
           save.call(this,'interrupted','1');
           Storage.prototype.setItem=save;
           queueMicrotask(()=>location.reload());
@@ -79,6 +98,13 @@ try{
   }
   await g.reload({waitUntil:'domcontentloaded'});
   await g.waitForSelector('#recovery',{visible:true});
+  if(process.env.RELOAD_HEADER==='1'){
+    await h.waitForFunction(()=>typeof window.releaseCheckpoint==='function');
+    await g.reload({waitUntil:'domcontentloaded'});
+    await g.waitForSelector('#recovery',{visible:true});
+    await h.evaluate(()=>window.releaseCheckpoint());
+    console.log('Guest reloaded after host acceptance and before the checkpoint header.');
+  }
   if(process.env.RELOAD_WAIT==='1'){
     await g.reload({waitUntil:'domcontentloaded'});
     await g.waitForSelector('#recovery',{visible:true});

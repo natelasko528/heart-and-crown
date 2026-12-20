@@ -299,17 +299,19 @@ export function openOnline(exit:()=>void,code=''){
   // original mailbox, and cannot be bound to any other seat.
   function standby(p:Seat){
     if(p.standby||!p.key||p.wire.retrySeconds<=0)return;
-    const key=p.key;
+    // Give this returning tab a host-issued successor before consuming the
+    // current key. A reload during compression can then reach the new link.
+    const key=p.key,successor=inviteKey();
     const wire=p.standby=new SeatLink(true,key,{
-      ready:()=>{},
+      ready:()=>wire.send({t:'reserve',key:successor,seat:p.seat,round}),
       chat:data=>{if(p.wire===wire&&p.ready)chat?.receive(p.seat,data)},
       message:data=>{
         if(p.wire===wire){receive(p,data);return}
         if(!data||typeof data!=='object'||!state||state.over||p.standby!==wire||p.key!==key||
           !p.wire.connected||!p.wire.stalled||p.wire.retrySeconds<=0||!state.kingdoms[p.seat].alive)return;
         const m=data as Record<string,unknown>;
-        if(m.t!=='return'||m.seed!==state.seed||m.seat!==p.seat||m.round!==round||typeof m.gzip!=='boolean')return;
-        p.standby=undefined;p.key=inviteKey();
+        if(m.t!=='return'||m.key!==successor||m.seed!==state.seed||m.seat!==p.seat||m.round!==round||typeof m.gzip!=='boolean')return;
+        p.standby=undefined;p.key=successor;
         p.wire.close(false);p.wire=wire;p.ready=false;
         p.transfer=undefined;
         p.until??=performance.now()+120000; // A retry cannot extend the recovery deadline.
@@ -343,8 +345,7 @@ export function openOnline(exit:()=>void,code=''){
     const p:Seat={wire:null!,seat:0,name:'',ready:false,allow:0,reset:0};
     players.push(p);
     p.wire=new SeatLink(false,previous.key,{
-      ready:()=>p.wire.send({t:'return',seed:previous.seed,seat:previous.seat,round:previous.round,
-        gzip:typeof DecompressionStream!=='undefined'}),
+      ready:()=>{},
       message:data=>receive(p,data),
       chat:data=>{if(players.includes(p)&&phase==='match')chat?.receive(0,data)},
       failed:()=>{
@@ -358,8 +359,16 @@ export function openOnline(exit:()=>void,code=''){
     const t=recovering;
     if(!t)return;
     try{
+      if(m.t==='reserve'){
+        if(ticket||m.seat!==t.seat||m.round!==t.round||!validTicketKey(m.key)||m.key===t.key)throw new Error();
+        ticket=m.key;
+        remember(ticket,t.seat,t.seed,t.round);
+        p.wire.send({t:'return',key:ticket,seed:t.seed,seat:t.seat,round:t.round,
+          gzip:typeof DecompressionStream!=='undefined'});
+        return;
+      }
       if(m.t==='checkpoint'){
-        if(receiving||!rosterOK(m.names)||m.seat!==t.seat||t.seat>=m.names.length||
+        if(!ticket||m.key!==ticket||receiving||!rosterOK(m.names)||m.seat!==t.seat||t.seat>=m.names.length||
           m.round!==t.round||typeof m.revision!=='number'||!Number.isSafeInteger(m.revision)||
           !validTicketKey(m.key)||m.key===t.key||typeof m.digest!=='string'||typeof m.tick!=='number')throw new Error();
         names=m.names;revision=m.revision;ticket=m.key;
@@ -473,7 +482,7 @@ export function openOnline(exit:()=>void,code=''){
       const s=state;
       if(!s||s.over)return;
       for(const p of players){
-        if((p.ready||p.transfer)&&p.wire.stalled&&p.wire.connected&&s.kingdoms[p.seat].alive)standby(p);
+        if((p.ready||p.until!==undefined)&&p.wire.stalled&&p.wire.connected&&s.kingdoms[p.seat].alive)standby(p);
         else if(p.standby){p.standby.close(false);p.standby=undefined}
       }
       if(now-starting>60000){

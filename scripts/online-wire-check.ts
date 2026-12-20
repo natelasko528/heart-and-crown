@@ -170,15 +170,15 @@ console.log('Delivered all 73 pending messages on immediate page exit PASS');
   }finally{globalThis.RTCPeerConnection=original}
 }
 
-// Earlier peers use different caravan guard rules. Ensure the mismatch
+// Earlier peers cannot reserve a reconnect ticket. Ensure the mismatch
 // is shown before accepting an order or starting a game.
 {
   let error='';
   const link:any=new SeatLink(false,inviteKey(),{failed:(s:string)=>error=s,ready:()=>assert.fail('Unexpected connection'),message:()=>assert.fail('Unexpected order')});
   const packet=link.packet(false);
-  assert(packet.v>10);
-  link.accept({...packet,from:inviteKey(),v:10},true);
+  assert(packet.v>11);
+  link.accept({...packet,from:inviteKey(),v:11},true);
   assert.match(error,/Different game versions/);
   assert(!link.connected);
-  console.log('Earlier escort clients rejected before replay PASS');
+  console.log('Earlier reconnect clients rejected before replay PASS');
 }
