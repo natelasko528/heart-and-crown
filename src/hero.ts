@@ -442,7 +442,7 @@ function swing(s:State){
   const d=duel(s);
   if(d?.start(battleTime(s))){
     if(d.drawing)sfx.drawString(d.swungWeapon==='crossbow');
-    else sfx.heroAttack(d.index);
+    else sfx.heroAttack(d.index,d.swungWeapon);
     if(!d.hit?.camp || !d.hit.down)hint('');
   }
 }
@@ -468,7 +468,7 @@ export function heroFrame(s:State){
     const contact=d.resolve(now,power=>directContact(s,g,power));
     if(contact){
       if(d.hit){
-        sfx.heroContact(d.index,d.hit.blocked);
+        sfx.heroContact(d.index,d.hit.blocked,d.swungWeapon);
         haptic(d.index===2?18:9);
         const label=d.hit.camp?'Camp':d.hit.down?'Defeated':d.hit.blocked?'Guarded':d.counter?'Counter':d.index===2?'Finisher':'Hit';
         text('impact',label+'  −'+Number(d.hit.damage.toFixed(1)));

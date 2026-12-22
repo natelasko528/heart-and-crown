@@ -157,3 +157,21 @@ export function trunkOffset(trees:{x:number;z:number;size:number}[],x:number,z:n
   const limit=Math.abs(flank)<.1?.058:shift*flank<0?.069:mounted?.139:.117;
   return Math.max(-limit,Math.min(limit,shift));
 }
+
+
+// A free-aim shot can pass through foliage without a target lock.
+// Feather at both sides and at the far end of the sight line so moving
+// through the branches doesn't make the whole tree blink in and out.
+export function fieldFoliage(eye:THREE.Vector3,target:{x:number;z:number;y:number;strength?:number},
+  x:number,z:number,base:number,radius:number,height:number){
+  const dx=target.x-eye.x,dz=target.z-eye.z;
+  const length=Math.max(.01,Math.hypot(dx,dz));
+  const along=((x-eye.x)*dx+(z-eye.z)*dz)/length;
+  if(along< -radius||along>length+radius)return 1;
+  const ray=eye.y+(target.y-eye.y)*Math.min(1,along/length);
+  const side=Math.abs((x-eye.x)*dz-(z-eye.z)*dx)/length;
+  const fade=Math.max(THREE.MathUtils.smoothstep(side,radius+.045,radius+.23),
+    THREE.MathUtils.smoothstep(Math.max(-along,along-length),0,Math.max(.01,radius)),
+    THREE.MathUtils.smoothstep(Math.max(base-ray,ray-base-height),.09,.23));
+  return 1-.9*(1-fade)*(target.strength??1);
+}

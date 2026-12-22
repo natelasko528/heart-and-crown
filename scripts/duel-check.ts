@@ -29,7 +29,10 @@ function field(){
   let remaining=c.hp;
   for(const [i,move] of strokes.entries()){
     const at=d.ready;
+    const previous=gesture(d,at,false);
     assert.ok(d.start(at));
+    const next=gesture(d,at,false);
+    for(const key of ['u','v','reach','pitch','roll','twist'] as const)near(previous[key],next[key]);
     assert.equal(d.index,i);
     assert.ok(!d.start(at+.01)&&!d.start(at+.02)&&d.queued);
     assert.equal(d.resolve(at+move.impact-.0001,hit),false);
@@ -327,3 +330,37 @@ for(const type of ['tower','keep'] as const){
   near(before-g.hp,4*fireMul(s.kingdoms[1])*DT*.28);
 }
 console.log('Direct combat timing, chains, corners, map transitions, truce, blocks, fort fire, retreat, pause poses and reload passed.');
+
+// All three outcomes arrive on the same contact frame. Only a block
+// reverses the cut. A successful swing carries into the next ready stance.
+for(const equipped of ['sword','axe','spear'] as const){
+  const traces=['miss','hit','block'].map(outcome=>{
+    const {s,g}=field();
+    g.armory={equipped,levels:{}};
+    const d=beginDuel(s,g);
+    assert.ok(d.start(0));
+    const {impact,duration}=d.stroke;
+    const before=gesture(d,impact,false);
+    assert(d.resolve(impact,()=>outcome==='miss'?undefined:
+      {x:13,y:14,damage:4,down:false,blocked:outcome==='block'}));
+    const contact=gesture(d,impact,false);
+    for(const key of ['u','v','reach','pitch','roll','twist','aim'] as const)near(before[key],contact[key]);
+    near(contact.aim,1);
+    const check=gesture(d,impact+.02,false);
+    const late=gesture(d,impact+(duration-impact)*.38,false);
+    const idle=gesture(d,duration+.3,false);
+    assert.deepEqual(idle,gesture(d,-1,false));
+    assert.deepEqual(gesture(d,impact,true),idle);
+    for(let i=0;i<=240;i++){
+      const pose=gesture(d,duration*i/240,false);
+      assert(Object.values(pose).every(Number.isFinite));
+      assert(pose.aim>=0&&pose.aim<=1);
+    }
+    return {check,late};
+  });
+  const [miss,hit,block]=traces;
+  assert.equal(miss.check.kick,0);
+  assert(hit.check.kick>0&&block.check.kick>hit.check.kick);
+  assert(hit.late.brace<0&&block.late.brace>0);
+}
+console.log('PASS connected sword grips and distinct hit, miss and parry recovery on all melee weapons');

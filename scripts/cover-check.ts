@@ -6,7 +6,7 @@ import type { State } from '../src/sim/sim';
 // npx tsx scripts/cover-check.ts
 import assert from 'node:assert/strict';
 import { BoxGeometry, InstancedMesh, MeshLambertMaterial, OrthographicCamera, Vector3 } from 'three';
-import { CoverPass, SightLines, trunkOffset } from '../src/world/cover';
+import { CoverPass, SightLines, trunkOffset, fieldFoliage } from '../src/world/cover';
 
 const sight=new SightLines();
 const x=8.65,z=6.35;
@@ -109,3 +109,18 @@ assert(Math.abs(pose.y-7.35)<1e-6);
 assert.deepEqual(shipPose(state,hull,DT*1.5),pose,'pause and repeated render passes agree');
 assert.equal(JSON.stringify(state),snapshot,'visual poses cannot change a saved voyage');
 console.log('Flat terrain opacity, overlapping actors and ship interpolation passed.');
+
+for(const angle of [0,Math.PI/4,Math.PI/2,-Math.PI*.72]){
+  const eye=new Vector3(4,.48,8),dx=Math.sin(angle),dz=Math.cos(angle);
+  const target={x:4+dx*2,z:8+dz*2,y:1};
+  const opacity=(along:number,side=0,base=.5,height=.9)=>
+    fieldFoliage(eye,target,4+dx*along+dz*side,8+dz*along-dx*side,base,.3,height);
+  assert(opacity(1)<.2,'Foliage over a visible target must fade without a lock');
+  assert.equal(opacity(-1),1);
+  assert.equal(opacity(2.4),1);
+  assert.equal(opacity(1,.6),1);
+  assert.equal(opacity(1,0,0,.2),1);
+  assert.equal(opacity(1,0,1.3),1);
+  assert(opacity(1,.42)>.2&&opacity(1,.42)<.9);
+}
+console.log('PASS first-person foliage between the eye and a free-aim target');

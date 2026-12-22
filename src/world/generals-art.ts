@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { uniforms, plantedLeg, type Livery } from './marshal-motion';
 import { generalPose } from '../general-markers';
 import { armament, shaft, tendon } from './hero-weapons';
-import { missilePosition } from './hero-motion';
+import { missilePosition, stringTime } from './hero-motion';
 import { level, weapon, type Weapon } from '../sim/armory';
 import { generals } from '../sim/generals';
 import type { Kingdom, State } from '../sim/sim';
@@ -660,14 +660,14 @@ export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery,
       bones[banner].rotation.z-=.37;
     }
     if(bolt){
-      bones[nock].position.z=79*Math.min(1,draw/.68);
+      bones[nock].position.z=79*(p.tension??Math.min(1,draw/.68));
       bones[right].rotation.x+=.38*draw;
       bones[right].rotation.y+=.37*draw;
       bones[elbows[1]].rotation.x+=.17*draw;
       bones[banner].rotation.set(-shoulderR-elbowR+.05*walk+.2*strike-.55*draw,.36*(1-draw),-.14*(1-draw));
     }
     if(bow){
-      bones[nock].position.z=95*draw;
+      bones[nock].position.z=95*(p.tension??draw);
       bones[guard].rotation.z+=.21;
       bones[guard].rotation.x-=.08+.88*draw;
       bones[left].rotation.x+=.88*draw;
@@ -775,7 +775,7 @@ export class GeneralModels {
     for(let id=0;id<leaders.length;id++){
       const h=leaders[id],p=generalPose(s,h,id,visible);
       const shot=missilePosition(s,id,visible);
-      if(shot){
+      if(shot&&(id!==povOwner||shot.age>=stringTime(shot.bolt))){
         const {x,z,dx,dz,r,t,bolt}=shot;
         let mesh=this.missiles.get(id);
         if(!mesh){

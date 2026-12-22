@@ -96,7 +96,7 @@ export function roomHero(hud:HTMLElement,s:State,seat:number,send:(o:Order)=>voi
     if(d.started>heard.attack){
       heard.attack=d.started;
       if(weapons[d.swungWeapon].ranged)sfx.drawString(d.swungWeapon==='crossbow');
-      else sfx.heroAttack(d.index);
+      else sfx.heroAttack(d.index,d.swungWeapon);
     }
     if(d.fired>heard.fired){heard.fired=d.fired;sfx.looseString(d.swungWeapon==='crossbow')}
     if(d.shieldUp>heard.shield){heard.shield=d.shieldUp;sfx.heroDefend(false)}
@@ -119,7 +119,7 @@ export function roomHero(hud:HTMLElement,s:State,seat:number,send:(o:Order)=>voi
     if(d.contact>heard.hit){
       heard.hit=d.contact;
       if(!d.hit){fieldMessage(weapons[d.swungWeapon].ranged?'Miss · Check the line of fire.':'Face a nearby enemy to strike.');return}
-      sfx.heroContact(d.index,d.hit.blocked);
+      sfx.heroContact(d.index,d.hit.blocked,d.swungWeapon);
       haptic(d.index===2?18:9);
       const label=d.hit.down?'Defeated':d.hit.blocked?'Guarded':d.counter?'Counter':d.index===2?'Finisher':'Hit';
       fieldImpact(label+'  −'+Number(d.hit.damage.toFixed(1)));

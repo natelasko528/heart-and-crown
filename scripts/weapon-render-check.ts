@@ -11,7 +11,7 @@ import { generals, setGeneralControl } from '../src/sim/generals';
 import { newGame } from '../src/sim/sim';
 import { GeneralModels } from '../src/world/generals-art';
 import { HeroHands } from '../src/world/hero-hands';
-import { gesture, missilePosition } from '../src/world/hero-motion';
+import { archery, gesture, missilePosition, stringTime } from '../src/world/hero-motion';
 import { marshalCell, uniforms } from '../src/world/marshal-motion';
 
 const visible=()=>true;
@@ -27,9 +27,9 @@ for(const software of [false,true]){
   setGeneralControl(s,0,{dx:0,dy:0,yaw:0});
   const d=beginDuel(s,h);
   let previous:SkinnedMesh|undefined;
-  function draw(t:number){
+  function draw(t:number,x=0,y=0){
     s.time=t;
-    hands.update(s,false,.91,.012);
+    hands.update(s,false,.91,.012,x,y);
     camera.updateMatrixWorld();
     let calls=0,triangles=0;
     camera.traverseVisible(object=>{
@@ -66,13 +66,25 @@ for(const software of [false,true]){
       camera.aspect=aspect;
       camera.fov=MathUtils.clamp(75/aspect**.42,57,96);
       camera.updateProjectionMatrix();
-      for(const phase of [0,.25,.6,.96,1])draw(start+phase*impact);
+      for(let frame=0;frame<=60;frame++)draw(start+frame/60*impact);
       const pose=generalPose(s,h,0,visible)!;
+      // Test the projected mesh at the actual simulation contact time.
+      // Checking only the scalar aim weight would miss an offset axe head.
+      const mesh=camera.getObjectByName(ranged?'Loaded shaft':'Weapon grip')!;
+      assert(mesh.visible);
+      const point=ranged?new Vector3(0,0,id==='bow'?-493:-361):
+        id==='axe'?new Vector3(-158,357,0):new Vector3(0,id==='spear'?951:472,0);
+      const tip=point.clone().applyMatrix4(mesh.matrixWorld).project(camera);
       if(ranged){
+        assert(Math.abs(tip.x)<.04&&tip.y<0&&tip.y>-.06,id+' must leave the target visible');
         assert.equal(pose.draw,1);
         assert.equal(pose.action.windup,1);
         assert.equal(marshalCell(pose),27);
       }else{
+        assert(Math.hypot(tip.x,tip.y)<.0001,id+' must meet the reticle');
+        draw(start+impact,-.28,.19);
+        const left=point.clone().applyMatrix4(mesh.matrixWorld).project(camera);
+        assert(Math.hypot(left.x+.28,left.y-.19)<.0001,id+' must follow a visible off-centre target');
         assert.equal(pose.action.strike,1);
         assert(Math.abs(gesture(d,start+impact,false).aim-1)<1e-6);
       }
@@ -82,7 +94,17 @@ for(const software of [false,true]){
       draw(release);
       assert.equal(generalPose(s,h,0,visible)!.draw,1,'A held shot must stay nocked');
       assert(d.release(release));
+      const bolt=id==='crossbow',shaft=camera.getObjectByName('Loaded shaft')!;
+      assert.equal(archery(d,release,bolt,false).flexion,1);
+      draw(release+stringTime(bolt)*.5);
+      models.draw(s,visible,0);
+      assert(shaft.visible&&!scene.getObjectByName('General projectile 0')?.visible,'A shot must never appear twice');
+      draw(release+stringTime(bolt)+.001);
+      models.draw(s,visible,0);
+      assert(!shaft.visible&&scene.getObjectByName('General projectile 0')?.visible,'Projectile handoff left a gap');
       draw(release+.09);
+      const releasing=generalPose(s,h,0,visible)!;
+      assert(releasing.draw>.98&&Math.abs(releasing.tension)<.1,'Remote commander should hold aim through release');
       const point=missilePosition(s,0,visible)!;
       assert(point&&point.x===h.x&&point.z<h.y&&point.bolt===(id==='crossbow'));
       assert.equal(missilePosition(s,0,()=>false),undefined,'Fog must conceal the shot');
@@ -99,6 +121,17 @@ for(const software of [false,true]){
     s.time+=1;
     assert(d.resolve(s.time,()=>undefined));
     assert.equal(missilePosition(s,0,visible),undefined);
+    if(ranged){
+      const at=s.time+1,part=at+impact*.55,bolt=id==='crossbow';
+      assert(d.start(at));
+      const tension=archery(d,part,bolt,false).flexion;
+      assert(tension>0&&tension<1&&d.cancel(part));
+      assert.equal(archery(d,part,bolt,false).flexion,tension);
+      assert(archery(d,part+.09,bolt,false).flexion<tension);
+      assert.equal(archery(d,part+.18,bolt,false).flexion,0);
+      assert.equal(d.flight,undefined);
+      s.time=part+.2;
+    }
   }
   hands.dispose();models.dispose();
   assert.equal(camera.children.length,0);

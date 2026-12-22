@@ -1,7 +1,7 @@
 import { app } from '../app';
 import { duel } from '../sim/duel';
 import { uniforms, type Livery } from './marshal-motion';
-import { gesture } from './hero-motion';
+import { gesture, archery } from './hero-motion';
 import * as T from 'three';
 import type { State } from '../sim/sim';
 import { pov } from '../hero-view';
@@ -83,8 +83,9 @@ export class HeroHands {
   private yaw=0;
   private lag=0;
   private id:Livery='rowan';
-  private up=new T.Vector3(0,1,0);
+  private edge=new T.Vector3();
   private contact=new T.Quaternion();
+  private neutral=new T.Quaternion();
   private gait=0;
   private session=-1;
   private brightness={value:1};
@@ -133,6 +134,8 @@ export class HeroHands {
         '#include <project_vertex>\n gl_Position.z = .025 * gl_Position.z - .975 * gl_Position.w;');
     };
     camera.layers.enable(1);
+    this.right.name='Weapon grip';
+    this.arrow.name='Loaded shaft';
     this.arm.name='Right vambrace';
     this.sleeve.name='Left vambrace';
     this.camera.add(this.arm,this.right,this.left,this.sleeve);
@@ -189,7 +192,7 @@ export class HeroHands {
       if(travelled<1)this.stride+=travelled*Math.PI/.48;
     }
     const action=gesture(d,now,still);
-    const {u,v,reach,pitch,roll,twist,aim,kick,guard,rebound}=action;
+    const {u,v,reach,pitch,roll,twist,aim,kick,guard,rebound,sliceX,sliceY,drive,brace}=action;
     const signal=now-pov.signal;
     const raise=still||d?.attacking(now)?0:smooth(signal/.24)*smooth((1.12-signal)/.56);
     const motion=still||pov.reduced?0:1;
@@ -212,51 +215,69 @@ export class HeroHands {
     this.glove.position.set(0,0,0);
     this.glove.rotation.set(0,0,0);
     this.support.rotation.set(0,0,0);
+    let loosen=0;
     let open=equip;
     if(ranged){
-      // Both nocks follow the string. On the crossbow the latch first
-      // catches the string; only then can a bolt settle between the rails.
-      const draw=d?.drawing?d.draw(now):0,release=now-(d?.fired??-100);
-      const fired=release>=0 && release<.6 && !d?.drawing;
-      const recoil=!still&&fired?Math.sin(12*release)*smooth((.39-release)/.35):0;
-      const lock=fired?smooth((.44-release)/.35):smooth(draw/.94);
-      const flexion=fired?smooth((.074-release)/.074):bolt?smooth(draw/.68):smooth((draw-.16)/.84);
+      const {lock,recoil,flexion,loaded,load,follow,crank,feed,release,fired}=archery(d,now,bolt,still);
       flex(this.string.geometry,flexion);
       flex(this.right.geometry,flexion);
-      this.arrow.visible=!!d?.drawing&&(!bolt||draw>.56);
-      const load=bolt?1-smooth((draw-.56)/.29):1-smooth(draw/.19);
+      this.arrow.visible=loaded;
       const nockX=bolt?0:14,nockY=bolt?77:55,nockZ=bolt?-192+246*flexion:110+296*flexion;
-      this.arrow.position.set(nockX+38*load,nockY+(bolt?114:52)*load,nockZ+44*load);
-      this.arrow.rotation.set(.11*load,-.22*load,.35*load);
+      // Bring the arrow up from the belt, or lay the bolt down from the
+      // free side of the stock after the pawl has caught.
+      const arc=Math.sin(Math.PI*load);
+      const x=nockX+(bolt?-156:176)*load+(bolt?-32:21)*arc;
+      const y=nockY-(bolt?20:240)*load+(bolt?96:22)*arc;
+      const z=nockZ+(bolt?5:44)*load;
+      this.arrow.position.set(x,y,z);
+      this.arrow.rotation.set((bolt?-.12:.33)*load,(bolt?.21:-.34)*load,.35*load);
       const stop=1-lock;
-      // Leave room behind the nock on narrow, high-FOV screens.
       const grip=bolt?.96:1.36+.44*narrow;
-      const offset=bolt?.22*stop+.14:-.18*stop-.115-.045*narrow;
-      const lift=bolt?-.65+.22*lock:-.44+.19*lock;
-      this.right.position.set(w*grip*(offset+.6*sway*stop+goalX*lock*.65),
-        h*grip*(lift+heave*stop-.08*flinch+.15*guard+goalY*lock*.65-equip*1.06),
-        -depth*grip+.016*recoil);
-      this.right.rotation.set((bolt?.14:.016)+.13*recoil-.21*guard-.28*equip,
-        (bolt?.36:.97-.18*narrow)*stop+(bolt?.109:.48-.17*narrow)*lock+motion*this.lag-.32*guard,
-        (bolt?-.13:.29)*stop+(bow?.12:0)+.04*step+.76*guard+.19*flinch-.44*equip,'ZXY');
+      const offset=bolt?.22*stop+.14:-.256*stop-.039-.02*narrow;
+      const lift=bolt?-.65+.28*lock:-.44+.24*lock;
+      const winding=still?0:crank*Math.sin(turn*2*flexion);
+      const strain=motion*lock*(.006*breath+.008*Math.sin(now*4.1));
+      const settleBow=bow&&!still&&fired?Math.sin(Math.PI*smooth((release-.046)/.415)):0;
+      this.right.position.set(w*grip*(offset+.6*sway*stop+goalX*lock*.65+.013*winding-.066*settleBow),
+        h*grip*(lift+heave*stop-.08*flinch+.15*guard+goalY*lock*.65-equip*1.06
+          +strain+.018*winding-.082*crank-.10*settleBow),
+        -depth*grip+(bolt?.033:.018)*recoil-.009*lock);
+      this.right.rotation.set((bolt?.14:.016+.212*lock)+(bolt?.144:.075)*recoil+.22*rebound-.21*guard-.28*equip
+          -.075*crank-.17*settleBow+strain,
+        (bolt?.36:.97-.18*narrow)*stop+(bolt?.109:.27-.093*narrow)*lock+motion*this.lag*stop-.32*guard,
+        (bolt?-.13:.29)*stop+(bow?.12:0)+.04*step*stop+.76*guard+.19*flinch-.44*equip
+          +.21*crank+.035*winding+.15*feed+.14*settleBow-.17*rebound,'ZXY');
+      // Bring the actual arrowhead just below the sight line. Leave the
+      // target visible and allow the weapon to recoil once the shaft departs.
+      if(lock>0&&(!fired||release<.04)){
+        this.anchor.set(nockX,nockY,(bolt?54:406)-(bolt?361:493))
+          .multiplyScalar(this.right.scale.x).applyQuaternion(this.right.quaternion).add(this.right.position);
+        const scale=-this.anchor.z/depth;
+        const align=lock*(fired?1-smooth(release/.04):1);
+        this.right.position.x+=align*(w*scale*(goalX*.8-(bow?.028:0))-this.anchor.x);
+        this.right.position.y+=align*(h*scale*(goalY*.8-.042)-this.anchor.y);
+      }
       if(bow){
         this.support.position.set(0,0,0);
-        // The string fingers peel open on release, following through
-        // towards the jaw rather than chasing the arrow forward.
-        const follow=fired?smooth((.44-release)/.32):0;
-        const recede=d?.drawing?load:1-follow;
-        this.glove.position.set(30+180*recede+58*follow,42-230*recede,
-          fired?152+251*follow:nockZ+42*recede);
-        this.glove.rotation.set(.09,.07,-.17-.83*recede);
-        open=d?.drawing?load:Math.max(0,follow-.08);
+        this.support.rotation.y=-.14*lock;
+        // Anchor at the jaw. Once the fingers uncurl, the hand continues
+        // backwards independently while the bow arm holds its line.
+        const peel=fired?smooth(release/.075)*follow:0;
+        const relaxed=fired?1-follow:load;
+        this.glove.position.set(fired?30+176*relaxed+56*peel:x+16,
+          fired?42-240*relaxed+13*peel:y-13,
+          fired?154+252*follow+34*peel:z);
+        this.glove.rotation.set(.09+.13*peel,.07-.26*peel,-.17-.83*relaxed-.21*peel);
+        open=peel+relaxed*.48;
       }else{
-        this.drum.rotation.x=-turn*2*flexion;
-        const crank=smooth(draw/.07)*smooth((.71-draw)/.085);
-        const loading=smooth((draw-.61)/.09)*smooth((.99-draw)/.13);
-        this.support.position.set(-73*crank-20*loading,
-          14+(35-34*Math.cos(this.drum.rotation.x))*crank+90*loading,
-          -156+(186-34*Math.sin(this.drum.rotation.x))*crank+183*loading);
-        this.support.rotation.set(1.43*(1-crank-loading),0,-1.5*crank);
+        // The ratchet stays latched when the bolt leaves the track.
+        this.drum.rotation.x=-turn*2*(fired?1:flexion);
+        const angle=this.drum.rotation.x,rest=1-crank-feed;
+        this.support.position.set(-73*crank+(x-12)*feed,
+          14*rest+(49-34*Math.cos(angle))*crank+(y+19)*feed,
+          -156*rest+(30-34*Math.sin(angle))*crank+(z-35)*feed);
+        this.support.rotation.set(1.43*rest+.19*feed,.21*feed,-1.5*crank-.78*feed);
+        loosen=.64*Math.sin(Math.PI*crank)+.52*Math.sin(Math.PI*feed)+.28*feed;
       }
     }else{
       const spear=kind==='spear',axe=kind==='axe';
@@ -266,32 +287,43 @@ export class HeroHands {
       // beside the hip and drives through the eye line rather than sweeping.
       const tilt=free*(spear?-.59:axe?-.14:-.13);
       const sweep=free*(spear?.71:axe?.5:.31);
-      this.right.position.set(w*reach*(u*.84+goalX*aim*.84+free*sway-.14*block),
-        h*reach*(v+goalY*aim*.84+free*(.085+heave+settle-.25*flinch+.32*block-1.42*equip)),
-        -depth*reach+.014*kick-.027*extra*free);
-      this.right.rotation.set(pitch+tilt+.039*step+.23*raise+.38*block-.31*equip+.17*flinch,
-        twist+motion*this.lag*2+.15*block,.054*step+.33*raise+settle*3+roll+sweep+
+      this.right.position.set(w*reach*(u*.84+goalX*aim*.84+free*sway-.14*block+.035*kick),
+        h*reach*(v+goalY*aim*.84-.038*kick+free*(.085+heave+settle-.25*flinch+.32*block-1.42*equip)),
+        -depth*reach+.023*kick-.027*extra*free+.025*rebound*block);
+      this.right.rotation.set(pitch+tilt+.039*step+.23*raise+(.38+.24*rebound)*block-.31*equip+.17*flinch,
+        twist+motion*this.lag*2+.15*block+.12*kick,.054*step+.33*raise+settle*3+roll+sweep+
         .44*running+.74*block-.88*equip+.29*flinch,'ZXY');
-      // Use the actual length of each blade for the contact solve.
+      // Correct the animated wrist by the smallest rotation that brings
+      // the working edge onto the projected contact. Preserve rotation
+      // around the blade, especially during the bearded axe chop.
       if(aim>0){
         const grip=this.right.position;
-        this.anchor.set(w*goalX,h*goalY,-depth).normalize();
+        this.anchor.set(w*(goalX+sliceX),h*(goalY+sliceY),-depth).normalize();
         const near=this.anchor.dot(grip);
-        const length=this.right.scale.x*(spear?951:axe?390:597);
+        this.edge.set(axe?-158:0,spear?951:axe?357:472,0);
+        const length=this.right.scale.x*this.edge.length();
         const out=Math.sqrt(Math.max(.00001,length**2+near*near-grip.lengthSq()));
         this.anchor.multiplyScalar(near+out).sub(grip).normalize();
-        this.contact.setFromUnitVectors(this.up,this.anchor);
-        this.right.quaternion.slerp(this.contact,aim);
+        this.edge.normalize().applyQuaternion(this.right.quaternion);
+        this.contact.setFromUnitVectors(this.edge,this.anchor);
+        this.contact.slerp(this.neutral,1-aim);
+        this.right.quaternion.premultiply(this.contact);
       }
-      this.support.position.set(0,spear?219-55*aim:116,0);
+      // Let the shaft slip through the forward hand during extension.
+      // A two-handed chop chokes up on the lift and closes down at impact.
+      const slide=spear?86*drive:axe?23*brace+14*drive:0;
+      this.support.position.set(0,spear?247-slide:141+slide,0);
+      this.support.rotation.y=.14*brace-.18*drive;
+      loosen=(spear?.27:axe?.16:0)*Math.abs(brace);
     }
+    flex(this.support.geometry,loosen);
     flex(this.glove.geometry,open);
     this.forearm(this.arm,this.glove,1,w,h,unit,aim);
     if(this.sleeve.visible)this.forearm(this.sleeve,this.support,-1,w,h,unit,aim);
-    this.left.position.set(w*(-.77-.031*step-motion*this.lag*.8+(.245-.075*narrow)*guard-(.07+.26*narrow)*aim+.025*raise),
-      h*(-.79-.038*bob+.013*breath+.51*guard-(.09+.18*narrow)*aim+.145*raise-.10*rebound-1.07*equip-.15*flinch),
+    this.left.position.set(w*(-.77-.10*brace*(1-guard)-.031*step-motion*this.lag*.8+(.245-.075*narrow)*guard-(.07+.26*narrow)*aim+.025*raise),
+      h*(-.79+.095*brace*(1-guard)-.038*bob+.013*breath+.51*guard-(.09+.18*narrow)*aim+.145*raise-.10*rebound-1.07*equip-.15*flinch),
       -depth+.022*guard+.044*rebound);
-    this.left.rotation.set(-.24+.31*guard+.54*rebound,.7+.048*step-.29*guard,.23-.32*guard-.21*rebound);
+    this.left.rotation.set(-.24-.09*brace+.31*guard+.54*rebound,.7+.048*step-.29*guard,.23-.32*guard-.21*rebound);
   }
   private forearm(arm:T.Mesh,hand:T.Mesh,side:number,w:number,h:number,unit:number,aim:number){
     // Attach to the moving wrist and solve the other end below the shoulder.

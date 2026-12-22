@@ -194,6 +194,9 @@ export class Duel {
   swungWeapon:Weapon;
   drawing=false;
   fired=-100;
+  // Visual history for easing off a partial draw. Never restored as a shot.
+  letDown=0;
+  cancelled=-100;
   equipped=-100;
   stagger=-100;
   flight?:Flight;
@@ -216,6 +219,7 @@ export class Duel {
   }
   switched(now:number){
     this.cancel(now);
+    this.letDown=0;
     this.equipped=now;
     this.swungWeapon=weapon(this.hero);
     this.hit=undefined;
@@ -251,6 +255,8 @@ export class Duel {
   }
   cancel(now:number){
     if(!this.drawing)return false;
+    this.letDown=this.draw(now);
+    this.cancelled=now;
     this.drawing=false;
     this.resolved=true;
     this.started=-100;

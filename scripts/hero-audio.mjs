@@ -9,11 +9,12 @@ export default async function check({ page, evalJs, tapXY }) {
     const { Engine, heroFoley } = window.__hcAudio;
     const cues = [['step', 0], ['step', 0], ['step', 2], ['step', 3], ['step', 5],
       ['attack', 0], ['attack', 1], ['attack', 2], ['hit', 0], ['hit', 2],
-      ['blocked'], ['lift'], ['parry'], ['hurt'], ['draw', 0], ['draw', 1], ['loose', 0], ['loose', 1]];
+      ['blocked'], ['lift'], ['parry'], ['hurt'], ['draw', 0], ['draw', 1], ['loose', 0], ['loose', 1],
+      ['attack', 0, 'spear'], ['attack', 0, 'axe']];
     const rate = 44100;
     const ctx = new OfflineAudioContext(2, (cues.length + 2) * rate, rate);
     const engine = new Engine(ctx);
-    cues.forEach(([cue, index], i) => heroFoley(engine, i + .25, cue, index));
+    cues.forEach(([cue, index, kind], i) => heroFoley(engine, i + .25, cue, index, kind));
     engine.setVol(true, 0, 0, cues.length + .2);
     heroFoley(engine, cues.length + 1.5, 'hit', 2);
     const buf = await ctx.startRendering();
@@ -30,6 +31,7 @@ export default async function check({ page, evalJs, tapXY }) {
     }
     return {
       readings: cues.map((_, i) => meter(i + .25, .37)),
+      rushes: [18,19].map(i=>[meter(i+.45,.055).rms,meter(i+.55,.055).rms]),
       windup: [meter(5.25, .09), meter(6.25, .09)],
       muted: meter(cues.length + 1.5, .3).peak
     };
@@ -39,7 +41,9 @@ export default async function check({ page, evalJs, tapXY }) {
   await page.waitForFunction(() => window.__hcAudio.music.info().samples >= 73 &&
     window.__hcAudio.ctx()?.state === 'running', { timeout: 30000 });
   const full = await render();
-  for (const { readings, windup, muted } of [dry, full]) {
+  for (const { readings, windup, muted, rushes } of [dry, full]) {
+    const [spear,axe]=rushes;
+    assert(spear[0]>spear[1]&&axe[1]>axe[0], 'Spear rush should peak earlier than the axe');
     const [left, right, forest, stone, ford, cut, backhand, finish, hit, heavy, block, lift, parry] = readings;
     assert(readings.every(({ peak, rms }) => peak < 1 && rms > .001));
     assert(left.pan < 0 && right.pan > 0, 'Alternating feet');

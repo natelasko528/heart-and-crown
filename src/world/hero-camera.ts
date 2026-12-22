@@ -76,6 +76,11 @@ export class HeroCamera {
     return index===this.contactIndex?this.response:0;
   }
   private focus?:{x:number;y:number};
+  visibleAim(ctx:DrawContext){
+    const p=this.focus;
+    if(!p||!ctx.visible(ctx.s,Math.floor(p.x),Math.floor(p.y)))return;
+    return {x:p.x,z:p.y,y:.3+Math.max(0,altitude(ctx.s,p.x,p.y))};
+  }
   private member?:{x:number;y:number;height:number};
   private locked?:{x:number;y:number;height:number};
   private lastContact=-100;
@@ -212,7 +217,9 @@ export class HeroCamera {
       this.target=d.hit.company;
       if(!still&&time>d.contact){
         const f=(time-d.contact)/.42;
-        this.response=(d.index===2?1.16:.82)*Math.sin(Math.PI*Math.sqrt(f))*(1-f);
+        const heavy=d.index===2||d.swungWeapon==='axe';
+        const force=d.hit.blocked?.38:heavy?1.24:d.swungWeapon==='bow'?.64:.87;
+        this.response=force*Math.sin(Math.PI*Math.sqrt(f))*(1-f);
       }
     }else if(d){
       const target=strikeTarget(s,s.multiplayer?{...d.hero,yaw:pov.yaw}:d.hero);

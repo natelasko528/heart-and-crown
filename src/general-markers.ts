@@ -1,5 +1,5 @@
 import { weapon,weapons,type Weapon } from './sim/armory';
-import { missilePosition } from './world/hero-motion';
+import { archery, missilePosition } from './world/hero-motion';
 import { duel } from './sim/duel';
 import { app, assetUrl } from './app';
 import { DT } from './sim/data';
@@ -23,7 +23,7 @@ const clamp = (v:number) => Math.min(1,Math.max(0,v));
 type Pose = {
   x:number;y:number;height:number;yaw:number;fromX:number;fromY:number;toX:number;toY:number;
   tick:number;time:number;phase:number;stride:number;speed:number;
-  style:Livery; equipment:Weapon; draw:number; change:number; hit:number; reaction:number; ready:number; signal:number;
+  style:Livery; equipment:Weapon; draw:number; tension:number; change:number; hit:number; reaction:number; ready:number; signal:number;
   action:ReturnType<typeof marshalAction>;
   walk:number; hip:number; stance:number; step:number; breath:number; gust:number;
 };
@@ -42,7 +42,7 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
   let p=poses.get(h);
   if(!p){
     p={x:h.x,y:h.y,height:0,yaw:h.yaw,fromX:h.x,fromY:h.y,toX:h.x,toY:h.y,
-      tick:s.time,time:now,phase:0,stride:0,speed:0,style,equipment:weapon(h),draw:0,change:0,hit:-1,reaction:h.hurtAt,ready:0,signal:-1,
+      tick:s.time,time:now,phase:0,stride:0,speed:0,style,equipment:weapon(h),draw:0,tension:0,change:0,hit:-1,reaction:h.hurtAt,ready:0,signal:-1,
       walk:0,hip:206,stance:0,step:0,breath:0,gust:0,action:marshalAction(style,-1,-1,-1,0)};
     poses.set(h,p);
   }
@@ -71,7 +71,11 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
   // deadline is not a strike cue. Follow the actual draw and release.
   const attack=(s.multiplayer||owner===0)?duel(s,owner):undefined;
   p.equipment=weapon(h);
-  p.draw=attack?.draw(now)??0;
+  const shot=attack&&weapons[p.equipment].ranged?archery(attack,now,p.equipment==='crossbow',still):undefined;
+  // Separate the string from the shoulders. The string has already
+  // returned to rest while a remote archer is still holding their aim.
+  p.tension=shot?.flexion??0;
+  p.draw=shot?(shot.fired?shot.lock:shot.draw):0;
   p.change=attack&&!still?clamp(1-(now-attack.equipped)/.36):0;
   let age=h.strikeAt>0?now+GENERAL.strikeCooldown-h.strikeAt:-1;
   if(attack){
@@ -87,12 +91,16 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
   p.ready+=((contact?1:0)-p.ready)*gain;
   p.signal=still||!h.rallyUntil?-1:now+GENERAL.rallyDuration-h.rallyUntil;
   const next=clamp(1-(h.strikeAt-now)/.34);
-  p.action=marshalAction(style,age,now-p.reaction,p.signal,p.ready,still);
+  const loading=attack&&!shot&&!attack.resolved?clamp((now-attack.started)/Math.max(.04,attack.stroke.impact-.1)):0;
+  p.action=marshalAction(style,age,now-p.reaction,p.signal,Math.max(p.ready,loading),still);
   if(!still && age>.65)p.action.windup=p.ready*next;
   if(attack&&!still){
-    if(attack.drawing)p.action.windup=p.draw;
-    else if(!attack.resolved&&age<0){
-      p.action.windup=clamp((now-attack.started)/Math.max(.04,attack.stroke.impact-.1));
+    if(shot){
+      p.action.windup=p.draw;
+      // Keep a small release reaction in place of a full melee swing.
+      p.action.strike*=.14;
+      p.action.follow*=.16;
+      p.action.returnArm*=.18;
     }
     if(attack.shielded(now))p.action.guard=1;
     p.action.guard=Math.max(p.action.guard,p.change);

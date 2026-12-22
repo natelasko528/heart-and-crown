@@ -34,7 +34,7 @@ import { altitude, landscape, groundMaterial, random, mistMaterial, RIVER_LEVEL,
 import { paintStreets, streetPlan, type StreetSite } from './streets';
 import { waterMaterial } from './current';
 import { overlay } from './overlay';
-import { SightLines, CoverPass, trunkOffset } from './cover';
+import { SightLines, CoverPass, trunkOffset, fieldFoliage } from './cover';
 import { RiverView } from './river-view';
 import { shipPose } from './river-motion';
 
@@ -100,6 +100,7 @@ export class World {
   private eyes?:HeroCamera;
   private inField=false;
   private focus?:{x:number;y:number};
+  private aim?:{x:number;y:number;z:number;strength?:number};
   private river:RiverView;
   private sight=new SightLines();
   private coverPass:CoverPass;
@@ -401,6 +402,10 @@ export class World {
         const scaleY=part.size*part.stretch,base=part.y+min.y*scaleY,height=(max.y-min.y)*scaleY;
         const radius=part.size*Math.max(max.x,-min.x,max.z,-min.z);
         part.alpha=this.coverOpacity(part.x,part.z,base,radius,height);
+        if(this.aim&&/^(fir|oak|hedge)\d/.test(key)){
+          part.alpha=Math.min(part.alpha,fieldFoliage(this.eyes!.camera.position,this.aim,
+            part.x,part.z,base,radius,height));
+        }
         // A keep spans many individual meshes. Fade the whole site as the
         // player walks through, including eaves above the camera's centre.
         if(this.inField && hit){
@@ -615,6 +620,7 @@ export class World {
     const u=wide?-view.width*.171/scale:0;
     const v=wide?.15:(view.height*.226/scale-.48)/Math.sin(tilt);
     this.position(9.5+u*Math.cos(yaw)+v*Math.sin(yaw),8.5-u*Math.sin(yaw)+v*Math.cos(yaw),scale,yaw,tilt,true);
+    this.aim=undefined;
     this.scenery();
     for(const [x,z,id,k,size] of town)this.place(id,k,x+.5,z+.5,0,size);
     this.flush();
@@ -718,7 +724,24 @@ export class World {
     }
     // Use the same interpolated positions as the meshes. Hidden enemies
     // must never reveal their approach by changing the surrounding trees.
+    this.aim=field?this.eyes!.visibleAim(ctx):undefined;
+    // A backstep can leave melee reach before the bow is ready. Keep
+    // already-visible ranks in view during the handover, independently
+    // of the equipped weapon. Never add markers or acquire a new lock.
+    const look=field&&!this.aim?this.eyes!.camera:undefined;
+    let best=Infinity;
     for(const {c,item,y} of formations){
+      if(look&&hostile(s,app.onlineSeat,c.owner)){
+        const dx=item.x-look.position.x,dz=item.z-look.position.z;
+        const depth=dx*Math.sin(pov.yaw)-dz*Math.cos(pov.yaw);
+        const offset=Math.abs(dx*Math.cos(pov.yaw)+dz*Math.sin(pov.yaw));
+        if(depth>0&&depth<4&&offset<.25+depth*.2&&depth<best){
+          const strength=(1-THREE.MathUtils.smoothstep(offset,.13+depth*.08,.25+depth*.2))*
+            (1-THREE.MathUtils.smoothstep(depth,3.4,4));
+          this.aim={x:item.x,z:item.z,y:y+.3,strength};
+          best=depth;
+        }
+      }
       this.sight.watch(item.x,item.z,y,c.type==='knights'?.42:.32,.57);
     }
     for(const ship of s.ships??[]){

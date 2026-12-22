@@ -17,6 +17,7 @@ import { app } from './app';
 import { T } from './sim/data';
 import type { State } from './sim/sim';
 import { strokes } from './sim/duel';
+import { weapons, type Weapon } from './sim/armory';
 import { skyAt, type Sky } from './sky';
 import { WeatherAudio } from './weather-audio';
 import { battleTime } from './world/time';
@@ -1071,7 +1072,7 @@ const heroGap = { draw: .16, loose: .16, hurt: .32, attack: .12, hit: .08, block
 type HeroCue = keyof typeof heroGap;
 const feet = new WeakMap<Engine, number>();
 
-function heroFoley(e: Engine, t: number, cue: HeroCue, index = 0) {
+function heroFoley(e: Engine, t: number, cue: HeroCue, index = 0, kind: Weapon = 'sword') {
   const c = e.ctx, random = e.rand;
   const out = S(e, 'hero');
   const pitch = [.96, 1.04, .89, 1.1][take(e, 'close/' + cue, [0, 1, 2, 3])] * (.96 + .08 * random());
@@ -1147,20 +1148,22 @@ function heroFoley(e: Engine, t: number, cue: HeroCue, index = 0) {
     return;
   }
 
-  const finish = index === 2;
+  const finish = index === 2 || kind === 'axe';
   if (cue === 'attack') {
-    const contact = (strokes[index] ?? strokes[0]).impact;
+    const contact = kind === 'sword' ? (strokes[index] ?? strokes[0]).impact : weapons[kind].impact;
+    const thrust = kind === 'spear';
     const side = index === 1 ? -1 : 1;
-    const arc = pan(finish ? .17 : side * .56, finish ? -.07 : -side * .43, contact + .08);
+    const arc = thrust ? pan(.32,.015,contact) : pan(finish ? .17 : side * .56, finish ? -.07 : -side * .43, contact + .08);
     rustle(arc, t, .31);
     // Two broad bands give an unvoiced exhale, then the passing air
     // brightens as the hand accelerates into the centre of the view.
     nz(e, out, t + .013, { f: 580 * pitch, to: 304, a: .038, dur: contact, v: weight * .36, q: 1.6 });
     nz(e, out, t + .017, { f: 1570 * pitch, to: 840, a: .052, dur: contact, v: weight * .13, q: 2.1 });
-    const rush = finish ? .155 : .109;
+    const rush = finish ? .155 : thrust ? .084 : .109;
+    if (thrust) nz(e, arc, t + .068, { f: 1360 * pitch, to: 418, a: .033, dur: .119, v: .17, q: 1.7 });
     nz(e, arc, t + contact - rush - .02, { type: 'lowpass', f: 420 * pitch, to: 125,
       a: rush, dur: .16, v: weight * (finish ? 1.22 : .96) });
-    nz(e, arc, t + contact - rush, { f: 2120 * pitch, to: 310, a: rush * .69, dur: .122, v: weight * .39, q: .68 });
+    nz(e, arc, t + contact - rush, { f: (thrust ? 2950 : kind === 'axe' ? 1320 : 2120) * pitch, to: 310, a: rush * .69, dur: .122, v: weight * .39, q: .68 });
     return;
   }
   if (cue === 'lift') {
@@ -1198,7 +1201,7 @@ function heroFoley(e: Engine, t: number, cue: HeroCue, index = 0) {
   } else rustle(bus, t + .018, body * .27);
 }
 
-function heroSound(cue: HeroCue, index = 0) {
+function heroSound(cue: HeroCue, index = 0, kind: Weapon = 'sword') {
   const st = settings();
   if (!app.s || app.s.over || app.speed <= 0 || !st.on || st.sfx <= 0 || !unlocked ||
       hidden() || !live || !actx || actx.state !== 'running') return;
@@ -1207,7 +1210,7 @@ function heroSound(cue: HeroCue, index = 0) {
     if (now < (nextOk[key] ?? 0)) return;
     nextOk[key] = now + heroGap[cue];
     if (cue !== 'step') pendingTap = false;
-    heroFoley(live, now + .005, cue, index);
+    heroFoley(live, now + .005, cue, index, kind);
   } catch { /* Audio availability must not affect combat. */ }
 }
 
@@ -1247,8 +1250,8 @@ export const sfx = {
   drawString: (crossbow:boolean) => heroSound('draw', Number(crossbow)),
   looseString: (crossbow:boolean) => heroSound('loose', Number(crossbow)),
   heroHurt: () => heroSound('hurt'),
-  heroAttack: (index: number) => heroSound('attack', index),
-  heroContact: (index: number, blocked: boolean) => heroSound(blocked ? 'blocked' : 'hit', index),
+  heroAttack: (index: number, kind: Weapon) => heroSound('attack', index, kind),
+  heroContact: (index: number, blocked: boolean, kind?: Weapon) => heroSound(blocked ? 'blocked' : 'hit', index, kind),
   heroDefend: (parry: boolean) => heroSound(parry ? 'parry' : 'lift'),
   heroStep: (terrain: number) => heroSound('step', terrain),
   ship: fx('ship'), sail: fx('sail'), embark: fx('embark'), land: fx('land'), trade: fx('trade'),
