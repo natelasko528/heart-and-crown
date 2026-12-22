@@ -1,4 +1,4 @@
-import valley from '../../art/valley.png';
+import valley from '../../art/valley.webp';
 import { T } from '../sim/data';
 import type { State } from '../sim/sim';
 import { miniature } from './sprites';

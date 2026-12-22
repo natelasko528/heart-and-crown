@@ -4,8 +4,8 @@ import { canopy, flowers } from './canopy';
 import { software } from './quality';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import houses from '../../art/buildings.png';
-import meadow from '../../art/valley.png';
+import houses from '../../art/buildings.webp';
+import meadow from '../../art/valley.webp';
 import url from './valley.glb?url';
 import { addOverviewMeshes } from './company-detail';
 

@@ -27,6 +27,7 @@
     "test:online": "tsx scripts/war-council-check.ts && node scripts/war-council.mjs && node scripts/continuity-room.mjs && tsx scripts/online-general-check.ts && tsx scripts/chat-check.ts && tsx scripts/squads-check.ts && tsx scripts/online-match-check.ts && tsx scripts/coop-check.ts && tsx scripts/quest-room-check.ts && tsx scripts/field-sight-check.ts && tsx scripts/fleet-room-check.ts && tsx scripts/room-hero-check.ts && tsx scripts/treaties-check.ts && tsx scripts/online-time-check.ts && tsx scripts/online-wire-check.ts && node scripts/online-e2e.mjs && RELAY=1 PLAYERS=4 node scripts/online-e2e.mjs && RELAY=1 PLAYERS=4 COOP=1 node scripts/online-e2e.mjs",
     "models": "blender -b -noaudio --factory-startup --python-exit-code 1 --python art/valley.py",
     "sprites": "node scripts/workshop.mjs",
+    "art:webp": "node scripts/webp.mjs",
     "test:art": "tsx scripts/art-check.ts",
     "test:commanders": "VIEW=2d DPR=1 VW=390 VH=844 SIZES=1 node scripts/qa.mjs scripts/rival-play.mjs && VIEW=3d DPR=1 VW=390 VH=844 SIZES=1 node scripts/qa.mjs scripts/rival-play.mjs && VIEW=2d INPUT=mouse DPR=1 VW=1280 VH=830 node scripts/qa.mjs scripts/rival-play.mjs && node scripts/online-general-play.mjs",
     "test:pocket": "VIEW=2d VW=390 VH=844 DPR=1 node scripts/qa.mjs scripts/pocket-play.mjs && VIEW=3d VW=390 VH=844 DPR=1 node scripts/qa.mjs scripts/pocket-play.mjs && VIEW=2d VW=390 VH=844 DPR=1 node scripts/qa.mjs scripts/pocket-tutorial.mjs && node scripts/pocket-room.mjs",
