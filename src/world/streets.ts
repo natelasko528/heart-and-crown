@@ -108,9 +108,10 @@ export function paintStreets(g:CanvasRenderingContext2D,plan:StreetPlan,x0:numbe
   g.lineCap='round';g.lineJoin='round';
   g.beginPath();
   for(const [a,b,c,d] of plan.lanes)if(near(a,b)){g.moveTo(a,b);g.lineTo(c,d)}
-  // Kerb shadow, then pale packed earth: the lane reads against grass at overview.
-  g.strokeStyle='#3b2a1a52';g.lineWidth=.33;g.stroke();
-  g.strokeStyle='#b4956a';g.lineWidth=.23;g.stroke();
+  // Trodden earth that fades into the grass. A dark kerb drew hard outlines between close-set houses.
+  for(const [style,width] of [['#8f724938',.46],['#a5855a70',.34],['#b0916490',.24],['#bfa27666',.12]] as const){
+    g.strokeStyle=style;g.lineWidth=width;g.stroke();
+  }
   for(const [cx,cy,r] of plan.aprons){
     if(!near(cx,cy))continue;
     // Trodden earth first, then worn setts in rough courses. They thin out toward a ragged edge, so a yard never reads as a drawn disc.
