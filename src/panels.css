@@ -376,3 +376,33 @@ html.wide #app.selmode:has(#cmd-pause) #speed button:first-child {display:none}
   #app #sheet[data-panel="army"].scrolled {max-height:52dvh!important}
   #app #sheet .pbar .pmain>img {width:38px;height:42px}
 }
+
+/* ---- type tokens: small print, body, titles ---- */
+:root{--type-s:12px;--type-m:14px;--type-l:18px}
+
+/* Panel titles never break a count in two ("Army 6/9"). */
+#app #sheet h2{white-space:nowrap;font-size:var(--type-l)}
+html.wide #app #sheet h2:has(.fleet-open){gap:4px}
+html.wide #app #sheet h2:has(.fleet-open)>img{display:none}
+html.wide #app #sheet h2 .fleet-open{padding:0 6px;min-width:0}
+
+/* Battle chip: the fight and your troops' health on one line, the chevron beside them, advice in full below. */
+#app #toasts .toast.battle:has(.hp):not(:nth-child(n+3)){display:grid;grid-template-columns:auto auto auto;justify-content:start;align-content:center;align-items:center;column-gap:8px;row-gap:2px;padding:5px 9px}
+#app #toasts .toast.battle:has(.hp) .why{grid-column:1/-1;white-space:normal;overflow:visible;line-height:1.3;margin:0;font-size:var(--type-s)}
+#app #toasts .toast.battle:has(.hp) .go{grid-row:1;grid-column:3}
+#app #toasts .toast.battle .hp{width:110px;height:19px}
+#app #toasts .toast.battle .hp u{border-right:0;background:#2f5cae}
+#app #toasts .toast.battle .hp b{font-size:var(--type-s);text-shadow:0 1px 2px #000,0 0 3px #000}
+
+/* Wide screens: alerts form one column of equal cards, and News closes the stack. */
+html.wide #app #toasts>.toast:not(.more),html.wide #app #toasts>.raid-row{box-sizing:border-box;width:100%;max-width:100%}
+html.wide #app #toasts:has(.more) .toast:first-child:not(.more){padding-right:11px}
+html.wide #app #toasts>button.toast.more{position:static;align-self:stretch;width:100%;max-width:100%;margin:0;box-sizing:border-box;min-height:44px;height:44px;display:flex;justify-content:center;align-items:center;gap:8px;font-size:var(--type-m);border-radius:8px}
+
+/* Phones share the alert column with News, so the health bar takes its own row. */
+@media (max-width:599px){
+  #app #toasts .toast.battle:has(.hp):not(:nth-child(n+3)){grid-template-columns:minmax(0,auto) auto}
+  #app #toasts .toast.battle:has(.hp) .bt{max-width:none}
+  #app #toasts .toast.battle:has(.hp) .hp{grid-column:1/-1;width:100%;min-width:110px}
+  #app #toasts .toast.battle:has(.hp) .go{grid-column:2}
+}

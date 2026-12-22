@@ -39,7 +39,7 @@ export function streetPlan(s:StreetMap,sites:readonly StreetSite[]):StreetPlan{
     if(b.type==='farm'){plan.fields.push([x,y]);continue}
     plan.yards.push([x,y]);
     if(b.type==='keep')plan.aprons.push([x+.5,y+.5,1.2]);
-    else if(b.type==='market')plan.aprons.push([x+.5,y+.62,.68]);
+    else if(b.type==='market')plan.aprons.push([x+.5,y+.62,.56]);
     // The street between two neighbours runs along their shared boundary.
     for(const [dx,dy] of [[1,0],[0,1]]){
       const other=x+dx<w&&y+dy<height?at.get(i+dx+dy*w):undefined;
@@ -109,9 +109,8 @@ export function paintStreets(g:CanvasRenderingContext2D,plan:StreetPlan,x0:numbe
   g.beginPath();
   for(const [a,b,c,d] of plan.lanes)if(near(a,b)){g.moveTo(a,b);g.lineTo(c,d)}
   // Kerb shadow, then pale packed earth: the lane reads against grass at overview.
-  g.strokeStyle='#3b2a1a80';g.lineWidth=.36;g.stroke();
-  g.strokeStyle='#bd9d6e';g.lineWidth=.25;g.stroke();
-  g.strokeStyle='#d9bd8c70';g.lineWidth=.09;g.stroke();
+  g.strokeStyle='#3b2a1a52';g.lineWidth=.33;g.stroke();
+  g.strokeStyle='#b4956a';g.lineWidth=.23;g.stroke();
   for(const [cx,cy,r] of plan.aprons){
     if(!near(cx,cy))continue;
     g.fillStyle='#4a3a2a8c';g.beginPath();g.arc(cx,cy,r+.07,0,7);g.fill();

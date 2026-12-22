@@ -209,8 +209,8 @@ function feedback(s: State, k: Kingdom) {
   let m = seen.get(s); if (!m) { m = new Map(); seen.set(s, m); for (const b of s.buildings) if (b.owner === 0) m.set(b.id, { done: doneLevel(b), out: doneLevel(b) ? Math.round(M.baseOutput(s, k, b)) : 0 }); return; }
   for (const b of s.buildings) if (b.owner === 0) {
     const done = doneLevel(b), out = done && B[b.type].out ? Math.round(M.baseOutput(s, k, b)) : 0, p = m.get(b.id); if (!p) { m.set(b.id, { done, out: 0 }); continue; }
-    if (done > p.done) { if (b.type === 'cathedral') floatText(b.x, b.y, `Stage ${b.stage} of ${CATHEDRAL_STAGES} complete`, '#ffd24a'); else { const t = M.builtText(s, k, b); floatText(b.x, b.y, t.text); if (t.res) gain(t.res, t.text); } }
-    else if (done && p.done && out !== p.out) { const d = out - p.out, res = B[b.type].out!; floatText(b.x, b.y, `${d > 0 ? '+' : '−'}${Math.abs(d)} ${res} a minute`, d > 0 ? '#b9f29a' : '#ff9d8f'); if (d > 0) gain(res, `+${d}`); }
+    if (done > p.done) { if (b.type === 'cathedral') floatText(b.x, b.y, `Stage ${b.stage} of ${CATHEDRAL_STAGES} complete`, '#ffd24a'); else { const t = M.builtText(s, k, b); floatText(b.x, b.y, t.text, undefined, B[b.type].plural); if (t.res) gain(t.res, t.text); } }
+    else if (done && p.done && out !== p.out) { const d = out - p.out, res = B[b.type].out!; floatText(b.x, b.y, `${d > 0 ? '+' : '−'}${Math.abs(d)} ${res} a minute`, d > 0 ? '#b9f29a' : '#ff9d8f', B[b.type].plural); if (d > 0) gain(res, `+${d}`); }
     p.done = done; p.out = out;
   }
 }

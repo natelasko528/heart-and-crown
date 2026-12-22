@@ -1714,8 +1714,46 @@ function drawOverlays(s: State, now: number) {
   void U;
 }
 // ---- missions: a line of text that rises from a tile ("+36 food a minute") and a ring that marks where to act ----
-const floats: { x: number; y: number; life: number; text: string; col: string }[] = []; let pingAt: { x: number; y: number; until: number } | null = null;
-export function floatText(tx: number, ty: number, text: string, col = '#b9f29a') { if (floats.length > 12) floats.shift(); const x = (tx + 0.5) * TS, y = (ty + 0.2) * TS - floats.filter(f => Math.abs(f.x - (tx + 0.5) * TS) < 4 && f.life < 0.6).length * 22; floats.push({ x, y, life: 0, text, col }); for (let i = 0; i < 6; i++) emit('fx_spark', x + (Math.random() - 0.5) * 44, y + 24 - Math.random() * 30, { vy: -34, max: 0.8 + Math.random() * 0.5, size: 12 + Math.random() * 8, spin: 3 }); }
+type FloatLine = { x: number; y: number; life: number; text: string; col: string; res?: string; sum?: number; n?: number; what?: string };
+const floats: FloatLine[] = []; let pingAt: { x: number; y: number; until: number } | null = null;
+/** A line rising from a tile. Gains of one resource that land within about a second share a plate: "4 farms +288 food a minute". */
+export function floatText(tx: number, ty: number, text: string, col = '#b9f29a', what?: string) {
+  const x = (tx + 0.5) * TS;
+  const m = /^([+−])(\d+) (\w+) a minute$/.exec(text);
+  if (m && what) {
+    const res = m[1] + m[3], old = floats.find(f => f.res === res && f.life < 1.1);
+    if (old) {
+      old.n!++; old.sum! += +m[2]; old.life = Math.min(old.life, .4);
+      if (old.what !== what) old.what = 'Buildings';
+      old.text = `${old.n} ${old.what!.toLowerCase()} ${m[1]}${old.sum} ${m[3]} a minute`;
+      return;
+    }
+  }
+  if (floats.length > 12) floats.shift();
+  const y = (ty + 0.2) * TS - floats.filter(f => Math.abs(f.x - x) < 4 && f.life < 0.6).length * 22;
+  floats.push({ x, y, life: 0, text, col, ...(m && what ? { res: m[1] + m[3], sum: +m[2], n: 1, what } : {}) });
+  for (let i = 0; i < 6; i++) emit('fx_spark', x + (Math.random() - 0.5) * 44, y + 24 - Math.random() * 30, { vy: -34, max: 0.8 + Math.random() * 0.5, size: 12 + Math.random() * 8, spin: 3 });
+}
+// The corner map floats over the game canvas; plates step aside rather than slide under it.
+let covered: [number, number, number, number] | null = null, coveredAt = -1e9;
+export function mapCorner(): [number, number, number, number] | null {
+  const now = performance.now();
+  if (now - coveredAt > 500) {
+    coveredAt = now; covered = null;
+    const el = document.querySelector<HTMLElement>('.mm-tray');
+    if (el && cv) {
+      const r = el.getBoundingClientRect(), c = cv.getBoundingClientRect();
+      if (r.width && r.height) covered = [r.left - c.left, r.top - c.top, r.width, r.height];
+    }
+  }
+  return covered;
+}
+/** Where a plate of this size centred at (x, y) CSS px should sit to stay clear of the corner map. */
+export function clearOfMap(x: number, y: number, w: number, h: number) {
+  const m = mapCorner();
+  if (!m || x + w / 2 < m[0] - 4 || x - w / 2 > m[0] + m[2] + 4 || y + h / 2 < m[1] || y - h / 2 > m[1] + m[3] + 4) return x;
+  return m[0] + m[2] / 2 > W / 2 ? m[0] - w / 2 - 6 : m[0] + m[2] + w / 2 + 6;
+}
 export function ping(tx: number, ty: number, secs = 7) { pingAt = { x: tx, y: ty, until: performance.now() + secs * 1000 }; }
 function drawMissionFx(dt: number, now: number) {
   const z = app.cam.z;
@@ -1734,7 +1772,8 @@ function drawMissionFx(dt: number, now: number) {
     if (y < top) continue;
     ctx.font = `700 ${font}px system-ui,sans-serif`;
     const hw = ctx.measureText(f.text).width / 2 + font * .48;
-    const x = Math.max(app.cam.x + hw, Math.min(app.cam.x + W / z - hw, f.x));
+    let x = Math.max(app.cam.x + hw, Math.min(app.cam.x + W / z - hw, f.x));
+    x = app.cam.x + clearOfMap((x - app.cam.x) * z, (y - app.cam.y) * z, hw * 2 * z, font * 1.58 * z) / z;
     const baseline = labelSpot(x, y, hw * 2, font * 1.58);
     if (baseline < top) continue;
     shown++;

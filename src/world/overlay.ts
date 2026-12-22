@@ -7,7 +7,7 @@ import { atmosphere } from '../atmosphere';
 import { B, CATHEDRAL_STAGES, TACT, TIERS, VOLLEY } from '../sim/data';
 import { abilityOn, battleState, hostile, onHillRanged, walled, type Company } from '../sim/sim';
 import { projLabel, ZONE } from '../sim/projects';
-import { currentBattles, TS, placementLabels, selectedSite } from '../render';
+import { clearOfMap, currentBattles, TS, placementLabels, selectedSite } from '../render';
 import { altitude } from './ground';
 import { battleFx } from './battle-fx';
 import { battleTime } from './time';
@@ -69,7 +69,7 @@ export function overlay(ctx:DrawContext) {
     if(!text || cx<0 || cx>width || cy<top+11 || cy>height)return;
     g.font='600 12px system-ui,sans-serif';
     const w=Math.min(width-10,g.measureText(text).width+15);
-    const x=clamp(cx,5+w/2,width-5-w/2);
+    const x=clearOfMap(clamp(cx,5+w/2,width-5-w/2),cy,w,20);
     let y=cy;
     for(let i=0;i<=3;i++){
       const hit=reserved.find(([ox,oy,ow,oh])=>Math.abs(x-ox)<(w+ow)/2+3 && Math.abs(y-oy)<12+oh/2);
@@ -348,10 +348,13 @@ export function overlay(ctx:DrawContext) {
     g.globalAlpha=1-a;
     ring(ground(mark.x/TS,mark.y/TS),reduced?16:9+35*a,orderColor[mark.kind]??gold,false,2.5);
   }
+  // The same cap as the flat map: a busy town never wallpapers the screen.
+  let risen=0;
   for(let i=texts.length-1;i>=0;i--){
     const f=texts[i];f.life+=ctx.dt;
     if(f.life>=2.6){texts.splice(i,1);continue;}
-    if(place)continue;
+    if(place||risen>=(width<600?2:4))continue;
+    risen++;
     const k=f.life/2.6,[x,y]=project(f.x/TS,f.y/TS,.49);
     g.globalAlpha=Math.min(1,4*(1-k));
     label(f.text,[x,y-(reduced?16:43*k)],f.col,true);
