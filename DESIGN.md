@@ -257,6 +257,7 @@ Numbers live in `src/sim/data.ts` (BOONS, BOON_FX, ARREARS, TOWNHOUSE, CONTRACT,
 
 - **Which news reaches the map** (`src/news.ts`, solo only, display only): *danger* and *decisions* are always shown, one at a time on phones (three on wide screens), each for 8 s on screen (4 s when more wait); *losses* 4.5 s and *gains* 4 s when there is room, else only the log; *routine* news (trained troops, scouts turning back, other courts' affairs, discoveries) goes straight to the log. Unrecognised warnings and bad news count as danger.
 - **Repeats merge** with a ×count; the same news within 60 s (decisions 180 s) does not show again.
+- A receipt or the answer to a tap shows at once above the news for 4.5 s (repeating barge payments go to the log only).
 - **The News chip** counts only danger and decisions that have left the map unread, from the last 2 minutes, at most "9+". Opening the log (or Menu, Recent news) clears it.
 - **The log** is grouped: Danger and decisions, Losses and gains, Routine news. Unread rows say New; rows with a place still jump there.
 - On phones a waiting decision and fresh danger are never folded behind "+N".

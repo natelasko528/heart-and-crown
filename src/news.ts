@@ -16,7 +16,7 @@ export const NEWS = {
 const DANGER = /under attack|marches on you|march on you|marching on your|march(es)? on you|is gathering|to raid|is sending|uniting against|arming against|declared war on you|now at war|declare war on it|riding for your|pillaging|looting your|from your|gate of your keep|[Yy]our keep has fallen|bribed your garrison|Saboteurs|rise against you|from you\.|contested by|raid your|[Rr]aiders have landed|troop barge|raid party after|starving|Mobs are burning|Rioters burned|[Pp]lague has reached|Plague warning|treasury runs dry|Wages are unpaid|Still unpaid|deserting|eclipsed|Great Cathedral!|begun The Flowering|attacking with/;
 const DECIDE = /[Cc]hoose (a new study|how to open)|[Tt]ap your keep to rebuild/;
 const LOSS = /were destroyed|break and run|spoiled|sunk\.$|disbanded|to the ground|You lost |^Plague: |fell back to the keep|carried off .* before yours|treasury is idle|no answer came/;
-const ROUTINE = /are ready for orders|scouts (saw|met|were)|falling back|fall back to rally|rally and return|bound their wounds|has recovered at the keep|breaking off and|^Your men cut down|has stood down|have stood down|The raid is off|has no riders/;
+const ROUTINE = /are ready for orders|^Trade barge delivered|scouts (saw|met|were)|falling back|fall back to rally|rally and return|bound their wounds|has recovered at the keep|breaking off and|^Your men cut down|has stood down|have stood down|The raid is off|has no riders/;
 /** Where one piece of news belongs. Anything unrecognised that is bad or a warning is treated as danger, never dropped. */
 export function tierOf(t: Pick<NewsToast, 'kind' | 'text' | 'go'>): Tier {
   if (ROUTINE.test(t.text)) return 'note';

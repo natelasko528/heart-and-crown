@@ -1914,7 +1914,7 @@ export function refresh() {
   reportFights(s, currentBattles(s));
   // news: src/news.ts decides what deserves the map; what a card, banner or live chip already says only goes to the log
   for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; const now = performance.now(); toastAt.set(ts.n, ts.x !== undefined ? [ts.x, ts.y!] : null);
-    if (answers.delete(ts.n)) { const i = liveToasts.findIndex(t => t.text === ts.text); if (i >= 0) liveToasts.splice(i, 1); liveToasts.push({ n: ts.n, at: now, kind: ts.kind, text: ts.text, html: toastHtml(ts) }); feed.add(ts, now, true, 'note'); sfx.toast(ts); continue; }
+    if (answers.delete(ts.n) || ts.kind === 'receipt' && !/^Trade barge delivered/.test(ts.text)) { /* a receipt answers what you just did */ const i = liveToasts.findIndex(t => t.text === ts.text); if (i >= 0) liveToasts.splice(i, 1); liveToasts.push({ n: ts.n, at: now, kind: ts.kind, text: ts.text, html: toastHtml(ts) }); feed.add(ts, now, true); sfx.toast(ts); continue; }
     if (rewardNews(s, ts)) { feed.add(ts, now, true); continue; }
     if (ts.pic) { feed.add(ts, now, true); const same = (n: Notice | null) => !!n && n.title === (ts.title ?? 'News') && n.html.includes(esc(ts.text)); if (same(notice) || noticeQ.some(same)) continue; noticeQ.push({ at: now, born: now, urgent: ts.kind === 'bad', reward: ts.reward, title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; }
     // Outlaw warnings are represented by live orders. Let the outcome
