@@ -72,7 +72,20 @@ Choose **First person** on the command bar or **Take control** in the panel to e
 | Pause or resume | P | Pause button |
 | Return to the strategy map | Escape or J | Map |
 
-Hold Strike or Space to chain landed hits into a three-part attack. A single tap commits one strike. The small bar beneath the enemy’s health fills during an incoming attack. Raise your shield as it fills to reduce frontal damage. A timed block stops the first hit and gives your next strike a 35% bonus for 1.35 seconds. Watch for **Counter**. Leaving reach or turning before contact can turn a hit into a miss.
+Open **Army → General → Armory** or tap your equipped weapon in first person. Sword and shield, spear, axe, longbow and crossbow are all available immediately. Each has three upgrades costing 12, 24 and 40 gold. Each rank adds 10% of base damage. The crown keeps its weapons and upgrades when you change officers or reload a solo save. The armory pauses solo play. Online, the match keeps running and the host confirms purchases.
+
+| First-person action | Keyboard or mouse | Touch |
+| --- | --- | --- |
+| Armory and camera comfort | B | Tap the weapon by the health bar |
+| Next weapon or direct selection | E or 1–5 | Choose a weapon and tap Equip |
+| Sprint | Hold C while moving | Push past the movement stick’s edge |
+| Draw a bow or wind a crossbow | Hold Space or the attack button | Hold Draw or Wind |
+| Fire | Release when loaded | Lift your finger when loaded |
+| Cancel a shot | F | Guard |
+
+Tap the scene once to start loading and again to fire. A shot released too soon cancels. Ammunition replenishes automatically. Friendly units and solid buildings stop shots. A hard hit interrupts loading. Use **Steady camera** in the armory to reduce walking motion and camera roll.
+
+With the sword, hold Strike or Space to chain landed hits into a three-part attack. A single tap commits one strike. The small bar beneath the enemy’s health fills during an incoming attack. Raise your shield as it fills to reduce frontal damage. A timed block stops the first hit and gives your next strike a 35% bonus for 1.35 seconds. Watch for **Counter**. Leaving reach or turning before contact can turn a hit into a miss.
 
 The arrow points home and the number beside Keep shows distance in tiles. Blue dots show nearby allies and red diamonds show visible enemies. Cross buildings, woods, hills and fords like infantry. Deep water and foreign walls block movement. Generals can claim caches, shrines and abbeys. The match continues while you lead. Returning to the map leaves your general and escort holding position. A defeated general recovers at the keep after 24 game seconds. Saving preserves your general’s position, health and recovery time. Resuming starts on the strategy map.
 

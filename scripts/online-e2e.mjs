@@ -1,4 +1,6 @@
 // Exercise the public invitation and map controls in independent browser profiles.
+// ARMORY=only RELAY=1 PLAYERS=4 COOP=1 node scripts/online-e2e.mjs
+// ARMORY=only ARMORY_RELOAD=1 RELAY=1 node scripts/online-e2e.mjs
 import {readyRoom} from './ready-room.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,13 +9,14 @@ import puppeteer from 'puppeteer-core';
 import { preview } from 'vite';
 
 const port=+(process.env.PORT||6938),out=process.env.OUT||'/tmp/skirmish';
-const server=process.env.LIVE?null:await preview({preview:{port,strictPort:true},logLevel:'error'});
+const server=process.env.LIVE?null:await preview({build:{outDir:process.env.DIST||'dist'},preview:{port,strictPort:true},logLevel:'error'});
 const url=(process.env.LIVE||'http://localhost:'+port+'/')+'?view='+(process.env.VIEW||'2d');
 fs.mkdirSync(out,{recursive:true});
 const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/chromium',
   args:['--no-sandbox','--no-proxy-server','--mute-audio','--disable-background-timer-throttling',
     '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows',
-    ...(process.env.VIEW==='3d'?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:['--disable-gpu'])]});
+    ...(process.env.ARMORY?['--disable-accelerated-2d-canvas']:[]),
+    ...(process.env.VIEW==='3d'||process.env.ARMORY?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:['--disable-gpu'])]});
 const pages=[],errors=[];
 const room=x=>'[data-room="'+x+'"]',act=x=>'[data-match="'+x+'"]';
 async function shot(p,file){await p.screenshot({path:out+'/'+file+'.png'})}
@@ -78,7 +81,7 @@ async function state(p){
       orders:s?.companies.map(c=>[c.owner,c.order.kind]),winner:s?.over?.winner,
       saves:Object.keys(localStorage).filter(k=>k.startsWith('hc_save'))}});
 }
-try{
+async function skirmish(){
   const h=await player('Host');
   const count=Number(process.env.PLAYERS||2);
   const coop=!!process.env.COOP;
@@ -109,6 +112,60 @@ try{
   await Promise.all(pages.map(p=>p.waitForFunction(()=>window.__hc.app.s?.tick>=3)));
   for(const [i,p] of pages.entries()){assert.equal((await state(p)).seat,i);await shot(p,'seat-'+i)}
   const g=pages[1];
+  if(process.env.ARMORY){
+    // Start on the strategy map. Only the guest changes perspective.
+    const all=(fn,...args)=>Promise.all(pages.map(p=>p.waitForFunction(fn,{},...args)));
+    console.log('Requesting first-person control from guest.');
+    await tap(g,act('general'));await tap(g,act('hero'));
+    await g.waitForSelector('#hero-layer.field',{visible:true,timeout:60000});
+    console.log('Guest entered the field.');
+    await tap(g,'#arm-open');
+    await tap(g,'[data-hero="inspect:crossbow"]');
+    await tap(g,'[data-hero="upgrade:crossbow"]');
+    await all(()=>__hc.app.s.generals[1].armory?.levels.crossbow===1);
+    console.log('All peers received crossbow upgrade.');
+    await shot(g,'guest-upgrade');
+    await tap(g,'[data-hero="equip:crossbow"]');
+    await all(()=>__hc.app.s.generals[1].armory?.equipped==='crossbow');
+    if(await g.$('#hero-layer.kitting'))await tap(g,'[data-hero="close-kit"]');
+    await all(()=>__hc.app.s.time>=__hc.app.s.generals[1].strikeAt);
+    const deadline=()=>h.evaluate(()=>__hc.app.s.generals[1].strikeAt);
+    const equipped=await deadline();
+    const attack=await g.waitForSelector('[data-hero="strike"]',{visible:true});
+    const {x,y}=await attack.clickablePoint();
+    await g.touchscreen.touchStart(x,y);
+    await all(t=>__hc.app.s.generals[1].strikeAt>t && __hc.app.s.time>=__hc.app.s.generals[1].strikeAt,equipped);
+    await g.waitForFunction(()=>document.querySelector('#hero-strike')?.textContent==='Release');
+    const loaded=await deadline();
+    await shot(g,'guest-loaded');
+    await g.touchscreen.touchEnd();
+    await all(t=>__hc.app.s.generals[1].strikeAt>t,loaded);
+    const fired=await deadline();
+    await all(t=>__hc.app.s.time>=t,fired);
+    if(process.env.ARMORY_RELOAD){
+      await tap(g,'[data-hero="guard"]');
+      await all(()=>__hc.app.s.generals[1].guards.length>0);
+      await g.reload({waitUntil:'domcontentloaded'});
+      await g.waitForSelector('#recovery',{visible:true});
+      await g.waitForFunction(()=>window.__hc?.app.onlineSeat===1 && __hc.app.s?.tick>0);
+      await all(()=>!__hc.app.s.generals[1].guards.length);
+    }else{
+      await tap(g,'#hero-map');
+      await g.waitForSelector('#hero-layer.field',{hidden:true});
+      if(await g.$('.mh-orders '+act('close')))await tap(g,'.mh-orders '+act('close'));
+    }
+    await all(t=>__hc.app.s.time>=t+5,fired); // cross a checksum boundary
+    for(const p of pages){
+      const ranks=await p.evaluate(()=>__hc.app.s.generals.map(g=>g.armory?.levels.crossbow??0));
+      assert.equal(ranks[1],1);
+      assert.equal(ranks.filter(Boolean).length,1);
+    }
+    console.log('Guest upgrade, equipment, touch load and fire, map return and checksum passed across',count,'seats.');
+    if(process.env.ARMORY==='only'){
+      assert.deepEqual(errors,[]);
+      return;
+    }
+  }
   await tap(g,act('ledger'));
   await g.waitForFunction(()=>document.querySelector('[data-stat="loyalty"]')?.textContent.includes('Loyalty') &&
     !!document.querySelector('[data-stat="ratefood"]')?.textContent);
@@ -217,6 +274,9 @@ try{
   for(const p of [g,h])assert(await p.evaluate(()=>sessionStorage.getItem('before')===localStorage.getItem('hc_save_v1_2')));
   assert.deepEqual(errors,[]);
   console.log('Private skirmish passed, matching winner across',pages.length,'profiles, no solo writes or page errors');
+}
+try{
+  await skirmish();
 }catch(e){
   console.log(errors.slice(0,6));
   for(const [i,p] of pages.entries()){

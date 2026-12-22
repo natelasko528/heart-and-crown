@@ -90,17 +90,20 @@ export function plantedLeg(side:number, phase:number, walk:number, hip:number, o
 // Both the offline camera and the Canvas renderer use this crop. The
 // standard needs extra room ahead of the actor only during a strike.
 export const marshalCrop={span:.75,top:.64,columns:12};
-export const marshalLeft=(cell:number)=>cell>=28&&cell<36?-.29:-.39;
+export const equipmentCrop={span:.88,top:.71,columns:12};
+export const marshalLeft=(cell:number,equipment=false)=>equipment?-.44:cell>=28&&cell<36?-.29:-.39;
 
 // Repeated incoming hits can maintain guard indefinitely. While moving,
 // retain the stride and layer reactions over it in the Canvas draw pass.
 export function marshalCell(p:{
-  phase:number; stride:number; walk:number; hit:number;
+  phase:number; stride:number; walk:number; hit:number; draw?:number; change?:number;
   action:ReturnType<typeof marshalAction>;
 }){
   const a=p.action;
   if(p.hit>=0&&p.hit<.61)return 28+Math.min(7,Math.floor(p.hit/.074));
   if(p.walk>.08)return Math.round(8*p.stride/Math.PI)&15;
+  if(p.draw)return 23+Math.ceil(4*p.draw);
+  if(p.change)return 35+Math.ceil(4*p.change);
   if(a.windup>.1)return 23+Math.ceil(4*a.windup);
   if(a.flinch>.05||a.guard>.08)return 35+Math.ceil(4*Math.max(a.flinch,.5*a.guard));
   if(a.raise>.04)return 39+Math.ceil(8*a.raise);

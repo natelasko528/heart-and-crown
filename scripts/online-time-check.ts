@@ -6,6 +6,13 @@ import { generalPose } from '../src/general-markers';
 import { battleTime, setBattleTime } from '../src/world/time';
 import { MatchResolution } from '../src/world/quality';
 
+{
+  const s=createMatch({seed:5281,players:2});
+  s.time=1800;
+  setBattleTime(s,DT-Number.EPSILON);
+  assert(battleTime(s)>s.time+DT-.000001&&battleTime(s)<s.time+DT,'no backward jump at a rounded tick boundary');
+}
+
 // Same pose function drives the 3D model, selection badge and 2D sprite.
 // Two samples received together must produce 24 positions at 60 Hz.
 for (const batch of [1, 2, 3]) {

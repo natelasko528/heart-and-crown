@@ -115,7 +115,6 @@
 #hero-tools [data-hero=shield]{left:0;bottom:0;width:calc(.81 * var(--b))}
 #hero-tools [data-hero=rally]{right:3%;top:0;width:calc(.66 * var(--b))}
 #hero-tools [data-hero=guard]{left:16%;top:9%;width:calc(.64 * var(--b))}
-#hero-tools [data-hero=strike] .hero-medal{background-position:1.8% 2.5%}
 #hero-tools [data-hero=shield] .hero-medal{background-position:49.8% 2.5%}
 #hero-tools [data-hero=rally] .hero-medal{background-position:98% 2.5%}
 #hero-tools [data-hero=guard] .hero-medal{background-position:1.8% 95.5%}

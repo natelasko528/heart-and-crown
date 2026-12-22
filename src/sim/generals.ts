@@ -1,3 +1,5 @@
+import { weapons, weapon, type Armory } from './armory';
+import { traceShot, type Flight } from './hero-shot';
 import { book, currentOfficer, earnTrait, hasTrait, rallyDelay, strikeFactor, type RecordBook } from './marshal';
 import { burst, locked } from './hero-actions';
 // A general belongs to a kingdom, independently of its muster roll.
@@ -5,7 +7,7 @@ import { duel, endDuel, expireThreats, incoming, type Contact, type ThreatCheckp
 import { tickFieldOrder, type FieldOrder } from './general-orders';
 import { officerBonus, type OfficerState } from './officers';
 import { COMBAT, DT, T, TACT, U } from './data';
-import { armsMail, canReach, getB, fireMul, formationSlots, hostile, hurtCamp, hurtCompany, isDone, orderCompany, rangeOf,
+import { armsMail, canReach, getB, fireMul, formationSlots, hostile, hurtCamp, hurtCompany, isDone, orderCompany, rangeOf, seesTile,
   toast, walled, type Camp, type Company, type Kingdom, type State } from './sim';
 import { advanceLand, canStep, landPath, walkable } from './terrain';
 
@@ -15,6 +17,7 @@ export const GENERAL = {
   strikeRange: 1.25, strikeCooldown: 1.2, strikeDamage: 4, campDamage: 12,
 } as const;
 export interface General {
+  armory?: Armory;
   command?: RecordBook;
   field?: FieldOrder;
   // Training belongs to the realm's command post through changes of officer.
@@ -29,7 +32,7 @@ export interface General {
   guide?: number; path: number[]; destination: number; repath: number;
 }
 type Point = {x: number; y: number};
-type Control = {dx: number; dy: number; yaw: number};
+type Control = {sprint?: boolean; dx: number; dy: number; yaw: number};
 const controls = new WeakMap<General, Control>();
 const EPS = 1e-7;
 const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
@@ -93,7 +96,7 @@ export function setGeneralControl(s: State, owner: number, input: Control | null
   const {dx, dy, yaw} = input;
   if (Number.isFinite(yaw)) g.yaw = yaw;
   const norm = Math.max(1, Math.hypot(dx, dy));
-  controls.set(g, {dx: Number.isFinite(norm) ? dx / norm : 0, dy: Number.isFinite(norm) ? dy / norm : 0, yaw: g.yaw});
+  controls.set(g, {sprint: input.sprint===true, dx: Number.isFinite(norm) ? dx / norm : 0, dy: Number.isFinite(norm) ? dy / norm : 0, yaw: g.yaw});
 }
 
 // A personal guard uses the ordinary guard stance with a moving post, no building id.
@@ -211,14 +214,14 @@ type Foe = General | Company;
 // A camp stores a tile, while movement, reach, aiming and effects use world positions.
 export const campTarget = (camp: Camp) => ({x: camp.x + .5, y: camp.y + .5, camp});
 export type StrikeTarget = Foe | ReturnType<typeof campTarget>;
-export function inReach(s: State, g: General, foe: StrikeTarget) {
+export function inReach(s: State, g: General, foe: StrikeTarget, reach:number=GENERAL.strikeRange) {
   if ('owner' in foe) {
     if (foe.hp <= 0 || !hostile(s, g.owner, foe.owner)) return false;
   } else {
     const {camp} = foe;
     if (camp.kind !== 'camp' || camp.hp <= 0 || !s.camps?.includes(camp) || blocked(s, g.owner, s.bAt[tile(s, foe)])) return false;
   }
-  if (distance(g, foe) > GENERAL.strikeRange) return false;
+  if (distance(g, foe) > reach + EPS) return false;
   return meleeLane(s,g,foe);
 }
 
@@ -232,8 +235,10 @@ export function meleeLane(s:State,g:Pick<General,'owner'|'x'|'y'>,foe:{x:number;
   const m=Math.floor((g.x+foe.x)/2),n=Math.floor((g.y+foe.y)/2);
   return !blocked(s,g.owner,s.bAt[n*s.w+m]) && openSegment(s,g.owner,x,y,m,n) && openSegment(s,g.owner,m,n,a,b);
 }
-export function strike(s: State, g: General, foe: StrikeTarget, power=1) {
-  g.strikeAt = s.time + GENERAL.strikeCooldown;
+export function strike(s: State, g: General, foe: StrikeTarget, power=1, shot?:Flight) {
+  // A direct attack committed its cooldown on input, even if it misses.
+  const d=duel(s,g.owner);
+  g.strikeAt = d?.hero===g ? d.ready : s.time + GENERAL.strikeCooldown;
   power*=strikeFactor(s,g,!('owner' in foe));
   if (!('owner' in foe)) {
     hurtCamp(s, foe.camp, GENERAL.campDamage * power, g.owner);
@@ -243,11 +248,15 @@ export function strike(s: State, g: General, foe: StrikeTarget, power=1) {
   }
   if ('downUntil' in foe) {
     const d=duel(s,foe.owner), damage=GENERAL.strikeDamage*1.5*power;
-    const taken=d?.hero===foe?d.receive(s.time,g,damage):damage;
+    const taken=d?.hero===foe?d.receive(s.time,shot??g,damage):damage;
     if(taken>0)wound(s,foe,taken);
     return;
   }
   const k = s.kingdoms[foe.owner];
+  if(shot){
+    if(s.terrain[tile(s,foe)]===T.FOREST)power*=TACT.forestCover;
+    if(walled(s,foe))power*=TACT.wallArrows;
+  }
   const damage = GENERAL.strikeDamage * power * armsMail(k ?? null) * (walled(s, foe) ? TACT.wallTaken : 1);
   hurtCompany(s, foe, damage, g.owner, 'general');
   foe.hitAt=s.time;
@@ -255,13 +264,22 @@ export function strike(s: State, g: General, foe: StrikeTarget, power=1) {
 }
 
 /** The first-person readiness cue and the action share the same forward arc. */
-export function strikeTarget(s: State, g: General): StrikeTarget | undefined {
+export function strikeTarget(s: State, g: General, manual=true): StrikeTarget | undefined {
+  const id=manual&&duel(s,g.owner)?.hero.owner===g.owner?weapon(g):'sword';
+  const {reach,ranged}=weapons[id];
+  if(ranged){
+    const foe=traceShot(s,g.owner,{x:g.x,y:g.y,yaw:g.yaw,reach});
+    // The longbow can outrange its wielder's sight. The reticle must
+    // never reveal a hidden target without a friendly spotter.
+    if(foe&&seesTile(s,g.owner,Math.floor(foe.x),Math.floor(foe.y)))return foe;
+    return;
+  }
   let target: StrikeTarget | undefined, best = Infinity;
   const consider = (foe: StrikeTarget) => {
-    if (!inReach(s, g, foe)) return;
+    if (!inReach(s, g, foe, reach)) return;
     const d = distance(g, foe);
     const aim = (foe.x - g.x) * Math.sin(g.yaw) - (foe.y - g.y) * Math.cos(g.yaw);
-    if (aim + EPS < .5 * d) return;
+    if (aim + EPS < (id==='spear' ? .86 : .5) * d) return;
     const score = d + .6 * (d - aim);
     if (score < best) { best = score; target = foe; }
   };
@@ -279,12 +297,30 @@ export function strikeTarget(s: State, g: General): StrikeTarget | undefined {
  * forward arc shown by the reticle. Resolve exactly once per stroke. */
 export function directContact(s:State,g:General,power:number):Contact|undefined {
   if (!isGeneralControlled(g) || unavailable(s,g.owner)) return;
+  if(weapons[weapon(g)].ranged)return;
   const foe=strikeTarget(s,g);
-  if(!foe)return;
+  return foe && contact(s,g,foe,power);
+}
+
+/** null keeps the projectile alive. An undefined result ends a missed shot. */
+export function shotContact(s:State,g:General,shot:Flight,now:number):Contact|null|undefined {
+  if(!isGeneralControlled(g)||unavailable(s,g.owner))return;
+  const to=Math.min(shot.reach,(now-shot.started)*shot.speed);
+  if(to<=shot.travelled)return null;
+  const foe=traceShot(s,g.owner,shot,shot.travelled,to);
+  shot.travelled=to;
+  if(foe)return contact(s,g,foe,shot.power,shot);
+  if(foe===undefined&&to+EPS<shot.reach)return null;
+}
+
+function contact(s:State,g:General,foe:StrikeTarget,power:number,shot?:Flight):Contact {
   const {x,y}=foe;
   const victim='owner' in foe ? foe : foe.camp;
-  const hp=victim.hp,blocked='id' in foe && walled(s,foe);
-  strike(s,g,foe,power);
+  const hp=victim.hp;
+  const guard='downUntil' in foe ? duel(s,foe.owner) : undefined;
+  const blocked='id' in foe ? walled(s,foe) :
+    guard?.hero===foe && guard.shielded(s.time) && guard.faces(shot??g);
+  strike(s,g,foe,power,shot);
   return {x,y,company:'id' in foe?foe.id:undefined,camp:'owner' in foe?undefined:foe.camp.id,
     damage:hp-Math.max(0,victim.hp),blocked,down:victim.hp<=0};
 }
@@ -295,7 +331,7 @@ export function strikeGeneral(s: State, owner: number): string {
   if (why) return why;
   const g = generals(s)[owner];
   if (g.strikeAt > s.time + EPS) return 'Strike is recovering';
-  const target = strikeTarget(s, g);
+  const target = strikeTarget(s, g, false);
   if (!target) return 'Face a nearby enemy';
   strike(s, g, target);
   return '';
@@ -316,7 +352,9 @@ function steer(s: State, g: General, c: Control) {
   const step=burst(s,g);
   if(step)c={...step,yaw:c.yaw};
   if (!c.dx && !c.dy) return;
-  const distance=DT*(step?2.7:GENERAL.speed);
+  const d=duel(s,g.owner);
+  const sprint=c.sprint && !d?.attacking(s.time) && !d?.shielded(s.time);
+  const distance=DT*(step?2.7:GENERAL.speed*(sprint?1.4:1));
   const steps=Math.ceil(distance/.08),stride=distance/steps;
   for (let i = 0; i < steps; i++) {
     const x = g.x + stride * c.dx, y = g.y + stride * c.dy;

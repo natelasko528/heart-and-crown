@@ -1219,6 +1219,7 @@ function frameBody(t: number) {
   if(online){
     const remainder=online.remainder();
     const s=app.s;
+    if(s&&firstPerson(s))controllers(Math.min(dt,.09));
     updateRoomMusic(s,app.onlineSeat,t);
     if(s){
       setBattleTime(s,remainder);paint(dt,t/1000);

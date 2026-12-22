@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { uniforms, plantedLeg, type Livery } from './marshal-motion';
 import { generalPose } from '../general-markers';
+import { armament, shaft, tendon } from './hero-weapons';
+import { missilePosition } from './hero-motion';
+import { level, weapon, type Weapon } from '../sim/armory';
 import { generals } from '../sim/generals';
 import type { Kingdom, State } from '../sim/sim';
 import { density } from './view';
@@ -89,7 +92,7 @@ export function finishes(armour=false){
 
 // One vertex-painted, articulated mesh per marshal, including the standard.
 // Local coordinates are thousandths of a tile, looking along negative Z.
-export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery){
+export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery,kind:Weapon='sword',rank=0){
   const {trim,emblem,cut,feathers}=uniforms[style];
   const dye=new THREE.Color(k.color).lerp(new THREE.Color('#605345'),.18).multiplyScalar(.52);
   const cloth='#'+dye.getHexString(), velvet='#'+dye.multiplyScalar(.36).getHexString();
@@ -113,13 +116,15 @@ export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery)
   const left=joint(body,-66,310,0),right=joint(body,66,310,0);
   const elbows=[joint(left,-85,254,9),joint(right,85,254,9)];
   const guard=joint(elbows[0],-74,272,-64),banner=joint(elbows[1],105,272,-64);
-  const fly=joint(banner,113,540,-64),silkTip=joint(fly,190,530,-40);
+  const bow=kind==='bow',bolt=kind==='crossbow';
+  const nock=bow||bolt?joint(bow?guard:banner,bow?-74:105,272,-64):-1;
+  const fly=joint(body,71,540,59),silkTip=joint(fly,148,530,83);
   const hem=joint(cape,0,175,92),plume=joint(head,0,429,0);
   const belt=joint(pelvis,94,202,24);
   const thighs=[joint(pelvis,-32,205,0),joint(pelvis,32,205,0)];
   const shins=thighs.map((j,i)=>joint(j,i?34:-34,117,-7));
   const ankles=shins.map((j,i)=>joint(j,i?34:-34,30,0));
-  let bone=pelvis;
+  let bone=pelvis,standard=false;
   const pigment=new THREE.Color();
   function vertex([x,y,z]:Point,c:string,tone=1){
     pigment.set(c).multiplyScalar(tone);col.push(pigment.r,pigment.g,pigment.b);
@@ -129,11 +134,11 @@ export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery)
       bone===fly?Math.max(0,Math.min(1,(x-176)/72)):0;
     if(bone===fly&&x<147){
       const ease=Math.max(0,(x-115)/32);
-      joints.push(banner,fly,0,0);weights.push(1-ease,ease,0,0);
+      joints.push(body,fly,0,0);weights.push(1-ease,ease,0,0);
     }else{
       joints.push(bone,bone===cape?hem:silkTip,0,0);weights.push(1-flex,flex,0,0);
     }
-    return pos.push(x,y,z)/3-1;
+    return pos.push(standard?x-42:x,y,standard?z+123:z)/3-1;
   }
   function quad(a:number,b:number,c:number,d:number){
     faces.push(a,b,d,b,c,d);
@@ -456,72 +461,98 @@ export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery)
   }
   if(feathers)loft(bronze,0,[[423,10,11],[428,8,9],[434,6,7]],12);
 
-  // Bowed heater with a projecting centre rib, gilt border and rivets.
-  bone=guard;
-  const rim:Point[]=[[-73,66,0],[-38,78,0],[0,84,0],[38,78,0],[73,66,0],
-    [69,5,0],[55,-34,0],[32,-69,0],[0,-99,0],[-32,-69,0],[-55,-34,0],[-69,5,0]];
-  function shield(x:number,y:number,depth=0):Point{
-    return [-79+x*.93,257+y,-122-x*.31+Math.abs(x)*.32+depth];
-  }
-  function edge(scale:number,depth:number,c:string){
-    return rim.map(([x,y])=>vertex(shield(x*scale,y*scale,depth),c));
-  }
-  const grip:Point=[-74,272,-64];
-  for(const side of [-1,1]){
-    const anchor=shield(side*38,11,12);
-    rod(leather,anchor,grip,9,7);
-    gem(bronze,...anchor,10,11,6);
-  }
-  const back=edge(1,14,leather),lip=edge(1,1,bronze);
-  join(back,lip);cap(back);
-  join(lip,edge(.94,-3,gilt));join(edge(.94,-3,gold),edge(.85,-2,gold));
-  const field=edge(.85,0,trim),centre=vertex(shield(0,0),trim,.79);
-  fine=true;
-  const wire=edge(.804,-1.5,bronze);
-  join(wire,edge(.78,-1.5,gold));
-  fine=false;
-  for(let i=0;i<field.length;i++){
-    const next=field[(i+1)%field.length];
-    faces.push(field[i],centre,next);far.push(field[i],centre,next);
-  }
-  fine=true;
-  for(const [x,y] of rim)gem(gilt,...shield(x*.915,y*.915,-3),3.1,3.1,3.1,5);
-  fine=false;
-  // Split the painted device along the shield's bend so it cannot
-  // disappear into either panel when viewed obliquely.
-  for(const line of emblem){
-    const shape:THREE.Vector2[]=[];
-    for(let i=0;i<line.length;i+=2)shape.push(new THREE.Vector2(line[i]*1.23,-line[i+1]*1.28));
-    if(shape.length<4)continue;
-    for(const tri of THREE.ShapeUtils.triangulateShape(shape,[]))for(const side of [-1,1]){
-      const polygon:number[]=[];
-      const point=(x:number,y:number)=>polygon.push(vertex(shield(x,y,-2),gold,.88+.18*side));
-      for(let i=0;i<3;i++){
-        const a=shape[tri[i]],b=shape[tri[(i+1)%3]];
-        if(a.x*side>=0)point(a.x,a.y);
-        if(a.x*b.x<0)point(0,(b.y*a.x-a.y*b.x)/(a.x-b.x));
-      }
-      for(let i=2;i<polygon.length;i++){
-        faces.push(polygon[0],polygon[i-1],polygon[i]);
-        far.push(polygon[0],polygon[i-1],polygon[i]);
+  if(kind==='sword'){
+    // Bowed heater with a projecting centre rib, gilt border and rivets.
+    bone=guard;
+    const rim:Point[]=[[-73,66,0],[-38,78,0],[0,84,0],[38,78,0],[73,66,0],
+      [69,5,0],[55,-34,0],[32,-69,0],[0,-99,0],[-32,-69,0],[-55,-34,0],[-69,5,0]];
+    function shield(x:number,y:number,depth=0):Point{
+      return [-79+x*.93,257+y,-122-x*.31+Math.abs(x)*.32+depth];
+    }
+    function edge(scale:number,depth:number,c:string){
+      return rim.map(([x,y])=>vertex(shield(x*scale,y*scale,depth),c));
+    }
+    const grip:Point=[-74,272,-64];
+    for(const side of [-1,1]){
+      const anchor=shield(side*38,11,12);
+      rod(leather,anchor,grip,9,7);
+      gem(bronze,...anchor,10,11,6);
+    }
+    const back=edge(1,14,leather),lip=edge(1,1,bronze);
+    join(back,lip);cap(back);
+    join(lip,edge(.94,-3,gilt));join(edge(.94,-3,gold),edge(.85,-2,gold));
+    const field=edge(.85,0,trim),centre=vertex(shield(0,0),trim,.79);
+    fine=true;
+    const wire=edge(.804,-1.5,bronze);
+    join(wire,edge(.78,-1.5,gold));
+    fine=false;
+    for(let i=0;i<field.length;i++){
+      const next=field[(i+1)%field.length];
+      faces.push(field[i],centre,next);far.push(field[i],centre,next);
+    }
+    fine=true;
+    for(const [x,y] of rim)gem(gilt,...shield(x*.915,y*.915,-3),3.1,3.1,3.1,5);
+    fine=false;
+    // Split the painted device along the shield's bend so it cannot
+    // disappear into either panel when viewed obliquely.
+    for(const line of emblem){
+      const shape:THREE.Vector2[]=[];
+      for(let i=0;i<line.length;i+=2)shape.push(new THREE.Vector2(line[i]*1.23,-line[i+1]*1.28));
+      if(shape.length<4)continue;
+      for(const tri of THREE.ShapeUtils.triangulateShape(shape,[]))for(const side of [-1,1]){
+        const polygon:number[]=[];
+        const point=(x:number,y:number)=>polygon.push(vertex(shield(x,y,-2),gold,.88+.18*side));
+        for(let i=0;i<3;i++){
+          const a=shape[tri[i]],b=shape[tri[(i+1)%3]];
+          if(a.x*side>=0)point(a.x,a.y);
+          if(a.x*b.x<0)point(0,(b.y*a.x-a.y*b.x)/(a.x-b.x));
+        }
+        for(let i=2;i<polygon.length;i++){
+          faces.push(polygon[0],polygon[i-1],polygon[i]);
+          far.push(polygon[0],polygon[i-1],polygon[i]);
+        }
       }
     }
-  }
-  for(const line of emblem)for(let j=2;j<line.length;j+=2){
-    const a=shield(line[j-2]*1.23,-line[j-1]*1.28,-4),b=shield(line[j]*1.23,-line[j+1]*1.28,-4);
-    const x=line[j-2],u=line[j];
-    if(x*u<0){
-      const mid=shield(0,-1.28*(line[j+1]*x-line[j-1]*u)/(x-u),-4);
-      rod(gilt,a,mid,1.9,1.9,5);rod(gilt,mid,b,1.9,1.9,5);
-    }else rod(gilt,a,b,1.9,1.9,5);
+    for(const line of emblem)for(let j=2;j<line.length;j+=2){
+      const a=shield(line[j-2]*1.23,-line[j-1]*1.28,-4),b=shield(line[j]*1.23,-line[j+1]*1.28,-4);
+      const x=line[j-2],u=line[j];
+      if(x*u<0){
+        const mid=shield(0,-1.28*(line[j+1]*x-line[j-1]*u)/(x-u),-4);
+        rod(gilt,a,mid,1.9,1.9,5);rod(gilt,mid,b,1.9,1.9,5);
+      }else rod(gilt,a,b,1.9,1.9,5);
+    }
   }
 
+  // Bind the matching weapon into the same skin and draw as the body.
+  // Fine bevels on the first-person metalwork aren't needed on this scale.
+  bone=bow?guard:banner;
+  const equip=(part:THREE.BufferGeometry,string=false)=>{
+    const [x,y,z]=origins[bone],start=pos.length/3;
+    const paint=part.getAttribute('color'),surface=part.getAttribute('polish');
+    const vertices=part.getAttribute('position');
+    for(let i=0;i<vertices.count;i++){
+      pos.push(x+vertices.getX(i)*.32,y+vertices.getY(i)*.32,z+vertices.getZ(i)*.32);
+      col.push(paint.getX(i),paint.getY(i),paint.getZ(i));
+      polish.push(surface.getX(i));
+      const centre=string&&Math.abs(bow?vertices.getY(i):vertices.getX(i))<100;
+      joints.push(centre?nock:bone,0,0,0);weights.push(1,0,0,0);
+    }
+    for(const index of part.index!.array){
+      faces.push(start+index);far.push(start+index);
+    }
+    part.dispose();
+  };
+  equip(armament(kind,style,rank,true));
+  if(bow||bolt)equip(tendon(bolt),true);
 
-  bone=banner;
-  rod(leather,[98,65,-64],[115,605,-64],4.5,4,14);
+  // Lash the command standard to the back harness so the hand is free
+  // to strike, keeping the flag visible when viewed from high above.
+  standard=true;
+  bone=body;
+  rod(leather,[103,206,-64],[115,605,-64],4.5,4,14);
   for(const y of [504,538,576])rod(hide,[112,y,-64],[116,y,-64],6,6,8);
   fine=true;
-  for(const y of [68,243,295,493,590])gem(bronze,96+y*.031,y,-64,6,7,6);
+  for(const y of [214,243,295,493,590])gem(bronze,96+y*.031,y,-64,6,7,6);
   fine=false;
   loft(bronze,115,[[598,4,4,-64],[604,6,6,-64],[610,8,8,-64],[619,4,4,-64],[623,1,1,-64]],12);
   // Woven heraldry follows the actual folds and weights of the standard.
@@ -567,7 +598,7 @@ export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery)
   model.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,309,0),620);
   const closeCount=faces.length,farCount=far.length;
   pos.length=col.length=polish.length=joints.length=weights.length=faces.length=far.length=0;
-  return {model,cloth:k.color,style,pose(p:MarshalPose,close:boolean,contacts?:GroundContacts){
+  return {model,cloth:k.color,style,kind,rank,pose(p:MarshalPose,close:boolean,contacts?:GroundContacts,draw=0){
     geo.setDrawRange(close?0:closeCount,close?closeCount:farCount);
     const {step,walk,breath,gust,phase,action}=p;
     const {strike,follow,returnArm,windup,flinch,raise}=action;
@@ -623,6 +654,28 @@ export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery)
     bones[elbows[1]].rotation.x=elbowR;
     bones[banner].rotation.set(-shoulderR-elbowR+.12*walk-.83*strike-.43*follow+
       .39*windup+.18*returnArm-.62*raise,.14*follow+.63*raise,-.095-.035*breath-.35*windup+.41*follow+.34*raise);
+    if(kind==='sword')bones[banner].rotation.z-=.22;
+    if(kind==='spear'){
+      bones[banner].rotation.x-=.78;
+      bones[banner].rotation.z-=.37;
+    }
+    if(bolt){
+      bones[nock].position.z=79*Math.min(1,draw/.68);
+      bones[right].rotation.x+=.38*draw;
+      bones[right].rotation.y+=.37*draw;
+      bones[elbows[1]].rotation.x+=.17*draw;
+      bones[banner].rotation.set(-shoulderR-elbowR+.05*walk+.2*strike-.55*draw,.36*(1-draw),-.14*(1-draw));
+    }
+    if(bow){
+      bones[nock].position.z=95*draw;
+      bones[guard].rotation.z+=.21;
+      bones[guard].rotation.x-=.08+.88*draw;
+      bones[left].rotation.x+=.88*draw;
+      bones[left].rotation.y-=.42*draw;
+      bones[guard].rotation.y+=.42*draw;
+      bones[elbows[1]].rotation.set(elbowR+.37*draw,1.32*draw,-.9*draw);
+      bones[right].rotation.x+=.94*draw;
+    }
     bones[fly].rotation.set(.08*gust,.23*gust-.35*walk-.38*follow,.056*breath);
     bones[silkTip].rotation.set(.14*gust,.38*Math.sin(phase*4.1-1.2)+.14*step,.11*gust);
   }};
@@ -700,12 +753,15 @@ class GroundContacts {
 export class GeneralModels {
   private contacts:GroundContacts;
   private finish=finishes(true);
+  private missiles=new Map<number,THREE.Mesh>();
+  private shafts=[shaft(false),shaft(true)];
   private models=new Map<number,ReturnType<typeof marshal>>();
   constructor(private scene:THREE.Scene,private footHeight:FootHeight){
     this.contacts=new GroundContacts(footHeight);
   }
   hide(){
     this.contacts.mesh.visible=false;
+    for(const mesh of this.missiles.values())mesh.visible=false;
     for(const {model} of this.models.values())model.visible=false;
   }
   draw(s:State,visible:(s:State,x:number,y:number)=>boolean,povOwner:number,night=0){
@@ -718,18 +774,36 @@ export class GeneralModels {
     this.contacts.reset(leaders.length);
     for(let id=0;id<leaders.length;id++){
       const h=leaders[id],p=generalPose(s,h,id,visible);
+      const shot=missilePosition(s,id,visible);
+      if(shot){
+        const {x,z,dx,dz,r,t,bolt}=shot;
+        let mesh=this.missiles.get(id);
+        if(!mesh){
+          mesh=new THREE.Mesh(this.shafts[0],this.finish.material);
+          mesh.name='General projectile '+id;
+          this.missiles.set(id,mesh);this.scene.add(mesh);
+        }
+        const arc=bolt?.15:.33;
+        mesh.geometry=this.shafts[Number(bolt)];
+        mesh.visible=true;
+        mesh.scale.setScalar(.00052);
+        const tail=Math.min(r,bolt?.188:.256);
+        mesh.position.set(x-dx*tail,this.footHeight(x,z)+.296+arc*t*(1-t),z-dz*tail);
+        mesh.rotation.set(arc*(1-2*t)/shot.reach,-shot.yaw,8*t,'YXZ');
+      }
       if(!p||id===povOwner)continue;
       const k=s.kingdoms[id];
       let actor=this.models.get(id);
-      if(!actor||actor.cloth!==k.color||actor.style!==p.style){
+      const equipment=weapon(h),rank=level(h);
+      if(!actor||actor.cloth!==k.color||actor.style!==p.style||actor.kind!==equipment||actor.rank!==rank){
         if(actor)this.remove(actor.model);
-        actor=marshal(k,this.finish.material,p.style);
+        actor=marshal(k,this.finish.material,p.style,equipment,rank);
         this.models.set(id,actor);this.scene.add(actor.model);
       }
       p.height=this.footHeight(p.x,p.y);
       const eye=leaders[povOwner];
       const close=eye?Math.hypot(eye.x-p.x,eye.y-p.y)<3.2:density()>=148;
-      actor.pose(p,close,this.contacts);
+      actor.pose(p,close,this.contacts,p.draw);
       actor.model.visible=true;
     }
     if(!this.contacts.mesh.parent)this.scene.add(this.contacts.mesh);
@@ -741,6 +815,9 @@ export class GeneralModels {
   dispose(){
     for(const {model} of this.models.values())this.remove(model);
     this.contacts.dispose();
+    for(const mesh of this.missiles.values())mesh.removeFromParent();
+    this.missiles.clear();
+    for(const geo of this.shafts)geo.dispose();
     this.models.clear();this.finish.material.dispose();this.finish.tile.dispose();
   }
 }

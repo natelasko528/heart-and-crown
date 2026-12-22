@@ -1067,7 +1067,7 @@ function fire(name: string, delay = 0, point?:{x:number;y:number}) {
 }
 // First-person effects stay at ear distance even if the map camera was
 // zoomed out. Only a confirmed contact plays the impact layer.
-const heroGap = { hurt: .32, attack: .12, hit: .08, blocked: .12, lift: .21, parry: .12, step: .13 };
+const heroGap = { draw: .16, loose: .16, hurt: .32, attack: .12, hit: .08, blocked: .12, lift: .21, parry: .12, step: .13 };
 type HeroCue = keyof typeof heroGap;
 const feet = new WeakMap<Engine, number>();
 
@@ -1090,6 +1090,28 @@ function heroFoley(e: Engine, t: number, cue: HeroCue, index = 0) {
     nz(e, to, at, { f: 1720 * pitch, to: 640, a: .021, dur: .115, v: level * .65, q: .66 });
     nz(e, to, at + .022, { f: 3730 * pitch, to: 2200, a: .012, dur: .07, v: level * .21 });
     tone(e, to, at + .026 + random() * .022, { f: 2240 * pitch, a: .001, dur: .038, v: level * .074 });
+  }
+  if (cue === 'draw') {
+    const windlass=!!index;
+    rustle(out,t,.32);
+    // Bow stave tension, or the short scrape and pawl clicks of a spanning lever.
+    nz(e,out,t,{f:460*pitch,to:1250,a:.11,dur:.36,v:.14,q:2});
+    for(let i=0;i<(windlass?4:1);i++){
+      const at=t+.035+i*.085;
+      nz(e,out,at,{f:windlass?2800:1790,to:720,a:.001,dur:.036,v:.26});
+      tone(e,out,at,{f:(windlass?780:355)*pitch,to:280,a:.002,dur:.048,v:.052});
+    }
+    return;
+  }
+  if (cue === 'loose') {
+    const snap=pan(-.14,.18,.27);
+    for(const partial of [1,2.04,3.1]){
+      const f=(index?116:194)*pitch*partial;
+      tone(e,out,t,{f,to:f*.69,glide:.09,a:.001,dur:.23/Math.sqrt(partial),v:.16/partial});
+    }
+    nz(e,snap,t,{f:index?3200:2100,to:430,a:.001,dur:.083,v:index?.65:.37});
+    nz(e,snap,t+.021,{f:3800*pitch,to:670,a:.04,dur:.26,v:.21,q:1.7});
+    return;
   }
   if (cue === 'hurt') {
     // A short, low thump in the centre of the mix. Keep it separate
@@ -1222,6 +1244,8 @@ export const sfx = {
     fire(cue,0,{x,y});
   },
   petition: fx('sagaTwice'), ferry: fx('sagaSignal'), verdict: fx('sagaLast'),
+  drawString: (crossbow:boolean) => heroSound('draw', Number(crossbow)),
+  looseString: (crossbow:boolean) => heroSound('loose', Number(crossbow)),
   heroHurt: () => heroSound('hurt'),
   heroAttack: (index: number) => heroSound('attack', index),
   heroContact: (index: number, blocked: boolean) => heroSound(blocked ? 'blocked' : 'hit', index),

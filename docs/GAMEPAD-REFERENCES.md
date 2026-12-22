@@ -20,15 +20,17 @@ Choose the controller in [Windows Bluetooth settings](https://support.microsoft.
 | --- | --- | --- | --- |
 | Left stick | Left stick | Move the cursor | Move the general |
 | Right stick | Right stick | Pan the camera or scroll an open panel | Look around |
-| A | Cross | Select, issue an order or confirm | — |
+| A | Cross | Select, issue an order or confirm | Dodge in solo |
 | B | Circle | Cancel or go back | Return to map |
 | X / Y | Square / Triangle | Build / Army | Escort / Rally |
-| LT / RT | L2 / R2 | Zoom out / in | Shield / Strike |
-| LB / RB | L1 / R1 | Rotate left / right in 3D | — |
-| Press left / right stick | L3 / R3 | Keep / Overview | — |
+| LT / RT | L2 / R2 | Zoom out / in | Guard / Strike or hold to load and release to fire |
+| LB / RB | L1 / R1 | Rotate left / right in 3D | Unassigned / next solo target |
+| Press left / right stick | L3 / R3 | Keep / Overview | Hold to sprint / lock a solo target |
 | View | Share or Create, when available | General | Return to map |
 | Menu | Options | Pause or resume | Pause or resume |
-| D-pad | Directional buttons | Navigate controls | — |
+| D-pad | Directional buttons | Navigate controls | Up opens the armory. Right cycles weapons |
+
+**Inside the armory** use D-pad Right or LT/L2 to browse, RT/R2 to equip, X/Square to buy the displayed upgrade, Y/Triangle for steady camera and B/Circle to close. The buttons follow your custom first-person bindings. Private matches continue while this panel is open.
 
 **Remapping.** Under **Controller**, choose **Map** or **First person**, select an action and press the new button. Assigning a used button swaps the two actions in that mode. **Sticks** adjusts axis assignments, dead zone, look sensitivity and vertical inversion. **Button labels** changes the symbols shown. Settings stay in this browser when local storage is available. The controller setup screen keeps its own D-pad, A/Cross and B/Circle controls so you can restore defaults.
 

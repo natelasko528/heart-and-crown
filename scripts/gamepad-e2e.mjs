@@ -190,6 +190,18 @@ export default async function gamepad({page,evalJs,tapSel,state,rect,viewMode,sh
   const reconnected=await hero();
   assert.deepEqual([reconnected.x,reconnected.y],[stopped.x,stopped.y],'Reconnect needs neutral sticks');
   await sample();
+  await press(12);
+  await until(()=>document.querySelector('#armory'));
+  for(let i=0;i<3;i++)await press(15);
+  await press(4);
+  await until(()=>__hc.app.s.generals[0].armory?.equipped==='bow');
+  await press(1);
+  await until(()=>document.querySelector('#hero-strike')?.textContent==='Draw');
+  await sample(4);
+  await until(()=>document.querySelector('#hero-strike')?.textContent==='Release');
+  await sample();
+  await until(()=>document.querySelector('#hero-strike')?.textContent==='Draw');
+  console.log('PASS gamepad armory, equipment, longbow draw and release with a remapped trigger');
   await press(1);
   assert.equal(await rect('#hero-layer.field'),null);
   assert.equal((await state()).speed,0,'Exit restores tactical pause');

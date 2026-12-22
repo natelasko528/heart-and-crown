@@ -1,3 +1,5 @@
+import { weapon,weapons,type Weapon } from './sim/armory';
+import { missilePosition } from './world/hero-motion';
 import { duel } from './sim/duel';
 import { app, assetUrl } from './app';
 import { DT } from './sim/data';
@@ -5,7 +7,7 @@ import { generalMap } from './hero-view';
 import { officerBonus } from './sim/officers';
 import { generals, generalName, inspiredBy, GENERAL } from './sim/generals';
 import { hostile, type State } from './sim/sim';
-import { uniforms, runCycle, runningHip, marshalAction, marshalCell, marshalCrop, marshalLeft, plantedLeg, type Livery } from './world/marshal-motion';
+import { uniforms, runCycle, runningHip, marshalAction, marshalCell, marshalCrop, equipmentCrop, marshalLeft, plantedLeg, type Livery } from './world/marshal-motion';
 import { shadow } from './world/flat-motion';
 import { battleTime } from './world/time';
 import { active, density, project, view } from './world/view';
@@ -21,7 +23,7 @@ const clamp = (v:number) => Math.min(1,Math.max(0,v));
 type Pose = {
   x:number;y:number;height:number;yaw:number;fromX:number;fromY:number;toX:number;toY:number;
   tick:number;time:number;phase:number;stride:number;speed:number;
-  style:Livery; hit:number; reaction:number; ready:number; signal:number;
+  style:Livery; equipment:Weapon; draw:number; change:number; hit:number; reaction:number; ready:number; signal:number;
   action:ReturnType<typeof marshalAction>;
   walk:number; hip:number; stance:number; step:number; breath:number; gust:number;
 };
@@ -40,7 +42,7 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
   let p=poses.get(h);
   if(!p){
     p={x:h.x,y:h.y,height:0,yaw:h.yaw,fromX:h.x,fromY:h.y,toX:h.x,toY:h.y,
-      tick:s.time,time:now,phase:0,stride:0,speed:0,style,hit:-1,reaction:h.hurtAt,ready:0,signal:-1,
+      tick:s.time,time:now,phase:0,stride:0,speed:0,style,equipment:weapon(h),draw:0,change:0,hit:-1,reaction:h.hurtAt,ready:0,signal:-1,
       walk:0,hip:206,stance:0,step:0,breath:0,gust:0,action:marshalAction(style,-1,-1,-1,0)};
     poses.set(h,p);
   }
@@ -65,7 +67,20 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
   // Pressure is applied every simulation tick. Coalesce it into a guarded
   // recoil instead of restarting a full-body flinch five times a second.
   if(h.hurtAt-p.reaction>.56||h.hurtAt<p.reaction)p.reaction=h.hurtAt;
-  const age=h.strikeAt>0?now+GENERAL.strikeCooldown-h.strikeAt:-1;
+  // A remote player can hold a drawn bow indefinitely. Their recovery
+  // deadline is not a strike cue. Follow the actual draw and release.
+  const attack=(s.multiplayer||owner===0)?duel(s,owner):undefined;
+  p.equipment=weapon(h);
+  p.draw=attack?.draw(now)??0;
+  p.change=attack&&!still?clamp(1-(now-attack.equipped)/.36):0;
+  let age=h.strikeAt>0?now+GENERAL.strikeCooldown-h.strikeAt:-1;
+  if(attack){
+    if(weapons[p.equipment].ranged){
+      age=attack.drawing||attack.fired<0?-1:now-attack.fired;
+    }else{
+      age=attack.started<0?-1:now-attack.started-attack.stroke.impact+.1;
+    }
+  }
   p.hit=still?-1:age;
   const contact=h.field?.kind==='attack' && !!h.field.target &&
     Math.hypot(h.field.x+.5-x,h.field.y+.5-y)<2;
@@ -74,6 +89,14 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
   const next=clamp(1-(h.strikeAt-now)/.34);
   p.action=marshalAction(style,age,now-p.reaction,p.signal,p.ready,still);
   if(!still && age>.65)p.action.windup=p.ready*next;
+  if(attack&&!still){
+    if(attack.drawing)p.action.windup=p.draw;
+    else if(!attack.resolved&&age<0){
+      p.action.windup=clamp((now-attack.started)/Math.max(.04,attack.stroke.impact-.1));
+    }
+    if(attack.shielded(now))p.action.guard=1;
+    p.action.guard=Math.max(p.action.guard,p.change);
+  }
   const incoming=duel(s,app.onlineSeat)?.warning(h,now)??-1;
   if(!still&&incoming>=0)p.action.windup=Math.sin(incoming*2.24);
   const {strike,windup,follow,flinch,raise}=p.action;
@@ -140,7 +163,7 @@ function path(g:Pen,points:number[]){
 
 // Match the three-dimensional pose on Canvas-only devices. Keep just one
 // strip per visible kingdom, dropping the old appointment when command changes.
-const strips=new Map<number,{style:Livery; image:HTMLImageElement;used:number;retry:number}>();
+const strips=new Map<number,{key:string; image:HTMLImageElement;used:number;retry:number}>();
 let purge=0;
 function expireOfficers(){
   const cutoff=Date.now()-30000;
@@ -150,11 +173,12 @@ function expireOfficers(){
 function officerImage(owner:number,p:Pose){
   let strip=strips.get(owner);
   const now=Date.now();
-  if(!strip||strip.style!==p.style||(strip.image.complete&&!strip.image.naturalWidth&&now>=strip.retry)){
+  const key=p.equipment==='sword'?p.style:p.style+'-'+p.equipment;
+  if(!strip||strip.key!==key||(strip.image.complete&&!strip.image.naturalWidth&&now>=strip.retry)){
     const image=new Image();
     image.decoding='async';
-    image.src=assetUrl('miniatures/marshal-'+p.style+'.webp');
-    strips.set(owner,strip={style:p.style,image,used:now,retry:now+15000});
+    image.src=assetUrl('miniatures/marshal-'+key+'.webp');
+    strips.set(owner,strip={key,image,used:now,retry:now+15000});
     if(!purge)purge=window.setTimeout(expireOfficers,15000);
   }
   strip.used=now;
@@ -165,8 +189,9 @@ function drawOfficer(g:Pen,p:Pose,colour:string,owner:number,night:number){
   // A complete vector pose remains selectable even during a slow load.
   if(!strip){miniature(g,p,colour);return}
   const i=marshalCell(p);
-  const {span,top,columns}=marshalCrop;
-  const size=strip.naturalWidth/columns,scale=144/span;
+  const alternate=p.equipment!=='sword';
+  const {span,top,columns}=alternate?equipmentCrop:marshalCrop;
+  const size=strip.naturalWidth/columns,scale=144/marshalCrop.span;
   shadow(g,0,0,72,20,.87);
   g.save();
   if(Math.sin(p.yaw)<0)g.scale(-1,1);
@@ -175,7 +200,7 @@ function drawOfficer(g:Pen,p:Pose,colour:string,owner:number,night:number){
     g.rotate(-.065*flinch-.02*guard+.045*raise-.09*windup);
   }
   g.imageSmoothingEnabled=true;
-  const draw=()=>g.drawImage(strip,(i%columns)*size,Math.floor(i/columns)*size,size,size,marshalLeft(i)*scale,-top*scale,144,144);
+  const draw=()=>g.drawImage(strip,(i%columns)*size,Math.floor(i/columns)*size,size,size,marshalLeft(i,alternate)*scale,-top*scale,span*scale,span*scale);
   draw();
   if(night>.05){
     g.globalCompositeOperation='lighter';g.globalAlpha*=night*(app.settings.clarity?.48:.32);
@@ -455,6 +480,22 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
       g.fillRect(-w/2,row,w*f,3);
     }
     g.restore();
+  }
+  if(!depth){
+    // A Canvas spectator sees the same swept, visibility-checked shots.
+    for(const h of leaders){
+      const point=missilePosition(s,h.owner,visible);
+      if(!point)continue;
+      const {x,z,dx,dz,t,bolt}=point;
+      const [X,Y]=project(x,z);
+      g.save();g.translate(X,Y-unit*(.15+t*(1-t)*.24));g.rotate(Math.atan2(dz,dx));
+      const length=Math.max(8,Math.min(45,unit*(bolt?.188:.256)));
+      g.beginPath();g.moveTo(-length,0);g.lineTo(0,0);
+      g.lineCap='round';g.lineWidth=3;g.strokeStyle='#422719';g.stroke();
+      g.lineWidth=1.4;g.strokeStyle=bolt?'#d4dfeb':'#f2cc7d';g.stroke();
+      g.beginPath();g.moveTo(-4,-2);g.lineTo(1,0);g.lineTo(-4,2);g.fillStyle=light;g.fill();
+      g.restore();
+    }
   }
   return crown;
 }

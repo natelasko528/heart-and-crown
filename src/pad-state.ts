@@ -20,14 +20,14 @@ export interface PadFrame {
 export const defaults:Layout<number>={
   map:{select:0,back:1,build:2,army:3,zoomOut:6,zoomIn:7,rotateLeft:4,rotateRight:5,
     general:8,pause:9,home:10,overview:11,up:12,down:13,left:14,right:15},
-  field:{strike:7,shield:6,rally:3,escort:2,back:1,pause:9,map:8,dodge:0,lock:11,switch:5},
+  field:{strike:7,shield:6,rally:3,escort:2,back:1,pause:9,map:8,dodge:0,lock:11,switch:5,cycle:15,armory:12,sprint:10},
 };
 export const actionLabels:Layout<string>={
   map:{select:'Select or order',back:'Back or cancel',build:'Build',army:'Army',
     zoomOut:'Zoom out',zoomIn:'Zoom in',rotateLeft:'Rotate left',rotateRight:'Rotate right',
     general:'General',pause:'Pause or resume',home:'Keep',overview:'Overview',
     up:'Up',down:'Down',left:'Left',right:'Right'},
-  field:{strike:'Strike',shield:'Shield',rally:'Rally',escort:'Escort',dodge:'Dodge',lock:'Lock target',switch:'Next target',
+  field:{strike:'Strike',shield:'Shield',rally:'Rally',escort:'Escort',dodge:'Dodge',lock:'Lock target',switch:'Next target',cycle:'Next weapon',armory:'Armory',sprint:'Sprint',
     back:'Back',pause:'Pause or resume',map:'Return to map'},
 };
 const labels={
@@ -78,6 +78,14 @@ function readConfig():PadConfig{
         for(const k of ['dodge','lock','switch']){
           const free=[defaults.field[k],0,11,5,4,10,12,13,14,15,1,2,3,6,7,8,9].find(n=>!taken.has(n));
           if(free!==undefined){layout[k]=free;taken.add(free)}
+        }
+      }
+      // Older presets may use any of the new defaults for a custom binding.
+      if(mode==='field'&&layout&&typeof layout==='object'&&['cycle','armory','sprint'].every(k=>!(k in layout))){
+        const used=new Set(Object.values(layout));
+        for(const key of ['cycle','armory','sprint']){
+          const free=[defaults.field[key],4,10,12,13,14,15,0,1,2,3,5,6,7,8,9,11].find(n=>!used.has(n));
+          if(free!==undefined){layout[key]=free;used.add(free)}
         }
       }
       if(layout&&keys.every(k=>validIndex(layout[k],64))&&new Set(keys.map(k=>layout[k])).size===keys.length){

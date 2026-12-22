@@ -145,6 +145,15 @@ const reload=async (name:string)=>{
   return module.getConfig();
 };
 assert.deepEqual(await reload('custom'),expected);
+// Old presets can already own buttons now used by the armory.
+const legacy=structuredClone(expected);
+for(const id of ['cycle','armory','sprint'])delete legacy.bindings.field[id];
+legacy.bindings.field.strike=15;
+disk=JSON.stringify(legacy);
+const extended=(await reload('legacy')).bindings.field;
+assert.equal(extended.strike,15);
+assert.equal(Object.keys(extended).length,Object.keys(defaults.field).length);
+assert.equal(new Set(Object.values(extended)).size,Object.keys(extended).length);
 const damaged=structuredClone(expected);
 damaged.rightX=damaged.leftX;
 damaged.bindings.field.strike=damaged.bindings.field.shield;

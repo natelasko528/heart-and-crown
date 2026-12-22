@@ -5,6 +5,8 @@ import {createServer} from 'vite';
 import sharp from 'sharp';
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
+// Use --equipment to regenerate only the alternate weapon strips.
+const equipment=process.argv.includes('--equipment');
 const server=await createServer({server:{host:'127.0.0.1',port:0,hmr:false,watch:null},logLevel:'error'});
 let browser;
 try {
@@ -14,10 +16,10 @@ try {
   const page=await browser.newPage();
   page.on('pageerror',e=>console.error(e.message));
   await page.goto(server.resolvedUrls.local[0]+'assets/atlas.json');
-  const keys=await page.evaluate(async()=>{
+  const keys=await page.evaluate(async alternatives=>{
     const THREE=await import('/node_modules/three/build/three.module.js');
     const {marshal,finishes}=await import('/src/world/generals-art.ts');
-    const {uniforms,marshalAction,marshalCrop,marshalLeft}=await import('/src/world/marshal-motion.ts');
+    const {uniforms,marshalAction,marshalCrop,equipmentCrop,marshalLeft}=await import('/src/world/marshal-motion.ts');
     const {STYLES}=await import('/src/sim/data.ts');
     const {light}=await import('/src/world/library.ts');
     const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
@@ -27,14 +29,16 @@ try {
     const size=192;
     renderer.setSize(size,size);
     const strip=document.createElement('canvas');
-    const {span,top,columns}=marshalCrop;
+    const {span,top,columns}=alternatives?equipmentCrop:marshalCrop;
     strip.width=size*columns;strip.height=size*4;
     const g=strip.getContext('2d');
     const camera=new THREE.OrthographicCamera(0,span,top,top-span,.01,30);
     camera.position.set(0,3,7);camera.lookAt(0,0,0);
-    window.bake=id=>{
+    window.bake=key=>{
+      const [id,weapon='sword']=key.split('-');
+      const ranged=weapon==='bow'||weapon==='crossbow';
       const k=STYLES[{warlord:1,expansionist:2,merchant:3}[id]??0];
-      const actor=marshal(k,material,id);
+      const actor=marshal(k,material,id,weapon);
       scene.add(actor.model);
       g.clearRect(0,0,strip.width,strip.height);
       for(let i=0;i<48;i++){
@@ -49,8 +53,8 @@ try {
         const reach=Math.abs(Math.asin(.97*Math.sin(stride))/Math.asin(.97)*walk*93+stance);
         const hip=34+Math.sqrt(173*173-reach*reach)-6*walk-12*flinch-10*windup-10*strike+raise;
         actor.pose({x:0,y:0,height:0,yaw:2.66,phase,stride,walk,step:Math.sin(stride),stance,hip,
-          breath:Math.sin(phase*2.5),gust:Math.sin(phase*5),action},true);
-        camera.left=marshalLeft(i);camera.right=camera.left+span;camera.updateProjectionMatrix();
+          breath:Math.sin(phase*2.5),gust:Math.sin(phase*5),action},true,undefined,ranged?windup:0);
+        camera.left=marshalLeft(i,alternatives);camera.right=camera.left+span;camera.updateProjectionMatrix();
         renderer.render(scene,camera);
         g.drawImage(renderer.domElement,(i%columns)*size,Math.floor(i/columns)*size);
       }
@@ -58,12 +62,13 @@ try {
       actor.model.skeleton.dispose();actor.model.geometry.dispose();
       return strip.toDataURL('image/png').split(',')[1];
     };
-    return Object.keys(uniforms);
-  });
-  const size=144;
+    const styles=Object.keys(uniforms);
+    return alternatives?styles.flatMap(id=>['spear','axe','bow','crossbow'].map(w=>id+'-'+w)):styles;
+  },equipment);
+  const size=equipment?120:144;
   for(const key of keys){
     const src=Buffer.from(await page.evaluate(k=>window.bake(k),key),'base64');
-    const strip=await sharp(src).resize(size*12,size*4).webp({quality:91,alphaQuality:96,effort:4}).toBuffer();
+    const strip=await sharp(src).resize(size*12,size*4).webp({quality:equipment?86:91,alphaQuality:96,effort:4}).toBuffer();
     const {data,info}=await sharp(strip).raw().toBuffer({resolveWithObject:true});
     let painted=0;
     for(let y=0;y<info.height;y++)for(let x=0;x<info.width;x++){

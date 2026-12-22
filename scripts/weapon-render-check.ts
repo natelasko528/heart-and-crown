@@ -1,0 +1,130 @@
+// node_modules/.bin/tsx scripts/weapon-render-check.ts
+import assert from 'node:assert/strict';
+import { statSync } from 'node:fs';
+import sharp from 'sharp';
+import { MathUtils, Mesh, PerspectiveCamera, Scene, SkinnedMesh, Vector3 } from 'three';
+import { generalPose } from '../src/general-markers';
+import { pov } from '../src/hero-view';
+import { equip, weaponIds, weapons } from '../src/sim/armory';
+import { beginDuel } from '../src/sim/duel';
+import { generals, setGeneralControl } from '../src/sim/generals';
+import { newGame } from '../src/sim/sim';
+import { GeneralModels } from '../src/world/generals-art';
+import { HeroHands } from '../src/world/hero-hands';
+import { gesture, missilePosition } from '../src/world/hero-motion';
+import { marshalCell, uniforms } from '../src/world/marshal-motion';
+
+const visible=()=>true;
+let maxCalls=0,maxTriangles=0;
+for(const software of [false,true]){
+  const camera=new PerspectiveCamera(69,1,.014,30);
+  const hands=new HeroHands(camera,software);
+  const scene=new Scene(),models=new GeneralModels(scene,()=>0);
+  const s=newGame({seed:4242,size:'small',difficulty:1,tutorial:false});
+  const [h]=generals(s);
+  h.x=h.y=13.5;h.yaw=0;
+  s.camps=[];s.companies=[];s.bAt.fill(0);
+  setGeneralControl(s,0,{dx:0,dy:0,yaw:0});
+  const d=beginDuel(s,h);
+  let previous:SkinnedMesh|undefined;
+  function draw(t:number){
+    s.time=t;
+    hands.update(s,false,.91,.012);
+    camera.updateMatrixWorld();
+    let calls=0,triangles=0;
+    camera.traverseVisible(object=>{
+      if(!(object instanceof Mesh))return;
+      assert(object.matrixWorld.elements.every(Number.isFinite));
+      if(object.name.endsWith('vambrace')){
+        // The sleeve must continue out of shot, even at full spear reach.
+        if(!object.geometry.boundingBox)object.geometry.computeBoundingBox();
+        const tail=new Vector3(0,0,object.geometry.boundingBox.max.z).applyMatrix4(object.matrixWorld).project(camera);
+        assert(Math.max(Math.abs(tail.x),Math.abs(tail.y),Math.abs(tail.z))>1,'Sleeve end in shot');
+      }
+      calls++;
+      triangles+=object.geometry.index.count/3;
+    });
+    maxCalls=Math.max(maxCalls,calls);
+    maxTriangles=Math.max(maxTriangles,triangles);
+    assert(calls>=4&&calls<=8&&triangles>0&&triangles<30000,'Weapon draw budget exceeded');
+  }
+  for(const id of weaponIds){
+    const {impact,ranged}=weapons[id];
+    s.time+=2;
+    assert.equal(equip(s,h,id,false),'');
+    const p=generalPose(s,h,0,visible)!;
+    assert.equal(p.equipment,id);
+    if(previous)assert(p.change>.99);
+    models.draw(s,()=>false,-1);
+    const officer=scene.children.find(c=>c instanceof SkinnedMesh);
+    assert(officer instanceof SkinnedMesh&&officer!==previous);
+    if(previous)assert(!previous.parent);
+    previous=officer;
+    const start=s.time+1;
+    assert(d.start(start));
+    for(const aspect of [390/844,768/1024,16/9,844/390]){
+      camera.aspect=aspect;
+      camera.fov=MathUtils.clamp(75/aspect**.42,57,96);
+      camera.updateProjectionMatrix();
+      for(const phase of [0,.25,.6,.96,1])draw(start+phase*impact);
+      const pose=generalPose(s,h,0,visible)!;
+      if(ranged){
+        assert.equal(pose.draw,1);
+        assert.equal(pose.action.windup,1);
+        assert.equal(marshalCell(pose),27);
+      }else{
+        assert.equal(pose.action.strike,1);
+        assert(Math.abs(gesture(d,start+impact,false).aim-1)<1e-6);
+      }
+    }
+    if(ranged){
+      const release=s.time+.9;
+      draw(release);
+      assert.equal(generalPose(s,h,0,visible)!.draw,1,'A held shot must stay nocked');
+      assert(d.release(release));
+      draw(release+.09);
+      const point=missilePosition(s,0,visible)!;
+      assert(point&&point.x===h.x&&point.z<h.y&&point.bolt===(id==='crossbow'));
+      assert.equal(missilePosition(s,0,()=>false),undefined,'Fog must conceal the shot');
+      models.draw(s,visible,0);
+      assert(scene.getObjectByName('General projectile 0')?.visible);
+      models.draw(s,()=>false,0);
+      assert(!scene.getObjectByName('General projectile 0')?.visible);
+      // The interpolated position may never pass through a friendly unit.
+      const ally=generals(s)[1],at=[ally.x,ally.y];
+      ally.x=h.x;ally.y=h.y-.45;
+      assert.equal(missilePosition(s,0,visible),undefined);
+      [ally.x,ally.y]=at;
+    }
+    s.time+=1;
+    assert(d.resolve(s.time,()=>undefined));
+    assert.equal(missilePosition(s,0,visible),undefined);
+  }
+  hands.dispose();models.dispose();
+  assert.equal(camera.children.length,0);
+  assert.equal(scene.children.length,0);
+}
+console.log('PASS weapon poses, projectile occlusion and disposal. Peak',maxCalls,'draws and',maxTriangles,'triangles');
+
+let bytes=0,cells=0;
+for(const id of Object.keys(uniforms)){
+  for(const kind of weaponIds){
+    if(kind==='sword')continue; // The original strips use a different crop.
+    const path='public/miniatures/marshal-'+id+'-'+kind+'.webp';
+    const size=statSync(path).size;
+    assert(size<160*1024,path+' exceeds the download budget');
+    bytes+=size;
+    const {data,info}=await sharp(path).raw().toBuffer({resolveWithObject:true});
+    assert.deepEqual([info.width,info.height,info.channels],[1440,480,4]);
+    const ink=new Uint32Array(48);
+    for(let y=0;y<info.height;y++)for(let x=0;x<info.width;x++){
+      const alpha=data[(y*info.width+x)*4+3];
+      if(alpha<25)continue;
+      assert(x%120!==0&&x%120!==119&&y%120!==0&&y%120!==119,'Clipped '+path);
+      if(alpha>80)ink[Math.floor(y/120)*12+Math.floor(x/120)]++;
+    }
+    assert(ink.every(n=>n>500),'Missing pose in '+path);
+    cells+=ink.length;
+  }
+}
+console.log('PASS',cells,'officer poses with clear edges in',bytes,'bytes of on-demand artwork');

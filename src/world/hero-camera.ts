@@ -1,5 +1,6 @@
 import { app } from '../app';
 import { sfx } from '../audio';
+import { weapon,weapons } from '../sim/armory';
 import { duel } from '../sim/duel';
 import { gesture } from './hero-motion';
 import { HeroHands } from './hero-hands';
@@ -186,14 +187,18 @@ export class HeroCamera {
       sfx.heroStep(s.terrain[y*s.w+x]);
     }
     this.elevation+=(foot-this.elevation)*gain;
-    if(fresh||still)this.nod=0;
-    else if(dt)this.nod+=((pov.walking?Math.sin(this.walk)*.005:0)-this.nod)*gain;
-    const {cant,kick,rebound}=gesture(duel(s,app.onlineSeat),time,still);
+    const quiet=still||pov.reduced;
+    if(fresh||quiet)this.nod=0;
+    else if(dt)this.nod+=((pov.walking?Math.sin(this.walk)*(pov.sprinting?.007:.005):0)-this.nod)*gain;
+    const d=duel(s,app.onlineSeat);
+    const {cant,kick,rebound}=gesture(d,time,quiet);
+    const injury=time-(d?.stagger??-100);
+    const stagger=quiet||injury<0||injury>.42?0:.031*Math.sin(injury*15)*(1-injury/.42);
     camera.position.y=.366+this.elevation+this.nod;
     camera.aspect=view.width/view.height;
     camera.fov=T.MathUtils.clamp(75/camera.aspect**.42,57,96);
     // Roll about the line of sight. Never steer the player's aim for them.
-    camera.rotation.set(pov.pitch,-pov.yaw,cant-kick*.012+.024*rebound,'YXZ');
+    camera.rotation.set(pov.pitch,-pov.yaw,cant-kick*.012+.024*rebound+stagger,'YXZ');
     camera.visible=true;
     camera.updateProjectionMatrix();
     this.travelled=travelled;
@@ -201,7 +206,6 @@ export class HeroCamera {
     this.member=this.focus=undefined;
     this.target=undefined;
     this.closest=Infinity;
-    const d=duel(s,app.onlineSeat);
     this.response=0;
     if(d?.hit&&time-d.contact<.42){
       this.focus=d.hit;
@@ -242,7 +246,7 @@ export class HeroCamera {
     const hero=generals(s)[app.onlineSeat],d=duel(s,app.onlineSeat),now=battleTime(s);
     const badge=(x:number,z:number,y:number,hp:number,owner:number,text:string,warning=-1)=>{
       const distance=Math.hypot(x-eye.x,z-eye.z);
-      if(distance>5.25||distance<.14)return;
+      if(distance>Math.max(5.25,weapons[weapon(hero)].reach)||distance<.14)return;
       if(owner!==hero.owner&&!visible(s,Math.floor(x),Math.floor(z)))return;
       this.screen.set(x,y+Math.max(0,altitude(s,x,z)),z).project(this.camera);
       if(Math.abs(this.screen.z)>1||Math.abs(this.screen.x)>.95)return;
@@ -263,7 +267,7 @@ export class HeroCamera {
         g.fillStyle='#241509';g.fillRect(-w/2-2,4,w+4,6);
         g.fillStyle=warning<.58?'#f6983c':'#fff0ad';g.fillRect(-w/2,5,w*warning,3);
       }
-      const lined=enemy&&distanceToHero<=GENERAL.strikeRange;
+      const lined=enemy&&distanceToHero<=weapons[weapon(hero)].reach;
       if(text && (distance<2.7||lined)){
         g.font='bold 13px Georgia';g.textAlign='center';g.lineWidth=3;
         g.strokeStyle='#130f0b';g.strokeText(text,0,-8);

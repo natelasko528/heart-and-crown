@@ -7,6 +7,7 @@ import { chatProtocol } from './chat-protocol';
 import { roomChat } from './online-chat';
 import { SeatLink, inviteKey, parseKey } from './online-wire';
 import { resetVisuals } from './render';
+import { duel } from './sim/duel';
 import { setAngles } from './world/view';
 import { DT } from './sim/data';
 import { sfx } from './audio';
@@ -582,7 +583,13 @@ export function openOnline(exit:()=>void,code=''){
       }
       if(m.t==='ready'){
         if(p.until&&(!p.transfer||p.transfer.next!==p.transfer.parts.length||p.transfer.digest!==m.digest))return;
-        p.transfer=undefined;p.until=undefined;p.ready=true;p.wire.loading(false);return;
+        const restored=!!p.transfer;
+        p.transfer=undefined;p.until=undefined;p.ready=true;p.wire.loading(false);
+        // A fresh tab rejoins on the map. Journal the old controller's
+        // release after the checkpoint so its last sprint or held draw
+        // cannot continue, and the new tab can take command immediately.
+        if(restored&&duel(state,p.seat))commit(p.seat,{kind:'hero',action:'leave'});
+        return;
       }
       if(m.t==='order'&&p.ready){
         // A reconnect can deliver a full batch of previously spaced taps.

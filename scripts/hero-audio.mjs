@@ -9,7 +9,7 @@ export default async function check({ page, evalJs, tapXY }) {
     const { Engine, heroFoley } = window.__hcAudio;
     const cues = [['step', 0], ['step', 0], ['step', 2], ['step', 3], ['step', 5],
       ['attack', 0], ['attack', 1], ['attack', 2], ['hit', 0], ['hit', 2],
-      ['blocked'], ['lift'], ['parry'], ['hurt']];
+      ['blocked'], ['lift'], ['parry'], ['hurt'], ['draw', 0], ['draw', 1], ['loose', 0], ['loose', 1]];
     const rate = 44100;
     const ctx = new OfflineAudioContext(2, (cues.length + 2) * rate, rate);
     const engine = new Engine(ctx);

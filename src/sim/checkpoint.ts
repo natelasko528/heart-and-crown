@@ -1,3 +1,4 @@
+import { validArmory } from './armory';
 import { validItinerary } from './maneuvers';
 import { validateSteward } from './steward';
 import {validRiverOrders} from './river-orders';
@@ -116,7 +117,7 @@ export function looksLikeSave(s: State): boolean {
     && (k.ruins === undefined || (Array.isArray(k.ruins) && k.ruins.every(r => tile(r) && known(B, r.type)))))) return false;
   if (s.generals !== undefined && (!Array.isArray(s.generals) || s.generals.length !== ks.length ||
       !s.generals.every((g, owner) => onMap(g) && g.owner === owner &&
-        validBook(s,g) &&
+        validBook(s,g) && validArmory(g) &&
         (g.officer === undefined || owner===0 && validOfficer(g.officer)) &&
         (g.rallyTraining === undefined || owner === 0 && Number.isSafeInteger(ks[0].stats.camps) &&
           (ks[0].stats.camps ?? 0) > 0 && (g.rallyTraining === 'courage' || g.rallyTraining === 'discipline')) &&

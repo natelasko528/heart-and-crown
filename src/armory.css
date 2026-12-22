@@ -1,0 +1,99 @@
+#hero-layer .arm-medal {
+  display:block; width:100%; aspect-ratio:1; flex:none; border-radius:50%;
+  background:#10171c url(./armory.webp) 1.3% 1.5%/320% auto no-repeat;
+  box-shadow:0 1px 5px #000b;pointer-events:none;
+}
+#hero-layer .arm-medal[data-weapon=spear]{background-position:49.5% 1.5%}
+#hero-layer .arm-medal[data-weapon=axe]{background-position:98.3% 1.5%}
+#hero-layer .arm-medal[data-weapon=bow]{background-position:1.3% 92.6%}
+#hero-layer .arm-medal[data-weapon=crossbow]{background-position:49.5% 92.6%}
+#hero-layer .arm-medal[data-weapon=forge]{background-position:98.3% 92.6%}
+#hero-card #arm-open,#hero-layer.field #arm-open {
+  background:var(--surface);border:1px solid var(--edge);display:flex;align-items:center;
+  gap:7px;color:#ffdfa0;padding:3px 8px;min-height:44px;
+}
+#hero-card #arm-open{width:100%;order:-1;margin-bottom:6px}
+#hero-card #arm-open span{margin-left:auto;font:600 13px system-ui}
+#hero-layer #arm-open .arm-medal {width:33px}
+#hero-layer.field #arm-open {
+  position:absolute;left:var(--left);top:calc(var(--top) + var(--portrait) + 35px);
+  padding:4px 8px 4px 4px;font-size:14px;touch-action:none;text-shadow:0 1px 2px #000;
+}
+#arm-open small{display:block;font:600 11px/1.25 system-ui;color:#fff0cd}
+#arm-open small:empty{display:none}
+#hero-layer #hero-tools .arm-medal{position:absolute;inset:0}
+#hero-layer.field.kitting {touch-action:pan-y}
+#hero-layer.kitting:not(.field){width:min(510px,96vw);max-height:96%}
+#hero-layer.kitting>:not(#armory){display:none!important}
+#hero-layer.field #armory {
+  position:absolute;inset:0;background:#08121790;display:flex;overflow:auto;
+  padding:max(5px,var(--sat)) max(8px,env(safe-area-inset-right)) max(5px,var(--sab)) max(8px,env(safe-area-inset-left));
+}
+#armory{touch-action:pan-y;overscroll-behavior:contain}
+#armory .arm-panel {
+  color:#fff1d1;background:radial-gradient(ellipse at 15% 0%,#31494b,transparent 66%),linear-gradient(155deg,#12282b,#0b141c);
+  margin:auto;border:3px double #bf9957;border-radius:14px;box-shadow:0 6px 36px #06070999;
+  width:min(100%,510px);font:500 14px/1.4 system-ui;padding:clamp(8px,2.8vw,18px);
+}
+#armory :is(.arm-header,.arm-name,.arm-footer){display:flex;align-items:center;gap:8px}
+#armory .arm-header .arm-medal{width:clamp(38px,10vw,56px)}
+#armory :is(h2,h3){font:700 clamp(21px,6vw,28px)/1.1 Georgia,serif;color:#fff1d1;margin:0}
+#armory .arm-header small{font-size:11px;color:#ecd19d}
+#armory #arm-gold{color:#ffda83;margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+#hero-layer #armory button{color:#fff0c5;min-width:0;background:#101e25;border:1px solid #937247;padding:3px 5px;touch-action:pan-y}
+#hero-layer #armory .arm-header button{width:44px;font-size:24px}
+#armory .arm-slots{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:12px 0}
+#hero-layer #armory .arm-slots button{position:relative;display:grid;justify-items:center;font:650 clamp(10px,2.65vw,13px)/1.45 system-ui;padding:5px 0}
+#armory .arm-slots sup{position:absolute;top:2px;left:3px;font:700 11px system-ui;background:#101e25;padding:0 3px;border-radius:5px}
+#armory .arm-slots .arm-medal{width:83%;max-width:68px;margin-bottom:3px}
+#hero-layer #armory button[aria-pressed=true]{background:linear-gradient(#70562b,#382912);border-color:#f9d289;box-shadow:inset 0 0 0 1px #ebc472}
+#armory .arm-name{justify-content:space-between;color:#96570c;font-weight:700}
+#armory .arm-detail{
+  background:linear-gradient(116deg,#fff3d7,#e9d0a1);border-radius:9px;color:#382611;
+  padding:clamp(9px,2.4vw,15px);text-align:left;
+}
+#armory .arm-detail h3{color:#2d2013;font-size:21px}
+#armory p{margin:6px 0 10px;font-size:14px}
+#armory .arm-stats{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;font:650 12px/1.45 system-ui;border-block:1px solid #97683466;padding:7px 0}
+#armory .arm-stats span+span{border-left:1px solid #97683466}
+#armory .arm-stats b{font:700 18px/1.25 Georgia;display:block;color:#174039}
+#armory .arm-actions{display:grid;grid-template-columns:2fr 3fr;gap:8px;margin-top:12px}
+#hero-layer #armory .arm-actions button{color:#ffedbf;background:linear-gradient(#2a514a,#0e2d29);border-color:#102f30;padding:6px 4px}
+#hero-layer #armory .arm-actions button+button{color:#321d0e;background:linear-gradient(#ffdf8c,#e3ae50);border-color:#926020}
+#hero-layer #armory .arm-actions button:disabled{background:#48321a12;border-color:#79583480;color:#664c2d;opacity:1}
+#armory .arm-actions small{display:block;font:600 12px/1.4 system-ui}
+#armory .arm-footer{margin-top:10px;font:600 13px/1.3 system-ui}
+#hero-layer #armory #arm-steady{font:600 13px system-ui;flex:none;padding-inline:9px}
+#armory .arm-help{margin:8px 0 0;text-align:center;font-size:12px}
+@media(pointer:coarse),(max-width:620px){#armory sup{display:none}}
+@media(max-width:368px){
+  #hero-layer #arm-open .arm-medal{width:28px}
+  #hero-layer.field #arm-open{font-size:12px;gap:4px}
+  #armory .arm-header small{font-size:10px}
+  #armory .arm-stats{font-size:11px}
+}
+@media(max-height:455px) and (min-width:510px){
+  #armory .arm-panel{width:min(100%,720px);padding:7px 10px;display:grid;grid-template-columns:38% 1fr;gap:7px 10px}
+  #armory .arm-header{grid-column:1/-1}
+  #armory .arm-header .arm-medal{width:39px}
+  #armory .arm-header h2{font-size:20px}
+  #armory .arm-header small{display:none}
+  #armory .arm-slots{grid-template-columns:repeat(3,1fr);margin:0;align-content:center}
+  #armory .arm-slots .arm-medal{max-width:min(53px,13vh);margin:0}
+  #armory .arm-footer{grid-column:1/-1;margin:0}
+  #armory .arm-detail{padding:8px}
+  #armory .arm-detail p{font-size:12px;margin:4px 0}
+  #armory .arm-stats{padding:2px 0}
+  #armory .arm-actions{margin-top:5px}
+  #armory .arm-help{grid-column:1/-1;margin:0}
+  #hero-layer #armory .arm-slots button{font-size:11px}
+}
+
+#hero-stick.sprinting {box-shadow:inset 0 0 18px #ffda80cb,0 0 6px #ffe896}
+#hero-stick.sprinting::before{background:#ffdd7e}
+@media(max-width:380px){
+  #hero-layer.field #hero-finesse button{min-width:48px;padding-inline:3px;font-size:13px}
+  #hero-layer.field #hero-energy{font-size:10px}
+  #hero-layer.field #arm-open{max-width:calc(100vw - 210px)}
+  #hero-weapon{white-space:nowrap}
+}

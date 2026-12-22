@@ -2,7 +2,9 @@ import { evading, endActions } from './hero-actions';
 // Direct control uses the interpolated match clock. No wall-clock timers
 // can run an attack after pause, a return to the map, or a change of realm.
 import type { State, Company } from './sim';
-import type { General } from './generals';
+import { GENERAL, shotContact, type General } from './generals';
+import { power, weapon, weapons, type Weapon } from './armory';
+import type { Flight } from './hero-shot';
 import type { BattleState } from './battle';
 import { CADENCE, DT } from './data';
 
@@ -158,6 +160,7 @@ export function endDuel(s:State,owner=0){
   const t=incoming(s,owner);
   if(!t)return;
   if(!s.multiplayer)endActions(t.hero);
+  if(t.active?.drawing)t.active.cancel(s.time);
   t.active=undefined;
   if(t.hero.hp<=0||(!t.replies.size&&!t.rivals.size)){
     delete t.hero.incoming;
@@ -188,41 +191,106 @@ export class Duel {
   perfect=false;
   counterUntil=-100;
   counter=false;
+  swungWeapon:Weapon;
+  drawing=false;
+  fired=-100;
+  equipped=-100;
+  stagger=-100;
+  flight?:Flight;
   attacker?:Point;
   constructor(readonly hero:General,readonly threats=new Threats(hero),private readonly field?:State){
     this.ready=hero.strikeAt;
+    this.swungWeapon=weapon(hero);
     threats.active=this;
   }
   private get replies(){return this.threats.replies}
   private get rivals(){return this.threats.rivals}
-  get stroke(){return strokes[this.index]}
-  attacking(now:number){return now+eps<this.ready}
+  get stroke(){
+    const w=weapons[this.swungWeapon];
+    if(this.swungWeapon==='sword')return strokes[this.index];
+    return {impact:w.impact,duration:w.impact+w.recovery,power:w.damage/GENERAL.strikeDamage};
+  }
+  attacking(now:number){return this.drawing||!!this.flight||now+eps<this.ready}
+  private wait(until:number){
+    this.ready=this.hero.strikeAt=until;
+  }
+  switched(now:number){
+    this.cancel(now);
+    this.equipped=now;
+    this.swungWeapon=weapon(this.hero);
+    this.hit=undefined;
+    this.index=0;
+    this.started=this.shieldUp=this.fired=this.counterUntil=-100;
+    this.counter=this.queued=false;
+    this.wait(Math.max(this.ready,now+.36));
+  }
   start(now:number){
-    if(this.attacking(now)){
-      // One buffered input. Extra taps never turn into a train of attacks.
-      if(this.started>=0)this.queued=true;
+    if(!Number.isFinite(now)||this.threats.active!==this||this.hero.hp<=0)return false;
+    const id=weapon(this.hero),w=weapons[id];
+    if(this.attacking(now)||!this.resolved){
+      // Only melee strokes buffer another attack. Drawing always needs a
+      // fresh press and a separate release, even after a long hold.
+      if(!w.ranged&&this.started>=0)this.queued=true;
       return false;
     }
-    this.index=this.hit && now-this.contact<1.55 ? (this.index+1)%3 : 0;
+    this.swungWeapon=id;
+    this.index=id==='sword'&&this.hit&&now-this.contact<1.55 ? (this.index+1)%3 : 0;
     this.counter=now<this.counterUntil;
     this.started=now;
-    this.ready=now+this.stroke.duration;
+    this.drawing=w.ranged;
+    if(this.drawing)this.shieldUp=-100;
+    this.wait(now+(w.ranged?w.impact:this.stroke.duration));
     this.counterUntil=-100;
     this.resolved=this.queued=false;
     return true;
   }
-  // Look up the target on the contact frame. A sidestep, a change of aim
-  // or a truce during the windup can still turn a committed swing into a miss.
-  resolve(now:number, apply:(power:number)=>Contact|undefined){
-    if(this.resolved || now+eps<this.started+this.stroke.impact)return false;
+  draw(now:number){
+    if(!this.drawing||now<=this.started)return 0;
+    const age=now-this.started,drawTime=this.stroke.impact;
+    return age+eps>=drawTime ? 1 : age/drawTime;
+  }
+  cancel(now:number){
+    if(!this.drawing)return false;
+    this.drawing=false;
     this.resolved=true;
-    // A late frame from the previous camera session must not hit a new target.
-    this.hit=this.threats.active===this ? apply(this.stroke.power*(this.counter?shield.counter:1)) : undefined;
+    this.started=-100;
+    this.counter=false;
+    this.wait(now+.18);
+    return true;
+  }
+  release(now:number){
+    const id=this.swungWeapon;
+    if(!this.drawing||!Number.isFinite(now)||this.threats.active!==this||
+        (id!=='bow'&&id!=='crossbow')||this.hero.hp<=0)return false;
+    if(this.draw(now)<1){this.cancel(now);return false}
+    const {x,y,yaw}=this.hero, {reach,recovery}=weapons[id];
+    this.drawing=false;
+    this.fired=now;
+    this.wait(now+recovery);
+    this.flight={weapon:id,x,y,yaw,reach,started:now,travelled:0,speed:id==='bow'?9:12,power:this.strength()};
+    return true;
+  }
+  private strength(){
+    return this.stroke.power*power(this.hero)*(this.counter?shield.counter:1);
+  }
+  // A sidestep or truce can spoil a committed swing. A launched shot
+  // tracks its original heading, independent of subsequent camera turns.
+  resolve(now:number, apply:(power:number)=>Contact|undefined){
+    if(this.resolved||this.drawing||!Number.isFinite(now)||now+eps<this.started+this.stroke.impact)return false;
+    const active=this.threats.active===this;
+    if(this.flight){
+      const hit=active&&this.field ? shotContact(this.field,this.hero,this.flight,now) : undefined;
+      if(hit===null)return false;
+      this.hit=hit;
+      this.flight=undefined;
+    }else this.hit=active ? apply(this.strength()) : undefined;
+    this.resolved=true;
     this.contact=now;
     return true;
   }
   raise(now:number){
     if(now+eps<(this.hero.shieldReady??0))return false;
+    this.cancel(now);
     this.shieldUp=now;
     this.hero.shieldReady=now+shield.recovery;
     return true;
@@ -234,10 +302,18 @@ export class Duel {
   }
   receive(now:number,source:Point,amount:number,sustained=false){
     if(!sustained&&!this.field?.multiplayer&&evading(this.hero,now))return 0;
-    if(!this.shielded(now)||!this.faces(source))return amount;
+    if(!this.shielded(now)||!this.faces(source)){
+      // A hard, unguarded blow spoils a nock or reload. Fort fire is
+      // continuous and must never keep a player permanently interrupted.
+      if(!sustained&&amount>=3){
+        this.stagger=now;
+        this.cancel(now);
+      }
+      return amount;
+    }
     // Continuous fort fire has no single impact to time. It must neither
     // grant a counter nor spend the opportunity to parry a discrete hit.
-    const guarded=amount*.28;
+    const guarded=amount*(weapon(this.hero)==='sword' ? .28 : .58);
     if(sustained)return guarded;
     const timed=now-this.shieldUp<=shield.window+eps && this.defended<this.shieldUp;
     if(now>this.defended+eps){
