@@ -9,7 +9,7 @@ import { validDominion } from './dominion';
 import { validSaga } from './saga';
 import { validOfficer } from './officers';
 import { validFieldOrder } from './general-orders';
-import { B, CONTENT, DT, EDICTS, ERA_NAMES, MAP_SIZES, RES, T, TECH, U } from './data';
+import { B, BOONS, CONTENT, CONTRACTS, DT, EDICTS, ERA_NAMES, MAP_SIZES, RES, T, TECH, U } from './data';
 import { AMB, EVENTS, step, type Company, type Kingdom, type Order, type State } from './sim';
 import type { Attack } from './battle';
 
@@ -42,6 +42,13 @@ function kingdom(k: Kingdom) {
     && numbers(stats) && [stats.built, stats.razed, stats.lost, stats.kills, stats.losses].every(Number.isFinite)
     && numbers(k.warn) && [k.arms, k.civic, k.mkt].every(v => v === undefined || numbers(v))
     && [k.lossT, k.bribes, k.works, ai.gifts, ai.waveGo?.ids].every(a => a === undefined || (Array.isArray(a) && a.every(Number.isFinite)))
+    // realm choices, stores and wages (all optional)
+    && [k.spare, k.actFrom, k.actAt, k.boonAt, k.freeSpec, k.specAt, k.rushUntil, k.arrears].every(optionalNumber)
+    && (k.kept === undefined || (numbers(k.kept) && Object.keys(k.kept).every(id => known(TECH, id))))
+    && (k.freeB === undefined || (numbers(k.freeB) && Object.keys(k.freeB).every(id => known(B, id))))
+    && (k.boons === undefined || (Array.isArray(k.boons) && k.boons.every(id => known(BOONS, id))))
+    && (k.feastLog === undefined || (Array.isArray(k.feastLog) && k.feastLog.every(Number.isFinite)))
+    && (k.unfed === undefined || typeof k.unfed === 'boolean')
     && record(r) && [r.learning, r.popCap, r.need, r.staff, r.loyTarget, r.foodCap, r.capCompanies].every(Number.isFinite)
     && [r.idle, r.labour, r.endow].every(optionalNumber)
     && RES.every(key => Number.isFinite(k.res?.[key]) && Number.isFinite(r.net?.[key]))
@@ -125,6 +132,9 @@ export function looksLikeSave(s: State): boolean {
   if (![s.war, s.warSince, s.pact, s.truce, s.rel].every(a => Array.isArray(a) && a.length === ks.length &&
     a.every(row => Array.isArray(row) && row.length === ks.length && row.every(Number.isFinite)))) return false;
   if (ks.some(k => k.vassalOf !== undefined && (!owns(k.vassalOf) || k.vassalOf === k.id))) return false;
+  const contract = (id: string) => CONTRACTS.some(c => c.id === id);
+  if (s.bid != null && !(Array.isArray(s.bid.ids) && s.bid.ids.every(contract) && [s.bid.at, s.bid.until, s.bid.tier].every(Number.isFinite) && owns(s.bid.rival))) return false;
+  if (![s.bids, s.bidNext].every(optionalNumber) || (s.quest?.rival !== undefined && !owns(s.quest.rival)) || !optionalNumber(s.quest?.tier)) return false;
   if (s.met !== undefined && (!Array.isArray(s.met) || !s.met.every(owns))) return false;
   if (s.relLog !== undefined && (!record(s.relLog) || !Object.values(s.relLog).every(entries =>
     Array.isArray(entries) && entries.every(e => Array.isArray(e) && typeof e[0] === 'string' && [e[1], e[2]].every(Number.isFinite))))) return false;

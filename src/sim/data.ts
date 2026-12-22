@@ -82,7 +82,7 @@ export const TIERS: Partial<Record<BType, [TierDef, TierDef, TierDef]>> = {
     { name: 'Scriptorium', era: 1, cost: { timber: 90, stone: 150, gold: 80 }, time: 16, mul: 1.4, workers: 3, need: 'quiet', desc: 'learning +40%' },
     { name: 'Hospice', era: 1, cost: { timber: 90, stone: 150, gold: 80 }, time: 16, mul: 1.1, workers: 2, desc: 'learning +10%, +3 loyalty, keeps plague off homes within 4 tiles', extra: { loyalty: 3, hospice: true } }],
   cottage: [{ name: 'Cottage', era: 0, cost: {}, time: 0, mul: 1, workers: 0, housing: 6 },
-    { name: 'Townhouse', era: 1, cost: { timber: 70, stone: 50 }, time: 10, mul: 1, workers: 0, housing: 8, loy: 2, need: 'market_or_holy', desc: '8 homes, loyalty score +2' },
+    { name: 'Townhouse', era: 1, cost: { timber: 70, stone: 50 }, time: 10, mul: 1, workers: 0, housing: 8, loy: 2, need: 'market_or_holy', desc: '8 homes, loyalty score +2. While fed: eats 12 food, pays 10 gold and 8 learning a minute' },
     { name: 'Almshouse', era: 1, cost: { timber: 70, stone: 50 }, time: 10, mul: 1, workers: 0, housing: 6, loy: 6, desc: 'still 6 homes, loyalty score +6' }],
 };
 export const UPGRADE_PACE = (pace: number) => 0.6 + 0.4 * pace; // 0.94 short, 1.2 standard, 1.64 long
@@ -103,7 +103,8 @@ export const TOWER_NEAR = 3.6;
 export const ARMY = { base: 2, perBarracks: 2, perAge: 1, max: 14 } as const;
 // Loyalty: below `low` the realm gets a nudge (and the loyalty chip warns), `riot` is where rioters start burning buildings, `fall` is how fast it must be sinking per minute to count as falling.
 export const LOYALTY = { low: 40, riot: 25, fall: 2, nudgeGap: 150 } as const;
-export const FEAST = { food: 150, loy: 10, gap: 120, below: 70 } as const; // below: a realm with a full larder holds a feast when its loyalty is under this
+export const FEAST = { food: 150, loy: 10, gap: 120, below: 70, window: 360, step: 100 } as const; // a feast or festival within `window` s of others costs `step` more food for each
+export const FAVOUR_MAX = 20; // the most loyalty feasts, festivals and favours can add together // below: a realm with a full larder holds a feast when its loyalty is under this
 // Idle people become labourers: every idle person speeds building, upgrading and the cathedral's masons, up to a limit.
 export const LABOUR = { per: 0.04, max: 0.4, settle: 10, idleLoy: 0.4, idleLoyMax: 10 } as const; // settlers stop coming once `settle` people are without work; idle hands past that cost loyalty
 // a call-up of the levy from the keep or the cathedral: two companies of spearmen at once, paid in people and food, once in a while
@@ -151,12 +152,14 @@ export const CATH_GATES: (StageGate | null)[] = [null,
   { name: 'Consecration', text: 'The last stage is consecrated with a feast.', opts: [{ label: 'A great feast', cost: { food: 220, gold: 40 }, loy: 10, hint: 'The whole realm eats: +10 loyalty for a while' }, { label: 'A quiet mass', cost: { gold: 120 }, hint: 'Gold for the bishop instead' }] },
 ];
 // The Flowering is studied in four parts. At each mark a named work is finished and the realm chooses what to make of it.
-export interface WorkDef { at: number; name: string; desc: string; opts: { label: string; cost?: Cost; hint: string }[]; }
+export interface WorkDef { at: number; name: string; desc: string; opts: { label: string; cost?: Cost; need?: { types: BType[]; n: number; quiet?: boolean; text: string }; hint: string }[]; }
+// The Flowering is a work in four acts. The study stops at each mark until the realm chooses one of two ways to open the next act (by stores or by buildings); each way keeps its own boon.
 export const WORKS: WorkDef[] = [
-  { at: 0.3, name: 'The Great Library', desc: 'Every book of the valley under one roof.', opts: [{ label: 'Endow its copyists', cost: { gold: 150 }, hint: 'Learning +15%' }, { label: 'Open it to the people', hint: '+6 loyalty' }] },
-  { at: 0.6, name: 'The Painters\' Academy', desc: 'Masters and their pupils fill the town with colour.', opts: [{ label: 'Fresco every church', cost: { gold: 120, stone: 120 }, hint: '+8 loyalty' }, { label: 'Paint for princes', hint: '+25 gold a minute from commissions' }] },
-  { at: 0.85, name: 'The Observatory', desc: 'A tower to read the heavens.', opts: [{ label: 'Chart the heavens', cost: { timber: 150, iron: 80 }, hint: 'Learning +20%' }, { label: 'Teach the navigators', hint: 'Markets +30%' }] },
+  { at: 0.25, name: 'The Great Library', desc: 'Every book of the valley under one roof.', opts: [{ label: 'Endow the copyists', cost: { gold: 300 }, hint: 'Learning +15%' }, { label: 'Gather the manuscripts', need: { types: ['monastery', 'university'], n: 4, text: '4 monasteries or universities' }, hint: '+6 loyalty' }] },
+  { at: 0.5, name: 'The Painters\' Academy', desc: 'Masters and their pupils fill the town with colour.', opts: [{ label: 'Raise a painted hall', cost: { stone: 500, timber: 200 }, hint: '+8 loyalty' }, { label: 'Paint in a quiet abbey', need: { types: ['monastery'], n: 2, quiet: true, text: '2 monasteries with no mine, quarry or barracks beside them' }, hint: '+25 gold a minute from commissions' }] },
+  { at: 0.75, name: 'The Observatory', desc: 'A tower to read the heavens.', opts: [{ label: 'Cast bronze instruments', cost: { timber: 300, iron: 150 }, hint: 'Learning +20%' }, { label: 'Teach the navigators', need: { types: ['market'], n: 3, text: '3 markets' }, hint: 'Markets +30%' }] },
 ];
+export const ACT = { spare: 0.08 /* share of the whole study's learning that waits at a closed act */, names: ['The first lectures', 'The Great Library', 'The Painters\' Academy', 'The Observatory'] } as const;
 // Road perks: what committing to a road buys. Switching drops the perk and costs loyalty for a while.
 export const ROAD_PERK = { book: { uni: 0.75, learn: 0.1 }, spire: { stage: 0.85, arch: 0.7 }, sword: { unit: 0.85, perBarracks: 1, maxExtra: 2 }, switchLoy: 12 } as const;
 // Calamities are announced this long ahead, with an objective to prepare.
@@ -316,7 +319,7 @@ export const TECH: Record<string, TDef> = {
   printing_press: { name: 'Printing Press', era: 3, cost: 1500, desc: 'All learning +40%.' },
   banking: { name: 'Banking', era: 3, cost: 700, desc: 'All gold income +25%.' },
   gunnery: { name: 'Master Gunners', era: 3, cost: 700, desc: 'Keep and towers shoot 30% harder.' },
-  the_flowering: { name: 'The Flowering', era: 3, cost: 8800, desc: 'A golden age of learning. Complete it and the realm is yours.', req: ['printing_press'], final: true },
+  the_flowering: { name: 'The Flowering', era: 3, cost: 10200, desc: 'A golden age of learning in four acts. Complete it and the realm is yours.', req: ['printing_press'], final: true },
 };
 export const TECH_ORDER = Object.keys(TECH);
 export const ADVANCE_NEEDS = 3; // techs of the current era before you may advance
@@ -382,14 +385,13 @@ export const BOTTLENECK = { after: 40, pace: 0.8, rivalClose: 0.8 } as const;
 export const CHARTER = { fx: { cathedral: 0.08, learning: 0.07, conquest: 1 } as Record<string, number>, keep: 150, from: 480 } as const;
 // round 13: rushing a building under construction with gold: `share` of its listed cost still to go, at least `min` gold
 export const RUSH = { share: 0.6, min: 30 } as const;
-// round 13: royal commissions, timed goals from minute 8 to 22, one at a time (the next starts at its `at`, or `gap` s after the last ended). kind: give (pay `cost` with one tap), count (hold n finished buildings of a type),
+// round 13: royal commissions, timed goals from minute 8 to about 18 (royal contracts follow, see CONTRACTS), one at a time (the next starts at its `at`, or `gap` s after the last ended). kind: give (pay `cost` with one tap), count (hold n finished buildings of a type),
 // trades (n market trades in the window), built (n new buildings of a type). A missed one lapses and costs nothing but the reward.
 export interface QuestDef { id: string; at: number; len: number; kind: 'give' | 'count' | 'trades' | 'built'; type?: BType; n: number; cost?: Cost; reward: Cost; loy: number; title: string; text: string; pic: string; }
 export const QUESTS: QuestDef[] = [
   { id: 'harvest', at: 480, len: 180, kind: 'give', n: 1, cost: { food: 250 }, reward: { gold: 140, timber: 60 }, loy: 8, title: 'Harvest fair', text: 'The valley holds its harvest fair. Send 250 food to the stalls and the people will remember it.', pic: 'ev_harvest' },
   { id: 'bishop', at: 690, len: 210, kind: 'count', type: 'monastery', n: 2, reward: { gold: 160, stone: 80 }, loy: 12, title: 'The bishop visits', text: 'The bishop rides to your realm and will bless your land if a new monastery rises for his visit (two at the least).', pic: 'ev_relic' },
   { id: 'fair', at: 930, len: 180, kind: 'trades', n: 4, reward: { gold: 120, stone: 100, iron: 40 }, loy: 0, title: 'The merchants\' fair', text: 'Merchants gather at your market. Make four trades, buying or selling, before they pack their wagons.', pic: 'ev_merchant' },
-  { id: 'pilgrims', at: 1140, len: 180, kind: 'built', type: 'cottage', n: 4, reward: { food: 150, gold: 80 }, loy: 6, title: 'Pilgrims on the road', text: 'A company of pilgrims asks for lodging. Raise four new cottages and they will settle.', pic: 'ev_wanderers' },
 ];
 export const QUEST_GAP = 30;
 // round 14: a war party within 10 tiles of the keep holds a new commission back at most this many seconds
@@ -439,3 +441,33 @@ export const RAID = { reach: 1.5, secs: 10, guard: 3, tower: 3.6, rest: 90, ever
 // keep is under `keep` of its strength offers to swear fealty. A vassal pays `tribute` of its income; if the lord's army falls under `revolt` of the
 // vassal's (after `settle` seconds), it rises `warn` seconds later. `again`: seconds before a refused oath is offered again
 export const FEALTY = { keep: 0.3, army: 2, weak: 0.4, tribute: 0.2, revolt: 0.6, settle: 180, warn: 60, again: 240, hold: 0.1 } as const;
+// ---- age boons: entering an age, the realm swears to one of two permanent gifts. A card left alone for `wait` s is decided for you.
+export interface BoonDef { era: number; name: string; desc: string; art: string }
+export const BOONS: Record<string, BoonDef> = {
+  levy: { era: 1, name: 'Oath of the Levy', desc: 'A free barracks to place, and 2 companies of spearmen at once.', art: 'tech_militia_drill' },
+  charter: { era: 1, name: 'Market Charter', desc: 'Every market earns 20% more, and one market to place for free.', art: 'tech_merchant_charter' },
+  castles: { era: 2, name: 'Castellans', desc: 'Walls and watchtowers cost 40% less. Your keep is 25% tougher.', art: 'tech_fortification' },
+  guild: { era: 2, name: 'Guild Rights', desc: 'A free building specialisation now, and another every 3 minutes.', art: 'tech_guilds' },
+  army: { era: 3, name: 'Standing Army', desc: '2 companies at once, room for 2 more, and training 20% faster.', art: 'tech_knighthood' },
+  patron: { era: 3, name: 'Patronage', desc: 'Stores hold 600 more of each good, and studies go 15% faster.', art: 'tech_printing_press' },
+};
+export const BOON_FX = { wait: 180, market: 0.2, wall: 0.6, keep: 1.25, spec: 180, specMax: 2, companies: 2, train: 1.2, store: 600, study: 0.15 } as const;
+// ---- an empty treasury: seconds unpaid before each stage, and what each stage costs in loyalty. Warned `warn` s ahead.
+export const ARREARS = { warn: 90, at: [10, 60, 150], loy: [5, 10, 15] } as const;
+// ---- fed townhouses, per minute each: what they eat and what they pay while fed. Below `empty` food they go hungry until there is `refill` again.
+export const TOWNHOUSE = { eat: 12, gold: 10, learn: 8, empty: 20, refill: 80 } as const;
+// ---- royal contracts: from `from` s, every `every` s a card offers one of two, raced against a named rival. Costs rise by `rise` of the first price with each card.
+export const CONTRACT = { from: 1050, every: 140, offer: 60, rise: 0.2, len: [150, 130, 115], rushSecs: 150, loy: 12 } as const;
+export const RUSH_FX = { masons: 1.3, learn: 0.25, train: 1.3 } as const;
+export type PerkId = 'spec' | 'speed' | 'loy' | 'veteran';
+export const PERKS: Record<PerkId, string> = { spec: 'a free building specialisation', speed: '150s of royal favour: masons +30%, learning +25%, training +30%', loy: '+12 loyalty for a while', veteran: 'a veteran company' };
+export interface ContractDef { id: string; kind: 'give' | 'built' | 'trades'; type?: BType; n: number; cost?: Cost; perk: PerkId; title: string; text: string; pic: string }
+export const CONTRACTS: ContractDef[] = [
+  { id: 'c_glass', kind: 'give', n: 1, cost: { stone: 250, timber: 150 }, perk: 'spec', title: 'The guild hall', text: 'The guildmasters will send their best hands to whoever builds them a hall.', pic: 'ev_masons' },
+  { id: 'c_bread', kind: 'give', n: 1, cost: { food: 220 }, perk: 'veteran', title: 'Bread for old soldiers', text: 'A band of veterans will follow the lord who feeds them.', pic: 'ev_deserters' },
+  { id: 'c_loan', kind: 'give', n: 1, cost: { gold: 300 }, perk: 'speed', title: 'The crown\'s loan', text: 'The king over the water wants gold, and repays in craftsmen and clerks.', pic: 'ev_merchant' },
+  { id: 'c_lodging', kind: 'built', type: 'cottage', n: 3, perk: 'loy', title: 'Pilgrims on the road', text: 'A company of pilgrims asks for lodging. Raise new cottages and they will settle.', pic: 'ev_wanderers' },
+  { id: 'c_fields', kind: 'built', type: 'farm', n: 2, perk: 'veteran', title: 'Land for veterans', text: 'Old soldiers ask for new farms to work, and offer their swords in return.', pic: 'ev_harvest' },
+  { id: 'c_fair', kind: 'trades', n: 4, perk: 'speed', title: 'The merchants\' fair', text: 'Merchants gather at your market. Trade with them before they pack their wagons.', pic: 'ev_merchant' },
+  { id: 'c_iron', kind: 'give', n: 1, cost: { iron: 120, timber: 120 }, perk: 'loy', title: 'A great bell', text: 'The bishop wants a bell for the valley. The people will love whoever casts it.', pic: 'ev_relic' },
+];

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CIVIC, DT, QUESTS, RES, type Cost } from '../src/sim/data';
+import { CIVIC, CONTRACT, DT, QUESTS, RES, type Cost } from '../src/sim/data';
 import { buildCivic, civicCost, missionHook, newGame, stageSecs, type State } from '../src/sim/sim';
 import { chooseRoad, missionState, objectiveStep, questCard, questGive, questId, type Road } from '../src/sim/missions';
 import { canResume, looksLikeSave } from '../src/sim/checkpoint';
@@ -121,8 +121,11 @@ at(legacy, legacy.quest!.until);
 at(legacy, QUESTS[second + 1].at);
 assert.equal(questId(legacy), 'guild');
 assert.equal(legacy.quest!.until - legacy.time, QUESTS[second + 1].len);
+// After the three commissions, royal contracts take their place (scripts/contracts-check.ts).
 const later: State = JSON.parse(JSON.stringify(legacy));
 at(later, later.quest!.until);
-at(later, QUESTS[second + 2].at);
-assert.equal(questId(later), 'pilgrims');
+assert.equal(questCard(later), null);
+at(later, CONTRACT.from);
+assert.equal(questId(later), '');
+assert(later.bid && later.bid.ids.length === 2);
 console.log('Guild commissions passed for all roads, reloads, shared limits, expiry and prior visits.');

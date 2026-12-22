@@ -164,3 +164,10 @@ To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art no
 - `#rival-N` shows a `SWORN` pill and `#vassal-N` (tribute per minute, revolt countdown) for your vassal; `VASSAL` for another realm's.
 - The fealty offer is the event card `fealty` (first choice accepts).
 - Checks: `tsx scripts/counters-check.ts`, `tsx scripts/war-rules-check.ts`.
+
+## Overhaul: realm
+
+- Pick cards (oaths, contracts, acts): `#event.pick`, options `#pick-0` / `#pick-1` (`data-a="pick:<key>,<i>"`), `#picklater`; folded as `#evpill`. `pickCard(s)` in `src/sim/picks.ts` says what is waiting.
+- The Flowering gate in Learn: `#act-gate`, `#work-0` / `#work-1`. Realm sheet: `#oaths`. Gold breakdown warning: `#wages`.
+- Switching studies takes one tap (the old "Tap again to switch" is gone).
+- `npx tsx scripts/realm-check.ts` covers the rules; `scripts/measure.ts` reports the longest stretch without a decision after 14:00.

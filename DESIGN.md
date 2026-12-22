@@ -134,7 +134,7 @@ Gold sat at 900-1000 from minute 15 on. Numbers: `CHARTER`, `RUSH`, `QUESTS`, `Q
 - **Royal charters** (one per road, `charter_cathedral|learning|conquest`, gold only, 350 then x1.35, `CIVIC` great works with `gold: true`): masons' guild +8% cathedral pace each (3), scriptorium +7% learning each (3), free companies +1 on the army limit each (2, even above the Sword road's cap). Permanent, kept per road (switching roads does not carry them over). Shown in Realm (`#charter-buy`), the gold breakdown and the keep's Great works.
 - **The idle-gold row** (`charterPin`, tracker row `#mo-charter`): from 8:00 with a road, the Feudal Age and gold above the next charter's price plus `CHARTER.keep` (150), the tracker says "You have 900 idle gold: Charter of ... (350)" and one tap buys it. It rides behind the chapter's objective, and on a short phone it is the header note when nothing more urgent is.
 - **Rush a building** (`rushPrice`, `rushBuilding`, `#rush` in a building's sheet while it goes up): artisans finish any building but the cathedral at once for `RUSH.share` (60%) of its listed cost still to go, at least 30 gold.
-- **Royal commissions** (`QUESTS`, `questPin`, row `#mo-quest`, `s.quest`): four timed goals, one at a time, each at its `at` (8:00 harvest fair: send 250 food with one tap; 11:30 the bishop visits: hold two monasteries; 15:30 merchants' fair: four trades; 19:00 pilgrims: four new cottages) with 3-3.5 minutes on the clock and `QUEST_GAP` 30 s between them. A card (toast with a picture) opens each, the row counts down, success pays resources and loyalty, a miss just lapses. They wait while a siege is at the keep, and one whose building is not yet unlocked (or a fair with no market) waits 150 s, then is skipped. Realm lists the running commission (`#quest-card`, `#questgive`).
+- **Royal commissions** (`QUESTS`, `questPin`, row `#mo-quest`, `s.quest`): three timed goals, one at a time, each at its `at` (8:00 harvest fair: send 250 food with one tap; 11:30 the bishop visits: hold two monasteries; 15:30 merchants' fair: four trades; pilgrims became a royal contract, see Overhaul: realm) with 3-3.5 minutes on the clock and `QUEST_GAP` 30 s between them. A card (toast with a picture) opens each, the row counts down, success pays resources and loyalty, a miss just lapses. They wait while a siege is at the keep, and one whose building is not yet unlocked (or a fair with no market) waits 150 s, then is skipped. Realm lists the running commission (`#quest-card`, `#questgive`).
 - Measured (`SINKS=1 CHARTERS=1 npx tsx scripts/measure.ts 8 1 standard ""`, stand-in who buys the road's charter and rushes buildings with idle gold): gold in store 290 / 316 / 361 at minutes 10 / 15 / 20, against 630 / 716 / 600 for the same seeds without the new sinks; AI-only balance runs are unchanged (the rivals buy none of it).
 
 ## Round 14: army control by touch (`PICK`, `QUEST_WAIT` in data.ts)
@@ -214,3 +214,16 @@ Numbers live in `src/sim/data.ts` (SUPPLY, RIVALS, RAID, FEALTY). All of these r
 - A vassal keeps its town, pays a fifth of its income, stops warring with its lord and counts toward conquest. Rivals all fallen or sworn wins by conquest.
 - After 3 minutes, if the lord's strength falls under 0.6 of the vassal's, the vassal warns, then 60 s later rises. Declaring war on a vassal also ends the oath.
 - The player is never made to kneel.
+
+## Overhaul: realm
+
+Numbers live in `src/sim/data.ts` (BOONS, BOON_FX, ARREARS, TOWNHOUSE, CONTRACT, CONTRACTS, RUSH_FX, WORKS, ACT, FEAST, FAVOUR_MAX). All new systems are solo only.
+
+- Feasts, festivals and favours add at most +20 loyalty together. Each feast or festival within 360 s of others costs 100 more food.
+- Goods bought or rewarded above a store's cap are kept; production never adds above the cap. Losing a granary still loses what it held.
+- An empty treasury is warned of 90 s ahead. Left empty: -5 loyalty after 10 s; -10, no training and desertion after 60 s; -15 and universities shut after 150 s.
+- Study overflow carries to the next study. Every study keeps its progress when you switch.
+- Age boons: on entering each age the player swears one of two (Levy or Market Charter; Castellans or Guild Rights; Standing Army or Patronage). The card folds to a chip and is answered by aim after 180 s. Rivals choose by aim.
+- The Flowering has four acts. At 25%, 50% and 75% the work waits until one of two ways is taken (goods, or buildings you hold). Up to 8% of the study's learning waits at a closed act. Saves from before keep what they had studied open.
+- Royal contracts: once the three commissions are done, from 17:30 a card every 140 s offers two contracts against a named rival (60 s to take one, then 150/130/115 s by difficulty). Left alone or failed, the rival takes the prize.
+- Fed townhouses eat 12 food and pay 10 gold and 8 learning a minute. Below 20 food they stop until there is 80.

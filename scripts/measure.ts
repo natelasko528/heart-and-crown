@@ -7,6 +7,13 @@ import '../src/sim/ai';
 import * as SIM from '../src/sim/sim';
 import * as PJ0 from '../src/sim/projects'; const PJ: any = PJ0;
 import { B } from '../src/sim/data';
+import { pickCard, choosePick } from '../src/sim/picks';
+import { aiBoon, offers, boonDue } from '../src/sim/realm';
+import { questGive } from '../src/sim/missions';
+// Decisions after minute 14: a card (an event, an oath, a contract offer, an act of The Flowering) or a cathedral stage asking how to pay.
+// The longest stretch with none of these is what "nothing to decide" feels like.
+const LATE = 14 * 60;
+const gapAgg = { max: [] as number[], n: [] as number[], kinds: {} as Record<string, number> };
 // ---- economy probe: stockpiles every 5 minutes; from minute 12 on, whether the stand-in had a useful economic option (every 5 s),
 // and the gaps between its economic actions (placing a building, an upgrade, a trade, a feast, a cathedral stage begun, a work chosen).
 // A "dead" stretch is more than 60 s with no useful option. Written against optional exports, so it also runs on older code.
@@ -40,9 +47,18 @@ for (let g = 0; g < games; g++) {
   const marks = new Set<number>();
   const eSt = { marks: new Set<number>(), dead: 0, deadNT: 0, deadN: 0, deadSecs: 0, deadLong: 0, deadNTN: 0, deadNTSecs: 0, sig: -1, lastAct: 12 * 60, gaps: [] as number[] };
   // diplomacy log: wars declared on the human (and the warning that came before), tribute demands, leagues, envoys
+  let decAt = LATE, decGap = 0, decN = 0, pickSeen = '', gateSeen = '';
+  const decide = (kind: string) => { if (s.time < LATE) return; decGap = Math.max(decGap, s.time - decAt); decAt = s.time; decN++; gapAgg.kinds[kind] = (gapAgg.kinds[kind] ?? 0) + 1; };
   let logN = 0, demands = 0, leagues = 0, envoys = 0, warOn = 0, warSecs = 0; const waryAt: Record<number, number> = {}, demandAt: Record<number, number> = {}, planAt: Record<number, number> = {}; let metAt = 0;
   while (!s.over && s.tick < 60000) {
     step(s);
+    { const p = pickCard(s); // answer it as a player would, before the stand-in's own brain gets there
+      if (p && p.key !== pickSeen) { pickSeen = p.key; decide(p.kind);
+        if (p.kind === 'boon') choosePick(s, p.key, offers(boonDue(h)).indexOf(aiBoon(s, h)));
+        else if (p.kind === 'bid') choosePick(s, p.key, 0); }
+      if (p?.kind === 'act' && s.tick % 25 === 0) { if (choosePick(s, p.key, 1)) choosePick(s, p.key, 0); }
+      if (s.quest && s.tick % 25 === 0) questGive(s);
+      if (s.tick % 25 === 0) { const c = s.buildings.find((b: any) => b.owner === 0 && b.type === 'cathedral'); if (c && S.cathedralGate?.(s, h, c)) { const key = 'g' + c.stage; if (key !== gateSeen) { gateSeen = key; decide('cathedral gate'); } } } }
     if (h.alive && s.time >= h.ai.next) { aiHook(s, h); S.aiEconomy?.(s, h); PJ.aiProjects?.(s, h); // the stand-in also feasts, trades, upgrades and chooses works
       if (process.env.SINKS) for (const id of ['guildhall', 'aqueduct', 'monument']) if (!S.civicWhy(s, h, id) && h.era >= 2) S.buildCivic(s, h, id); // round 12: a player who spends on the new great works
       if (process.env.CHARTERS && s.time > 400) { if (!h.road) S.setRoad(s, h, h.ai.aim === 'learning' ? 'learning' : h.ai.aim === 'conquest' ? 'conquest' : 'cathedral'); const id = 'charter_' + h.road; if (h.era >= 1 && h.res.gold >= 350 + 150 && !S.civicWhy(s, h, id)) S.buildCivic(s, h, id); const rb = s.buildings.find((b: any) => b.owner === 0 && !S.isDone(b) && b.type !== 'cathedral' && h.res.gold > 500 && S.rushWhy(s, h, b) === ''); if (rb) S.rushBuilding(s, h, rb); } // round 13: a player who buys the road's charter and rushes buildings with idle gold
@@ -66,7 +82,7 @@ for (let g = 0; g < games; g++) {
       agg.warWhy[why] = (agg.warWhy[why] ?? 0) + 1; const at = why === 'league' ? waryAt[k.id] : why === 'raid' ? planAt[k.id] : why === 'tribute' ? demandAt[k.id] : undefined;
       if (at !== undefined) agg.warnLead.push(Math.round(L.t - at)); if (why === 'league') agg.leagueLead.push(Math.round(L.t - at!)); delete waryAt[k.id]; delete planAt[k.id]; delete demandAt[k.id]; }
     if (s.tick % 5 === 0) for (const k of s.kingdoms) if (k.id && s.war[0][k.id]) warSecs += 1;
-    if (s.event && s.event !== lastEv) { lastEv = s.event; const e = s.event, d = EVENTS[e.id]; evs.push(e.id);
+    if (s.event && s.event !== lastEv) { lastEv = s.event; const e = s.event, d = EVENTS[e.id]; evs.push(e.id); decide('event');
       // policy: take the first affordable choice; pay tribute only if weaker than the demander
       let pick = d.choices.findIndex(c => { const cost = c.costFn ? c.costFn(e.data) : c.cost; return !cost || canAfford(h, cost); }); if (pick < 0) pick = d.choices.length - 1;
       if (e.id === 'peace_offer' && (scripted || h.ai.aim === 'conquest')) pick = 1;
@@ -97,6 +113,8 @@ for (let g = 0; g < games; g++) {
     if (s.over!.time > 720) { eSt.gaps.push(s.over!.time - eSt.lastAct); econAgg.deadN.push(eSt.deadN); econAgg.deadSecs.push(eSt.deadSecs); econAgg.deadLong.push(eSt.deadLong); econAgg.deadNoTradeN.push(eSt.deadNTN); econAgg.deadNoTradeSecs.push(eSt.deadNTSecs);
       econAgg.gapsOver60.push(eSt.gaps.filter(x => x > 60).length); econAgg.gapMax.push(Math.round(Math.max(...eSt.gaps))); econAgg.actsPerMin.push(+((eSt.gaps.length - 1) / ((s.over!.time - 720) / 60)).toFixed(2));
       econAgg.ups.push(h.stats.ups ?? 0); econAgg.trades.push((h.stats as any).trades ?? 0); econAgg.feasts.push((h.stats as any).feasts ?? 0); } }
+  if (s.over!.time > LATE) { gapAgg.max.push(Math.round(Math.max(decGap, s.over!.time - decAt))); gapAgg.n.push(decN); }
+  if (verbose) console.log('  longest stretch without a decision after 14:00:', gapAgg.max[gapAgg.max.length - 1], 's');
   const o = s.over!; agg.types[o.type] = (agg.types[o.type] ?? 0) + 1; if (o.winner === 0) agg.humanWins++; agg.mins.push(+(o.time / 60).toFixed(1)); if (firstKill) agg.firstKeepKill.push(+(firstKill / 60).toFixed(1)); agg.tributes.push(tributes); agg.tributeGold.push(tribGold); agg.maxAmbSecs.push(Math.round(maxAmb)); agg.ambDone.push(s.ambDone); agg.wars.push(wars); if (!h.alive) agg.humanDead++; agg.warOn.push(warOn); agg.demands.push(demands); agg.leagues.push(leagues); agg.envoys.push(envoys); agg.envoysPerWarMin.push(warSecs > 60 ? envoys / (warSecs / 60) : 0); if (metAt) agg.metMin.push(+(metAt / 60).toFixed(1)); agg.sites.push(((s as any).sites ?? []).length);
   { const w = s.kingdoms[o.winner]; const key = `${w.human ? 'human' : w.personality}/${o.type}`; agg.winnerBy[key] = (agg.winnerBy[key] ?? 0) + 1; }
   // repeats before the pool is exhausted: count events (non-diplomatic) that repeat within the first 12 draws
@@ -116,5 +134,6 @@ sum.humanEra = [10, 20, 30, 40].map(m => avg(agg.humanEra[m])).join('/');
     'dead stretches if market trade does not count': avg(econAgg.deadNoTradeN), 'dead seconds if trade does not count': avg(econAgg.deadNoTradeSecs),
     'economic actions per minute (from 12:00)': avg(econAgg.actsPerMin), 'gaps >60s between actions per game': avg(econAgg.gapsOver60), 'longest gap avg (s)': avg(econAgg.gapMax),
     'option availability (share of 5s samples)': Object.fromEntries(Object.entries(econAgg.opt).map(([k, v]: any) => [k, +(v / Math.max(1, econAgg.samples)).toFixed(2)])), 'upgrades/trades/feasts per game': `${avg(econAgg.ups)}/${avg(econAgg.trades)}/${avg(econAgg.feasts)}` }; }
+sum.decisions = { 'longest stretch without a decision after 14:00, avg (s)': avg(gapAgg.max), 'worst (s)': Math.max(...gapAgg.max), 'decisions per game after 14:00': avg(gapAgg.n), byKind: gapAgg.kinds };
 sum.secs = (Date.now() - t0) / 1000;
 console.log(JSON.stringify(sum, null, 1));

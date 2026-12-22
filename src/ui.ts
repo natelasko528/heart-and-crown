@@ -59,6 +59,10 @@ import { ENDOW, PICK } from './sim/data';
 import { upgradeEffect, upgradeInfo, startUpgrade, tradeQuote, trade, canFeast, holdFeast, cathedralGate, cathedralStatus, cathedralEta, stageBill, stageSecs, pendingWork, chooseWork, workCost, cottageLoyDelta, sickCottages, tierDef } from './sim/sim';
 import { TIERS, TRADE_RES, FEAST, WORKS, CATH_STAGE_NAMES } from './sim/data';
 import { baseOutput, baseYield } from './sim/missions';
+import { arrearsLevel, dryIn, feastCost, recentFeasts, flowering, flowerFrac, workWhy } from './sim/sim';
+import { ARREARS, FAVOUR_MAX } from './sim/data';
+import { pickCard, choosePick, type PickCard } from './sim/picks';
+import { boonList } from './sim/realm';
 import * as M from './sim/missions';
 import { leagueForecast } from './sim/diplo';
 import * as D from './sim/diplo'; // diplomacy: moods, intents, leagues
@@ -442,7 +446,7 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
     if ((a === 'rush' || a === 'demolish') && settling(app.selB)) return;
     if (armed && armed.key !== el.dataset.a && !(a === 'demolish' && armed.key === 'demolish:' + app.selB)) armed = null;
     if (el.closest('#float')) floatTapAt = performance.now();
-    if (!directClick(ev) && (a === 'ev' || a === 'noticeok') && performance.now() - cardAt < 600) return; // the card has only just appeared: this tap was aimed at what it covered
+    if (!directClick(ev) && (a === 'ev' || a === 'pick' || a === 'noticeok') && performance.now() - cardAt < 600) return; // the card has only just appeared: this tap was aimed at what it covered
     sfx.tap();
     switch (a) {
       case 'bannerall': setSel(companiesOf(s,0).map(c=>c.id),s); break;
@@ -684,11 +688,13 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
       case 'endow': k.endow = !k.endow; k.rates = computeRates(s, k); sfx.place(); say(k.endow ? `Your scholars are endowed: +${Math.round(ENDOW.share * 100)}% learning while the gold lasts.` : 'The endowment ends.', 'info'); break;
       case 'sellsurplus': { const g = arg as ResKey; const r = sellSurplus(s, k, g); if (r.why) { sfx.deny(); say(r.why, 'warn'); } else { sfx.coins(); say(`Sold ${r.lots} lots of ${g} for ${r.gold} gold.`, 'good'); } break; }
       case 'sell': case 'buy': { const why = trade(s, k, arg as ResKey, a === 'buy'); if (why) { sfx.deny(); say(why, 'warn'); } else sfx.coins(); break; }
-      case 'feast': { const why = holdFeast(s, k); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.good(); say(`The whole realm feasts: −${FEAST.food} food, +${FEAST.loy} loyalty for a while.`, 'good'); } break; }
+      case 'feast': { const price = feastCost(s, k), why = holdFeast(s, k); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.good(); say(`The whole realm feasts: −${price} food, +${FEAST.loy} loyalty for a while.`, 'good'); } break; }
+      case 'picklater': pickSince = -1e9; cardForced = false; if (app.speed === 0 && speedBeforeCard) app.speed = speedBeforeCard; speedBeforeCard = 0; break; // it waits as a chip
+      case 'pick': { const [key, i] = arg.split(','); const p = pickCard(s), why = choosePick(s, key, +i); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.done(); if (p && p.kind !== 'boon') say(p.kind === 'bid' ? `Contract taken: ${p.opts[+i].label}.` : `${p.opts[+i].label}: the next act begins.`, 'good'); } break; }
       case 'work': { const [wi, wo] = arg.split(',').map(Number); const why = chooseWork(s, k, wi, wo); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.done(); say(`${WORKS[wi].name}: ${WORKS[wi].opts[wo].label.toLowerCase()}. ${WORKS[wi].opts[wo].hint}.`, 'good'); } break; }
       case 'gomarket': { const m = s.buildings.find(b => b.owner === 0 && b.type === 'market' && isDone(b)); if (m) { app.selB = m.id; app.breakdown = ''; centreTile(m.x, m.y); } break; }
       case 'tech': { if (!availableTechs(k).includes(arg)) { sfx.deny(); say(`${TECH[arg]?.name ?? 'That study'} cannot be started yet: ${lockWhy(k, arg) || (TECH[arg]?.excl && k.techs.includes(TECH[arg].excl!) ? 'you chose its rival for good.' : 'it is not open to you now.')}`, 'warn'); break; } // round 9: a locked study used to be a dead button that did nothing, silently
-        const key = 'tech:' + arg; if (k.researching && k.researching !== arg && k.rprog > techCost(s, k.researching) * 0.1 && k.autoStudy !== k.researching && !confirmed(key)) { if (!isArmed(key)) arm(key); } else { armed = null; if (setResearch(s, k, arg)) { sfx.done(); k.chosen = true; } } break; }
+        if (setResearch(s, k, arg)) { sfx.done(); k.chosen = true; } break; } // every study keeps its progress, so switching needs no second tap
       case 'encamp': case 'rearm': case 'station': case 'sortie': {
         say(giveDuty(s,selected(s),a,arg),'receipt');
         break;
@@ -830,7 +836,7 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
         }
         s.tut++; if (s.tut === STEPS.length - 1) closeSheet(); if (s.tut >= STEPS.length - 1) setSel([]); /* the mission tracker opens fully once nobody is under command */ break;
       }
-      case 'evopen': closeSheet(); app.order = null; app.selE = 0; /* your army stays selected */ cardForced = true; cardForcedAt = performance.now(); forcedNotice = s.event ? null : notice; if (app.speed) { speedBeforeCard = app.speed; app.speed = 0; } break; // the pill always opens the card, and the realm waits while you read it
+      case 'evopen': closeSheet(); app.order = null; app.selE = 0; /* your army stays selected */ cardForced = true; cardForcedAt = performance.now(); forcedNotice = pillIsNotice ? notice : null; if (app.speed) { speedBeforeCard = app.speed; app.speed = 0; } break; // the pill always opens the card, and the realm waits while you read it
       case 'tutskip': s.tut = -1; if (app.tab === 'menu') closeSheet(); break;
       case 'tx': { const n = +arg, at = toastAt.get(n); if (!openToast.has(n)) { openToast.add(n); const lt = liveToasts.find(x => x.n === n); if (lt) lt.at = performance.now(); } else if (at) { if (s.explored[at[1] * s.w + at[0]]) centreTile(at[0], at[1]); else say('That place lies beyond the fog. Send scouts to see it.', 'info'); } break; }
       case 'tmore': {
@@ -1666,7 +1672,13 @@ export function warnTarget(message:string) {
 }
 let shownToast = 0; const liveToasts: LiveToast[] = [], badQ: LiveToast[] = [];
 /** Which decision card or notice is waiting right now ('' for none); the mission page closes when a new one arrives. */
-export const cardNow = () => app.s?.event ? 'e' + app.s.event.id + app.s.event.until : notice ? 'n' + notice.born : '';
+export const cardNow = () => app.s?.event ? 'e' + app.s.event.id + app.s.event.until : notice ? 'n' + notice.born : pickShown;
+// boons, contracts and the acts of The Flowering: a full card for a while, then a chip that waits
+const PICK_FOLD = 20000;
+let pickKey = '', pickSince = 0, pickShown = '', pillIsNotice = false;
+function pickHtml(s: State, k: Kingdom, p: PickCard) {
+  return `<div class="pic" style="background-image:url(${img(p.pic)})"><h3>${esc(p.title)}</h3></div>${p.until !== undefined ? '<div class="timer"><u id="evt"></u></div>' : ''}<p>${esc(p.text)}</p><div class="ch">${p.opts.map((o, i) => `<button class="btn" data-a="pick:${p.key},${i}" id="pick-${i}" ${o.why ? 'disabled' : ''}>${o.art ? `<img class="pk" src="${img(o.art)}" alt="">` : ''}${esc(o.label)}${o.cost ? costHtml(k, o.cost) : ''}<small>${esc(o.why || o.hint)}</small></button>`).join('')}<button class="btn later" data-a="picklater" id="picklater">Decide later</button></div>`;
+}
 let cardAt = 0, cardKey = '', floatTapAt = 0; // when the decision card or notice now on screen first appeared; when a floating button was last tapped
 const openToast = new Set<number>(), toastAt = new Map<number, [number, number] | null>(), toastMk = new Map<number, (n: number) => string>(); let folded = 0; const foldAt: number[] = []; // toasts: opened to full text; where each points; folded count
 let lastSimT = -1, cardForced = false, speedBeforeCard = 0, cardForcedAt = 0; let forcedNotice: Notice | null = null; // the notice tapped open from its pill: it stays open until answered
@@ -1862,7 +1874,7 @@ export function refresh() {
   const yard = storeCap(s, k), isFull = (x: string) => x === 'food' ? k.res.food >= r.foodCap - 1 : x === 'timber' || x === 'stone' || x === 'iron' ? k.res[x as ResKey] >= yard - 1 : x === 'gold' ? goldIdle(s, k) : false; // a full store (or idle gold) wears a gold rim
   const roomy = innerWidth >= 600;
   const chip = (key: string, val: string, net?: number, bad = false, extra = '') => `<button class="chip${bad ? ' bad' : ''}${isFull(key) ? ' full' : ''}" aria-label="${NAME[key]} ${val}${net !== undefined ? `, ${rate(net)} per minute` : ''}${isFull(key) ? key === 'gold' ? ' (idle)' : ' (full)' : ''}" title="${key === 'loyalty' ? 'Loyalty: tap to see what pulls it down and what raises it' : NAME[key] + ': where it comes from and goes'}" data-a="chip:${key}" id="chip-${key}"><img class="stock-art" src="${img(ICON[key])}" alt=""><span class="stock-name" aria-hidden="true">${NAME[key]}</span><b>${val}</b>${extra}${net !== undefined && Math.abs(net) > 0.004 ? `<i class="${net >= 0 ? 'up' : 'dn'}">${rate(net)}</i>` : roomy ? `<small>${net === undefined ? NAME[key] : '±0'}</small>` : ''}</button>`;
-  set('chips', RES.map(x => chip(x, num(k.res[x]), r.net[x], x === 'food' && (k.starving || (r.net.food < 0 && k.res.food < 40)))).join('') + chip('pop', `${k.pop}/${r.popCap}`, undefined, r.staff < 0.7) + chip('loyalty', `${Math.round(k.loyalty)}`, undefined, k.loyalty < LOYALTY.low || (loyaltyFalling(k) && k.loyalty < 60), loyaltyFalling(k) ? '<i class="dn">▼</i>' : r.loyTarget > k.loyalty + 2 ? '<i class="up">▲</i>' : ''));
+  set('chips', RES.map(x => chip(x, num(k.res[x]), r.net[x], (x === 'food' && (k.starving || (r.net.food < 0 && k.res.food < 40))) || (x === 'gold' && (arrearsLevel(k) > 0 || dryIn(k) < ARREARS.warn)))).join('') + chip('pop', `${k.pop}/${r.popCap}`, undefined, r.staff < 0.7) + chip('loyalty', `${Math.round(k.loyalty)}`, undefined, k.loyalty < LOYALTY.low || (loyaltyFalling(k) && k.loyalty < 60), loyaltyFalling(k) ? '<i class="dn">▼</i>' : r.loyTarget > k.loyalty + 2 ? '<i class="up">▲</i>' : ''));
   const t = k.researching ? TECH[k.researching] : null; const left = s.limit - s.time; const tc = k.researching ? techCost(s, k.researching) : 1;
   const am = s.amb ? AMB[s.amb.id] : null; const amHtml = am ? `<div class="amb"><img src="${img('ui_goal')}" alt=""><span>${esc(am.label(s.amb!.target))} <b>${Math.min(am.cur(s, k), s.amb!.target)}/${s.amb!.target}</b></span><i>${ambReward(am)}</i></div>` : '';
   const progress = Math.min(100, k.rprog / tc * 100).toFixed(0);
@@ -1932,15 +1944,21 @@ export function refresh() {
   // while you command or your troops are fighting, decision cards and notices wait as a pill, and the card's clock stops
   const fighting = companiesOf(s, 0).some(c => s.time - c.fight < 5 && (Math.hypot(c.x - k.hx, c.y - k.hy) < 9 || (() => { const [x, y] = scr(c), f = freeWindow(); return x >= 0 && x <= f.w && y >= f.top && y <= f.bottom; })())), commanding /* only a fight near home or on screen folds the tracker and holds the cards */ = troops || (!!app.order && app.order.kind !== 'rally') || fighting;
   // a card tapped open from its pill is shown in full (the game pauses until it is answered); one that is only a pill keeps its time
-  if (cardForced && (forcedNotice ? notice !== forcedNotice : !s.event)) { cardForced = false; forcedNotice = null; if (app.speed === 0 && speedBeforeCard) app.speed = speedBeforeCard; speedBeforeCard = 0; }
+  if (cardForced && (forcedNotice ? notice !== forcedNotice : !s.event && !pickCard(s))) { cardForced = false; forcedNotice = null; if (app.speed === 0 && speedBeforeCard) app.speed = speedBeforeCard; speedBeforeCard = 0; }
+  // opening a sheet puts an oath, contract or act card back to its chip: it never sits on top of what you opened
+  if (cardForced && !forcedNotice && !s.event && busy) { cardForced = false; pickSince = -1e9; if (app.speed === 0 && speedBeforeCard) app.speed = speedBeforeCard; speedBeforeCard = 0; }
   // Leave map controls in place when a scout triggers a decision on a phone.
   // Tapping its countdown opens the full card and pauses the simulation.
   const compactCard = shortScreen() || view.width < 600 || $('speed').classList.contains('open');
   const cardBusy = !cardForced && (busy || commanding || compactCard);
   const cardFrozen = !cardForced && (busy || commanding || firstPerson(s)); // its clock stops only while a sheet is open or you command or fight, not because the screen is short
   if (volleySpeed && app.order?.kind !== 'volley') { if (app.speed === 1) app.speed = volleySpeed; volleySpeed = 0; } // back to the speed you had before aiming
-  if (s.event && cardFrozen && lastSimT >= 0 && s.time > lastSimT) s.event.until += s.time - lastSimT; lastSimT = s.time;
-  const appEl = $('app'); appEl.classList.toggle('busy', busy || troops); appEl.classList.toggle('selmode', troops && !app.tab && !app.place); appEl.classList.toggle('mapmode', mapMode); appEl.classList.toggle('cardup', !cardBusy && !!(s.event || notice));
+  if (cardFrozen && lastSimT >= 0 && s.time > lastSimT) { const dt = s.time - lastSimT; if (s.event) s.event.until += dt; if (s.bid) s.bid.until += dt; if (k.boonAt !== undefined) k.boonAt += dt; } lastSimT = s.time;
+  const pc = s.event || notice?.urgent ? null : pickCard(s);
+  if (pc && pc.key !== pickKey) { pickKey = pc.key; pickSince = performance.now(); }
+  if (app.speed === 0 && performance.now() - pickSince < PICK_FOLD) pickSince = performance.now(); // nothing folds away while the realm waits
+  const pickBusy = cardBusy || (!cardForced && performance.now() - pickSince > PICK_FOLD);
+  const appEl = $('app'); appEl.classList.toggle('busy', busy || troops); appEl.classList.toggle('selmode', troops && !app.tab && !app.place); appEl.classList.toggle('mapmode', mapMode); appEl.classList.toggle('cardup', (!cardBusy && !!(s.event || notice)) || (!!pc && !pickBusy));
   if (pausedConstruction && (app.speed || s.time !== pausedConstruction.at || !getB(s, pausedConstruction.id))) {
     const n = liveToasts.findIndex(t => t.n === pausedConstruction!.toast);
     if (n >= 0) liveToasts.splice(n,1);
@@ -1969,7 +1987,7 @@ export function refresh() {
     const raid = raidLog.length > 0;
     const atSea = app.ship || (app.selB && getB(s,app.selB)?.type==='harbor');
     const room = currentBattles(s).length || raid || (warnT.length && (phone || atSea)) ? 0
-      : s.event || notice ? (phone || atSea ? 0 : 1) : phone || atSea ? 1 : 2;
+      : s.event || notice || (pc && !pickBusy) ? (phone || atSea ? 0 : 1) : phone || atSea ? 1 : 2;
     while (liveToasts.length > room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); }
     while (room && badQ.length && liveToasts.length >= room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); } // bad news (yards full, a fire) takes the place of ordinary news rather than waiting behind it until it goes stale
     while (liveToasts.length < room && badQ.length) { const b = badQ.shift()!; b.at = now; liveToasts.push(b); }
@@ -1979,6 +1997,7 @@ export function refresh() {
   // decision card and announcements: a full card when the map is free, a small pill under the top bar while a sheet is open
   // a card never lands under a finger that has just used the speed or home buttons it would cover
   const ev = now - floatTapAt < 900 ? null : s.event; const evEl = $('event'); let pill = '';
+  const pick = now - floatTapAt < 900 ? null : pc; pickShown = ''; pillIsNotice = false;
   if (!notice && noticeQ.length && (s.tut < 0 || s.tut >= STEPS.length || noticeQ[0].urgent) && (noticeQ[0].urgent || now - noticeEnd >= NOTICE_GAP * 1000)) { notice = noticeQ.shift()!; notice.at = now; }
   // round 7: a news pill that sits over the map (a sheet is open, you command, or the screen is short) never waits for ever for a tap: after 8 s it folds away, unless it is urgent
   if (notice && !notice.urgent && cardBusy && !ev && !(cardForced && notice === forcedNotice) && now - (notice.pillAt ??= now) > 8000) { notice = null; noticeEnd = now; }
@@ -1998,15 +2017,20 @@ export function refresh() {
     if (set('event', `<div class="pic" style="background-image:url(${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)})"><h3>${esc(d.title)}</h3></div><div class="timer"><u id="evt"></u></div><p>${esc(d.text(s, ev.data))}</p><div class="ch">${d.choices.map((c, i) => evChoice(s, k, c, i, ev.data)).join('')}</div>`)) sfx.card(ev.id + ev.until);
     const u = document.getElementById('evt'); if (u) u.style.width = pct + '%';
   }
+  else if (pick && !pickBusy && !(cardForced && forcedNotice)) { evEl.className = 'parch pick'; evEl.style.display = ''; pickShown = pick.key; if (notice) notice.at = now;
+    if (set('event', pickHtml(s, k, pick))) sfx.card(pick.key);
+    const u = document.getElementById('evt'); if (u && pick.until !== undefined) u.style.width = Math.max(0, Math.min(100, (pick.until - s.time) / Math.max(1, pick.until - pick.at) * 100)) + '%';
+  }
   else if (notice && !notice.urgent && !(cardForced && notice === forcedNotice) &&
     (currentBattles(s).length || (!notice.reward && warnT.length &&
       (app.ship || (app.selB && getB(s,app.selB)?.type==='harbor'))))) { notice.at = now; evEl.style.display = 'none'; last.event = ''; } // ordinary news waits while the battle chip is up
-  else if (notice && now - floatTapAt >= 900 && cardBusy) { evEl.style.display = 'none'; last.event = ''; pill = notice.reward
+  else if (notice && now - floatTapAt >= 900 && cardBusy) { evEl.style.display = 'none'; last.event = ''; pillIsNotice = true; pill = notice.reward
     ? `<button class="toast receipt" data-a="evopen" id="evpill"><span><b>${esc(notice.title)} ›</b><br>${esc(notice.reward)}</span></button>`
     : `<button class="toast ${notice.urgent ? 'bad' : 'warn'}" data-a="evopen" id="evpill"><span><b>${esc(notice.title)}</b> · tap to read ›</span></button>`; }
   else if (notice && now - floatTapAt >= 900) { evEl.style.display = ''; set('event', notice.html); }
   else { evEl.style.display = 'none'; last.event = ''; }
-  { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
+  if (pick && pickBusy && !pill) pill = `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(pick.pic)}" alt=""><span><b>${esc(pick.title)}</b>${view.width < 460 ? '<br>' : ' · '}${pick.until !== undefined ? Math.max(0, Math.ceil(pick.until - s.time)) + 's · ' : ''}<u>Decide</u> ›</span></button>`;
+  { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : pickShown ? pickShown : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
   const more = badQ.length + folded; const toastHtml = (x: LiveToast) => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }; /* a hint for a dead tap rides above the event pill, so it is always seen */
   const isWarn = isWarnT; set('toasts', raidChip(s) + lootChip(s) + battleChip(s) + liveToasts.filter(isWarn).map(toastHtml).join('') + pill + liveToasts.filter(x => !isWarn(x)).map(toastHtml).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore" aria-label="Read recent news"><span>News</span>${badQ.length ? '<span class="news-alert">Alerts</span>' : ''}</button>` : ''));
   // direct command: the bar, and the select-all / deselect buttons beside the map
@@ -2052,7 +2076,7 @@ export function refresh() {
   if (newConfirmation && sheetNew) $('keepit')?.scrollIntoView({block:'nearest',behavior:'instant'});
   const threat = s.companies.some(c => c.owner !== 0 && hostile(s, 0, c.owner) && !(c.owner < 0 && c.order.kind === 'hold') /* outlaws guarding their lair or a road project do not come for you */ && Math.hypot(c.x - k.hx, c.y - k.hy) < 9) || Object.keys(k.warn).some(key => key.startsWith('atk') && s.time - k.warn[key] < 20);
   if (threat || raidLog.length) scoutView = undefined;
-  missionRefresh(s, k, { busy: busy || commanding || threat, mapMode, card: !cardBusy && !!(s.event || notice) }); // while you command, fight or are threatened, the tracker folds to one row
+  missionRefresh(s, k, { busy: busy || commanding || threat, mapMode, card: (!cardBusy && !!(s.event || notice)) || !!pickShown }); // while you command, fight or are threatened, the tracker folds to one row
   tutorial(s, k);
   syncHud(kind, t ? Math.min(1,k.rprog/tc) : -1, t?.name??'');
   // tell the CSS how tall the top bar and the steward card are, so toasts and the card never sit under them
@@ -2096,7 +2120,7 @@ export function resetUI() { $('app').classList.remove('tabs-open'); clearShip();
   openToast.clear(); toastAt.clear(); toastMk.clear();
   raidLog.length = 0; seenBattle.clear(); alertAt = -1e9;
   selKey = ''; selHintUntil = 0; lastOwnTap = { id: 0, at: 0 };
-  cardKey = ''; cardForced = false; forcedNotice = notice = null; noticeQ.length = 0;
+  cardKey = ''; cardForced = false; forcedNotice = notice = null; noticeQ.length = 0; pickKey = pickShown = '';
   lastSimT = -1; speedBeforeCard = 0; noticeEnd = -1e9;
   armed = null; placeInfo = false; builtHere = 0; sheetKind = ''; placeKey = '';
   $('app').classList.remove('hudoff'); $('speed').classList.remove('open');
@@ -2155,7 +2179,7 @@ function loyaltyBody(s: State, k: Kingdom): string {
   const drags = loyaltyDrags(k, 3), cot = Math.max(1, countOf(s, 0, 'cottage', true)); type Act = { gain: number; label: string; hint: string; a: string; id: string; ok: boolean; why?: string };
   const acts: Act[] = [];
   if (k.tax > 0) acts.push({ gain: k.tax === 2 ? 12 : 7, label: k.tax === 2 ? 'Lower taxes to Fair' : 'Lower taxes to Light', hint: `+${k.tax === 2 ? 12 : 7} loyalty now, ${((taxTerms(k).income-taxTerms(k,k.tax-1).income)*60).toFixed(1)} less gold/min`, a: `tax:${k.tax - 1}`, id: 'ly-tax', ok: true });
-  const fw = canFeast(s, k); acts.push({ gain: FEAST.loy, label: 'Hold a feast', hint: fw ? fw : `+${FEAST.loy} loyalty for a while, costs ${FEAST.food} food`, a: 'feast', id: 'ly-feast', ok: !fw, why: fw });
+  const fw = canFeast(s, k); acts.push({ gain: FEAST.loy, label: 'Hold a feast', hint: fw ? fw : `+${FEAST.loy} loyalty for a while, costs ${feastCost(s, k)} food`, a: 'feast', id: 'ly-feast', ok: !fw, why: fw });
   const fe = k.era >= 1 ? civicWhy(s, k, 'festival') : 'Needs the Feudal Age.'; if (k.era >= 1) acts.push({ gain: 14, label: 'Hold a festival', hint: fe ? fe : `+14 loyalty for a while, costs ${Object.entries(civicCost(s, k, 'festival')).map(([n, v]) => v + ' ' + n).join(', ')}`, a: 'civic:festival', id: 'ly-festival', ok: !fe, why: fe });
   if (k.edict === 'war') acts.push({ gain: 8, label: 'End War Footing', hint: '+8 loyalty, troops hit 20% softer again', a: 'edict:none', id: 'ly-edict', ok: true });
   if (k.starving || k.res.food < 30) acts.push({ gain: k.starving ? 25 : 4, label: 'Feed the people: build a farm', hint: k.starving ? 'Starvation costs 25 loyalty' : 'Food is nearly gone', a: 'build:farm', id: 'ly-farm', ok: true });
@@ -2201,7 +2225,7 @@ function breakdown(s: State, k: Kingdom, key: string): string {
     const cap = key==='food' ? r.foodCap : key==='gold'||key==='learning' ? Infinity : storeCap(s,k);
     const full = net>0 && k.res[key as ResKey]>=cap;
     const overflow = full ? '<div class="kv tot"><span>Storage full</span><b>+0 stored</b></div><p class="note">Spend supplies or build a granary to make room.</p>' : '';
-    body = `${have}${overflow}${key === 'food' ? feastRow(s, k) : ''}${key === 'gold' ? goldUses(s, k) : ''}${TRADE_RES.includes(key as ResKey) ? tradeRows(s, k, [key as ResKey], true) : ''}${kv(r.parts[key], '')}<div class="kv tot"><span>${full?'Surplus per minute':'Each minute'}</span><b class="${net >= 0 ? 'p' : 'n'}">${net >= 0 ? '+' : '−'}${Math.abs(net * 60).toFixed(1)}</b></div><p class="note">Output also rises and falls with loyalty (now ×${(0.7 + 0.006 * k.loyalty).toFixed(2)}).${key === 'food' && net < 0 ? ' You are eating more than you grow.' : ''}</p>`; }
+    body = `${have}${key === 'gold' ? wagesNote(k) : ''}${overflow}${key === 'food' ? feastRow(s, k) : ''}${key === 'gold' ? goldUses(s, k) : ''}${TRADE_RES.includes(key as ResKey) ? tradeRows(s, k, [key as ResKey], true) : ''}${kv(r.parts[key], '')}<div class="kv tot"><span>${full?'Surplus per minute':'Each minute'}</span><b class="${net >= 0 ? 'p' : 'n'}">${net >= 0 ? '+' : '−'}${Math.abs(net * 60).toFixed(1)}</b></div><p class="note">Output also rises and falls with loyalty (now ×${(0.7 + 0.006 * k.loyalty).toFixed(2)}).${key === 'food' && net < 0 ? ' You are eating more than you grow.' : ''}</p>`; }
   return head(NAME[key] ?? key, ICON[key]) + body;
 }
 
@@ -2395,6 +2419,11 @@ function endowRow(s: State, k: Kingdom): string {
   return `<button class="item${k.endow ? ' sel' : ''}" data-a="endow" id="endow" style="min-height:48px;margin:4px 0"><span class="t"><b>Endow the scholars: ${k.endow ? paused ? demandCardUp(s) ? 'paused, a demand waits' : 'paused, gold is low' : 'on' : 'off'}</b>+${Math.round(ENDOW.share * 100)}% learning (+${add} a minute) for ${g} gold a minute, paid only while the treasury holds over ${endowFloor(s, k)}: wages and the price of the next demand are kept back.</span></button>`;
 }
 /** Where gold can go, your road's use first: shown in the gold breakdown, with a word when it is piling up. */
+/** An empty treasury: what it costs now, or what it will cost and when. */
+function wagesNote(k: Kingdom): string {
+  const lv = arrearsLevel(k), dry = dryIn(k); if (!lv && dry >= ARREARS.warn) return '';
+  return `<p class="note" id="wages" style="color:#8a2a20;margin:0 0 6px"><b>${lv ? `Wages unpaid: −${ARREARS.loy[lv - 1]} loyalty${lv >= 2 ? ', no training, soldiers desert' : ''}${lv >= 3 ? ', universities shut' : ''}.` : `Gold runs out in about ${Math.ceil(dry)}s.`}</b> Left empty: −${ARREARS.loy[0]} loyalty after ${ARREARS.at[0]}s, −${ARREARS.loy[1]} and no training after ${ARREARS.at[1]}s, −${ARREARS.loy[2]} and no university learning after ${ARREARS.at[2]}s.</p>`;
+}
 function goldUses(s: State, k: Kingdom): string {
   const c = s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.stage < CATHEDRAL_STAGES); const rows: [string, string][] = [];
   if (c) rows.push(['cathedral', buyStoneRow(s, k)]); if (k.researching) rows.push(['learning', endowRow(s, k)]); rows.push(['conquest', defenceRow(s, k, false, true, true) + (() => { const f = s.kingdoms.find(o => o.alive && o.id !== k.id && s.war[k.id][o.id]); return `<p class="note" style="margin:2px 0">${f ? `At war: bribe ${esc(f.name)}'s garrison in Realm (${bribePrice(s, k, f)} gold): its levy, a company at home and part of its keep's strength.` : 'At war, you may bribe an enemy garrison in Realm.'}</p>`; })()]);
@@ -2414,7 +2443,8 @@ function tradeRows(s: State, k: Kingdom, goods: ResKey[], compact: boolean): str
 /** A feast: a full larder turned into loyalty. */
 function feastRow(s: State, k: Kingdom): string {
   const why = canFeast(s, k), full = k.res.food >= k.rates.foodCap - 1;
-  return `<div class="row" style="margin:4px 0"><button class="btn${full && !why ? ' go' : ''} wide" data-a="feast" id="feast" ${why ? 'disabled' : ''}>Hold a feast<small>${why ? esc(why) : `−${FEAST.food} food, +${FEAST.loy} loyalty for a while`}</small></button></div>${full ? '<p class="note" style="color:#8a2a20">The larder is full: more food is going to waste.</p>' : ''}`;
+  const spent = k.loyBuff >= FAVOUR_MAX - 0.5, dear = recentFeasts(s, k);
+  return `<div class="row" style="margin:4px 0"><button class="btn${full && !why && !spent ? ' go' : ''} wide" data-a="feast" id="feast" ${why ? 'disabled' : ''}>Hold a feast<small>${why ? esc(why) : `−${feastCost(s, k)} food, +${FEAST.loy} loyalty for a while${spent ? '. Feasts and festivals add at most +' + FAVOUR_MAX + ', and you are there' : dear ? '. Dearer while the last is fresh in mind' : ''}`}</small></button></div>${full ? '<p class="note" style="color:#8a2a20">The larder is full: more food is going to waste.</p>' : ''}`;
 }
 /** The cathedral: the stage, what it waits for or what the masons are drawing, and how long at this pace. */
 function cathedralBlock(s: State, k: Kingdom, b: Building): string {
@@ -2430,13 +2460,13 @@ function cathedralBlock(s: State, k: Kingdom, b: Building): string {
   const rv = gateReserve(s, k), rvTxt = rv ? ` While they build, they put aside ${RES.filter(r => rv.cost[r]).map(r => `${rv.cost[r]} ${r}`).join(' and ')} for the next stage (${rv.label}), so it can be paid the moment this one is done.` : '';
   return h + `<p class="note" style="margin:0 0 4px">They always leave ${masonKeep(s, k, 'gold')} gold in the strongroom for wages and a tribute.${esc(rvTxt)}</p>${buyStoneRow(s, k)}<div class="row" style="margin-bottom:4px;align-items:stretch"><button class="btn wide" data-a="masons" id="masons">${b.rest ? 'Back to work' : 'Rest the masons'}<small>${b.rest ? 'they draw from your stores again' : 'keep your stone and gold'}</small></button>${defenceRow(s, k, true, false).replace(/^<div class="row"[^>]*>|<\/div>$/g, '')}</div>`;
 }
-/** The Flowering's works: what is done, and a choice waiting to be made. */
+/** The Flowering's four acts: what is done, how far along, and the way into the next act when one waits. */
 function worksBlock(s: State, k: Kingdom): string {
-  const wk = k.works ?? []; if (k.researching !== 'the_flowering' && !wk.length) return '';
-  const pw = pendingWork(k); const f = k.researching === 'the_flowering' ? k.rprog / techCost(s, 'the_flowering') : 0;
-  const list = WORKS.map((w, i) => `<span class="wk${wk[i] !== undefined ? ' on' : ''}">${wk[i] === undefined ? `${Math.round(w.at * 100)}%` : '✓'} ${esc(w.name)}${wk[i] >= 0 ? ` · ${esc(w.opts[wk[i]].hint)}` : ''}</span>`).join('');
-  const choose = pw >= 0 ? `<div class="upg"><b>${esc(WORKS[pw].name)} is finished.</b> ${esc(WORKS[pw].desc)} What shall be made of it?<div class="row" style="align-items:stretch;margin-top:4px">${WORKS[pw].opts.map((o, i) => { const c = workCost(s, pw, i); const ok = !c || canAfford(k, c); return `<button class="btn${ok ? ' go' : ''} wide" style="flex-direction:column;gap:0;min-height:56px" data-a="work:${pw},${i}" id="work-${i}" ${ok ? '' : 'disabled'}>${esc(o.label)}${c ? costHtml(k, c) : ''}<small>${esc(o.hint)}</small></button>`; }).join('')}</div></div>` : '';
-  return `${choose}<div class="works"><span><b>The Flowering's works</b>${f ? ` · ${Math.floor(f * 100)}% studied` : ''}</span>${list}</div>`;
+  const wk = k.works ?? []; if (!flowering(k) && !wk.length) return '';
+  const pw = pendingWork(k), done = k.techs.includes('the_flowering'), f = done ? 1 : flowerFrac(s, k);
+  const list = `<span class="wk${f > 0 ? ' on' : ''}">${wk.length || f >= WORKS[0].at ? '✓' : 'Now'} Act 1 · The first lectures</span>` + WORKS.map((w, i) => `<span class="wk${wk[i] !== undefined ? ' on' : ''}">${wk[i] >= 0 ? '✓' : wk[i] === -1 ? 'Waiting:' : `At ${Math.round(w.at * 100)}%:`} Act ${i + 2} · ${esc(w.name)}${wk[i] >= 0 ? ` · ${esc(w.opts[wk[i]].hint)}` : ''}</span>`).join('');
+  const choose = pw >= 0 && !done ? `<div class="upg" id="act-gate"><b>Open act ${pw + 2}: ${esc(WORKS[pw].name)}.</b> ${esc(WORKS[pw].desc)} Choose one way. The work waits until you do; other studies may be taken up.<div class="row" style="align-items:stretch;margin-top:4px">${WORKS[pw].opts.map((o, i) => { const c = workCost(s, pw, i), why = workWhy(s, k, pw, i); return `<button class="btn${why ? '' : ' go'} wide" style="flex-direction:column;gap:0;min-height:56px" data-a="work:${pw},${i}" id="work-${i}" ${why ? 'disabled' : ''}>${esc(o.label)}${c ? costHtml(k, c) : ''}<small>${esc(o.hint + (o.need ? `. Needs ${o.need.text}` : ''))}${why ? `<br><i>${esc(why)}</i>` : ''}</small></button>`; }).join('')}</div></div>` : '';
+  return `${choose}<div class="works"><span><b>The Flowering</b>${done ? ' · complete' : ` · ${Math.floor(f * 100)}% studied`}</span>${list}</div>`;
 }
 
 /** Why a kind of company cannot be raised yet and the one next step (a study, an age, a barracks), or null when it can. */
@@ -2494,17 +2524,17 @@ function learnSheet(s: State, k: Kingdom): string {
   const pay = unpaid ? ' Without gold, Renaissance scholars work at half speed.' : '';
   const duration = (id: string) => {
     const rate = researchRate(s, k, id);
-    const remaining = techCost(s, id) - (id === k.researching ? k.rprog : 0);
+    const remaining = techCost(s, id) - (id === k.researching ? k.rprog : (k.kept?.[id] ?? 0) + (k.spare ?? 0));
     return rate > 0 ? fmtTime(Math.ceil(Math.max(0, remaining) / rate)) : '—';
   };
   const item = (id: string, state: string) => {
-    const t = TECH[id], cur = k.researching === id, cost = techCost(s, id);
+    const t = TECH[id], cur = k.researching === id, cost = techCost(s, id), kept = cur ? 0 : k.kept?.[id] ?? 0;
     const local = practicalStudy(s, k, id);
     const speed = Math.round(PRACTICE_BONUS * 100) + '% faster';
     const hint = !local ? '' : local.active
       ? `<br><strong style="color:#17543f">Now ${speed}</strong> from ${local.source}.`
       : `<br><i>${speed} with ${local.source}.</i>`;
-    return `<button class="item ${cur ? 'sel' : ''} ${state}" data-a="tech:${id}" id="tech-${id}" ${state ? 'aria-disabled="true"' : ''}><img class="ic" src="${img('tech_' + id)}" alt=""><span class="t"><b>${t.name}${t.advance ? ' ⟫' : ''}</b>${t.desc}${hint}${state === 'lock' ? `<br><i>${lockWhy(k, id)}</i>` : ''}${t.final && !k.techs.includes(id) ? (() => { const lf = D.leagueForecast(s); return lf ? `<br><i style="color:#b3312a;font-weight:700">⚠ ${esc(lf)}</i>` : ''; })() : ''}${isArmed('tech:' + id) ? `<br><i style="color:#b3312a;font-weight:700">Tap again to switch. Progress on ${k.researching ? TECH[k.researching].name : 'the current study'} will be lost.</i>` : ''}${cur ? `<div class="bar"><u style="width:${k.rprog / cost * 100}%"></u></div>` : ''}</span>${state ? '' : `<span style="text-align:right;font:600 12px system-ui"><img src="${img('ico_learning')}" width="16" height="16" alt=""> ${cost}<br>${duration(id)}</span>`}</button>`; };
+    return `<button class="item ${cur ? 'sel' : ''} ${state}" data-a="tech:${id}" id="tech-${id}" ${state ? 'aria-disabled="true"' : ''}><img class="ic" src="${img('tech_' + id)}" alt=""><span class="t"><b>${t.name}${t.advance ? ' ⟫' : ''}</b>${t.desc}${hint}${state === 'lock' ? `<br><i>${lockWhy(k, id)}</i>` : ''}${t.final && !k.techs.includes(id) ? (() => { const lf = D.leagueForecast(s); return lf ? `<br><i style="color:#b3312a;font-weight:700">⚠ ${esc(lf)}</i>` : ''; })() : ''}${kept ? `<br><i>Set aside at ${Math.floor(kept / cost * 100)}%: nothing is lost.</i>` : ''}${cur || kept ? `<div class="bar"><u style="width:${(cur ? k.rprog : kept) / cost * 100}%"></u></div>` : ''}</span>${state ? '' : `<span style="text-align:right;font:600 12px system-ui"><img src="${img('ico_learning')}" width="16" height="16" alt=""> ${cost}<br>${duration(id)}</span>`}</button>`; };
   const locked = Object.keys(TECH).filter(id => !k.techs.includes(id) && !av.includes(id) && TECH[id].era <= k.era + 0 && !(TECH[id].excl && k.techs.includes(TECH[id].excl!)));
   const sorted = av.slice().sort((a, b) => (k.researching === a ? -1 : 0) - (k.researching === b ? -1 : 0) || (TECH[a].advance ? 1 : 0) - (TECH[b].advance ? 1 : 0));
   // the queue: up to three studies after the current one; a study whose prerequisite is being learnt or queued may be queued too
@@ -2520,7 +2550,7 @@ function learnSheet(s: State, k: Kingdom): string {
   const expedition = (field || q.length) && s.tut < 0 && generals(s)[0].hp > 0 ?
     '<button class="item" id="study-expedition" data-a="study-explore"><span class="t"><b>Scout while you study</b>Select your general and tap Explore. Companies can also Scout under More.</span><span aria-hidden="true">›</span></button>' : '';
   const auto = k.autoStudy && k.autoStudy === k.researching ? `<p class="note" style="margin:0 0 6px;color:#7a4a00">Your scholars chose ${TECH[k.autoStudy].name} themselves while you were busy. Pick another freely: nothing is lost.</p>` : '';
-  return head('Learn', 'ui_learn', `<small class="study-era">${ERA_NAMES[k.era]}</small>`, true) + worksBlock(s, k) + `<p class="note">${(lr * 60).toFixed(1)} learning per minute.${drag}${pay} ${auto ? '' : k.researching ? 'Switching resets progress.' : av.length ? 'Some studies rule out others.' : 'No studies available.'}</p>${auto}${offer}${expedition}${service}${qLine}<div class="list">${sorted.map(id => row(id, '')).join('')}${locked.map(id => row(id, 'lock')).join('')}</div><p class="note" style="margin-top:8px">Mastered: ${k.techs.map(t => TECH[t].name).join(', ') || 'nothing yet'}.</p>`;
+  return head('Learn', 'ui_learn', `<small class="study-era">${ERA_NAMES[k.era]}</small>`, true) + worksBlock(s, k) + `<p class="note">${(lr * 60).toFixed(1)} learning per minute.${drag}${pay} ${auto ? '' : k.researching ? 'Switching keeps your progress.' : av.length ? 'Some studies rule out others.' : 'No studies available.'}</p>${auto}${offer}${expedition}${service}${qLine}<div class="list">${sorted.map(id => row(id, '')).join('')}${locked.map(id => row(id, 'lock')).join('')}</div><p class="note" style="margin-top:8px">Mastered: ${k.techs.map(t => TECH[t].name).join(', ') || 'nothing yet'}.</p>`;
 }
 /** An honest comparison of two armies: what each would do to the other's actual mix (counters, studies, edicts, armoury), in the field and at each keep. */
 function armyCompare(s: State, o: Kingdom): string {
@@ -2549,8 +2579,17 @@ function commissionBlock(s: State, k: Kingdom): string {
   const q = M.questCard(s), ch = k.era >= 1 ? charterRow(s, k) : ''; if (!q && !ch) return '';
   return `<label class="f" style="margin-top:0">Commissions and charters</label>${q ? `<div class="item" id="quest-card"><span class="t"><b>${esc(q.title)} · ${esc(q.txt)}</b>${esc(q.text)} Reward: ${esc(q.rw)}.</span>${q.give ? `<button class="btn${q.ok ? ' go' : ''}" data-a="questgive" id="questgive">Send</button>` : ''}</div>` : ''}${ch}`;
 }
+/** What you have sworn and what favours you hold. */
+function oathBlock(s: State, k: Kingdom): string {
+  const hand: string[] = [];
+  if (k.freeSpec) hand.push(`${k.freeSpec} free specialisation${k.freeSpec > 1 ? 's' : ''}: specialise any building at no cost.`);
+  for (const [t, n] of Object.entries(k.freeB ?? {})) if (n) hand.push(`Free ${B[t as BType].name.toLowerCase()} to place.`);
+  if ((k.rushUntil ?? 0) > s.time) hand.push(`Royal favour for ${fmtTime(k.rushUntil! - s.time)}: masons +30%, learning +25%, training +30%.`);
+  const sworn = boonList(k).map(b => `<div class="item"><img class="ic" src="${img(b.art)}" alt=""><span class="t"><b>${b.name}</b>${b.desc}</span></div>`).join('');
+  return sworn || hand.length ? `<div id="oaths"><label class="f" style="margin-top:0">Oaths and favours</label>${sworn}${hand.map(h => `<p class="note" style="margin:2px 0">${esc(h)}</p>`).join('')}</div>` : '';
+}
 function realmSheet(s: State, k: Kingdom): string {
-  const comm = commissionBlock(s, k);
+  const comm = commissionBlock(s, k) + oathBlock(s, k);
   const taxes = [['Light','tax_low'],['Fair','tax_mid'],['Heavy','tax_high']].map(([label,ic],i)=>{
     const t=taxTerms(k,i);
     const delta=t.loyalty===0?'No change':(t.loyalty>0?'+':'−')+Math.abs(t.loyalty)+' loyalty';
