@@ -1,6 +1,6 @@
 // Reading the rival courts: who leads the race and how soon they could win, who would join a league against a leader and
 // why (or why not), how each ruler feels about you and what they are doing now. Pure state reads, no DOM, no changes.
-import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, racing, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs, researchRate, warSlowed } from './sim';
+import { State, Kingdom, threat, strength, companiesOf, techCost, learningPath, fmtTime, racing, projectOf, projectText, has, cathedralEta, cathedralStatus, stageSecs, researchRate, warSlowed, flowering, flowerFrac, pendingWork, actNow } from './sim';
 import { B, U, FORT_MUL, CATHEDRAL_STAGES, ERA_NAMES, LEAGUE } from './data';
 
 /** A league against a leader forms at this share of the way to victory (cathedral stages, or The Flowering begun): by difficulty (LEAGUE in data.ts). */
@@ -28,6 +28,7 @@ export function leader(s: State): Kingdom | null {
 /** '' if ruler k would join a league against `o`; otherwise why not. */
 export function leagueWhy(s: State, k: Kingdom, o: Kingdom): string {
   if (!CONTAINS[s.difficulty]) return 'On Squire, the courts do not unite against a leader';
+  if (k.vassalOf === o.id) return `Sworn to ${o.human ? 'you' : o.name}`;
   if (s.war[k.id][o.id]) return `Already at war with ${o.human ? 'you' : o.name}`;
   if (s.time < s.truce[k.id][o.id]) return `Bound by truce for ${fmtTime(s.truce[k.id][o.id] - s.time)}`;
   const r = s.rel[k.id][o.id];
@@ -114,9 +115,9 @@ function rawEtasNow(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
     const ce = cathedralEta(s, k), stuck = !(ce < 5400); // an income that cannot pay for the stages left: say stalled, never a four-figure clock
     out.push({ road: 'cathedral', secs: Math.min(5400, ce), stalled: stuck, txt: `cathedral stage ${c.stage} of ${CATHEDRAL_STAGES}, ${stuck ? `stalled: ${cathedralStatus(s, k, c)}` : cathedralStatus(s, k, c)}${stuck ? '' : last}`, real: c.stage >= 1 }); }
   const lp = learningPath(s, k), rate = Math.max(0.01, researchRate(s, k, k.era >= 3 ? 'the_flowering' : k.researching));
-  const fl = k.researching === 'the_flowering';
+  const fl = flowering(k), act = pendingWork(k);
   const ls = (lp.total - lp.done) / rate;
-  out.push({ road: 'learning', secs: Math.min(5400, ls), stalled: fl && !(ls < 5400), txt: fl ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${ERA_NAMES[k.era]}, ${Math.round(lp.done / lp.total * 100)}% of the learning`, real: fl });
+  out.push({ road: 'learning', secs: Math.min(5400, ls), stalled: fl && !(ls < 5400), txt: fl ? `The Flowering ${Math.floor(flowerFrac(s, k) * 100)}%, ${act >= 0 ? `waiting to open act ${act + 2}` : `act ${actNow(s, k)} of 4`}` : `${ERA_NAMES[k.era]}, ${Math.round(lp.done / lp.total * 100)}% of the learning`, real: fl });
   const rivals = s.kingdoms.filter(o => o.alive && o.id !== k.id).length, taken = k.stats.keeps ?? 0, cq = conquestSecs(s, k);
   out.push({ road: 'conquest', secs: cq.secs, stalled: cq.stalled, txt: `${taken} ${taken === 1 ? 'keep' : 'keeps'} taken, ${rivals} left${cq.stalled ? `, stalled: ${cq.why}` : ''}`, real: taken > 0 && rivals > 0 });
   return out;
@@ -125,7 +126,7 @@ function rawEtasNow(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
  *  keep's and its towers' hit points over what the army does to stone (trebuchets in full, other troops a quarter). Stalled when
  *  there is no trebuchet, or the defenders (with the levies a keep calls up) outmatch the army. */
 export function conquestSecs(s: State, k: Kingdom): { secs: number; stalled: boolean; why: string } {
-  const army = companiesOf(s, k.id), engines = army.filter(c => c.type === 'siege').length; const foes = s.kingdoms.filter(o => o.alive && o.id !== k.id).sort((a, b) => strength(s, a.id) - strength(s, b.id));
+  const army = companiesOf(s, k.id), engines = army.filter(c => c.type === 'siege').length; const foes = s.kingdoms.filter(o => o.alive && o.id !== k.id && o.vassalOf !== k.id).sort((a, b) => strength(s, a.id) - strength(s, b.id));
   if (!foes.length) return { secs: 0, stalled: false, why: '' };
   if (!engines) return { secs: 5400, stalled: true, why: 'no trebuchets' };
   let dps = 0; for (const c of army) dps += U[c.type].bld * (c.type === 'siege' ? (k.era >= 3 ? 1.25 : 1) : FORT_MUL) * (0.5 + 0.5 * c.hp / c.maxHp);
@@ -148,7 +149,7 @@ export function conquestSecs(s: State, k: Kingdom): { secs: number; stalled: boo
  *  error, kept in state.eta so a reload shows the same thing. A setback (a razed stage, a stalled study) resets it. */
 export function trackEtas(s: State) {
   for (const k of s.kingdoms) if (k.alive) { const b = (k.best ??= { stage: 0, learn: 0, flower: 0 }); const c = s.buildings.find(x => x.owner === k.id && x.type === 'cathedral');
-    if (c) b.stage = Math.max(b.stage, c.stage); const lp = learningPath(s, k); b.learn = Math.max(b.learn, lp.done / lp.total); if (k.researching === 'the_flowering') b.flower = Math.max(b.flower, k.rprog / techCost(s, 'the_flowering')); }
+    if (c) b.stage = Math.max(b.stage, c.stage); const lp = learningPath(s, k); b.learn = Math.max(b.learn, lp.done / lp.total); if (flowering(k)) b.flower = Math.max(b.flower, flowerFrac(s, k)); }
   const m = (s.eta ??= {}); const A = 1 / 40;
   for (const k of s.kingdoms) { if (!k.alive) continue; for (const e of rawEtas(s, k)) { const key = k.id + ':' + e.road, v = m[key];
     if (!v) { m[key] = [e.secs, Math.min(120, e.secs * 0.15)]; continue; }
@@ -184,7 +185,7 @@ export function moodWhy(s: State, o: Kingdom): string[] {
   const out: string[] = []; const me = s.kingdoms[0];
   if (s.pact[o.id][0]) out.push('Trade pact: warms every minute');
   if (o.ai.wed) out.push(s.rel[o.id][0] >= 0 ? 'Married into your house' : 'Married to you, but soured');
-  if (s.time < s.truce[o.id][0] && !s.war[o.id][0]) out.push(`Truce for ${fmtTime(s.truce[o.id][0] - s.time)}`);
+  if (s.time < s.truce[o.id][0] && !s.war[o.id][0]) out.push(o.vassalOf === 0 ? 'Sworn to you' : `Truce for ${fmtTime(s.truce[o.id][0] - s.time)}`);
   const th = threat(s, me); if (th >= 0.3 && !s.war[o.id][0]) out.push(`Wary of your ${projectText(s, me)}`);
   for (const [why, v] of s.relLog?.[o.id] ?? []) out.push(v ? `${why} ${v > 0 ? '+' : '−'}${Math.abs(v)}` : why);
   if (!out.length) out.push(o.personality === 'warlord' ? 'A warlord distrusts every neighbour' : 'No dealings yet');
@@ -221,7 +222,7 @@ export function intent(s: State, o: Kingdom): string {
   const c = s.buildings.find(b => b.owner === o.id && b.type === 'cathedral');
   if (o.ai.aim === 'conquest' || (o.personality === 'warlord' && o.ai.aim !== 'cathedral' && o.ai.aim !== 'learning')) return army.length >= 3 ? `Massing troops (${army.length} companies)` : 'Training troops';
   if (o.ai.aim === 'cathedral') return c ? `Raising a cathedral: stage ${c.stage} of ${CATHEDRAL_STAGES}` : o.era >= 2 ? 'Saving stone for a cathedral' : 'Cutting stone, saving for a cathedral';
-  if (o.researching === 'the_flowering') return `Working on The Flowering (${Math.floor(o.rprog / techCost(s, 'the_flowering') * 100)}%)`;
+  if (flowering(o)) return `Working on The Flowering (${Math.floor(flowerFrac(s, o) * 100)}%)`;
   return o.era >= 2 ? 'Filling universities, studying hard' : 'Building cloisters, studying hard';
 }
 export const armyCmp = (s: State, o: Kingdom) => { const mine = strength(s, 0), th = strength(s, o.id); return th > mine * 1.3 + 3 ? 'Their army is stronger than yours.' : th < mine * 0.75 ? 'Their army is weaker than yours.' : 'Your armies are evenly matched.'; };

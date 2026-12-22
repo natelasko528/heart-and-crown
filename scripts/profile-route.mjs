@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { press } from './box-play.mjs';
 export const waitUntil='load';
 export default async function profileRoute({page,viewMode,wait,shot}) {
-  for(const step of ['new','pace:short','tut:0','start','brief-go']){
+  for(const step of ['new','more','pace:short','tut:0','start','brief-go']){
     if(step==='tut:0')await page.$eval('#seed',el=>{el.value='1739';el.dispatchEvent(new Event('input',{bubbles:true}))});
     await press(page,'[data-s="'+step+'"]');
   }

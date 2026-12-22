@@ -12,6 +12,7 @@ import { leader, leagueWhy, met, names, WARN_LEAD, LEAGUE_TRUCE, marchAt } from 
 import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, matchStudy, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone, projectOf, projectText, leaguePrice, racing, stallWhy, stallPrice, stallProject } from './sim';
 import './sites';
 import './projects'; // the roads' mid-game projects
+import { fetching, resupply, supplied } from './field-duty';
 
 // Against a human ruler only: once at war, how long they raid before they may storm the keep (seconds), so a first siege is seen coming.
 const HUMAN_SIEGE_DELAY = [780, 480, 150];
@@ -80,7 +81,9 @@ function think(s: State, k: Kingdom) {
 setAiHook(think);
 
 function research(s: State, k: Kingdom) {
-  if (k.researching) return; const av = availableTechs(k); if (!av.length) return;
+  // a Flowering waiting on its next act does not hold the scholars
+  const waiting = k.researching === 'the_flowering' && !!k.works?.includes(-1);
+  if (k.researching && !waiting) return; const av = availableTechs(k).filter(id => !waiting || id !== 'the_flowering'); if (!av.length) return;
   const w = TECH_W[k.ai.aim]; let best = '', bs = -1;
   const eraDone = k.techs.filter(t => TECH[t].era === k.era && !TECH[t].advance).length;
   for (const id of av) {
@@ -197,7 +200,7 @@ function pressure(s: State, k: Kingdom, mins: number, seen: Sight): boolean {
 }
 // home-guard posts around the keep (offsets), and the size of a wave against a human realm by difficulty (0 = no waves)
 const RING: [number, number][] = [[0, 2], [2, 0], [-2, 0], [0, -2], [2, 2], [-2, 2], [2, -2], [-2, -2], [1, 3], [-3, 1], [3, -1], [-1, -3], [3, 2], [-3, -2]];
-const WAVE = [0, 5, 7]; const WAVE_GAP = [0, 270, 240]; // fewer, bigger waves: the next gathers this long (plus up to a minute) after one marches
+const WAVE = [0, 5, 7]; const WAVE_GAP = [0, 260, 190]; // fewer, bigger waves: the next gathers this long (plus up to a minute) after one marches
 const WAVE_SPACING = 35, WAVE_LEAD = 25;
 
 // One sight map per decision, never a second exploration map in the save.
@@ -481,6 +484,10 @@ function military(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
   let sent = 0, onHuman = 0;
   sorted.forEach((c, i) => {
     if (c.order.kind === 'recall') return;
+    // its own errands are left alone: healing at a rally, fetching shot or standing by an engine, out with a raid party
+    if (!s.multiplayer && (c.rest !== undefined || c.route !== undefined || fetching(c) || (c.type === 'siege' && c.ammo === 0) || c.supply !== undefined || (c.party !== undefined && !underAttack))) return;
+    // (the stand-in ruler of a measured run plays by the player's rules, so it orders its own engines to the carts)
+    if (k.human && !s.headless && c.type === 'siege' && c.ammo === 0 && !supplied(s, c) && resupply(s, c)) return;
     if (c.proj !== undefined && !underAttack) return; // on a road project (projects.ts): that party keeps its own orders
     if (waves && !k.ai.waveGo && k.waveWarn === k.waveAt && ready.includes(c)) {
       // A company mustering for the march guards the gate. It is unavailable

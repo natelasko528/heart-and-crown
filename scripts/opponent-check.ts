@@ -515,7 +515,8 @@ for (const difficulty of [1, 2]) {
   assert.equal(paid.truce[h.id][a.id], paid.time + 600);
   while (!paid.over && paid.time < until + 180) step(paid);
   assert.equal(getB(paid, h.keepId)?.hp, keep.maxHp);
-  while (!s.over && keep.hp === keep.maxHp && s.time < until + 120) step(s);
+  // Hurt companies fall back and heal before the host sets out again, so allow it one more muster.
+  while (!s.over && keep.hp === keep.maxHp && s.time < until + 180) step(s);
   assert.ok(s.time >= until && keep.hp < keep.maxHp, 'the host must strike after the deadline');
 }
 

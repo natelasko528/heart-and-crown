@@ -1,8 +1,9 @@
-import valley from '../../art/valley.png';
+import valley from '../../art/valley.webp';
 import { T } from '../sim/data';
 import type { State } from '../sim/sim';
 import { miniature } from './sprites';
 import type { Sky } from '../sky';
+import { stamp as copy } from './stamp';
 
 type Pen=CanvasRenderingContext2D;
 let landscape:HTMLImageElement|undefined,pending=false,retryAfter=0;
@@ -108,6 +109,10 @@ export function terrainLayer(g:Pen,s:State,x0:number,y0:number,count:number,tile
       }
     }
   }
+  // Clear-day grade, baked with the ground: warm sunlit turf with deeper contrast.
+  g.globalCompositeOperation='soft-light';
+  g.fillStyle='#ffd79a80';g.fillRect(x,y,side,side);
+  g.globalCompositeOperation='source-over';
   g.restore();
   return true;
 }
@@ -141,9 +146,18 @@ export function castShadow(g:Pen,id:string,x:number,y:number,width:number,height
     p.fillStyle=fade;p.fillRect(0,0,64,64);
     silhouettes.set(sprite.key,stamp);
   }
+  // The lean follows the sun, which moves slowly: shear the silhouette once and copy it for every building that shares it.
+  const c=Math.round(-lean*height*64)/64,d=Math.round(depth*height*64)/64,art=stamp;
+  const left=-width*.5+Math.min(0,-c*width),w=width+Math.abs(c*width),h=d*width;
   g.save();g.globalAlpha*=strength;
   g.translate(x,y-width*.12);
-  g.transform(1,0,-lean*height,depth*height,0,0);
-  g.drawImage(stamp,-width*.5,-width,width,width);
+  if(h<=0||!copy(g,sprite.key+'/shadow'+c+'/'+d,left,-h,w,h,(p,pw,ph)=>{
+    p.setTransform(pw/w,0,0,ph/h,-left*pw/w,ph);
+    p.transform(1,0,c,d,0,0);
+    p.drawImage(art,-width*.5,-width,width,width);
+  })){
+    g.transform(1,0,-lean*height,depth*height,0,0);
+    g.drawImage(art,-width*.5,-width,width,width);
+  }
   g.restore();
 }

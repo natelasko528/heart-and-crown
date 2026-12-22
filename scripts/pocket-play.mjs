@@ -26,7 +26,7 @@ export default async function pocket({page,wait,tapSel,ff,shot,viewMode}){
     console.log(phase,JSON.stringify(stats));
     await shot(phase+'-'+stats.width);
   };
-  for(const step of ['new','pace:short','tut:0','start','brief-go']){
+  for(const step of ['new','more','pace:short','tut:0','start','brief-go']){
     if(step==='tut:0')await page.$eval('#seed',el=>el.value='1739');
     await tap('[data-s="'+step+'"]');
   }

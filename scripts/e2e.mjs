@@ -119,7 +119,10 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
   await tap('#about-privacy');
   await until(() => !!document.querySelector('iframe')?.contentDocument?.querySelector('h1'));
   for (const pageName of ['privacy','about','set']) await tap(screen(pageName + '-close'));
+  assert.ok(await rect('#play-now'), 'The title offers one tap to the map');
   await tap(screen('new'));
+  assert.ok(await rect('.on' + screen('tut:1')), 'A first-timer is offered the tutorial');
+  await tap('#setup-more');
   await tap(screen('pace:short'));
   await tap('#seed');
   await page.keyboard.down('Control');
@@ -133,19 +136,45 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
   await checkView();
   await step(0);
   assert.equal(await evalJs(() => window.__hc.app.s.seed), Number(seed));
-  await checkPhoneHud(page, 'Welcome', '#tut [data-a="tutnext"]');
+  const company = foe => evalJs(foe => {
+    const { app: { s }, project } = window.__hc;
+    const c = s.companies.find(c => foe ? c.tut : c.owner === 0);
+    if (!c) return null;
+    const map = document.getElementById('c').getBoundingClientRect();
+    const [u, v] = project(c.x, c.y);
+    const x = u + map.left, y = v + map.top;
+    return { id: c.id, x, y, hit: document.elementFromPoint(x,y)?.id };
+  }, foe);
+  await until(() => window.__hc.app.s.companies.some(c => c.tut));
+  await wait(600); // the steward frames both sides of the first fight
+  await checkPhoneHud(page, 'First order', '#tut [data-a="tutskip"]');
   await shot('welcome');
-  await next();
+  log('The first fight comes first');
+  const troops = await company(false), bandit = await company(true);
+  assert.equal(troops.hit, 'c', JSON.stringify(troops));
+  assert.equal(bandit.hit, 'c', 'The scout must be in view ' + JSON.stringify(bandit));
+  await tapXY(troops.x, troops.y);
   await step(1);
-  await checkPhoneHud(page, 'Map tutorial', '#home', '#nav-build');
-  if (phone && depth) {
-    assert.equal(await page.$eval('#camera-toggle', el => el.getAttribute('aria-expanded')), 'false');
-    assert.equal(await rect('#orbit-right'), null, 'The toolbar must start collapsed on phones');
-  }
+  await checkPhoneHud(page, 'Attack', '#cmd-more', '#cmd-x', '#cmd-pause');
+  if (phone) assert.equal(await rect('#orbit-right'), null, 'Camera controls must not cover orders');
+  // Waiting does not finish the step: the player gives the order.
+  assert.equal(await evalJs(id => window.__hc.app.s.companies.find(c => c.id === id)?.order?.kind, troops.id) === 'attack', false);
+  const foeNow = await company(true);
+  await tapXY(foeNow.x, foeNow.y);
+  const battle = await evalJs((troops, foe) => {
+    const { s, sel } = window.__hc.app;
+    const order = s.companies.find(c => c.id === troops)?.order;
+    const enemy = s.companies.find(c => c.id === foe);
+    return { sel, order, enemyHealth: enemy?.hp };
+  }, troops.id, bandit.id);
+  assert.ok(!battle.enemyHealth || (battle.order?.kind === 'attack' && battle.order.id === bandit.id),
+    'Bandit click did not issue an attack ' + JSON.stringify({ bandit, battle }));
+  const goldBefore = await evalJs(() => window.__hc.app.s.kingdoms[0].res.gold);
+  await page.waitForFunction(() => window.__hc.app.s.tut === 3, { timeout: depth ? 90000 : 35000 });
+  assert.ok(await evalJs(g => window.__hc.app.s.kingdoms[0].res.gold >= g + 25, goldBefore), 'The first fight pays');
   log('Pan and zoom');
   const cam = (await state()).cam, defaultAngles = await angles();
   await drag(VW * 0.8, VH * 0.55, VW * 0.18, VH * 0.55);
-  await step(2);
   if (VW < 600) assert.notEqual((await state()).cam.x, cam.x); // wide screens clamp to known land
   await pinch(VW / 2, VH / 2, 0.65);
   assert.ok((await state()).cam.z < cam.z);
@@ -245,84 +274,49 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
     if (mouse) await key('Enter');
     else await tap('#confirm');
     assert.ok((await state()).buildings.includes(type + '@' + tile.x + ',' + tile.y));
-    await step(i + 3);
+    await step(Math.min(4 + i, 5));
   }
   log('Resources, study and army');
   await checkPhoneHud(page, 'Resources', '#chip-food', '#nav-learn', '#nav-army');
   await speed(3);
-  await tap('#chip-food');
-  await step(6);
-  await tab('learn', 'l');
-  await tap('[id^="tech-"]:not([aria-disabled="true"])');
-  await step(7);
-  assert.ok((await state()).researching);
-  if (phone) {
-    await tap('#sheet h2 .x');
-    await speed(0);
-  }
   await tab('army', 't');
   if (await rect('#train-archers[aria-disabled="true"]')) {
     await tap('#train-archers');
-    assert.equal((await state()).tab, 'army', 'a locked unit should not leave the training tutorial');
+    assert.equal((await state()).tab, 'army', 'a locked unit should not leave the tutorial');
   }
+  if (phone) await tap('#sheet h2 .x');
+  await tab('learn', 'l');
+  await tap('[id^="tech-"]:not([aria-disabled="true"])');
+  await step(6);
+  assert.ok((await state()).researching);
+  if (mouse) await key('Escape');
+  await tab('army', 't');
   await tap('#train-militia');
-  await step(8);
-  if (phone) {
-    assert.equal((await state()).speed, 0);
-    await tap('#tut-resume');
-    assert.equal((await state()).speed, 3);
-  }
-  await until(() => window.__hc.app.s.companies.some(c => c.owner === 0));
-  await wait(600); // steward recentres on the troops after the army panel closes
-  await shot('army');
-  const company = foe => evalJs(foe => {
-    const { app: { s }, project } = window.__hc;
-    const c = s.companies.find(c => foe ? c.tut : c.owner === 0);
-    if (!c) return null;
-    const map = document.getElementById('c').getBoundingClientRect();
-    const [u, v] = project(c.x, c.y);
-    const x = u + map.left, y = v + map.top;
-    return { id: c.id, x, y, hit: document.elementFromPoint(x,y)?.id };
-  }, foe);
-  const troops = await company(false);
-  assert.equal(troops.hit, 'c', JSON.stringify(troops));
-  await tapXY(troops.x, troops.y);
-  await step(9);
+  await until(() => window.__hc.app.s.companies.filter(c => c.owner === 0).length > 1 || window.__hc.app.s.kingdoms[0].training.length > 0);
+  if (mouse) await key('Escape');
+  else await tap('#sheet h2 .x');
+  if (mouse) await pause(); // 0 is the camera reset key on a keyboard
+  else await speed(0);
+  assert.equal((await state()).speed, 0);
+  log('Select troops and march');
+  if (mouse) await key('h');
+  else await tap('#home');
+  await wait(600);
+  const own = await company(false);
+  assert.equal(own.hit, 'c', JSON.stringify(own));
+  await tapXY(own.x, own.y);
   await checkPhoneHud(page, 'March', '#cmd-more', '#cmd-x', '#cmd-pause');
-  if (phone) assert.equal(await rect('#orbit-right'), null, 'Camera controls must not cover orders');
   const target = await openTile(null);
   assert.ok(target, 'No open ground for march');
   if (mouse) await rclick(target.px, target.py);
   else await tapXY(target.px, target.py);
-  await step(10);
-  if (depth) {
-    // The tutorial spawns the bandit and pans immediately. Wait for the new
-    // frame before clicking so the 3D hit tests use the displayed camera.
-    await nextPaint();
-    await shot('bandit');
-  }
-  const bandit = await company(true);
-  assert.equal(bandit.hit, 'c', JSON.stringify(bandit));
-  await tapXY(bandit.x, bandit.y);
-  const battle = await evalJs((troops, foe) => {
-    const { s, sel } = window.__hc.app;
-    const order = s.companies.find(c => c.id === troops)?.order;
-    const enemy = s.companies.find(c => c.id === foe);
-    return { sel, order, enemyHealth: enemy?.hp };
-  }, troops.id, bandit.id);
-  assert.ok(!battle.enemyHealth || (battle.order?.kind === 'attack' && battle.order.id === bandit.id),
-    'Bandit click did not issue an attack ' + JSON.stringify({ bandit, battle }));
-  await page.waitForFunction(() => window.__hc.app.s.tut === 11, { timeout: depth ? 90000 : 35000 });
+  assert.equal(await evalJs(id => window.__hc.app.s.companies.find(c => c.id === id).order.kind, own.id), 'move');
+  if (!await rect('#cmd-more')) { const c = await company(false); await tapXY(c.x, c.y); }
   await tap('#cmd-more');
   await checkPhoneHud(page, 'More orders', '#cmd-scout', '#cmd-x');
-  await tap('#cmd-scout');
-  await step(12);
   await tap('#cmd-x');
-  await checkPhoneHud(page, 'Mission banner', '#mis-head');
-  await tap('#mis-head');
-  await step(13);
-  await checkPhoneHud(page, 'Mission tutorial', '#tut [data-a="tutnext"]', '#tut [data-a="tuttimber"]');
-  await shot('mission');
+  await checkPhoneHud(page, 'Last tutorial card', '#tut [data-a="tutnext"]', '#tut [data-a="tuttimber"]');
+  await shot('gift');
   const goods=()=>page.evaluate(()=>window.__hc.app.s.kingdoms[0].res);
   const beforeLoot=await goods();
   await tap(mouse?'#tut [data-a="tuttimber"]':'#tut [data-a="tutnext"]');
@@ -332,9 +326,16 @@ export default async function play({ page, evalJs, state, shot, rect, wait, tapS
   assert.equal(afterLoot.stone,beforeLoot.stone+(mouse?0:15));
   assert.equal(afterLoot.timber,beforeLoot.timber+(mouse?20:0));
   await step(-1);
+  log('Completed all 7 tutorial steps');
+  await checkPhoneHud(page, 'After tutorial', '#clock', '#mis-head', '#nav-menu', '#nav-realm');
+  await tap('#mis-head');
+  if (phone) {
+    await checkPhoneHud(page, 'Next goal', '#sheet h2 .x');
+    await shot('goal');
+    await tap('#goal-more');
+  }
+  await shot('mission');
   await tap(screen('mis-close'));
-  await checkPhoneHud(page, 'After tutorial', '#clock', '#nav-menu', '#nav-realm');
-  log('Completed all 14 tutorial steps');
   await speed(1);
   await pause();
   assert.equal((await state()).speed, 0);

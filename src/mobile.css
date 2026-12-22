@@ -47,7 +47,6 @@
   #top #chips .chip.bad b {color:#fff}
   #top #chips .chip i.dn {font-size:0;width:6px;height:6px;background:#ff795d;border-radius:50%;right:4px;top:5px}
   #top #chips .chip.gain {background:linear-gradient(transparent,#537b4399)}
-  #top #chips .gainb {display:none}
   #app #strip {grid-column:2;grid-row:2;height:44px;margin:3px var(--side) 0 2px;padding:0;pointer-events:auto}
   #top #strip :is(.era,.study) {display:none}
   #top #strip #clock {margin:0;height:44px;min-width:78px;border-radius:10px;font-weight:650}
@@ -178,7 +177,7 @@
 .capbox .ok .capacity-fix {display:inline}
 @media (max-width:599px) {
   #app #sheet {
-    border-top:1px solid #99723e;max-height:40dvh;touch-action:pan-x pan-y;
+    border-top:1px solid #99723e;max-height:40dvh;touch-action:pan-x pan-y pinch-zoom;
     box-shadow:0 -4px 16px #21130666,inset 0 1px #fff4d8;
     padding-bottom:8px;scroll-padding-block:48px 10px
   }
@@ -355,3 +354,56 @@
 @media (max-width:599px) {
   #app:not(.guiding):has(#clock.paused) #speed [data-a="speed:t"] {display:none}
 }
+
+/* Overhaul: first ten minutes. One alert lane, whole sentences, a clock that says whether time runs. */
+#toasts .lane {display:flex;gap:4px;align-items:center;justify-content:space-between;min-width:0;max-width:100%;pointer-events:none}
+#toasts .lane>* {min-width:0;margin:0}
+#toasts .lane>.toast:first-child,#toasts .lane>.raid-row {flex:1 1 auto}
+#toasts .lane-n {flex:none;pointer-events:auto;min-width:44px;height:44px;border-radius:12px;border:1.5px solid #d4ab69;background:#201913f2;color:#ffe1a0;font:800 14px system-ui,sans-serif}
+#app #toasts .toast .tx {display:block;overflow:visible;-webkit-line-clamp:none}
+#app #toasts button.toast>span:not(.bt) {white-space:normal;overflow:visible;text-overflow:clip}
+#app #toasts .toast.battle .bt {max-width:none;overflow:visible}
+#app #toasts #evpill span b {white-space:normal;overflow:visible;text-overflow:clip}
+#app #toasts .raid-row #raid .bt {display:block;white-space:nowrap;line-height:1.2}
+#app #toasts .raid-row #raid .bt>span {display:block}
+#app #toasts .raid-row #raid .bt>.sep {display:none}
+#app #toasts .raid-row .raidsend {white-space:nowrap}
+#app #toasts .toast.tip {pointer-events:auto;align-self:stretch;max-width:none;gap:8px;border-left-color:#7fb45a;font-size:13px}
+#toasts .toast.tip span {flex:1}
+#toasts .toast.tip i {font-style:normal;font-weight:800}
+@media (max-width:959px) {
+  #app #top #strip #clock:not(.paused) span::before {content:'';width:0;height:0;border:5px solid transparent;border-left:9px solid #8fd16a;border-right:0;margin-right:6px}
+  #app #top #strip #clock.paused span::before {content:'';width:3px;height:11px;border:0;border-inline:3px solid currentColor;margin-right:6px}
+}
+/* Placement stays compact, and docks beside the map on a phone held sideways. */
+#app #sheet .site-choices button {min-height:46px;font-size:14px}
+#app #sheet .site-choices small {font-size:12px;line-height:1.15}
+@media (orientation:landscape) and (max-height:499px) and (min-width:560px) and (max-width:899px) {
+  #app.mapmode:has(#sheet .pbar) #nav {display:none}
+  #app.mapmode:has(#sheet .pbar) #bottom {left:auto;width:min(330px,44%);right:0}
+  #app.mapmode #sheet:has(.pbar) {max-height:calc(100vh - var(--topH,96px) - 8px);border-radius:14px 0 0 0;display:block}
+  #app.mapmode #sheet .pbar:has(.site-choices),#app.mapmode #sheet .pbar {display:block}
+  html #app.mapmode:not(.guiding) #sheet .pbar:has(.site-choices),html #app.mapmode:not(.guiding) #sheet .pbar {display:block}
+  html #app.mapmode:not(.guiding) #sheet .pbar .site-choices {display:flex;margin-top:6px}
+  html #app.mapmode:not(.guiding) #sheet .pbar :is(.site-choices,.act) {width:auto}
+  #app.mapmode #sheet .pbar .site-choices~.act {margin:6px -10px -8px;padding:4px 10px 8px;position:sticky}
+}
+.goal-chapter {font-weight:700;margin:0 0 6px}
+#app #sheet .list>.item>.go {flex:none;font:700 13px system-ui,sans-serif}
+#app #sheet #goal-more,#app #sheet #goal-side {min-height:46px}
+#app #toasts #tmore {min-width:84px;white-space:nowrap;flex:none;padding-inline:8px}
+#app #sheet .pbar .site-choices button,#app #sheet .pbar .site-choices #suggest {white-space:normal;padding-inline:4px}
+/* A highlighted card must scroll under the sheet heading, not paint over it. */
+#app #sheet .pulse:not(h2 *) {z-index:1}
+/* Held sideways there is little height: the goal sheet takes what the screen has, so its action and More stay in view. */
+@media (max-height:499px) {
+  #app #sheet:has(#goal-more) {height:auto!important;max-height:calc(100dvh - var(--topH,96px) - 52px)!important}
+}
+@media (max-height:499px) {
+  #app:has(#goal-more) :is(#tut,#home) {visibility:hidden}
+}
+/* No room for the steward, the order bar and a panel together on a short screen: the steward waits for the panel to close. */
+@media (max-height:360px) {
+  #app:has(#sheet #traincards) #tut {visibility:hidden}
+}
+html #app #bottom #float #pocket-general span {padding-inline:2px}

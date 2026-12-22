@@ -30,7 +30,17 @@ export default async function layout({ page, tapSel, wait, audit, ff, drag, stat
       await resize(width, height);
       const at = label + ' ' + width + '×' + height;
       await checkPhoneHud(page, label, ...fixed);
-      const issues = (await audit()).filter(i => i.issue !== 'tiny-text' && i.issue !== 'small');
+      let issues = (await audit()).filter(i => i.issue !== 'tiny-text' && i.issue !== 'small');
+      // The details tray scrolls when a larger army needs more rows. A chip below its fold must
+      // come fully into reach by scrolling the tray; anything else covered is still a failure.
+      const reachable = await page.evaluate(() => [...document.querySelectorAll('#order-extra button')].filter(b => {
+        const tray = b.closest('#order-extra'), top = tray.scrollTop, box = tray.getBoundingClientRect(), r = b.getBoundingClientRect();
+        if (tray.scrollHeight <= tray.clientHeight || r.y + r.height / 2 <= box.bottom) return false;
+        b.scrollIntoView({block:'nearest', behavior:'instant'});
+        const q = b.getBoundingClientRect(), ok = b.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2));
+        tray.scrollTop = top; return ok;
+      }).map(b => b.textContent.trim()));
+      issues = issues.filter(i => !(i.issue === 'covered-by' && reachable.some(label => i.id.endsWith('"' + label + '"'))));
       assert.deepEqual(issues, [], at + ' hit testing');
       const clipped = await page.evaluate(() => {
         const out = [];
@@ -57,15 +67,14 @@ export default async function layout({ page, tapSel, wait, audit, ff, drag, stat
   await press('[data-s="start"]');
   await press('[data-s="brief-go"]');
   await page.waitForFunction(() => !!window.__hc?.app.s);
-  const next = '#tut [data-a="tutnext"]';
+  const next = '#tut [data-a="tutskip"]';
   await inspect('Welcome', next, [next, '#tut .tpic'], sizes, async () => {
     await press('#tut .tpic');
     assert.ok(await page.$('#tut.fold'), 'Fold the tutorial');
     await checkPhoneHud(page, 'Folded tutorial', '#tut .tpic');
     await press('#tut .tpic');
-    assert.ok(await page.$('#tut:not(.fold) [data-a="tutnext"]'), 'Restore the tutorial');
+    assert.ok(await page.$('#tut:not(.fold) [data-a="tutskip"]'), 'Restore the tutorial');
   });
-  await press(next);
   await inspect('Map tutorial', '#nav-build', ['#home','#nav-build','#nav-army','#nav-menu']);
   if (!desktop && viewMode === '3d' && VW < 600) {
     await press('#camera-toggle');
@@ -74,7 +83,6 @@ export default async function layout({ page, tapSel, wait, audit, ff, drag, stat
     await press('#camera-toggle');
   }
   await drag(VW * .8, VH * .55, VW * .18, VH * .55);
-  await page.waitForFunction(() => window.__hc.app.s.tut === 2);
   await press('#nav-army');
   await inspect('Army', '#train-militia', ['.army-info'], sizes, async width => {
     await shot('recruit-'+width);

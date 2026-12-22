@@ -1,3 +1,4 @@
+import { HOUSES } from './dominion';
 // River traffic has a separate roster from land companies. All serialised
 // positions use the same world space as the map, with +0.5 at tile centres.
 import { attackDue, beginAttack, cancelWindup, expireAttack, recordHit, strengthFactor } from './battle';
@@ -758,11 +759,13 @@ function arrive(s: State, v: Ship, dock: Building) {
     const room = lots ? Math.max(0, storeCap(s,k) - k.res.stone) : 0;
     const stored = Math.min(lots, Math.floor(room / STONE_LOT));
     const stone = stored * STONE_LOT, gold = v.cargo + (lots - stored);
-    k.res.gold += gold;
+    // Greyhaven's gold bonus covers barge takings too.
+    const extra = s.dominion?.house === 'haven' && v.owner === 0 && !s.multiplayer ? Math.round(v.cargo * HOUSES.haven.bonus * 10) / 10 : 0;
+    k.res.gold += gold + extra;
     k.res.stone += stone;
     v.receipt = {gold, stone, time: s.time};
     const next = o.kind === 'trade' ? 'The route will repeat.' : 'Moored at home.';
-    if (!v.earned) toast(s, v.owner, `Trade barge delivered ${gold} gold${stone ? ' and ' + stone + ' stone' : ''}. ${next}`, 'receipt', dock.x, dock.y);
+    if (!v.earned) toast(s, v.owner, `Trade barge delivered ${gold} gold${extra ? ` (+${extra} Greyhaven)` : ''}${stone ? ' and ' + stone + ' stone' : ''}. ${next}`, 'receipt', dock.x, dock.y);
     v.earned = (v.earned ?? 0) + gold;
     v.stoneEarned = (v.stoneEarned ?? 0) + stone;
     v.cargo = 0;

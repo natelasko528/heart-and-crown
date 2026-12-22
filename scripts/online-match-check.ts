@@ -73,7 +73,7 @@ assert.equal(left.res.timber, right.res.timber - 25);
 refuse(s, 0, build);
 assert.equal(applyOrder(s, 0, train), '');
 assert.equal(left.pop, right.pop - 2);
-assert.equal(left.res.food, right.res.food - 40);
+assert.equal(left.res.food, right.res.food - 45); // spearmen: 45 food, 30 timber
 refuse(s, 0, train);
 left.res.timber = 0;
 refuse(s, 0, { ...build, x: left.hx - 1 });

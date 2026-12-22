@@ -9,6 +9,10 @@ export type ResKey = 'food' | 'timber' | 'stone' | 'iron' | 'gold';
 export const RES: ResKey[] = ['food', 'timber', 'stone', 'iron', 'gold'];
 export type Cost = Partial<Record<ResKey, number>>;
 export const DT = 0.2; // fixed simulation step, seconds
+// What this build can put in a save, a replay or a room. Raise it when new content could confuse an older build.
+export const CONTENT = 2;
+// Failures in a row before the game stops and says so: clock steps, frames drawn, HUD refreshes, whole frames.
+export const HALT_AFTER = { sim: 5, draw: 30, ui: 12, frame: 60 };
 export const MATCH_LIMIT = 45 * 60;
 export const PACE = { short: { pace: 0.85, limit: 40 * 60, name: 'Short' }, standard: { pace: 1.5, limit: 50 * 60, name: 'Standard' }, long: { pace: 2.6, limit: 110 * 60, name: 'Long' } } as const;
 export const EDICTS: Record<string, { name: string; desc: string }> = {
@@ -78,7 +82,7 @@ export const TIERS: Partial<Record<BType, [TierDef, TierDef, TierDef]>> = {
     { name: 'Scriptorium', era: 1, cost: { timber: 90, stone: 150, gold: 80 }, time: 16, mul: 1.4, workers: 3, need: 'quiet', desc: 'learning +40%' },
     { name: 'Hospice', era: 1, cost: { timber: 90, stone: 150, gold: 80 }, time: 16, mul: 1.1, workers: 2, desc: 'learning +10%, +3 loyalty, keeps plague off homes within 4 tiles', extra: { loyalty: 3, hospice: true } }],
   cottage: [{ name: 'Cottage', era: 0, cost: {}, time: 0, mul: 1, workers: 0, housing: 6 },
-    { name: 'Townhouse', era: 1, cost: { timber: 70, stone: 50 }, time: 10, mul: 1, workers: 0, housing: 8, loy: 2, need: 'market_or_holy', desc: '8 homes, loyalty score +2' },
+    { name: 'Townhouse', era: 1, cost: { timber: 70, stone: 50 }, time: 10, mul: 1, workers: 0, housing: 8, loy: 2, need: 'market_or_holy', desc: '8 homes, loyalty score +2. While fed: eats 12 food, pays 10 gold and 8 learning a minute' },
     { name: 'Almshouse', era: 1, cost: { timber: 70, stone: 50 }, time: 10, mul: 1, workers: 0, housing: 6, loy: 6, desc: 'still 6 homes, loyalty score +6' }],
 };
 export const UPGRADE_PACE = (pace: number) => 0.6 + 0.4 * pace; // 0.94 short, 1.2 standard, 1.64 long
@@ -99,7 +103,8 @@ export const TOWER_NEAR = 3.6;
 export const ARMY = { base: 2, perBarracks: 2, perAge: 1, max: 14 } as const;
 // Loyalty: below `low` the realm gets a nudge (and the loyalty chip warns), `riot` is where rioters start burning buildings, `fall` is how fast it must be sinking per minute to count as falling.
 export const LOYALTY = { low: 40, riot: 25, fall: 2, nudgeGap: 150 } as const;
-export const FEAST = { food: 150, loy: 10, gap: 120, below: 70 } as const; // below: a realm with a full larder holds a feast when its loyalty is under this
+export const FEAST = { food: 150, loy: 10, gap: 120, below: 70, window: 360, step: 100 } as const; // a feast or festival within `window` s of others costs `step` more food for each
+export const FAVOUR_MAX = 20; // the most loyalty feasts, festivals and favours can add together // below: a realm with a full larder holds a feast when its loyalty is under this
 // Idle people become labourers: every idle person speeds building, upgrading and the cathedral's masons, up to a limit.
 export const LABOUR = { per: 0.04, max: 0.4, settle: 10, idleLoy: 0.4, idleLoyMax: 10 } as const; // settlers stop coming once `settle` people are without work; idle hands past that cost loyalty
 // a call-up of the levy from the keep or the cathedral: two companies of spearmen at once, paid in people and food, once in a while
@@ -136,7 +141,7 @@ export const CIVIC: Record<string, CivicDef> = {
 // The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
 // (multiplied by the match pace), so every quarry speeds them; idle labourers help them at half their usual effect. Stages 2 to 5 each ask for something first.
 export const CATHEDRAL = { site: { stone: 120, timber: 60, gold: 80 } as Cost, bill: { stone: 700, timber: 240, gold: 120, iron: 160 } as Cost, // mostly stone: the stone pile is what raises a cathedral
-   stageTime: 120, labour: 0.5, holdGold: 150, rivalSlow: [2.2, 1, 1] } as const; // holdGold: the most gold the player's masons ever hold back; rivalSlow: a rival's stage takes this much longer, by difficulty (Squire courts build slowly)
+   stageTime: 132, labour: 0.5, holdGold: 150, rivalSlow: [2.2, 1, 1] } as const; // holdGold: the most gold the player's masons ever hold back; rivalSlow: a rival's stage takes this much longer, by difficulty (Squire courts build slowly)
 export interface StageGate { name: string; text: string; opts: { label: string; cost?: Cost; learning?: number; hint: string; need?: string; loy?: number }[]; }
 export const CATH_STAGE_NAMES = ['Foundations', 'The masons\' lodge', 'Windows of coloured glass', 'A relic for the altar', 'Consecration'];
 // each stage asks for a city task (free once it stands) or a payment; `near` counts your buildings of a kind within `r` tiles of the site
@@ -147,12 +152,14 @@ export const CATH_GATES: (StageGate | null)[] = [null,
   { name: 'Consecration', text: 'The last stage is consecrated with a feast.', opts: [{ label: 'A great feast', cost: { food: 220, gold: 40 }, loy: 10, hint: 'The whole realm eats: +10 loyalty for a while' }, { label: 'A quiet mass', cost: { gold: 120 }, hint: 'Gold for the bishop instead' }] },
 ];
 // The Flowering is studied in four parts. At each mark a named work is finished and the realm chooses what to make of it.
-export interface WorkDef { at: number; name: string; desc: string; opts: { label: string; cost?: Cost; hint: string }[]; }
+export interface WorkDef { at: number; name: string; desc: string; opts: { label: string; cost?: Cost; need?: { types: BType[]; n: number; quiet?: boolean; text: string }; hint: string }[]; }
+// The Flowering is a work in four acts. The study stops at each mark until the realm chooses one of two ways to open the next act (by stores or by buildings); each way keeps its own boon.
 export const WORKS: WorkDef[] = [
-  { at: 0.3, name: 'The Great Library', desc: 'Every book of the valley under one roof.', opts: [{ label: 'Endow its copyists', cost: { gold: 150 }, hint: 'Learning +15%' }, { label: 'Open it to the people', hint: '+6 loyalty' }] },
-  { at: 0.6, name: 'The Painters\' Academy', desc: 'Masters and their pupils fill the town with colour.', opts: [{ label: 'Fresco every church', cost: { gold: 120, stone: 120 }, hint: '+8 loyalty' }, { label: 'Paint for princes', hint: '+25 gold a minute from commissions' }] },
-  { at: 0.85, name: 'The Observatory', desc: 'A tower to read the heavens.', opts: [{ label: 'Chart the heavens', cost: { timber: 150, iron: 80 }, hint: 'Learning +20%' }, { label: 'Teach the navigators', hint: 'Markets +30%' }] },
+  { at: 0.25, name: 'The Great Library', desc: 'Every book of the valley under one roof.', opts: [{ label: 'Endow the copyists', cost: { gold: 300 }, hint: 'Learning +15%' }, { label: 'Gather the manuscripts', need: { types: ['monastery', 'university'], n: 4, text: '4 monasteries or universities' }, hint: '+6 loyalty' }] },
+  { at: 0.5, name: 'The Painters\' Academy', desc: 'Masters and their pupils fill the town with colour.', opts: [{ label: 'Raise a painted hall', cost: { stone: 500, timber: 200 }, hint: '+8 loyalty' }, { label: 'Paint in a quiet abbey', need: { types: ['monastery'], n: 2, quiet: true, text: '2 monasteries with no mine, quarry or barracks beside them' }, hint: '+25 gold a minute from commissions' }] },
+  { at: 0.75, name: 'The Observatory', desc: 'A tower to read the heavens.', opts: [{ label: 'Cast bronze instruments', cost: { timber: 300, iron: 150 }, hint: 'Learning +20%' }, { label: 'Teach the navigators', need: { types: ['market'], n: 3, text: '3 markets' }, hint: 'Markets +30%' }] },
 ];
+export const ACT = { spare: 0.08 /* share of the whole study's learning that waits at a closed act */, names: ['The first lectures', 'The Great Library', 'The Painters\' Academy', 'The Observatory'] } as const;
 // Road perks: what committing to a road buys. Switching drops the perk and costs loyalty for a while.
 export const ROAD_PERK = { book: { uni: 0.75, learn: 0.1 }, spire: { stage: 0.85, arch: 0.7 }, sword: { unit: 0.85, perBarracks: 1, maxExtra: 2 }, switchLoy: 12 } as const;
 // Calamities are announced this long ahead, with an objective to prepare.
@@ -164,9 +171,9 @@ export const isFort = (t: BType) => t === 'keep' || t === 'wall' || t === 'tower
 export type UType = 'militia' | 'archers' | 'knights' | 'siege' | 'bandits' | 'brigands';
 export interface UDef { name: string; desc: string; cost: Cost; time: number; hp: number; atk: number; bld: number; speed: number; range: number; food: number; gold: number; tech?: string; barracks: boolean; outlaw?: boolean; }
 export const U: Record<UType, UDef> = {
-  militia: { name: 'Spearmen', desc: 'Brace on dry ground to stop charges. Vulnerable to archers.', cost: { food: 40, timber: 20 }, time: 10, hp: 110, atk: 7, bld: 6, speed: 1.1, range: 1.1, food: 0.10, gold: 0.03, barracks: false },
-  archers: { name: 'Archers', desc: 'Shoot from range. Cut down spearmen; ridden down by knights.', cost: { food: 30, timber: 40, gold: 25 }, time: 12, hp: 75, atk: 9, bld: 5, speed: 1.1, range: 2.4, food: 0.10, gold: 0.045, tech: 'fletching', barracks: true },
-  knights: { name: 'Knights', desc: 'Fast and heavy. Scatter archers; die on spears.', cost: { food: 60, iron: 50, gold: 80 }, time: 16, hp: 170, atk: 12, bld: 9, speed: 1.8, range: 1.1, food: 0.16, gold: 0.09, tech: 'knighthood', barracks: true },
+  militia: { name: 'Spearmen', desc: 'Brace on dry ground to stop charges. Vulnerable to archers.', cost: { food: 45, timber: 30 }, time: 10, hp: 110, atk: 7, bld: 6, speed: 1.1, range: 1.1, food: 0.10, gold: 0.03, barracks: false },
+  archers: { name: 'Archers', desc: 'Shoot from range. Cut down spearmen; ridden down by knights.', cost: { food: 35, timber: 50, gold: 35 }, time: 12, hp: 75, atk: 9, bld: 5, speed: 1.1, range: 2.4, food: 0.10, gold: 0.045, tech: 'fletching', barracks: true },
+  knights: { name: 'Knights', desc: 'Fast and heavy. Scatter archers; die on spears.', cost: { food: 60, iron: 50, gold: 80 }, time: 16, hp: 200, atk: 14, bld: 9, speed: 1.8, range: 1.1, food: 0.16, gold: 0.09, tech: 'knighthood', barracks: true },
   // outlaws: never trained by anyone; they belong to no realm (owner -1) and are hostile to all
   bandits: { name: 'Bandits', desc: 'Outlaws from a camp in the wilds. They pillage farms and stores and run from a real fight.', cost: {}, time: 0, hp: 80, atk: 6, bld: 4, speed: 1.2, range: 1.1, food: 0, gold: 0, barracks: false, outlaw: true },
   brigands: { name: 'Brigands', desc: 'Bowmen squatting in old ruins. They guard what they have stolen.', cost: {}, time: 0, hp: 60, atk: 6, bld: 2, speed: 1.1, range: 2.2, food: 0, gold: 0, barracks: false, outlaw: true },
@@ -176,9 +183,9 @@ export const SEL_HINT_MS = 14000; // the first-selection tip stays over the comm
 export const UNIT_ORDER: UType[] = ['militia', 'archers', 'knights', 'siege'];
 // damage multiplier attacker -> defender
 export const COUNTER: Record<UType, Record<UType, number>> = {
-  militia: { militia: 1, archers: 0.8, knights: 1.7, siege: 1.6, bandits: 1, brigands: 0.8 },
-  archers: { militia: 1.6, archers: 1, knights: 0.7, siege: 1.6, bandits: 1.6, brigands: 1 },
-  knights: { militia: 0.7, archers: 1.7, knights: 1, siege: 1.8, bandits: 0.9, brigands: 1.7 },
+  militia: { militia: 1, archers: 0.8, knights: 0.8, siege: 1.6, bandits: 1, brigands: 0.8 },
+  archers: { militia: 0.7, archers: 1, knights: 0.7, siege: 1.6, bandits: 1.6, brigands: 1 },
+  knights: { militia: 1, archers: 1.15, knights: 1, siege: 1.8, bandits: 0.9, brigands: 1.7 },
   siege: { militia: 1, archers: 1, knights: 1, siege: 1, bandits: 1, brigands: 1 },
   bandits: { militia: 1, archers: 0.8, knights: 1.2, siege: 1.6, bandits: 1, brigands: 1 },
   brigands: { militia: 1.4, archers: 1, knights: 0.7, siege: 1.6, bandits: 1, brigands: 1 },
@@ -238,6 +245,8 @@ export const TACT = {
   routeSpeed: 1.25, routeTaken: 1.25,     // a routing company runs faster but is cut down if caught
   wallTaken: 0.45,                        // a shield wall takes this share of the harm
   wallFort: 0.45,                          // ... and this share of the arrows from keeps and towers
+  wallArrows: 0.6,                        // a shield wall takes only this share again of bowmen's arrows
+  chargeArrows: 0.5, chargeNerve: 0.5,    // knights in a charge take this share of arrows, and lose this share of nerve
 } as const;
 export type AbilityId = 'wall' | 'volley' | 'charge' | 'pots';
 export interface AbilityDef { id: AbilityId; name: string; short: string; desc: string; cd: number; dur: number }
@@ -275,7 +284,7 @@ export const OUTLAW = {
   // a bounty on one bandit camp every few minutes: burn it in time for the reward
   bountyEvery: 180, bountyFor: 240, bountyGold: 60,
   sight: 3.2, leash: 5, flee: 0.35,
-  tutorial: { hp: 22, atk: 3 },          // the tutorial's lone bandit scout
+  tutorial: { hp: 22, atk: 3, loot: 30 }, // the tutorial's lone bandit scout, and the gold on him
 } as const;
 
 export interface TDef { name: string; era: number; cost: number; desc: string; excl?: string; advance?: boolean; req?: string[]; final?: boolean; }
@@ -310,7 +319,7 @@ export const TECH: Record<string, TDef> = {
   printing_press: { name: 'Printing Press', era: 3, cost: 1500, desc: 'All learning +40%.' },
   banking: { name: 'Banking', era: 3, cost: 700, desc: 'All gold income +25%.' },
   gunnery: { name: 'Master Gunners', era: 3, cost: 700, desc: 'Keep and towers shoot 30% harder.' },
-  the_flowering: { name: 'The Flowering', era: 3, cost: 8800, desc: 'A golden age of learning. Complete it and the realm is yours.', req: ['printing_press'], final: true },
+  the_flowering: { name: 'The Flowering', era: 3, cost: 11600, desc: 'A golden age of learning in four acts. Complete it and the realm is yours.', req: ['printing_press'], final: true },
 };
 export const TECH_ORDER = Object.keys(TECH);
 export const ADVANCE_NEEDS = 3; // techs of the current era before you may advance
@@ -355,7 +364,7 @@ export const ALLY = { minLead: 0.6, gap: 600 } as const;
 // a league against a race leader forms once the leader is this share of the way to victory, by difficulty (Squire never; Knight 0.7, King 0.45: the harder court gangs up earlier)
 export const LEAGUE = { at: [1, 0.7, 0.2] } as const;
 // how a court picks its private aim, by difficulty: the share of warlords that go for conquest (the rest build a cathedral), and the share of other courts that turn to conquest (Squire: fewer wars; King: peaceable courts join the war on a builder)
-export const AIM_MIX = { warlordConquest: [0.7, 0.8, 0.7], otherConquest: [0, 0, 0.15], merchantCath: [0.5, 0.55, 0.7] } as const;
+export const AIM_MIX = { warlordConquest: [0.7, 0.95, 0.7], otherConquest: [0, 0.06, 0.15], merchantCath: [0.5, 0.55, 0.7] } as const;
 export const SNOW = { rest: [0, 1080, 0] } as const;
 export const STEWARD_AFTER = 90;
 // round 12: what the civic works give besides their price: a Guildhall `gold` a minute, an aqueduct `homes`; new works cost ×1.35 more each
@@ -376,14 +385,13 @@ export const BOTTLENECK = { after: 40, pace: 0.8, rivalClose: 0.8 } as const;
 export const CHARTER = { fx: { cathedral: 0.08, learning: 0.07, conquest: 1 } as Record<string, number>, keep: 150, from: 480 } as const;
 // round 13: rushing a building under construction with gold: `share` of its listed cost still to go, at least `min` gold
 export const RUSH = { share: 0.6, min: 30 } as const;
-// round 13: royal commissions, timed goals from minute 8 to 22, one at a time (the next starts at its `at`, or `gap` s after the last ended). kind: give (pay `cost` with one tap), count (hold n finished buildings of a type),
+// round 13: royal commissions, timed goals from minute 8 to about 18 (royal contracts follow, see CONTRACTS), one at a time (the next starts at its `at`, or `gap` s after the last ended). kind: give (pay `cost` with one tap), count (hold n finished buildings of a type),
 // trades (n market trades in the window), built (n new buildings of a type). A missed one lapses and costs nothing but the reward.
 export interface QuestDef { id: string; at: number; len: number; kind: 'give' | 'count' | 'trades' | 'built'; type?: BType; n: number; cost?: Cost; reward: Cost; loy: number; title: string; text: string; pic: string; }
 export const QUESTS: QuestDef[] = [
   { id: 'harvest', at: 480, len: 180, kind: 'give', n: 1, cost: { food: 250 }, reward: { gold: 140, timber: 60 }, loy: 8, title: 'Harvest fair', text: 'The valley holds its harvest fair. Send 250 food to the stalls and the people will remember it.', pic: 'ev_harvest' },
   { id: 'bishop', at: 690, len: 210, kind: 'count', type: 'monastery', n: 2, reward: { gold: 160, stone: 80 }, loy: 12, title: 'The bishop visits', text: 'The bishop rides to your realm and will bless your land if a new monastery rises for his visit (two at the least).', pic: 'ev_relic' },
   { id: 'fair', at: 930, len: 180, kind: 'trades', n: 4, reward: { gold: 120, stone: 100, iron: 40 }, loy: 0, title: 'The merchants\' fair', text: 'Merchants gather at your market. Make four trades, buying or selling, before they pack their wagons.', pic: 'ev_merchant' },
-  { id: 'pilgrims', at: 1140, len: 180, kind: 'built', type: 'cottage', n: 4, reward: { food: 150, gold: 80 }, loy: 6, title: 'Pilgrims on the road', text: 'A company of pilgrims asks for lodging. Raise four new cottages and they will settle.', pic: 'ev_wanderers' },
 ];
 export const QUEST_GAP = 30;
 // round 14: a war party within 10 tiles of the keep holds a new commission back at most this many seconds
@@ -414,5 +422,104 @@ export const ANSWER = { cathRaid: [99, 3, 1], towers: [0, 2, 4], pile: [0, 0, 15
 
 // round 16: a rival's learning rate against the human, by difficulty (Squire courts study slowly, so a Squire human on the Sword or the Spire is not outstudied)
 export const RIVAL_LEARN = [0.85, 1, 1] as const;
-// round 16: with a human in the game (not in the AI-only balance runs) a Squire court builds and studies still more slowly: its cathedral stages take x2 longer, its learning x0.8
-export const WITH_HUMAN = { slow: [2, 1, 1], learn: [0.8, 1, 1] } as const;
+// round 16: with a human in the game (not in the AI-only balance runs) a Squire court builds and studies still more slowly: its cathedral stages take x2 longer, its learning x0.8.
+// A King court does both faster, or a careful human wins most peaceful reigns
+export const WITH_HUMAN = { slow: [2, 1, 0.85], learn: [0.8, 1, 1.18] } as const;
+
+// ---- siege supply: a trebuchet carries `shots`; with a company of spearmen or archers within `near` tiles and no foe within `foe`,
+// it reloads where it stands in `reload` seconds (a keep or barracks reloads it at once). `fetch`: how far a rival will call foot troops over for that.
+export const SUPPLY = { shots: 40, reload: 12, near: 2, foe: 4, fetch: 7 } as const;
+// ---- rivals in a fight: a company of theirs on a raid or assault falls back below this share of its strength, heals and returns (by difficulty);
+// on King a hurt company is rotated out sooner while `rotateWith` fresh comrades stand near, and they strike the weakest foe in reach (`focus` tiles of preference)
+export const RIVALS = { heal: 4 /* their field rally mends this many times as fast, or an assault loses its escort */, back: 0.5, hurt: [0.25, 0.3, 0.3], rotate: 0.5, rotateWith: 2, focus: 1.5 } as const;
+// ---- raiding: an enemy company beside an undefended workplace stops its work and after `secs` carries off goods; troops within `guard` or a
+// tower or keep within `tower` tiles prevent it. A place just looted is safe for `rest` seconds. Rivals at war send a raid party every
+// `every` seconds (by difficulty) of `party` companies, gone for at most `out` seconds
+export const RAID = { reach: 1.5, secs: 10, guard: 3, tower: 3.6, rest: 90, every: [480, 260, 150], party: [1, 2, 3], out: 90,
+  goods: { farm: ['food', 40], lumber: ['timber', 40], quarry: ['stone', 35], mine: ['iron', 25], market: ['gold', 45], monastery: ['gold', 25], university: ['gold', 40] } as Partial<Record<BType, [ResKey, number]>>,
+  perEra: 0.5 } as const;
+// ---- fealty: a realm whose field army is broken (`army` companies or fewer besides engines, or strength under `weak` of the conqueror's) and whose
+// keep is under `keep` of its strength offers to swear fealty. A vassal pays `tribute` of its income; if the lord's army falls under `revolt` of the
+// vassal's (after `settle` seconds), it rises `warn` seconds later. `again`: seconds before a refused oath is offered again
+export const FEALTY = { keep: 0.3, army: 2, weak: 0.4, tribute: 0.2, revolt: 0.6, settle: 180, warn: 60, again: 240, hold: 0.1 } as const;
+// ---- age boons: entering an age, the realm swears to one of two permanent gifts. A card left alone for `wait` s is decided for you.
+export interface BoonDef { era: number; name: string; desc: string; art: string }
+export const BOONS: Record<string, BoonDef> = {
+  levy: { era: 1, name: 'Oath of the Levy', desc: 'A free barracks to place, and 2 companies of spearmen at once.', art: 'tech_militia_drill' },
+  charter: { era: 1, name: 'Market Charter', desc: 'Every market earns 20% more, and one market to place for free.', art: 'tech_merchant_charter' },
+  castles: { era: 2, name: 'Castellans', desc: 'Walls and watchtowers cost 40% less. Your keep is 25% tougher.', art: 'tech_fortification' },
+  guild: { era: 2, name: 'Guild Rights', desc: 'A free building specialisation now, and another every 3 minutes.', art: 'tech_guilds' },
+  army: { era: 3, name: 'Standing Army', desc: '2 companies at once, room for 2 more, and training 20% faster.', art: 'tech_knighthood' },
+  patron: { era: 3, name: 'Patronage', desc: 'Stores hold 600 more of each good, and studies go 15% faster.', art: 'tech_printing_press' },
+};
+export const BOON_FX = { wait: 180, market: 0.2, wall: 0.6, keep: 1.25, spec: 180, specMax: 2, companies: 2, train: 1.2, store: 600, study: 0.15 } as const;
+// ---- an empty treasury: seconds unpaid before each stage, and what each stage costs in loyalty. Warned `warn` s ahead.
+export const ARREARS = { warn: 90, at: [10, 60, 150], loy: [5, 10, 15] } as const;
+// ---- fed townhouses, per minute each: what they eat and what they pay while fed. Below `empty` food they go hungry until there is `refill` again.
+export const TOWNHOUSE = { eat: 12, gold: 10, learn: 8, empty: 20, refill: 80 } as const;
+// ---- royal contracts: from `from` s, every `every` s a card offers one of two, raced against a named rival. Costs rise by `rise` of the first price with each card.
+export const CONTRACT = { from: 1050, every: 140, offer: 60, rise: 0.2, len: [150, 130, 115], rushSecs: 150, loy: 12 } as const;
+export const RUSH_FX = { masons: 1.3, learn: 0.25, train: 1.3 } as const;
+export type PerkId = 'spec' | 'speed' | 'loy' | 'veteran';
+export const PERKS: Record<PerkId, string> = { spec: 'a free building specialisation', speed: '150s of royal favour: masons +30%, learning +25%, training +30%', loy: '+12 loyalty for a while', veteran: 'a veteran company' };
+export interface ContractDef { id: string; kind: 'give' | 'built' | 'trades'; type?: BType; n: number; cost?: Cost; perk: PerkId; title: string; text: string; pic: string }
+export const CONTRACTS: ContractDef[] = [
+  { id: 'c_glass', kind: 'give', n: 1, cost: { stone: 250, timber: 150 }, perk: 'spec', title: 'The guild hall', text: 'The guildmasters will send their best hands to whoever builds them a hall.', pic: 'ev_masons' },
+  { id: 'c_bread', kind: 'give', n: 1, cost: { food: 220 }, perk: 'veteran', title: 'Bread for old soldiers', text: 'A band of veterans will follow the lord who feeds them.', pic: 'ev_deserters' },
+  { id: 'c_loan', kind: 'give', n: 1, cost: { gold: 300 }, perk: 'speed', title: 'The crown\'s loan', text: 'The king over the water wants gold, and repays in craftsmen and clerks.', pic: 'ev_merchant' },
+  { id: 'c_lodging', kind: 'built', type: 'cottage', n: 3, perk: 'loy', title: 'Pilgrims on the road', text: 'A company of pilgrims asks for lodging. Raise new cottages and they will settle.', pic: 'ev_wanderers' },
+  { id: 'c_fields', kind: 'built', type: 'farm', n: 2, perk: 'veteran', title: 'Land for veterans', text: 'Old soldiers ask for new farms to work, and offer their swords in return.', pic: 'ev_harvest' },
+  { id: 'c_fair', kind: 'trades', n: 4, perk: 'speed', title: 'The merchants\' fair', text: 'Merchants gather at your market. Trade with them before they pack their wagons.', pic: 'ev_merchant' },
+  { id: 'c_iron', kind: 'give', n: 1, cost: { iron: 120, timber: 120 }, perk: 'loy', title: 'A great bell', text: 'The bishop wants a bell for the valley. The people will love whoever casts it.', pic: 'ev_relic' },
+];
+// ---- replay value: rival rulers, house signatures, weekly decrees ----
+/** A ruler's one felt trait. Plain multipliers the simulation reads: bld (harm to buildings), speed (march), cost and hp (companies),
+ *  food/timber/gold/learning (yields), fort (keep and tower strength), mason (cathedral pace), rel (how they feel about you at the start). */
+export interface RulerDef { name: string; p: Personality; color: string; trait: string; desc: string; counter: string; lines: [meet: string, war: string, peace: string];
+  bld?: number; speed?: number; cost?: number; hp?: number; food?: number; timber?: number; gold?: number; learning?: number; fort?: number; mason?: number; rel?: number; }
+export const RULERS: Record<string, RulerDef> = {
+  hrodgar: { name: 'Jarl Hrodgar', p: 'warlord', color: '#c8362f', trait: 'Wall-breaker', desc: 'His companies do 25% more harm to buildings.', counter: 'Meet him in the field, away from your walls.', bld: 1.25,
+    lines: ['"Fine houses. They will burn well."', '"I have axes for every door you own."', '"Keep your roof. For now."'] },
+  brenna: { name: 'Brenna Redmane', p: 'warlord', color: '#d9661f', trait: 'Hard riders', desc: 'Her companies march 18% faster.', counter: 'Raise a watchtower and keep spearmen at home.', speed: 1.18,
+    lines: ['"You will hear us late."', '"Run if you like. We are faster."', '"The horses need rest. So do you."'] },
+  otmar: { name: 'Margrave Otmar', p: 'warlord', color: '#8f2436', trait: 'Cheap levies', desc: 'His companies cost 25% less but have 15% less health.', counter: 'Hold with archers and walls; his men break early.', cost: 0.75, hp: 0.85,
+    lines: ['"Men are cheaper than you think."', '"I can lose two for your one."', '"Peace costs me nothing. Pay me anyway."'] },
+  isolde: { name: 'Duchess Isolde', p: 'expansionist', color: '#3d8f4a', trait: 'Full barns', desc: 'Her farms and woodcutters yield 20% more.', counter: 'Raid her fields before the barns fill.', food: 1.2, timber: 1.2,
+    lines: ['"There is room in this valley. Mostly mine."', '"My barns can outlast your courage."', '"Let us both get on with the harvest."'] },
+  aveline: { name: 'Queen Aveline', p: 'expansionist', color: '#1f8a80', trait: 'Patron of scholars', desc: 'Her scholars learn 20% faster.', counter: 'Press her before The Flowering.', learning: 1.2,
+    lines: ['"Have you read anything lately?"', '"You force me to close my books."', '"Good. I was in the middle of a chapter."'] },
+  corwin: { name: 'Thane Corwin', p: 'expansionist', color: '#7d8a2c', trait: 'Stone-bound', desc: 'His keep and towers are 35% stronger.', counter: 'Bring trebuchets.', fort: 1.35,
+    lines: ['"My grandfather built these walls thick."', '"Come and knock. Bring a big fist."', '"The gate closes. Quietly, this time."'] },
+  marcellin: { name: 'Doge Marcellin', p: 'merchant', color: '#8a4fc0', trait: 'Deep purse', desc: 'His realm earns 30% more gold.', counter: 'Sign a pact, or burn his markets.', gold: 1.3,
+    lines: ['"Everything in this valley has a price."', '"War is so wasteful. Yours will be."', '"Excellent. Trade may resume."'] },
+  oda: { name: 'Mistress Oda', p: 'merchant', color: '#b04a8e', trait: 'Master masons', desc: 'Her cathedral rises 25% faster.', counter: 'Strike the site while it is still low.', mason: 1.25,
+    lines: ['"God likes a tall roof. So do I."', '"You would fight a woman building a church?"', '"Back to work, all of us."'] },
+  lucan: { name: 'Lord Lucan', p: 'merchant', color: '#b8892a', trait: 'Silver tongue', desc: 'He starts friendly (+30), but his soldiers have 15% less health.', counter: 'Befriend him early, or take him first.', rel: 30, hp: 0.85,
+    lines: ['"My dear neighbour! We shall be such friends."', '"I am wounded. Truly. To arms."', '"You see? Friends again."'] },
+};
+export type RulerId = string;
+export const rulerOf = (k: { trait?: RulerId } | null | undefined): RulerDef | undefined => k?.trait ? RULERS[k.trait] : undefined;
+const FACE: Record<Personality, number> = { warlord: 1, expansionist: 2, merchant: 3 };
+/** Which of the three ruler portraits (and keep banners) a court uses. Older and multiplayer realms go by colour. */
+export const faceOf = (k: { trait?: RulerId; color: string }) => rulerOf(k) ? FACE[rulerOf(k)!.p] : STYLES.findIndex(x => x.color === k.color);
+
+// One signature for each house (the human realm, single player only).
+export const HOUSE_SIG = {
+  muster: { companies: 2 },              // Rowan Vale: free spearmen, once in each age
+  shields: 0.6,                          // Ironfell: share of arrow and bolt harm its spearmen take
+  bows: { gold: 90, gap: 150 },          // Greyhaven: hired crossbows (archers) at once, no barracks or study
+  wardens: 6,                            // Larkmere: how far its spearmen see (others see 4)
+} as const;
+
+// Weekly decrees: one rule, the same for every realm, shown before the reign and during it.
+export const DECREES = {
+  lean: { name: 'Lean Year', rule: 'Farms give 30% less food, for every realm.' },
+  winter: { name: 'Iron Winter', rule: 'Everyone marches 25% slower. Mines and quarries give 20% more.' },
+  nowalls: { name: 'No Walls', rule: 'No realm may build walls or watchtowers.' },
+  opengold: { name: 'Open Gold', rule: 'Every realm starts with 150 more gold and earns 30% more.' },
+  peace: { name: 'King\'s Peace', rule: 'No realm may declare war for the first 15 minutes.' },
+  night: { name: 'Long Night', rule: 'Every lookout sees 2 tiles less far.' },
+  quills: { name: 'Year of Quills', rule: 'All learning is 40% faster. Every realm earns 25% less gold.' },
+} as const;
+export type Decree = keyof typeof DECREES;
+export const DECREE_FX = { lean: 0.7, march: 0.75, ore: 1.2, gold: 150, goldMul: 1.3, peace: 900, night: 2, quills: 1.4, quillGold: 0.75 } as const;

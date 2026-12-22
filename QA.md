@@ -152,3 +152,37 @@ Run the browser checks after building. Each journey uses a disposable browser pr
 | `node scripts/shipyard.mjs --check` | Rig rendering, fading, motion, batching and sprite bounds |
 
 To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art node scripts/shipyard.mjs`. Rebuild before comparing browser captures.
+
+## Overhaul: engine
+- `#problem`, `#problem-reload`, `#problem-title-back`: the problem card.
+- `#offline-extras`, `#offline-all`: Settings > Offline play.
+- `npm run test:storage` now also runs `scripts/engine-check.ts` (versions) and `scripts/engine-play.mjs` (newer save, problem card, offline extras, update carry-over).
+- `renderDebug.benchDraw(n)` and `setScale(n)` measure the 2D draw.
+
+## Overhaul: war
+- `#loot`: warning chip while your workplace is being looted (tap centres on it). The map shows `Looting Ns` over the building.
+- `#rival-N` shows a `SWORN` pill and `#vassal-N` (tribute per minute, revolt countdown) for your vassal; `VASSAL` for another realm's.
+- The fealty offer is the event card `fealty` (first choice accepts).
+- Checks: `tsx scripts/counters-check.ts`, `tsx scripts/war-rules-check.ts`.
+
+## Overhaul: realm
+
+- Pick cards (oaths, contracts, acts): `#event.pick`, options `#pick-0` / `#pick-1` (`data-a="pick:<key>,<i>"`), `#picklater`; folded as `#evpill`. `pickCard(s)` in `src/sim/picks.ts` says what is waiting.
+- The Flowering gate in Learn: `#act-gate`, `#work-0` / `#work-1`. Realm sheet: `#oaths`. Gold breakdown warning: `#wages`.
+- Switching studies takes one tap (the old "Tap again to switch" is gone).
+- `npx tsx scripts/realm-check.ts` covers the rules; `scripts/measure.ts` reports the longest stretch without a decision after 14:00.
+## Overhaul: replay
+- Title: `#title-extra`, `#title-daily`, `#title-annals`. Daily page: `#play-daily`, `#play-decree`, `#share-line`, `#share-daily`. End screen: `#annals-end`. Annals: `[data-s="banner:<id>"]`, `.deeds`, `.deed.done`.
+- Army sheet: `#house-skill` (Rowan Vale, Greyhaven). Briefing of a daily or decree reign: `#contest-note`.
+- Checks: `npx tsx scripts/replay-check.ts`, `npx tsx scripts/events.ts`, `VIEW=2d VW=390 VH=844 DPR=1 node scripts/qa.mjs scripts/replay-play.mjs`.
+## Overhaul: looks
+- `npx tsx scripts/looks-check.ts` (part of `test:art`): street plan rules and an emblem for every study.
+- `scripts/compose-gunnery.mjs` rebuilds `tech_gunnery.webp` from existing emblems.
+- Selectors used to look: `.gainb` sits inside `#chip-<resource>`; `#battle .hp`; `.mm-tray` is the area rising lines avoid.
+## Overhaul: first
+
+- Selectors: `#play-now`, `#title-extra`, `[data-s="more"]` (`#setup-more`; open it before tapping `pace:`, `layout:`, `journey:`, `house:` or typing `#seed`), `.win-three`, `.brief-more`, `#tut .lesson`, `#tut-resume`, `#banner`, `#lane-more`, `#tip-line`, `#goal-<id>`, `#goal-side`, `#goal-more`.
+- Phones fold the minimap by default: tap `.mm-restore` before `.mm-expand`.
+- Phones show one alert: a second one (a battle behind a raid, news) is behind `#lane-more`.
+- Keys: `hc_setup`, `hc_minimap`, `hc_tips` (all removed by Delete all data).
+- Checks: `tsx scripts/first-check.ts` (in `test:first-tap`); `scripts/e2e.mjs` plays the 7-step tutorial.

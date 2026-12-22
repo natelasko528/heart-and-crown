@@ -4,8 +4,8 @@ import { canopy, flowers } from './canopy';
 import { software } from './quality';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import houses from '../../art/buildings.png';
-import meadow from '../../art/valley.png';
+import houses from '../../art/buildings.webp';
+import meadow from '../../art/valley.webp';
 import url from './valley.glb?url';
 import { addOverviewMeshes } from './company-detail';
 
@@ -72,6 +72,14 @@ export async function library(): Promise<Library> {
           const red=paint.getX(i);
           if(uv.getX(i)<2 || pos.getY(i)>ceiling || red<.6)continue;
           if(Math.abs(paint.getY(i)/red-.52)<.05 && Math.abs(paint.getZ(i)/red-.03)<.012)uv.setX(i,3.5);
+        }
+      }
+      // Sun-faded cloth: striped awnings should not outshine the troops.
+      if (/stall$|^tent\d/.test(obj.name)) {
+        const paint=g.getAttribute('color');
+        for(let i=0;i<paint.count;i++){
+          const r=paint.getX(i),gr=paint.getY(i),b=paint.getZ(i),mid=.25*r+.63*gr+.12*b;
+          paint.setXYZ(i,(r+(mid-r)*.36)*.9,(gr+(mid-gr)*.36)*.9,(b+(mid-b)*.36)*.9);
         }
       }
       if (/^(oak|fir|hedge)\d/.test(obj.name)) models.set(obj.name+'-horizon',canopy(obj.name,g));

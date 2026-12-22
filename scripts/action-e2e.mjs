@@ -6,7 +6,7 @@ export default async function exercise({page,evalJs,tapSel,shot}){
   await page.$eval(selector,e=>e.scrollIntoView({block:'nearest',behavior:'instant'}));
   assert.ok(await tapSel(selector),selector);
  };
- for(const key of ['new','pace:short'])await tap('[data-s="'+key+'"]');
+ for(const key of ['new','more','pace:short'])await tap('[data-s="'+key+'"]');
  await page.$eval('#seed',el=>{el.value='1739';el.dispatchEvent(new Event('input',{bubbles:true}))});
  for(const key of ['tut:0','start','brief-go'])await tap('[data-s="'+key+'"]');
  await page.waitForFunction(()=>window.__hc?.app.s && !window.__hc.view.pending && document.querySelector('#clock'),{timeout:60000});

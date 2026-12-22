@@ -2,14 +2,14 @@
 // supplies validated commands, never game objects, code, storage or room IDs.
 import { applyOrder, createMatch, matchDigest, tickMatch, validRules, type MatchRules, type Order } from './online-match';
 import { enoughSeats } from './online-lobby';
-import { DT } from './sim/data';
+import { CONTENT, DT } from './sim/data';
 import type { State } from './sim/sim';
 
 export const JOURNAL_LIMIT=32*1024*1024;
 const MAX_ROWS=200000;
 type Entry=[number,number,number,Order]; // ordinal, simulation tick, seat, command
 type RecordBook={
-  format:'hc-replay-1'|'hc-replay-2';seed:number;players:number;rules:MatchRules;
+  format:'hc-replay-1'|'hc-replay-2'|'hc-replay-3';content?:number;seed:number;players:number;rules:MatchRules;
   tick:number;digest:string;commands:Entry[];
 };
 const bad=()=>new Error('This recording is incomplete or incompatible.');
@@ -20,7 +20,8 @@ export class Journal {
   private commands:Entry[]=[];
   private full=false;
   get length(){return this.commands.length}
-  constructor(readonly seed:number,readonly players:number,readonly rules:MatchRules){}
+  // A loaded recording keeps the format it came in, so passing it on does not change it.
+  constructor(readonly seed:number,readonly players:number,readonly rules:MatchRules,private readonly format:RecordBook['format']='hc-replay-3'){}
   append(tick:number,seat:number,order:Order){
     if(order.kind==='signal')return;
     if(this.commands.length>=MAX_ROWS){this.full=true;return}
@@ -30,7 +31,8 @@ export class Journal {
   snapshot(s:State){
     if(this.full)throw new Error('Recording limit reached.');
     const teamEscort=this.rules.mode==='escort'&&this.players>2&&!s.legacyEscort;
-    const book:RecordBook={format:teamEscort?'hc-replay-2':'hc-replay-1',seed:this.seed,players:this.players,rules:this.rules,
+    const format=this.format==='hc-replay-3'?this.format:teamEscort?'hc-replay-2':'hc-replay-1';
+    const book:RecordBook={format,...(format==='hc-replay-3'?{content:CONTENT}:{}),seed:this.seed,players:this.players,rules:this.rules,
       tick:s.tick,digest:matchDigest(s),commands:this.commands};
     const data=JSON.stringify(book);
     if(data.length>JOURNAL_LIMIT)throw new Error('Recording limit reached.');
@@ -48,7 +50,10 @@ export class Playback {
   constructor(text:string){
     if(text.length>JOURNAL_LIMIT)throw bad();
     const b=JSON.parse(text) as RecordBook;
-    if(!b||(b.format!=='hc-replay-1'&&b.format!=='hc-replay-2')||Object.keys(b).length!==7||!validRules(b.rules)||
+    const stamped=b?.format==='hc-replay-3';
+    if(stamped&&integer(b.content,CONTENT+1,1e9))throw new Error('This recording was made by a newer version of the game.');
+    if(!b||(!stamped&&b.format!=='hc-replay-1'&&b.format!=='hc-replay-2')||Object.keys(b).length!==(stamped?8:7)||
+      (stamped&&!integer(b.content,1,CONTENT))||!validRules(b.rules)||
       (b.format==='hc-replay-2'&&(b.rules.mode!=='escort'||b.players<3))||
       !integer(b.players,2,4)||!enoughSeats(b.rules.mode,b.players)||!integer(b.seed,0,0xffffffff)||
       !integer(b.tick,0,b.rules.minutes*60/DT)||typeof b.digest!=='string'||!/^[a-f0-9]{8}$/.test(b.digest)||
@@ -62,7 +67,7 @@ export class Playback {
     this.book=b;
     this.state=createMatch({seed:b.seed,players:b.players,...b.rules});
     if(b.format==='hc-replay-1'&&b.rules.mode==='escort'&&b.players>2)this.state.legacyEscort=true;
-    this.journal=new Journal(b.seed,b.players,b.rules);
+    this.journal=new Journal(b.seed,b.players,b.rules,b.format);
     this.orders();
   }
   private orders(){

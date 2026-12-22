@@ -204,12 +204,16 @@ export function releaseSnow(s:State){
   sheets.delete(s);
 }
 
-export function snowSprite(g:Pen,key:string,source:HTMLImageElement,f:number[],width:number,amount:number){
+/** The crust for one miniature, or nothing while it waits for its turn to be made. */
+export function snowCoat(key:string,source:HTMLImageElement,f:number[]){
   const mask=coats.get(key);
-  if(!mask){
-    if(!pending.has(key)&&pending.size<192)pending.set(key,{source,f});
-    return;
-  }
+  if(!mask&&!pending.has(key)&&pending.size<192)pending.set(key,{source,f});
+  return mask;
+}
+
+export function snowSprite(g:Pen,key:string,source:HTMLImageElement,f:number[],width:number,amount:number){
+  const mask=snowCoat(key,source,f);
+  if(!mask)return;
   // At a crossing the tree itself is already fading for the unit behind it.
   // Fade the crust faster so it cannot obscure that unit a second time.
   g.globalAlpha*=amount*g.globalAlpha;

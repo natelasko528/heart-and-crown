@@ -9,7 +9,7 @@ export default async function snowPlay({page,tapSel,ff,wait,shot,viewMode}){
     assert(await tapSel(selector),selector);
   };
   await tap('[data-s="new"]');
-  await tap('[data-s="pace:short"]');
+  await tap('[data-s="more"]');await tap('[data-s="pace:short"]');
   await tap('#seed');await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
   await page.keyboard.type('1739');
   for(const a of ['tut:0','start','brief-go'])await tap('[data-s="'+a+'"]');

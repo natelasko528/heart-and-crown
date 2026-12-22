@@ -134,7 +134,7 @@ Gold sat at 900-1000 from minute 15 on. Numbers: `CHARTER`, `RUSH`, `QUESTS`, `Q
 - **Royal charters** (one per road, `charter_cathedral|learning|conquest`, gold only, 350 then x1.35, `CIVIC` great works with `gold: true`): masons' guild +8% cathedral pace each (3), scriptorium +7% learning each (3), free companies +1 on the army limit each (2, even above the Sword road's cap). Permanent, kept per road (switching roads does not carry them over). Shown in Realm (`#charter-buy`), the gold breakdown and the keep's Great works.
 - **The idle-gold row** (`charterPin`, tracker row `#mo-charter`): from 8:00 with a road, the Feudal Age and gold above the next charter's price plus `CHARTER.keep` (150), the tracker says "You have 900 idle gold: Charter of ... (350)" and one tap buys it. It rides behind the chapter's objective, and on a short phone it is the header note when nothing more urgent is.
 - **Rush a building** (`rushPrice`, `rushBuilding`, `#rush` in a building's sheet while it goes up): artisans finish any building but the cathedral at once for `RUSH.share` (60%) of its listed cost still to go, at least 30 gold.
-- **Royal commissions** (`QUESTS`, `questPin`, row `#mo-quest`, `s.quest`): four timed goals, one at a time, each at its `at` (8:00 harvest fair: send 250 food with one tap; 11:30 the bishop visits: hold two monasteries; 15:30 merchants' fair: four trades; 19:00 pilgrims: four new cottages) with 3-3.5 minutes on the clock and `QUEST_GAP` 30 s between them. A card (toast with a picture) opens each, the row counts down, success pays resources and loyalty, a miss just lapses. They wait while a siege is at the keep, and one whose building is not yet unlocked (or a fair with no market) waits 150 s, then is skipped. Realm lists the running commission (`#quest-card`, `#questgive`).
+- **Royal commissions** (`QUESTS`, `questPin`, row `#mo-quest`, `s.quest`): three timed goals, one at a time, each at its `at` (8:00 harvest fair: send 250 food with one tap; 11:30 the bishop visits: hold two monasteries; 15:30 merchants' fair: four trades; pilgrims became a royal contract, see Overhaul: realm) with 3-3.5 minutes on the clock and `QUEST_GAP` 30 s between them. A card (toast with a picture) opens each, the row counts down, success pays resources and loyalty, a miss just lapses. They wait while a siege is at the keep, and one whose building is not yet unlocked (or a fair with no market) waits 150 s, then is skipped. Realm lists the running commission (`#quest-card`, `#questgive`).
 - Measured (`SINKS=1 CHARTERS=1 npx tsx scripts/measure.ts 8 1 standard ""`, stand-in who buys the road's charter and rushes buildings with idle gold): gold in store 290 / 316 / 361 at minutes 10 / 15 / 20, against 630 / 716 / 600 for the same seeds without the new sinks; AI-only balance runs are unchanged (the rivals buy none of it).
 
 ## Round 14: army control by touch (`PICK`, `QUEST_WAIT` in data.ts)
@@ -179,3 +179,76 @@ Private web skirmishes use the fixed-step simulation with a host clock, per-seat
 The survey pauses the clock. It shows explored terrain, discovered sites and buildings,
 friendly companies and foreign companies currently in sight. A destination moves the camera
 without issuing orders. A suggested building site also requires confirmation before spending.
+
+## Overhaul: engine
+- Offline: the install holds the 2D core (about 17 MB). Music, story plates, detailed miniatures and the 3D valley are saved on first use; Settings > Offline play downloads the rest and shows the size.
+- A clock slower than 4 frames a second runs the realm in slow motion; faster than that it keeps true time.
+- After 5 failed clock steps, 30 failed frames or 12 failed HUD refreshes in a row the game stops on "The game hit a problem" (Reload, Back to title). A failing 3D view drops to 2D first. The last checkpoint is never overwritten by a failed realm; a copy goes to `<slot>_recovery`.
+- Saves, replays and rooms carry `CONTENT` (data.ts). Raise it when an older build could not understand new content: that build then says "Update the game to continue this reign" and keeps the save.
+- Pages and panels may be zoomed with two fingers; the map keeps its own pinch and returns the page to normal size when touched.
+
+## Overhaul: war
+Numbers live in `src/sim/data.ts` (SUPPLY, RIVALS, RAID, FEALTY). All of these rules are solo-only.
+
+### Siege supply
+- A trebuchet company holds 40 shots.
+- It reloads where it stands in 12 s when spearmen or archers are within 2 tiles and no enemy is within 4. Dry, it calls back the nearest spearmen or archers on the same assault (rivals: any free foot within 7). A finished keep or barracks reloads it at once.
+- An assault or raid order survives running dry and a trip to a depot, for the player and rivals. Rivals do not re-order an engine that is fetching shot.
+- The assault forecast counts the loads needed and the gap each reload leaves.
+
+### Rivals in the field
+- Routed or badly hurt rival companies fall back, heal and return with their objective.
+- On King they rotate hurt companies out and focus fire. Rival spearmen raise the shield wall under arrows; rival knights charge at once under arrows.
+
+### Counters
+- Archers cost 35 food, 50 timber, 35 gold. Spearmen cost 45 food, 30 timber.
+- Knights take half damage from arrows while charging and lose half the nerve. Spears in Shield wall take 40% less from arrows.
+- `scripts/counters-check.ts`: at equal cost on flat ground each intended counter wins with 25-50% strength left (checked at the listed army sizes; other sizes can end higher).
+
+### Raiding
+- A hostile company within 1.5 tiles of a workplace with no troops within 3 and no tower or keep within 3.6 stops its work. After 10 s it carries off goods (40 food or timber, 35 stone, 25 iron, 45 gold at a market, +50% per era). The place cannot be looted again for 90 s.
+- Rivals at war send 1, 2 or 3 raiding companies (Squire, Knight, King) about every 8, 4.3 or 2.5 minutes, never during the opening protection or the tutorial.
+
+### Fealty
+- A realm whose keep is under 30% and whose field army is broken offers its oath to the realm that hurt its keep most. The player accepts or fights on (an unanswered offer lapses); a rival conqueror accepts.
+- A vassal keeps its town, pays a fifth of its income, stops warring with its lord and counts toward conquest. Rivals all fallen or sworn wins by conquest.
+- After 3 minutes, if the lord's strength falls under 0.6 of the vassal's, the vassal warns, then 60 s later rises. Declaring war on a vassal also ends the oath.
+- The player is never made to kneel.
+
+## Overhaul: realm
+
+Numbers live in `src/sim/data.ts` (BOONS, BOON_FX, ARREARS, TOWNHOUSE, CONTRACT, CONTRACTS, RUSH_FX, WORKS, ACT, FEAST, FAVOUR_MAX). All new systems are solo only.
+
+- Feasts, festivals and favours add at most +20 loyalty together. Each feast or festival within 360 s of others costs 100 more food.
+- Goods bought or rewarded above a store's cap are kept; production never adds above the cap. Losing a granary still loses what it held.
+- An empty treasury is warned of 90 s ahead. Left empty: -5 loyalty after 10 s; -10, no training and desertion after 60 s; -15 and universities shut after 150 s.
+- Study overflow carries to the next study. Every study keeps its progress when you switch.
+- Age boons: on entering each age the player swears one of two (Levy or Market Charter; Castellans or Guild Rights; Standing Army or Patronage). The card folds to a chip and is answered by aim after 180 s. Rivals choose by aim.
+- The Flowering has four acts. At 25%, 50% and 75% the work waits until one of two ways is taken (goods, or buildings you hold). Up to 8% of the study's learning waits at a closed act. Saves from before keep what they had studied open.
+- Royal contracts: once the three commissions are done, from 17:30 a card every 140 s offers two contracts against a named rival (60 s to take one, then 150/130/115 s by difficulty). Left alone or failed, the rival takes the prize.
+- Fed townhouses eat 12 food and pay 10 gold and 8 learning a minute. Below 20 food they stop until there is 80.
+## Overhaul: replay
+- Royal Annals (`hc_annals_v1`, validated on read, removed by erase-data): 24 deeds, 2 renown each; a victory adds 1/2/3 by rivals. Titles Reeve 0, Baron 6, Earl 16, Duke 32, Prince 52, High King 76; each rank opens a banner colour (looks only). Each reign is entered once.
+- Daily Realm: the local date fixes house, size, layout and seed; Knight, Standard. Only the first reign begun that day is scored (prestige, +500 for a win, +10 per minute left). Streak counts days with a scored try.
+- Weekly decree (Monday to Sunday, seven in rotation): Lean Year, Iron Winter, No Walls, Open Gold, King's Peace, Long Night, Year of Quills. Numbers in `DECREE_FX`; solo only, stored as `State.decree`.
+- Rulers: nine, three per temperament, each with one trait (`RULERS`). One per temperament is drawn from the map seed. Traits show after scouting. Headless benches, named personalities, rooms and old saves keep the original three without traits.
+- House signatures (solo): Rowan Vale 2 free spearmen once per age; Ironfell spearmen take 40% less arrow harm; Greyhaven hires archers for 90 gold every 150 s and earns 10% on barge takings; Larkmere spearmen see 6 tiles.
+- Cards: 36 in the random pool, six of them opening three-step stories (`State.later`, next card after 180 s and 210 s; unanswered, the last free choice happens).
+- A campaign chapter stays beaten after a later defeat on the same map. A finished saga's ending is kept with its reign.
+## Overhaul: looks
+- Weather: cloud cuts 3D sunlight by 35% (was 63% at a cloudy sky) and the 2D grey wash is under half as strong. Night and storms stay blue but readable.
+- Every company stands on a token in its house colour: a round disc for your own and for realms at peace, a red-edged diamond for foes and outlaws. Gold marks the selected one.
+- Towns paint their own ground (`src/world/streets.ts`): lanes between neighbours and to the keep, cobbled yards at the keep and markets, furrowed farms. Both maps bake it, so it costs nothing per frame. It never touches the simulation.
+- Buildings other than the keep and walls are drawn about 0.89 (2D) and 0.87 (3D) of a tile so the lanes show.
+- Gains of one resource within about a second share a plate ("4 farms +288 food a minute"). Both maps show at most 2 rising lines on a narrow screen, 4 on a wide one, and they step aside from the corner map.
+- Unscouted land and the world beyond the rim are cool valley mist. The 2D camera shows at most 0.6 tile of it past the west and east edges.
+## Overhaul: first
+
+- Title: **Play now** starts a realm with no setup or briefing page, using remembered choices (defaults: Knight, Small, Standard, Valley). The tutorial is on for a first-timer. **Continue** comes first when a save exists. **Customize** opens setup; waterways, campaign, house, time limit and map number are folded under **More options**, and **Raise the banner** stays pinned. `#title-extra` is an empty row for other features.
+- Setup choices (not the seed) persist in `localStorage.hc_setup`. The briefing is a goal and three ways to win; rules and rivals fold away.
+- Tutorial, 7 steps: select your spearmen, order the attack, fight, place a Farm, place a Lumber Camp, choose a study, take a gift (+15 stone or +20 timber). A guard company arrives with the scout (solo tutorial only, only if you have no troops). Nothing engages until you order it. The first scout has 22 HP and 3 attack and pays 30 gold.
+- Later lessons are one-line tips (`src/tips.ts`), at most one at a time, 9 s each, 20 s apart, once per profile (`hc_tips`); a tip counts as told after 2 s on screen or a tap.
+- Reward banner (`src/rewards.ts`): chapter, new age, first fight, study (shorter), great victory. About 2.4 s, takes no taps, hidden under full pages and cards, no flying icons with reduced motion. Solo only.
+- Phones: one alert shows at a time with a **+N** button (opens the rest for 7 s), order: warnings, raid, battle, news. The minimap starts folded (`hc_minimap` remembers). The dashed territory line shows only while placing.
+- Placement preselects the best plot, so building is one tap; the district choice is an optional toggle ("Near keep" / "Farther out").
+- Tapping the mission banner on a phone opens the **Next goal** half sheet: two objectives, a **Meanwhile** side action when both only wait, and **More** for the full page.

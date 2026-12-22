@@ -232,3 +232,5 @@ html.tab #app #mis {border-top:1px solid var(--fillet)}
     color:var(--bone);background:#e9cc8d0b;
   }
 }
+/* While the steward teaches, ordinary news waits: only battles and bad news may cover the town. */
+html.wide #app:has(#tut.on:not(.fold)) #toasts .toast:not(.battle,.warn,.bad,#evpill) {display:none}

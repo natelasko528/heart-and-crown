@@ -15,7 +15,7 @@ import { generalName, generals, commandOrder } from './sim/generals';
 import { initMobile, rotateCompass, dismissTools } from './mobile';
 import { battleAudio } from './world/battle-audio';
 import { setBattleTime } from './world/time';
-import { view, active, paintTitle, orbit, setAngles, homeZoom, dragAngles, prepare3D, pick, pan, project, zoom as zoomAt } from './world/view';
+import { view, active, fail3D, paintTitle, orbit, setAngles, homeZoom, dragAngles, prepare3D, pick, pan, project, zoom as zoomAt } from './world/view';
 import { atlasHtml } from './atlas';
 import { sagaPage } from './saga';
 import { sagaAct, sagaView } from './sim/saga';
@@ -27,14 +27,15 @@ import './command.css';
 import './panels.css';
 import './artwork.css';
 import './pocket.css';
-import { archiveHtml, crownsHtml, recent, resultFor, setupFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
+import { archiveHtml, crownsHtml, recent, resultFor, beaten, setupFor, setupHtml, titleHtml, remember, escapeText, applySetup, keepChoice, type Setup } from './court';
 import { challengeHtml, recordTime, replayFor, pickRace, sameSetup, type Replay } from './challenge';
 import { replaceContents, coverHud, keyboardButton } from './focus';
 import { app, img, inputHtml } from './app';
 import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf, hostile, seesTile, firstSide } from './sim/sim';
 import './sim/ai';
-import { DT, ERA_NAMES } from './sim/data';
-import { canResume, looksLikeSave } from './sim/checkpoint';
+import { CONTENT, DT, ERA_NAMES } from './sim/data';
+import { canResume, isNewer, looksLikeSave } from './sim/checkpoint';
+import { failed, onProblem, passed, stalled, unsound } from './problem-card';
 import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
@@ -43,9 +44,12 @@ import { sfx, music, audioAway, buildingAudio } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, goWhere, setMissionPage, roadAsk } from './missionui';
 import { chooseOpening, chooseRoad, skipObjective, Road } from './sim/missions';
-import { registerServiceWorker, initLifecycle, haptic } from './platform';
+import { registerServiceWorker, initLifecycle, haptic, resetZoomOnMap } from './platform';
 import { frameMeter } from './field-preferences';
 import { loadSettings, saveSettings, changeSky, deleteAllData, resetPreferences, settingsHtml, aboutHtml, privacyHtml, KEYS } from './settings';
+import { annalsHtml, dailyHtml, annalsEndHtml, beginContest, bannerColor, setBanner, annals, shareLine } from './annals';
+import './annals.css';
+import { dayKey, dailyRealm, weeklyDecree } from './daily';
 import { slotKeys, readSlot, latestSlot, timestamp, realmsHtml, confirmSlotHtml, type Slot, type Save } from './save-slots';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -109,7 +113,7 @@ function snapshot(s: State) {
   const sequence=Math.max(savedAt,lastSequence+1);
   lastSequence=sequence;
   const resume = { savedAt, sequence, x, y, z: app.cam.z, yaw:view.target, tilt:view.tilt, paused: !app.speed && speedAway < 0, speed };
-  return JSON.stringify({ ...s, resume });
+  return JSON.stringify({ ...s, content: CONTENT, resume });
 }
 // Called inside the shared write lock. An already-open tab may have an older
 // clock or a stale idea of which sibling slot was saved most recently.
@@ -132,7 +136,7 @@ async function recoverExit() {
     for (const key of keys) {
       const pending = localStorage.getItem(key);
       if (pending === null) continue;
-      let data;
+      let data, later = false;
       try { data = JSON.parse(pending); } catch { data = null; }
       // Original journals predate slots and belong only to slot 1.
       const {base, next, finished, slot = KEYS.save} = data ?? {};
@@ -141,6 +145,7 @@ async function recoverExit() {
           if (localStorage.getItem(key) !== pending || localStorage.getItem(slot) !== base) return;
           try {
             const s = JSON.parse(next);
+            if (isNewer(s)) { later = true; return; } // a newer build's journal waits for that build
             if (s?.v !== 1 || !looksLikeSave(s)) return;
             if (!s.over && canResume(s)) {
               if (base!==null && data.replacing!==true) {
@@ -164,13 +169,13 @@ async function recoverExit() {
           }
         });
       }
-      if (localStorage.getItem(key) === pending) localStorage.removeItem(key);
+      if (!later && localStorage.getItem(key) === pending) localStorage.removeItem(key);
     }
   } catch { saveNote = 'Could not recover your last session. Check device storage and reload to try again.'; }
 }
 async function save(exiting = false, departure?: symbol) {
   const s = app.s;
-  if (!s || s.multiplayer) return true;
+  if (!s || s.multiplayer || unsound()) return true;
   if (!selected) return false;
   const target = selected, slot = target.key;
   // A replacement only owns the old checkpoint after the first write
@@ -452,11 +457,33 @@ function frameRealm(s:State,snapshot?:Save['resume']) {
     const k = s.kingdoms[0]; centerOn(k.hx, k.hy,active()?.55:.42);
   }
 }
+// The Daily Realm or the weekly decree being raised, instead of the setup screen's choices.
+let contest: { setup: Setup; day?: string } | undefined;
 function prepareRealm() {
-  pending = newGame({ house:opts.house, chapter:opts.chapter, layout:opts.layout, pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial });
-  if (replay?.picked && sameSetup(opts, replay.source)) pending.challenge = replay.picked;
+  const o = contest?.setup ?? opts;
+  pending = newGame({ house:o.house, chapter:o.chapter, layout:o.layout, decree:o.decree, pace: o.pace, seed: o.seed, size: o.size, difficulty: o.difficulty, tutorial: o.tutorial });
+  pending.kingdoms[0].color = bannerColor();
+  if (contest?.day) pending.daily = { key: contest.day, first: !annals().daily[contest.day]?.started };
+  if (!contest && replay?.picked && sameSetup(opts, replay.source)) pending.challenge = replay.picked;
   chooseOpening(pending, pending.challenge?.kind === 'road' || pending.challenge?.kind === 'time' ? pending.challenge.road ?? 'hearth' : 'hearth');
-  briefing(pending, true);
+  if (quick) launch(); else briefing(pending, true);
+}
+/** Start the waiting realm in the chosen slot. */
+function launch(saga = false) {
+  const g = pending, target = selected; pending = null;
+  if (g) whenReady(() => {
+    if (!target || target !== selected) return;
+    try {
+      if (localStorage.getItem(target.key) !== target.raw) {
+        saveNote = 'The selected slot changed in another window. Start a new realm to choose an available slot.';
+        title(); return;
+      }
+    } catch { /* Play is still possible without storage. */ }
+    beginContest(g); start(g); sfx.horn(); save();
+    if (saga) story();
+    try { localStorage.setItem(KEYS.tutorial, '1'); } catch { /* private browsing */ }
+  });
+  else backToRealm();
 }
 function confirmNewRealm() {
   readSlots();
@@ -519,7 +546,7 @@ function title() {
         saveNote ||= SAVE_GONE + ' The original stays on this device until you replace or delete it.';
         setAside(slot);
       } else if (slot.issue === 'newer') {
-        saveNote ||= 'A realm needs a newer version of the game. Your saved realm is still on this device.';
+        saveNote ||= 'Update the game to continue this reign. It was saved by a newer version and is still on this device.';
       }
     }
   }
@@ -542,13 +569,16 @@ function refreshIdleTitle() {
 }
 window.addEventListener('storage', e => { if (!e.key || slotKeys.includes(e.key)) refreshIdleTitle(); });
 window.addEventListener('focus', refreshIdleTitle);
-const opts: Setup = { pace: 'standard', difficulty: 1, size: 'small', seed: Math.floor(Math.random() * 99999) + 1, tutorial: (() => { try { return !localStorage.getItem('hc_tut_done'); } catch { return true; } })() };
-let replay: Replay | undefined;
+const newSeed = () => Math.floor(Math.random() * 99999) + 1;
+const opts: Setup = { pace: 'standard', difficulty: 1, size: 'small', seed: newSeed(), tutorial: true };
+applySetup(opts);
+let replay: Replay | undefined, setupMore = false;
+let quick = false; // "Play now": straight to the map, with no setup page and no briefing
 function newScreen() {
   music.setState({ screen: 'title' });
   const y = screen.querySelector('.setup') ? screen.scrollTop : 0;
   if (replay && !sameSetup(opts, replay.source)) replay = undefined;
-  show(setupHtml(opts, replay), 'screen_newgame');
+  show(setupHtml(opts, replay, setupMore), 'screen_newgame');
   screen.scrollTop = y;
 }
 let historyList: ReturnType<typeof recent> = [];
@@ -567,7 +597,7 @@ function endScreen(s: State) {
   const recorded = remember(s);
   const line = (e: { t: number; text: string; kind: string }) => `<div class="${e.kind.replace(/[^a-z-]/gi, '')}"><b>${fmtTime(e.t)}</b><span>${e.text.replace(/</g, '&lt;')}</span></div>`;
   show(`<h1>${won ? 'Victory' : 'Defeat'}<small>${escapeText(o.why)}</small></h1>
-    <div class="panel parch">${campaignResult(s)}${challengeHtml(s)}${crownsHtml(resultFor(s),recent())}${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${recordTime(o.time)} played · ${ERA_NAMES[k.era]} · ${Math.round(s.explored.filter(Boolean).length * 100 / (s.w * s.h))}% explored</p>
+    <div class="panel parch">${campaignResult(s)}${challengeHtml(s)}${annalsEndHtml(s)}${crownsHtml(resultFor(s),recent())}${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${recordTime(o.time)} played · ${ERA_NAMES[k.era]} · ${Math.round(s.explored.filter(Boolean).length * 100 / (s.w * s.h))}% explored</p>
     <div class="kv"><span>People</span><b>${k.pop}</b></div><div class="kv"><span>Buildings raised / lost</span><b>${k.stats.built} / ${k.stats.lost}</b></div><div class="kv"><span>Upgrades completed</span><b>${k.stats.ups ?? 0}</b></div><div class="kv"><span>Studies mastered</span><b>${k.techs.length}</b></div><div class="kv"><span>Enemy buildings razed</span><b>${k.stats.razed}</b></div><div class="kv"><span>Companies slain / lost</span><b>${k.stats.kills} / ${k.stats.losses}</b></div><div class="kv tot"><span>Prestige</span><b>${prestige(s, k)}</b></div>
     <label class="f">The chronicle of your reign</label><div class="timeline">${s.log.map(line).join('')}</div></div>
     <div class="stack pin">
@@ -614,11 +644,11 @@ screen.addEventListener('click', async ev => {
   else if(a==='continue-chapter'&&!app.s){
     const record=historyList[Number(arg)];
     if(!record)return;
-    const next=nextChapter(record,el.dataset.s!.split(':')[2]);
+    const next=nextChapter({...record,won:beaten(record)},el.dataset.s!.split(':')[2]);
     if(!next)return;
     const {size,difficulty,pace}=record;
     Object.assign(opts,{size,difficulty,pace},next);
-    replay=undefined;
+    replay=undefined;contest=undefined;opts.decree=undefined;quick=false;
     confirmNewRealm();
   }
   else if(a==='passage'&&app.s?.over){
@@ -627,10 +657,30 @@ screen.addEventListener('click', async ev => {
     if(finishing)await finishing;
     if(!el.isConnected||!app.s)return;
     Object.assign(opts,setupFor(app.s),next);
-    app.s=null;replay=undefined;
+    app.s=null;replay=undefined;contest=undefined;quick=false;
     confirmNewRealm();
   }
-  else if (a === 'new' || a === 'again') { replay = undefined; opts.chapter=undefined; opts.house=undefined; opts.seed = Math.floor(Math.random() * 99999) + 1; app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
+  else if (a === 'daily') { contest = undefined; show(dailyHtml(), 'screen_chronicle'); }
+  else if (a === 'annals') show(annalsHtml(), 'screen_chronicle');
+  else if (a === 'banner') { setBanner(arg); const y = screen.scrollTop; show(annalsHtml(), 'screen_chronicle'); screen.scrollTop = y; }
+  else if (a === 'share-daily') {
+    const line = shareLine(annals(), el.dataset.s!.slice(a.length + 1));
+    try { await navigator.clipboard.writeText(line); el.textContent = 'Copied'; } catch { el.textContent = 'Select the line above to copy it'; }
+  }
+  else if (a === 'contest') {
+    const day = dayKey();
+    contest = arg === 'daily' ? { setup: dailyRealm(day), day } : { setup: weeklyDecree(day).setup };
+    replay = undefined; quick = false; app.s = null;
+    if (finishing) await finishing;
+    confirmNewRealm();
+  }
+  else if (a === 'new' || a === 'again') { contest = undefined; replay = undefined; opts.decree = undefined; quick = setupMore = false; applySetup(opts); opts.seed = newSeed(); app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
+  else if (a === 'playnow') {
+    if (finishing) { await finishing; if (!el.isConnected) return; }
+    contest = undefined; opts.decree = undefined; replay = undefined; quick = true; applySetup(opts); opts.seed = newSeed(); app.s = null;
+    confirmNewRealm();
+  }
+  else if (a === 'more') setupMore = !setupMore;
   else if (a === 'online') multiplayer();
   else if (a === 'history') { historyList = recent(); show(archiveHtml(historyList), 'screen_chronicle'); }
   else if (a === 'rematch' || a === 'replay' || a === 'crown' || a === 'hunt') {
@@ -642,9 +692,9 @@ screen.addEventListener('click', async ev => {
       if(!replay.picked)return;
     }
     if(a==='crown'&&!pickRace(replay,arg))return;
-    opts.house=r.house; opts.chapter=r.chapter; opts.seed = r.seed; opts.layout = r.layout ?? 'classic'; opts.size = r.size; opts.difficulty = r.difficulty;
+    contest=undefined; opts.decree=r.decree; opts.house=r.house; opts.chapter=r.chapter; opts.seed = r.seed; opts.layout = r.layout ?? 'classic'; opts.size = r.size; opts.difficulty = r.difficulty;
     opts.pace = r.pace; opts.tutorial = r.tutorial;
-    app.s = null; newScreen();
+    app.s = null; quick = false; setupMore = true; newScreen();
   }
   else if(a==='race' && replay) {
     if(pickRace(replay,arg))newScreen();
@@ -708,13 +758,13 @@ screen.addEventListener('click', async ev => {
   else if (a === 'privacy-close') aboutPage();
   else if (a === 'music') { const st = app.settings as typeof app.settings & { musicWas?: number }; if (st.music > 0) { st.musicWas = st.music; st.music = 0; } else st.music = st.musicWas || 0.75; /* switching back on restores the volume chosen in the menu */ saveSettings(); title(); }
   else if(a==='journey'){
-    readSeed();opts.chapter=arg==='campaign'?'oath':undefined;newScreen();
+    readSeed();opts.chapter=arg==='campaign'?'oath':undefined;if(!replay)keepChoice(opts,'campaign');newScreen();
   }
   else if(a==='house'&&Object.prototype.hasOwnProperty.call(HOUSES,arg)){
-    readSeed();opts.house=arg==='vale'?undefined:arg as House;newScreen();
+    readSeed();opts.house=arg==='vale'?undefined:arg as House;if(!replay)keepChoice(opts,'house');newScreen();
   }
-  else if (a === 'layout' && (arg==='classic' || arg==='straits')) { readSeed(); opts.layout=arg; newScreen(); }
-  else if (a === 'diff') { readSeed(); opts.difficulty = +arg; newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as Setup['size']; newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; newScreen(); }
+  else if (a === 'layout' && (arg==='classic' || arg==='straits')) { readSeed(); opts.layout=arg; if (!replay) keepChoice(opts, 'layout'); newScreen(); }
+  else if (a === 'diff') { readSeed(); opts.difficulty = +arg; if (!replay) keepChoice(opts, 'difficulty'); newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as Setup['size']; if (!replay) keepChoice(opts, 'size'); newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; if (!replay) keepChoice(opts, 'pace'); newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; if (!replay) keepChoice(opts, 'tutorial'); newScreen(); }
   else if (a === 'reseed') { opts.seed = Math.floor(Math.random() * 99999) + 1; newScreen(); }
   else if (a === 'start') {
     if (finishing) {
@@ -722,9 +772,10 @@ screen.addEventListener('click', async ev => {
       if (!el.isConnected) return;
     }
     const input = $('seed') as HTMLInputElement;
+    if (!input.checkValidity()) { setupMore = true; input.closest('details')!.open = true; }
     if (!input.reportValidity()) return;
-    readSeed(); confirmNewRealm(); }
-  else if (a === 'replace-cancel') newScreen();
+    readSeed(); quick = false; confirmNewRealm(); }
+  else if (a === 'replace-cancel') { if (contest) show(dailyHtml(), 'screen_chronicle'); else if (quick) title(); else newScreen(); }
   else if (a === 'replace-yes' && selected) { selected.replacing=true; prepareRealm(); }
   else if (a === 'save-back') backToRealm();
   else if (a === 'save-retry') saveAndLeave();
@@ -742,23 +793,8 @@ screen.addEventListener('click', async ev => {
     briefing(pending, true);
     screen.querySelector<HTMLButtonElement>(`[data-s="opening:${arg}"]`)?.focus({preventScroll:true});
   }
-  else if (a === 'brief-back' && pending) { pending = null; newScreen(); }
-  else if (a === 'brief-go' || a === 'brief-saga') {
-    const g = pending, target = selected; pending = null;
-    if (g) whenReady(() => {
-      if (!target || target !== selected) return;
-      try {
-        if (localStorage.getItem(target.key) !== target.raw) {
-          saveNote = 'The selected slot changed in another window. Start a new realm to choose an available slot.';
-          title(); return;
-        }
-      } catch { /* Play is still possible without storage. */ }
-      start(g); sfx.horn(); save();
-      if (a === 'brief-saga') story();
-      try { localStorage.setItem(KEYS.tutorial, '1'); } catch { /* private browsing */ }
-    });
-    else backToRealm();
-  }
+  else if (a === 'brief-back' && pending) { pending = null; if (contest) show(dailyHtml(), 'screen_chronicle'); else newScreen(); }
+  else if (a === 'brief-go' || a === 'brief-saga') launch(a === 'brief-saga');
   else if (a === 'brief') { if (app.s) briefing(app.s, false); }
   else if(a==='embassy-close'){negotiation=undefined;backToRealm()}
   else if(a==='embassy'&&negotiation&&app.s&&!app.s.over){
@@ -1135,8 +1171,19 @@ function onScreen(s: State, x: number, y: number) {
   const [px, py] = project(x, y);
   return px >= 0 && py >= 0 && px < view.width && py < view.height;
 }
-let frameErrs = 0;
-function frame(t: number) { requestAnimationFrame(frame); try { frameBody(t); frameErrs = 0; } catch (e) { if (frameErrs++ < 5) console.error(e); } }
+function frame(t: number) { requestAnimationFrame(frame); if (stalled()) { lastT = t; return; } try { frameBody(t); passed('frame'); } catch (e) { failed('frame', e); } }
+onProblem(() => {
+  const s = app.s;
+  app.speed = 0;
+  if (!s || s.multiplayer) return false;
+  try { localStorage.setItem((selected?.key ?? KEYS.save) + '_recovery', snapshot(s)); return true; }
+  catch { return false; }
+}, () => { if (online) location.reload(); else title(); });
+/** Drawing fails on its own: the 3D view steps down to the 2D map before anything is said. The clock runs on. */
+function paint(dt: number, now: number, touching?: boolean) {
+  try { draw(dt, now, touching); passed('draw'); }
+  catch (e) { if (active()) fail3D(e); else failed('draw', e); }
+}
 let soloMap:ReturnType<typeof liveMap>|undefined,mapState:State|null=null;
 function updateMap(s:State|null,show:boolean){
   if(s!==mapState){
@@ -1168,13 +1215,13 @@ function updateMap(s:State|null,show:boolean){
 function frameBody(t: number) {
   frameMeter(t,!!app.s&&app.settings.diagnostics==='on'&&!screen.classList.contains('on'),active()?'3D':'2D');
   if(soloMap&&(online||!app.s))updateMap(null,false);
-  const dt = lastT ? Math.min(active() ? .3 : .1, (t - lastT) / 1000) : 0; lastT = t;
+  const dt = lastT ? Math.min(active() ? .3 : .25, (t - lastT) / 1000) : 0; lastT = t;
   if(online){
     const remainder=online.remainder();
     const s=app.s;
     updateRoomMusic(s,app.onlineSeat,t);
     if(s){
-      setBattleTime(s,remainder);draw(dt,t/1000);
+      setBattleTime(s,remainder);paint(dt,t/1000);
       if(!s.over&&!document.hidden&&app.settings.sound&&app.settings.sfxVol>0){
         battleAudio(s,true,onScreen,sfx);buildingAudio(s,true,onScreen);
       }
@@ -1186,12 +1233,16 @@ function frameBody(t: number) {
   if (rotateBlocked && !view.field) return; const s = app.s;
   const commander=updateHero(s,dt,screen.classList.contains('on'));
   if(commander||touchBox.tracking())held.clear();else keyPan(dt);
-  if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
+  if (s && !s.over && !screen.classList.contains('on')) {
+    acc += dt * app.speed; let n = 0;
+    try { while (acc >= DT && n++ < 12) { step(s); acc -= DT; passed('sim'); } if (n >= 12) acc = 0; }
+    catch (e) { acc = 0; failed('sim', e); }
+  }
   if (s) setBattleTime(s, acc);
   if (s && commander) heroFrame(s);
   if (!screen.classList.contains('on')) {
     if (s && !commander && !touchBox.tracking()) { followCutter(s); followScout(s, dt); }
-    draw(dt, t / 1000, touchBox.tracking());
+    paint(dt, t / 1000, touchBox.tracking());
     rotateCompass();
     if (s) {
       const audible = !!app.speed && !s.over && !document.hidden && app.settings.sound && app.settings.sfxVol > 0;
@@ -1206,7 +1257,7 @@ function frameBody(t: number) {
   if (s) keepArrow(s, screen.classList.contains('on') || !!s.over);
   if (s) {
     uiT += dt; saveT += dt; musT += dt;
-    if (uiT > 0.25 || lastUi !== app.ui) { uiT = 0; lastUi = app.ui; refresh(); }
+    if (uiT > 0.25 || lastUi !== app.ui) { uiT = 0; lastUi = app.ui; try { refresh(); passed('ui'); } catch (e) { failed('ui', e); } }
     if (saveT > 5) { saveT = 0; if (!s.over && !screen.querySelector('#del-yes,[data-s="save-back"]')) void save(); }
     if (musT > 1 && !s.over) { musT = 0; music.setState(musicState(s)); }
     if (s.over && !endShown) { endShown = true; setTimeout(() => { if (app.s === s) endScreen(s); }, 900); } }
@@ -1263,8 +1314,9 @@ function androidBack(): boolean {
     else if (sv('[data-s="history-close"]')) title();
     else if (sv('[data-s="realm-cancel"]')) returnToSlots();
     else if (sv('[data-s="mis-close"],[data-s="save-back"],[data-s="atlas-close"]')) backToRealm();
-    else if (sv('[data-s="replace-cancel"]')) newScreen();
-    else if (sv('[data-s="brief-go"]')) { if (pending) { pending = null; newScreen(); } else backToRealm(); }
+    else if (sv('[data-s="replace-cancel"]')) { if (contest) show(dailyHtml(), 'screen_chronicle'); else if (quick) title(); else newScreen(); }
+    else if (sv('[data-s="brief-go"]')) { if (pending) { pending = null; if (contest) show(dailyHtml(), 'screen_chronicle'); else newScreen(); } else backToRealm(); }
+    else if (sv('.annals')) title();
     else if (sv('[data-s="start"]')) title();
     else if (sv('[data-s="again"]')) title();        // the end-of-reign report: the reign is over
     else if (s) return true;
@@ -1281,7 +1333,9 @@ function androidBack(): boolean {
   }
   openTab('menu'); app.ui++; refresh(); sfx.tap(); return true;
 }
-for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, e => e.preventDefault());
+// Two fingers zoom a page or panel for readers who need larger text. Everywhere else they belong to the map.
+const zoomable = (el: EventTarget | null) => !!(el as Element | null)?.closest?.('#screen,#sheet');
+for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, e => { if (!zoomable(e.target)) e.preventDefault(); });
 // phones: no long-press menu on the map, no page rubber-banding from drags that start outside a scrolling panel (iOS before 16 ignores overscroll-behavior)
 document.getElementById('app')!.addEventListener('contextmenu', e => e.preventDefault()); // a right click is an order, not a browser menu
 const scrolls = (el: Element | null): boolean => { for (; el && el !== document.body; el = el.parentElement) { if (el.tagName === 'INPUT') return true; const o = getComputedStyle(el); if ((/auto|scroll/.test(o.overflowY) && el.scrollHeight > el.clientHeight + 1) || (/auto|scroll/.test(o.overflowX) && el.scrollWidth > el.clientWidth + 1)) return true; } return false; };
@@ -1290,7 +1344,7 @@ const scrolls = (el: Element | null): boolean => { for (; el && el !== document.
 let touchOrigin:Touch | undefined;
 document.addEventListener('touchstart', e => { touchOrigin=e.touches.length===1?e.touches[0]:undefined; }, {passive:true});
 document.addEventListener('touchmove', e => {
-  if (!e.cancelable) return;
+  if (!e.cancelable || (e.touches.length>1 && zoomable(e.target))) return;
   const target=e.target as Element;
   if (touchOrigin && e.touches.length===1) {
     const dx=e.touches[0].clientX-touchOrigin.clientX, dy=e.touches[0].clientY-touchOrigin.clientY;
@@ -1326,7 +1380,7 @@ void recoverExit().then(() => {
     multiplayer(invite);
   }else if(location.pathname==='/multiplayer') multiplayer();
   else openCouncilLetter();
-  requestAnimationFrame(frame); preloadArt();
+  requestAnimationFrame(frame); preloadArt(); resetZoomOnMap(screen);
 });
 const loadMap = () => { initRender(cv, bootProgress, bootSlow).then(bootReady, e => { console.warn('map art failed', e); bootFailed(loadMap); }); };
 loadMap();

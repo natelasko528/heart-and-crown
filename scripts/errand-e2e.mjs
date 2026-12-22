@@ -14,6 +14,7 @@ export default async function errand({page,tapSel,shot,ff,wait,evalJs}){
   const setup=id=>tap('[data-s="'+id+'"]');
   const choose=id=>tap('[data-s="saga-act"][data-id="'+id+'"]');
   await setup('new');
+  await setup('more');
   await setup('layout:straits');
   await setup('tut:0');
   await page.$eval('#seed',e=>{e.value='1739';e.dispatchEvent(new Event('input',{bubbles:true}))});

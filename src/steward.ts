@@ -62,12 +62,12 @@ export function musterReport(s: State, k: Kingdom, playing: boolean) {
   for (let i = 1; i < active; i++) if (k.training[i].t < k.training[soonest].t) soonest = i;
   const waiting = count-active;
   const status = active > 1 ? active+' '+(playing?'training':'paused') : playing?'Training':'Paused';
-  return `<strong id="recruit-status">${U[k.training[soonest].type].name} · ${status} · ${Math.ceil(trainingSeconds(k,soonest))}s left${waiting ? ' · '+waiting+' waiting' : ''}</strong><br>`;
+  return `<strong id="recruit-status">${U[k.training[soonest].type].name} · ${status} · ${Math.ceil(trainingSeconds(k,soonest,s.time))}s left${waiting ? ' · '+waiting+' waiting' : ''}</strong><br>`;
 }
 function forge(s: State, k: Kingdom, bill: CostHtml) {
   const { kits, remaining, elapsed } = k.smithy ?? {kits:0,remaining:0,elapsed:0};
   const open = KIT.limit-kits-remaining, wait = forgeCheck(s,k), lanes = trainingLanes(s,k);
-  const recruits = k.training.map((unit,i) => `<div class="kv"><span>${U[unit.type].name}</span><b>${i < lanes ? Math.ceil(trainingSeconds(k,i))+'s left' : 'Waiting'}</b></div>`).join('');
+  const recruits = k.training.map((unit,i) => `<div class="kv"><span>${U[unit.type].name}</span><b>${i < lanes ? Math.ceil(trainingSeconds(k,i,s.time))+'s left' : 'Waiting'}</b></div>`).join('');
   return `<h3>Equipment · ${kits} ready · ${remaining} ordered</h3>
     <div class="sw-line"><b>One kit · ${KIT.ticks*DT}s</b>${bill(k,{iron:KIT.iron,timber:KIT.timber})}</div>
     <div class="sw-nav">${button('batch-1','Order 1',undefined,!open)}${button('batch-5','Order 5',undefined,open<5)}${button('batch-0','Stop',undefined,!remaining)}</div>

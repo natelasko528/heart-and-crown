@@ -9,7 +9,7 @@ export default async function exercise({page,tapSel,shot,wait,viewMode}){
     await page.$eval(sel,e=>e.scrollIntoView({block:'nearest',behavior:'instant'}));
     assert.ok(await tapSel(sel),sel);
   }
-  for(const id of ['new','pace:short','tut:0','start','brief-go'])await tap('[data-s="'+id+'"]');
+  for(const id of ['new','more','pace:short','tut:0','start','brief-go'])await tap('[data-s="'+id+'"]');
   await page.waitForSelector('#chip-food',{visible:true});
   await tap('#clock');
   const results=[];

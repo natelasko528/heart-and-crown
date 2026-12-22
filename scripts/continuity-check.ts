@@ -42,9 +42,10 @@ for(const players of [2,3,4]){
   const rules={...defaults,mode:'escort' as const};
   const state=createMatch({...rules,players,seed:4});
   const data=new Journal(4,players,rules).snapshot(state);
-  assert.equal(JSON.parse(data).format,players>2?'hc-replay-2':'hc-replay-1');
+  assert.equal(JSON.parse(data).format,'hc-replay-3');
   assert.equal(new Playback(data).state.legacyEscort,undefined);
-  const old=data.replace('hc-replay-2','hc-replay-1');
+  const book=JSON.parse(data); delete book.content; book.format='hc-replay-1';
+  const old=JSON.stringify(book);
   const prior=new Playback(old);
   assert.equal(prior.state.legacyEscort,players>2?true:undefined);
   assert.equal(prior.journal.snapshot(prior.state),old);

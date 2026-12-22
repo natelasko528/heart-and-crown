@@ -157,7 +157,6 @@
   }
   html:not(.wide) #app #top #chips .chip img.stock-art{grid-area:1/1/3}
   html:not(.wide) #app #top #chips .chip .stock-name{display:block;grid-area:1/2;font:600 clamp(12px,1.55vw,13px)/13px Georgia,serif;color:#e4c991}
-  html:not(.wide) #app #top #chips .gainb{display:none}
   html:not(.wide) #app #top #chips .chip b{grid-area:2/2;padding:0}
   html:not(.wide) #app #top #chips .chip :is(i,small){display:none}
 }
@@ -227,3 +226,9 @@
   html:not(.wide) #app #sheet #traincards .card b{font-size:15px}
   html:not(.wide) #app #sheet #traincards .card :is(small,.cost){font-size:13px;line-height:1.1;justify-content:center}
 }
+
+/* oaths, contracts and the acts of The Flowering: two choices side by side, each with its picture */
+#app #event.pick .ch .btn{flex:1 1 40%;justify-content:flex-start}
+#app #event .ch .btn img.pk{width:100%;height:64px;object-fit:cover;border-radius:7px;margin-bottom:3px}
+@media (max-height:700px){#app #event .ch .btn img.pk{height:30px}}
+#app #event.pick .ch .btn.later{flex:1 1 100%;min-height:44px}

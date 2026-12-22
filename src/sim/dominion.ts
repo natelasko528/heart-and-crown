@@ -3,10 +3,10 @@ import { chronicle, storeCap, toast, type State, type Site } from './sim';
 
 // These are solo rules. An absent charter is the original, unmodified realm.
 export const HOUSES = {
-  vale:    {name:'Rowan Vale', rule:'Balanced stores and production', resource:'food', bonus:0, start:{}},
-  anvil:   {name:'Ironfell', rule:'+20 stone, −20 timber. Quarries yield 18% more stone.', resource:'stone', bonus:.18, start:{stone:20,timber:-20}},
-  haven:   {name:'Greyhaven', rule:'+30 timber, −15 stone. Gold income rises 10%.', resource:'gold', bonus:.1, start:{timber:30,stone:-15}},
-  archive: {name:'Larkmere', rule:'+25 food, −15 gold. Scholars learn 12% faster.', resource:'learning', bonus:.12, start:{food:25,gold:-15}},
+  vale:    {name:'Rowan Vale', rule:'Balanced stores and production. Muster: 2 free spearmen once in each age.', resource:'food', bonus:0, start:{}},
+  anvil:   {name:'Ironfell', rule:'+20 stone, −20 timber. Quarries yield 18% more stone. Shieldbearers: spearmen take 40% less arrow harm.', resource:'stone', bonus:.18, start:{stone:20,timber:-20}},
+  haven:   {name:'Greyhaven', rule:'+30 timber, −15 stone. Gold income and barge takings rise 10%. Hire crossbows at once for 90 gold.', resource:'gold', bonus:.1, start:{timber:30,stone:-15}},
+  archive: {name:'Larkmere', rule:'+25 food, −15 gold. Scholars learn 12% faster. Wardens: spearmen see 6 tiles far.', resource:'learning', bonus:.12, start:{food:25,gold:-15}},
 } as const;
 export type House = keyof typeof HOUSES;
 export const CHAPTERS = {

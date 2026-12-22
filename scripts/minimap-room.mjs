@@ -64,6 +64,8 @@ try{
   await tap(h,'[data-room=start]');
   const both=(fn,...args)=>Promise.all([h,g].map(p=>p.waitForFunction(fn,{},...args)));
   await both(()=>__hc.app.s?.tick>=2);
+  // Phones start with the chart folded into its button.
+  for(const p of [h,g])if(await p.$('#minimap .mm-restore:not([hidden])'))await tap(p,'#minimap .mm-restore');
   await Promise.all([point(h,dial),point(g,dial)]);
   await Promise.all([shot(h,'host-landscape'),shot(g,'guest-portrait')]);
   const hostCamera=await camera(h),start=await camera(g);

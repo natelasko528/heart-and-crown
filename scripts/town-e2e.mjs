@@ -50,7 +50,7 @@ export default async function town(api) {
   assert.match(await api.page.$eval('#mis',e=>e.innerText),/Spire Prep 1\/3/);
   assert.equal(last.chapter,1);
   assert.ok(last.techs.includes('masonry'));
-  await tap('#mis-head');
+  await tap('#mis-head');if(api.page.viewport().width<600)await tap('#goal-more');
   await show('chapter-two','#screen');
   assert.match(await api.page.$eval('.replay-goal',e=>e.innerText),/The stonecutters.*1\/3 opening chapters/);
   await tap('#mission-next');

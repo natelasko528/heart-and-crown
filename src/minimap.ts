@@ -50,11 +50,19 @@ const markup=`
       </div>
     </div>
   </dialog>`;
+/** Phones start with the chart folded; either way the choice is remembered. */
+const FOLD_KEY='hc_minimap';
+function startFolded(){
+  try{const v=localStorage.getItem(FOLD_KEY);if(v)return v==='folded'}catch{ /* private browsing */ }
+  return matchMedia('(max-width:599px), (max-height:499px) and (pointer:coarse)').matches;
+}
+function keepFolded(v:boolean){folded=v;try{localStorage.setItem(FOLD_KEY,v?'folded':'open')}catch{ /* private browsing */ }}
 let folded=false;
 
 // Created only for a playable battlefield. All state here is local to the
 // viewport. The host receives ordinary game orders, never pointer positions.
 export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
+  folded=startFolded();
   const root=document.createElement('section');
   root.id='minimap';root.ariaLabel='Minimap';root.innerHTML=markup;
   parent.append(root);
@@ -228,8 +236,8 @@ export function liveMap(parent:HTMLElement,s:State,seat:number,hook:Hooks){
   // Native pointer clicks were already handled on pointerdown.
   large.onclick=e=>{if(e.detail===0&&(e.clientX||e.clientY))pick(e,large,false)};
   dial.onclick=e=>{if(e.detail===0)open()};
-  find('fold').onclick=()=>{folded=true;layout();restore.focus({preventScroll:true})};
-  restore.onclick=()=>{if(small)open();else{folded=false;shortExpanded=height<360||width<=360;layout();paint()}};
+  find('fold').onclick=()=>{keepFolded(true);layout();restore.focus({preventScroll:true})};
+  restore.onclick=()=>{if(small)open();else{keepFolded(false);shortExpanded=height<360||width<=360;layout();paint()}};
   find('expand').onclick=open;
   find('close').onclick=close;
   dialog.oncancel=e=>{e.preventDefault();close()};

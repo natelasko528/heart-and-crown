@@ -29,11 +29,15 @@ export default async function raid({page, tapSel, evalJs, rect, shot}) {
     s.tick++;
     app.ui++;
   });
-  await page.waitForSelector('#battle', { visible: true });
+  // Phones show one alert at a time: the fight queues behind the raid warning, counted on the lane button.
+  await page.waitForSelector('#lane-more', { visible: true });
+  assert.equal(await rect('#battle'), null);
   await shot('raid-start');
   const target = await rect('#raid-send');
   assert(Math.hypot(target.x-aim.x, target.y-aim.y) < 2, 'The raid control moved at first contact');
   await page.touchscreen.tap(aim.x,aim.y);
   await page.waitForFunction(id => __hc.app.sel.includes(id), {}, id);
+  assert(await tapSel('#lane-more', { wait: 400 }));
+  await page.waitForSelector('#battle', { visible: true });
   console.log('A single tap on the original raid target selected the company at first contact.');
 }

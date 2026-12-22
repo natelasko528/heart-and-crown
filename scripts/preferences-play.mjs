@@ -2,7 +2,7 @@ import {press} from './box-play.mjs';
 import assert from 'node:assert/strict';
 export const waitUntil='load';
 export default async function run({page,wait,shot,ff}){
-  for(const step of ['new','pace:short','tut:0','start','brief-go']){
+  for(const step of ['new','more','pace:short','tut:0','start','brief-go']){
     if(step==='tut:0')await page.$eval('#seed',el=>el.value='1739');
     await press(page,'[data-s="'+step+'"]');
   }

@@ -2,8 +2,10 @@ import { staffed } from './steward';
 // The mission chain: chapters of concrete objectives that walk the player through a whole match, and the race status
 // ("who is winning, and what should I do about it"). Pure state logic, no DOM. Progress lives in state.mis as plain data,
 // so it survives save and reload. Runs only for the human seat of a non-headless game (see setMissionHook at the bottom).
-import { stallWhy, State, Kingdom, Building, countOf, companiesOf, armyRoster, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, researchRate, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook } from './sim';
-import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK, TOWER_NEAR, ROAD_NUDGE, QUESTS, QuestDef, QUEST_GAP, QUEST_WAIT, CHARTER, CIVIC_FX, SIEGE } from './data';
+import { stallWhy, State, Kingdom, Building, countOf, companiesOf, armyRoster, victoryInfo, isDone, has, yieldAt, canPlace, canAfford, costOfB, costOfU, toast, chronicle, techCost, researchRate, prestige, bAtXY, strength, fmtTime, availableTechs, setMissionHook, flowering, flowerFrac, favour, rnd } from './sim';
+import { B, BType, U, UType, TECH, RES, Cost, CATHEDRAL_STAGES, ERA_NAMES, ADVANCE_NEEDS, T, CALAMITY, CATH_STAGE_NAMES, CATH_GATES, CIVIC, ROAD_OPEN, STEWARD_AFTER, BOTTLENECK, TOWER_NEAR, ROAD_NUDGE, QUESTS, QuestDef, QUEST_GAP, QUEST_WAIT, CHARTER, CIVIC_FX, SIEGE, CONTRACT, CONTRACTS, PERKS, type ContractDef, type PerkId } from './data';
+import { grantPerk } from './realm';
+import type { PickCard } from './picks';
 import { storeCap, rewardDelivery, canUpgradeNow, civicCost, unlockedB, civicWhy, buildCivic, goldIdle, setRoad, ROAD_PERK_TEXT, cathedralGate, cathedralStatus, tierMul, tierDef, edictYield, cottageLoyalty, armyInfo, armyCap, outputMultiplier, winterCropFactor } from './sim';
 import { STORE } from './data';
 import { etas, etaRange, leagueForecast, names, leagueAgainstMe, WARN_LEAD, marchAt } from './diplo';
@@ -17,7 +19,7 @@ export interface MissionState { v: 1; ch: number; road: Road | ''; roadSince?: n
 declare module './sim' { interface State { mis?: MissionState } }
 
 export const ROADS: Record<Road, { name: string; icon: string; win: string; needs: string }> = {
-  conquest: { name: 'Road of the Sword', icon: 'vic_conquest', win: 'Storm every rival keep.', needs: 'Barracks, iron, trebuchets and a large army. Fast and risky: every war wearies your people. Perk: companies cost 15% less, and each of your first two barracks fields 3 instead of 2.' },
+  conquest: { name: 'Road of the Sword', icon: 'vic_conquest', win: 'Take every rival keep, or their oath of fealty.', needs: 'Barracks, iron, trebuchets and a large army. Fast and risky: every war wearies your people. Perk: companies cost 15% less, and each of your first two barracks fields 3 instead of 2.' },
   cathedral: { name: 'Road of the Spire', icon: 'vic_cathedral', win: 'Raise the Great Cathedral through all five stages.', needs: 'Quarries, markets and an iron mine. Every rival sees it rising, so it must be guarded. Perk: cathedral stages cost 15% less, and Cathedral Architecture is studied 40% faster.' },
   learning: { name: 'Road of the Book', icon: 'vic_learning', win: 'Study through four ages and complete The Flowering.', needs: 'Monasteries, universities and steady gold for salaries and patrons. Quiet, slow, hard to stop. Perk: universities cost a quarter less, and all learning +10%.' },
 };
@@ -661,7 +663,7 @@ function leagueRow(s: State): ObjView | null {
   const me = s.kingdoms[0], f = leagueForecast(s); if (!f || s.over) return null;
   const wary = s.kingdoms.filter(o => o.alive && o.ai.wary && o.ai.wary.k === 0);
   if (wary.length) { const at = Math.min(...wary.map(o => marchAt(s, o))); return { id: 'league', label: `${names(wary)} ${wary.length > 1 ? 'march' : 'marches'} on you`, why: f, cur: 0, target: 1, frac: 1 - Math.max(0, at - s.time) / WARN_LEAD[s.difficulty], txt: fmtTime(Math.max(0, at - s.time)), done: false, skipped: false, urgent: true, canSkip: false }; }
-  const c = cathedral(s); if (!(has(me, 'printing_press') && me.researching !== 'the_flowering') && !(c && c.stage >= 2)) return null;
+  const c = cathedral(s); if (!(has(me, 'printing_press') && !flowering(me)) && !(c && c.stage >= 2)) return null;
   const n = leagueAgainstMe(s).filter(x => x.joins).length;
   return { id: 'league', label: n ? `Leading will turn ${n} ${n === 1 ? 'court' : 'courts'} on you` : 'No court will turn on you if you lead', why: f, cur: 0, target: 1, frac: 0, txt: '', done: false, skipped: false, canSkip: false };
 }
@@ -757,7 +759,7 @@ function questCur(s: State, k: Kingdom, d: QuestDef): number { const q = s.quest
 const costTxt = (c: Cost) => RES.filter(r => c[r]).map(r => `${c[r]} ${r}`).join(', ');
 // Use the first eligible commission after the harvest. Slower openings can
 // still qualify. Changing roads updates the quote without extending the timer.
-type Commission = QuestDef & { work?: string; effect?: string };
+type Commission = QuestDef & { work?: string; effect?: string; perk?: PerkId; rival?: number };
 const GUILD: Record<Road, { work: string; terms: Cost; effect: string }> = {
   conquest: { work: 'siege', terms: { food: 110, gold: 180 }, effect: `+${SIEGE.works * 100}% damage against keeps` },
   cathedral: { work: 'bell', terms: { timber: 180, gold: 140 }, effect: '10% faster cathedral construction' },
@@ -778,16 +780,60 @@ function guildOffer(s: State, slot: QuestDef): Commission | undefined {
 function questDef(s: State): Commission | undefined {
   const id = s.quest?.id;
   if (!id) return;
+  const c = CONTRACTS.find(d => d.id === id);
+  if (c) return contractDef(s, c, s.quest!.tier ?? 0, s.quest!.until - s.quest!.start, s.quest!.rival ?? 1);
   if (id !== 'guild') return QUESTS.find(d => d.id === id);
   const slot = QUESTS[(s.questI ?? 0) - 1];
   return slot && guildOffer(s, slot);
 }
 const questReward = (d: Commission) => d.effect ?? `${costTxt(d.reward)}${d.loy ? `, +${d.loy} loyalty` : ''}`;
+// ---- royal contracts: the late commissions. A card offers one of two; a named rival wants the same and takes it if the time runs out.
+function contractDef(s: State, c: ContractDef, tier: number, len: number, rival: number): Commission {
+  const k = s.kingdoms[0], mul = 1 + CONTRACT.rise * tier, cost: Cost = {};
+  for (const r of RES) if (c.cost?.[r]) cost[r] = Math.round(Math.min(r === 'gold' ? Infinity : (r === 'food' ? k.rates.foodCap : storeCap(s, k)), c.cost[r]! * mul) / 5) * 5;
+  const n = c.kind === 'give' ? 1 : c.n + Math.floor(tier / 2), who = s.kingdoms[rival];
+  const ask = c.kind === 'give' ? `Send ${costTxt(cost)}.` : c.kind === 'trades' ? `Make ${n} trades at your market.` : `Raise ${n} new ${(B[c.type!].plural ?? B[c.type!].name).toLowerCase()}.`;
+  return { id: c.id, at: 0, len, kind: c.kind, type: c.type, n, cost: c.kind === 'give' ? cost : undefined, reward: {}, loy: 0, title: c.title, pic: c.pic, perk: c.perk, rival, effect: PERKS[c.perk],
+    text: `${c.text} ${ask} ${who.ruler} of ${who.name} wants it too and will have it in ${fmtTime(len)}.` };
+}
+/** The contract card on offer, for the pick card. */
+export function bidView(s: State): PickCard | null {
+  const b = s.bid; if (!b) return null; const who = s.kingdoms[b.rival];
+  return { key: 'bid' + b.tier, kind: 'bid', title: 'Two royal contracts', text: `Take one. ${who.ruler} of ${who.name} is bidding against you: finish first or the prize is theirs.`, pic: 'screen_chronicle', at: b.at, until: b.until,
+    opts: b.ids.map(id => { const d = contractDef(s, CONTRACTS.find(c => c.id === id)!, b.tier, CONTRACT.len[s.difficulty], b.rival);
+      return { label: d.title, art: d.pic, cost: d.cost, hint: `${d.kind === 'give' ? 'Send the goods' : d.kind === 'trades' ? `${d.n} market trades` : `${d.n} new ${(B[d.type!].plural ?? B[d.type!].name).toLowerCase()}`} within ${fmtTime(d.len)}. Prize: ${d.effect}.` }; }) };
+}
+export function takeBid(s: State, i: number): string {
+  const b = s.bid, k = s.kingdoms[0]; if (!b || !b.ids[i]) return 'That offer has passed.';
+  const c = CONTRACTS.find(c => c.id === b.ids[i])!, len = CONTRACT.len[s.difficulty], d = contractDef(s, c, b.tier, len, b.rival);
+  s.quest = { id: c.id, start: s.time, until: s.time + len, base: c.kind === 'trades' ? (k.stats.trades ?? 0) : c.type ? countOf(s, 0, c.type) : 0, n: d.n, rival: b.rival, tier: b.tier };
+  s.bid = null; return '';
+}
+function rivalTakes(s: State, rival: number, id: string) {
+  const o = s.kingdoms[rival], c = CONTRACTS.find(c => c.id === id); if (!c || !o?.alive) return;
+  for (const r of RES) if (c.cost?.[r]) o.res[r] = Math.max(0, o.res[r] - c.cost[r]! / 2);
+  grantPerk(s, o, c.perk);
+  toast(s, 0, `${o.name} won "${c.title}": ${PERKS[c.perk]}.`, 'warn', o.hx, o.hy, c.pic, c.title);
+}
+function offerBid(s: State, k: Kingdom) {
+  if (s.time < CONTRACT.from || s.time < (s.bidNext ?? 0) || s.quest || s.bid) return;
+  const rivals = s.kingdoms.filter(o => o.alive && o.id !== 0); if (!rivals.length) return;
+  const market = countOf(s, 0, 'market', true) > 0, tier = s.bids ?? 0;
+  const pool = CONTRACTS.filter(c => c.kind !== 'trades' || market);
+  const first = pool[Math.floor(rnd(s) * pool.length)], rest = pool.filter(c => c.perk !== first.perk), second = rest[Math.floor(rnd(s) * rest.length)];
+  const rival = rivals[Math.floor(rnd(s) * rivals.length)].id;
+  s.bid = { ids: [first.id, second.id], at: s.time, until: s.time + CONTRACT.offer, rival, tier }; s.bids = tier + 1; s.bidNext = s.time + CONTRACT.every;
+}
+function stepBid(s: State) {
+  const b = s.bid; if (!b) return;
+  if (!s.kingdoms[b.rival].alive) { s.bid = null; return; }
+  if (s.time >= b.until) { s.bid = null; rivalTakes(s, b.rival, b.ids[0]); }
+}
 /** Round 13: the royal commission now running, as a tracker row with a countdown. */
 function questPin(s: State): Pin | null {
   const k = s.kingdoms[0], d = questDef(s), q = s.quest; if (!d || !q || s.over || s.tut >= 0) return null; const c: Ctx = { s, k, ms: ensure(s) };
   const left = Math.max(0, Math.ceil(q.until - s.time)), clock = fmtTime(left), cur = questCur(s, k, d), rw = questReward(d);
-  const why = `${d.text} Reward: ${rw}. If the time runs out it lapses and costs you nothing.`;
+  const why = `${d.text} Reward: ${rw}. If the time runs out ${d.rival !== undefined ? 'your rival takes the prize' : 'it lapses'} and it costs you nothing.`;
   if (d.work) {
     // Show me opens the comparison. Only Send in Realm accepts this bill.
     const short = shortOf(k, d.cost!);
@@ -824,12 +870,12 @@ export function questGive(s: State): string {
   return '';
 }
 function questWin(s: State, k: Kingdom, d: Commission) {
-  for (const r of RES) k.res[r] += d.reward[r] ?? 0; k.loyBuff += d.loy; s.questDone = (s.questDone ?? 0) + 1; s.quest = null; s.questAt = s.time + QUEST_GAP;
+  for (const r of RES) k.res[r] += d.reward[r] ?? 0; favour(k, d.loy); if (d.perk) grantPerk(s, k, d.perk); s.questDone = (s.questDone ?? 0) + 1; s.quest = null; s.questAt = s.time + QUEST_GAP;
   toast(s, 0, `${d.title} complete. ${questReward(d)}.`, 'good', undefined, undefined, d.pic, d.title);
   chronicle(s, d.work ? `${d.title}. The guild received ${costTxt(d.cost!)}.` : `${d.title}: the realm rose to the occasion.`, 'note');
 }
 function stepQuests(s: State, k: Kingdom) {
-  if (s.tut >= 0 || s.over) return; const q = s.quest;
+  if (s.tut >= 0 || s.over) return; stepBid(s); const q = s.quest;
   if (q) {
     const d = questDef(s);
     if (!d) {
@@ -842,12 +888,14 @@ function stepQuests(s: State, k: Kingdom) {
     if (s.time >= q.until) {
       s.quest = null;
       s.questAt = s.time + QUEST_GAP;
-      toast(s, 0, d.work ? 'The guild offer expired at no cost.' : 'The commission has ended.', 'info', undefined, undefined, d.pic, d.title);
+      if (d.rival !== undefined) rivalTakes(s, d.rival, d.id);
+      else toast(s, 0, d.work ? 'The guild offer expired at no cost.' : 'The commission has ended.', 'info', undefined, undefined, d.pic, d.title);
     }
     return;
   }
   const i = s.questI ?? 0, slot = QUESTS[i];
-  if (!slot || s.time < Math.max(slot.at, s.questAt ?? 0)) return;
+  if (!slot) { offerBid(s, k); return; }
+  if (s.time < Math.max(slot.at, s.questAt ?? 0)) return;
   const d: Commission = i > 0 && !s.mis?.base.guildOffered ? guildOffer(s, slot) ?? slot : slot;
   if (s.companies.some(c => c.owner !== 0 && s.war[0][c.owner] && Math.hypot(c.x - k.hx, c.y - k.hy) < 10)) { // a siege has other work, but never for more than QUEST_WAIT seconds
     if (s.questHold === undefined) s.questHold = s.time; if (s.time - s.questHold < QUEST_WAIT) return; } else s.questHold = undefined;
@@ -888,9 +936,9 @@ export interface Threat { k: number; road: Road; secs: number; lo: number; hi: n
 /** headline and alert are about VICTORY only (who could win first, and the answer); danger is raids and sieges at home; league is who would turn on you. */
 export interface Race { roads: RoadRace[]; verdict: 'ahead' | 'even' | 'behind' | 'danger'; headline: string; alert: Alert | null; danger: Alert | null; clock: string; threats: Threat[]; mine: Threat | null; league: string; }
 export function roadText(s: State, k: Kingdom, road: Road): string {
-  if (road === 'conquest') { const total = s.kingdoms.length - 1, dead = s.kingdoms.filter(o => !o.alive && o.id !== k.id).length, mine = k.stats.keeps ?? 0; return `${mine} of ${total} rival keeps taken${dead > mine ? `, ${dead - mine} fell to others` : ''}`; }
+  if (road === 'conquest') { const total = s.kingdoms.length - 1, dead = s.kingdoms.filter(o => !o.alive && o.id !== k.id).length, mine = k.stats.keeps ?? 0, sworn = s.kingdoms.filter(o => o.alive && o.vassalOf === k.id).length, taken = mine - sworn; return `${taken} of ${total} rival keeps taken${sworn ? `, ${sworn} sworn` : ''}${dead > taken ? `, ${dead - taken} fell to others` : ''}`; }
   if (road === 'cathedral') { const c = cathedral(s, k.id); return c ? `stage ${c.stage} of ${CATHEDRAL_STAGES}${c.stage < CATHEDRAL_STAGES ? ', ' + cathedralStatus(s, k, c) : ''}` : 'not begun'; }
-  return has(k, 'the_flowering') ? 'The Flowering complete' : k.researching === 'the_flowering' ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${Math.round(victoryInfo(s, k).learning * 100)}% of the learning`;
+  return has(k, 'the_flowering') ? 'The Flowering complete' : flowering(k) ? `The Flowering ${Math.floor(flowerFrac(s, k) * 100)}%` : `${Math.round(victoryInfo(s, k).learning * 100)}% of the learning`;
 }
 function shortTxt(s: State, k: Kingdom, road: Road) { if (road === 'cathedral') { const c = cathedral(s, k.id); return c ? `cathedral ${c.stage}/${CATHEDRAL_STAGES}` : 'no cathedral'; } if (road === 'learning') return k.researching === 'the_flowering' ? `Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${Math.round(victoryInfo(s, k).learning * 100)}% learning`; return `${k.stats.keeps ?? 0} keeps taken`; }
 const eta = (t: { secs: number; lo: number; hi: number; stalled?: boolean }) => etaRange(t);
@@ -912,7 +960,7 @@ function raceNow(s: State): Race {
     if (t.road === 'cathedral') { const c = cathedral(s, o.id); if (!c) continue; if (c.stage < 2 && t.secs >= 600) continue; /* from stage 2, or sooner if it could be finished within ten minutes */ const seen = !!s.explored[c.y * s.w + c.x];
       alert = { k: o.id, road: 'cathedral', level: t.secs < 480 || c.stage >= 4 ? 2 : 1, frac: victoryInfo(s, o).cathedral, goal: `Raze ${o.name}'s cathedral before stage ${CATHEDRAL_STAGES}`, note: `stage ${c.stage}/${CATHEDRAL_STAGES}, ${eta(t)}`,
         why: `${o.name} could finish it in ${eta(t)} and win at once. A razed site sends them back to the first stone.`, hint: seen ? 'Here is the site. Select every company (Army, then Select all), then tap the site to attack it. A trebuchet makes short work of it; spearmen and archers will do.' : 'The site is hidden in the fog. Send scouts toward their lands to find it, then raid it.', where: seen ? { tile: [c.x, c.y] } : s.explored[o.hy * s.w + o.hx] ? { tile: [o.hx, o.hy] } : scoutWhere(s) }; break; }
-    if (t.road === 'learning') { const f = o.rprog / techCost(s, 'the_flowering'); const b = nearest(s, me, x => x.owner === o.id && (x.type === 'university' || x.type === 'monastery')); const seen = !!s.explored[o.hy * s.w + o.hx];
+    if (t.road === 'learning') { const f = flowerFrac(s, o); const b = nearest(s, me, x => x.owner === o.id && (x.type === 'university' || x.type === 'monastery')); const seen = !!s.explored[o.hy * s.w + o.hx];
       alert = { k: o.id, road: 'learning', level: f >= 0.5 || t.secs < 480 ? 2 : 1, frac: victoryInfo(s, o).learning, goal: `Slow ${o.name}'s Flowering: burn their schools`, note: `${Math.floor(f * 100)}%, ${eta(t)}`,
         why: `${o.name} could complete The Flowering in ${eta(t)} and win at once. Every university and monastery you burn slows it; taking their keep ends it.`, hint: b ? `This ${B[b.type].name} feeds their studies. Select your companies (Army, then Select all), then tap it to attack.` : 'Their schools are hidden in the fog. Scout their lands, then raid every monastery and university you find.', where: b ? { tile: [b.x, b.y] } : seen ? { tile: [o.hx, o.hy] } : scoutWhere(s) }; break; }
     if (t.road === 'conquest') { const tg = o.ai.target >= 0 && o.ai.target !== 0 && s.kingdoms[o.ai.target]?.alive ? s.kingdoms[o.ai.target] : null;
@@ -1054,15 +1102,16 @@ export function bestInfo(s: State, k: Kingdom) { const v = victoryInfo(s, k), b 
 export function bestText(s: State, k: Kingdom, road: Road): string {
   const b = k.best, c = cathedral(s, k.id);
   if (road === 'cathedral' && b && b.stage > (c ? c.stage : 0)) return `reached stage ${b.stage} of ${CATHEDRAL_STAGES}${c ? `, now ${c.stage}` : ', then razed'}`;
-  if (road === 'learning' && b && b.flower > 0 && !has(k, 'the_flowering') && k.researching !== 'the_flowering') return `The Flowering reached ${Math.floor(b.flower * 100)}%`;
+  if (road === 'learning' && b && b.flower > 0 && !has(k, 'the_flowering') && !flowering(k)) return `The Flowering reached ${Math.floor(b.flower * 100)}%`;
   return roadText(s, k, road);
 }
 /** One sentence on how far the human got along their own road (the chosen one, or the one they were furthest along). */
 export function ownProgress(s: State): string {
   const me = s.kingdoms[0], v = bestInfo(s, me); const road: Road = (s.mis?.road || ROAD_ORDER.slice().sort((a, b) => v[b] - v[a])[0]) as Road;
   if (road === 'cathedral') { const c = cathedral(s), best = Math.max(c ? c.stage : 0, me.best?.stage ?? 0); return best ? `Your cathedral reached stage ${best} of ${CATHEDRAL_STAGES}${c ? '' : ' before it was razed'}.` : 'You had not laid the first stone of your cathedral.'; }
-  if (road === 'learning') return has(me, 'the_flowering') ? 'You completed The Flowering.' : (me.best?.flower ?? 0) > 0 || me.researching === 'the_flowering' ? `Your Flowering reached ${Math.floor(Math.max(me.best?.flower ?? 0, me.researching === 'the_flowering' ? me.rprog / techCost(s, 'the_flowering') : 0) * 100)}%.` : `You were ${Math.round(v.learning * 100)}% of the way through the learning to The Flowering.`;
-  return `You took ${me.stats.keeps ?? 0} of ${s.kingdoms.length - 1} rival keeps.`;
+  if (road === 'learning') return has(me, 'the_flowering') ? 'You completed The Flowering.' : (me.best?.flower ?? 0) > 0 || flowering(me) ? `Your Flowering reached ${Math.floor(Math.max(me.best?.flower ?? 0, me.researching === 'the_flowering' ? me.rprog / techCost(s, 'the_flowering') : 0) * 100)}%.` : `You were ${Math.round(v.learning * 100)}% of the way through the learning to The Flowering.`;
+  const sworn = s.kingdoms.filter(o => o.alive && o.vassalOf === 0).length;
+  return `You took ${(me.stats.keeps ?? 0) - sworn} of ${s.kingdoms.length - 1} rival keeps.${sworn ? ` ${sworn} more swore fealty to you.` : ''}`;
 }
 export function endReport(s: State) {
   const ms = ensure(s), o = s.over!, me = s.kingdoms[0], won = o.winner === 0, w = s.kingdoms[o.winner];
