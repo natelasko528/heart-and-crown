@@ -1,5 +1,6 @@
 import { smoothStep, type Animal } from './company-frames';
 import { poseSheet, drawPose } from './pose-atlas';
+import { stamp } from './stamp';
 
 // Drawing functions use world pixels. These layers only run on the visible map.
 type Pen = CanvasRenderingContext2D;
@@ -22,7 +23,8 @@ let shade: HTMLCanvasElement, flame: HTMLCanvasElement;
 export function shadow(g: Pen, x: number, y: number, w: number, h: number, strength: number) {
   const alpha = g.globalAlpha;
   g.globalAlpha = alpha * strength;
-  g.drawImage(shade ??= gradient('#211826'), x - w * .5, y - h * .5, w, h);
+  const art = shade ??= gradient('#211826');
+  if (!stamp(g, art, x - w * .5, y - h * .5, w, h, (p, pw, ph) => p.drawImage(art, 0, 0, pw, ph))) g.drawImage(art, x - w * .5, y - h * .5, w, h);
   g.globalAlpha = alpha;
 }
 
@@ -64,15 +66,29 @@ export function wind(x: number, y: number, t: number) {
   return (.58 + .32 * gust) * Math.sin(phase) + .17 * Math.sin(phase * 2.3 + x);
 }
 
+// Each bank is three overlapping puffs, composed once. Alphas are painted five times too strong and drawn at a
+// fifth, so the faint edges keep their steps.
+const bankArt: { c: HTMLCanvasElement; x: number; y: number; w: number; h: number }[] = [];
+function bankShape(size: number) {
+  const puffs = [[0, 0, size, size * .48, .094], [size * .24, size * .1, size * .69, size * .45, .073], [-size * .26, -size * .09, size * .85, size * .47, .055]];
+  const x = Math.min(...puffs.map(p => p[0] - p[2] / 2)), y = Math.min(...puffs.map(p => p[1] - p[3] / 2));
+  const w = Math.max(...puffs.map(p => p[0] + p[2] / 2)) - x, h = Math.max(...puffs.map(p => p[1] + p[3] / 2)) - y;
+  const c = document.createElement('canvas'), k = 256 / w; c.width = 256; c.height = Math.round(h * k);
+  const g = c.getContext('2d')!;
+  for (const [px, py, pw, ph, a] of puffs) { g.globalAlpha = a * 5; g.drawImage(shade ??= gradient('#211826'), (px - pw / 2 - x) * k, (py - ph / 2 - y) * k, pw * k, ph * k); }
+  return { c, x, y, w, h };
+}
 export function cloudBanks(g: Pen, width: number, height: number, t: number) {
+  // Very soft and very large: nearest sampling looks the same and costs a fifth.
+  const alpha = g.globalAlpha, smooth = g.imageSmoothingEnabled; g.globalAlpha = alpha / 5; g.imageSmoothingEnabled = false;
   for (let i = 0; i < 6; i++) {
     const size = 370 + i * 49;
     const x = (t * (7 + i) + i * 1279) % (width + size * 2) - size;
     const y = height * ((i * .618 + .32) % 1) + Math.sin(t * .04 + i) * 88;
-    shadow(g, x, y, size, size * .48, .094);
-    shadow(g, x + size * .24, y + size * .1, size * .69, size * .45, .073);
-    shadow(g, x - size * .26, y - size * .09, size * .85, size * .47, .055);
+    const b = bankArt[i] ??= bankShape(size);
+    g.drawImage(b.c, x + b.x, y + b.y, b.w, b.h);
   }
+  g.globalAlpha = alpha; g.imageSmoothingEnabled = smooth;
 }
 
 // Surface highlights travel down the current. The two arcs round a duck or

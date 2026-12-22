@@ -8,7 +8,8 @@ import { baseYield } from './sim/missions';
 import { view, active, homeZoom, unproject, project, anchor, centre, fail3D, updateCamera } from './world/view';
 import { miniature } from './world/sprites';
 import { castShadow, lightTerrain, terrainLayer, warmLandscape } from './world/flat-land';
-import { coatRevision, releaseSnow, snowGround, snowSprite, startCoats } from './world/flat-snow';
+import { coatRevision, releaseSnow, snowCoat, snowGround, snowSprite, startCoats } from './world/flat-snow';
+import { prescaled, stamp, stampScale } from './world/stamp';
 import { visualSnowCover } from './sim/snow';
 import { drawTracks } from './snow-tracks';
 import { battleTime, launchFraction } from './world/time';
@@ -139,7 +140,7 @@ function watchFrameTime(_dt: number) {
   else if (fastFor > 6 && lowFx && scaleCap >= 1) { lowFx = false; fastFor = 0; } // full effects back once frames are fast again
   else if (fastFor > 6 && !farNow && scaleCap < scaleCeil && dpr < Math.min(devicePixelRatio || 1, pxD)) { /* no probing up while zoomed out: each step re-paints every chunk */ scaleCap = Math.min(scaleCeil, scaleCap + 0.5); fastFor = 0; slowFor = -2.5; probeUntil = now + 10000; resize(); }
 }
-export const renderDebug = { /** QA: median ms of n synchronous frames (battle FPS checks) */ benchDraw(n: number, tick?: () => void) { const t: number[] = []; let now = performance.now() / 1000; for (let i = 0; i < n; i++) { if (tick && i % 8 === 0) tick(); const a = performance.now(); now += 1 / 60; draw(1 / 60, now); ctx.getImageData(0, 0, 1, 1); t.push(performance.now() - a); } t.sort((x, y) => x - y); return +t[Math.floor(n / 2)].toFixed(2); }, get scale() { return dpr; }, get frameMs() { return frameMs; }, get chunks() { return [gChunks.size, fChunks.size, Math.round(chunkBytes / 1048576)]; }, get cap() { return [scaleCap, scaleCeil]; }, setScale(cap: number, auto = false) { scaleCap = scaleCeil = cap; autoScale = auto; slowFor = fastFor = 0; resize(); } };
+export const renderDebug = { /** QA: median ms of n synchronous frames (battle FPS checks) */ benchDraw(n: number, tick?: () => void) { const t: number[] = []; let now = performance.now() / 1000; for (let i = 0; i < n; i++) { if (tick && i % 8 === 0) tick(); const a = performance.now(); now += 1 / 60; draw(1 / 60, now); ctx.getImageData(0, 0, 1, 1); t.push(performance.now() - a); } t.sort((x, y) => x - y); return +t[Math.floor(n / 2)].toFixed(2); }, get scale() { return dpr; }, get frameMs() { return frameMs; }, get chunks() { return [gChunks.size, fChunks.size, Math.round(chunkBytes / 1048576)]; }, get cap() { return [scaleCap, scaleCeil]; }, setScale(cap: number, auto = false) { lowFx = false; scaleCap = scaleCeil = cap; autoScale = auto; slowFor = fastFor = 0; resize(); } };
 export const viewSize = () => [W, H];
 export function screenToTile(px: number, py: number): [number, number] { return unproject(px,py); }
 export function centerOn(tx: number, ty: number, bias = 0.42) {
@@ -235,22 +236,30 @@ type PlaceTile = { x: number; y: number; v: number; ok: boolean; recommended?: b
 let placeCache: { key: string; list: PlaceTile[]; best: number } = { key: '', list: [], best: 0 };
 export let shake = 0; export const addShake = (v: number) => { if (app.settings.shake !== false) shake = Math.max(shake, v); }; // off in Settings (reduced motion)
 
-// ---- sprites pre-scaled to the current zoom: drawing a big atlas frame scaled down, ~150 times a frame, was most of a battle frame's cost.
-//      Each sprite is drawn once at its on-screen pixel size and then blitted nearly 1:1. Rebuilt lazily after the zoom has been still for a moment.
-const sprC = new Map<string, HTMLCanvasElement>(); let sprK = 0, sprKAt = 0, sprBytes = 0, spriteTime = 0;
-function sprImg(id: string, f: number[], w: number, source:HTMLImageElement): HTMLCanvasElement | null {
-  const k = app.cam.z * dpr, now = spriteTime; if (Math.abs(k - sprK) > 1e-6) { sprK = k; sprKAt = now; sprC.clear(); sprBytes = 0; return null; } if (now - sprKAt < 250) return null; // pinching: draw straight from the atlas
-  const px = Math.max(8, Math.round(w * k / 2) * 2); if (px > f[2]) return null; const key = id + '|' + px; let c = sprC.get(key);
-  if (!c) { if (sprBytes > 24 * 1048576) { sprC.clear(); sprBytes = 0; } c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d')!; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(source, f[0], f[1], f[2], f[3], 0, 0, px, px); sprC.set(key, c); sprBytes += px * px * 4; }
-  return c;
-}
 function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number; snow?:number } = {}) {
   const art=miniature(id,cx,by,o.unit);
   const source=art?.img??atlas, f=art?.rect??frames[id]; if (!f || !source) { ctx.fillStyle = '#8a6a3c'; ctx.fillRect(cx - w / 3, by - w * 0.6, w / 1.5, w * 0.6); return; }
   // Plain sprites already inherit the world matrix and the canopy's
   // alpha. Avoid pushing a full canvas state for each house and stone.
   const h = w;
-  const local = !!(o.rot || o.skew || o.sx || o.sy || o.alpha !== undefined || o.clip !== undefined || (cover && o.snow));
+  const key = art?.key??id, snow = o.snow && cover > 0 ? cover * o.snow : 0;
+  const shaped = !!(o.rot || o.skew || o.sx || o.sy || o.clip !== undefined);
+  // A sprite is scaled once to its on-screen size, with its snow crust baked in. A faded one keeps the crust separate.
+  const whole = !snow || (o.alpha === undefined && ctx.globalAlpha === 1);
+  const crust = snow && whole ? snowCoat(key, source, f) : undefined, depth = crust ? Math.round(snow * 32) / 32 : 0;
+  const paint = (g: CanvasRenderingContext2D, pw: number, ph: number) => {
+    g.drawImage(source, f[0], f[1], f[2], f[3], 0, 0, pw, ph);
+    if (depth) { g.globalAlpha = depth; g.drawImage(crust!, 0, 0, pw, ph); }
+  };
+  const id2 = depth ? key + '*' + depth : key;
+  if (whole && !shaped) {
+    const alpha = ctx.globalAlpha; if (o.alpha !== undefined) ctx.globalAlpha = alpha * o.alpha;
+    const done = stamp(ctx, id2, cx - w / 2, by - h, w, h, paint);
+    ctx.globalAlpha = alpha;
+    if (done) return;
+  }
+  const small = whole && o.clip === undefined ? prescaled(id2, w, h, paint) : undefined;
+  const local = shaped || o.alpha !== undefined || !!snow;
   if (local) { ctx.save(); ctx.translate(cx, by); }
   if (o.alpha !== undefined) ctx.globalAlpha *= o.alpha;
   if (o.rot) ctx.rotate(o.rot); if (o.skew) ctx.transform(1, 0, o.skew, 1, 0, 0); if (o.sx || o.sy) ctx.scale(o.sx ?? 1, o.sy ?? 1);
@@ -265,13 +274,9 @@ function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; 
       ctx.drawImage(source, f[0], f[1] + f[3] * (1 - top), f[2], f[3] * fade / 5, -w / 2, -h * top, w, h * fade / 5);
     }
   }
-  else {
-    const pre = sprImg(art?.key??id,f,w,source);
-    const x=(local?0:cx)-w/2, y=(local?0:by)-h;
-    if (pre) ctx.drawImage(pre,x,y,w,h);
-    else ctx.drawImage(source,f[0],f[1],f[2],f[3],x,y,w,h);
-  }
-  if(o.snow && cover>0) snowSprite(ctx,art?.key??id,source,f,w,cover*o.snow);
+  else if (small) ctx.drawImage(small, (local?0:cx)-w/2, (local?0:by)-h, w, h);
+  else ctx.drawImage(source,f[0],f[1],f[2],f[3],(local?0:cx)-w/2,(local?0:by)-h,w,h);
+  if(snow && !(small && depth)) snowSprite(ctx,key,source,f,w,snow);
   if (local) ctx.restore();
 }
 // ---- soft-edged masks. Computed per pixel (the exact falloff a Gaussian blur gives a straight edge) because
@@ -704,7 +709,7 @@ function changeRenderer(s:State,depth:boolean){
   cvis.clear();bvis.clear();visT=-1;previousTime=-1;
   cevSeen=s.cev?.length?s.cev[s.cev.length-1].t:0;
   if(depth){
-    dropChunks();sprC.clear();sprBytes=0;releaseSnow(s);
+    dropChunks();releaseSnow(s);
     for(const layer of [groundL,veilL]){
       if(layer.c)layer.c.width=layer.c.height=1;
       layer.c=null;
@@ -747,7 +752,7 @@ export function draw(dt: number, now: number, touchingMap = false) {
   // density, then again when adaptive scaling kicks in). The HUD stays native.
   const overview = autoScale && s.buildings.length > 80 && app.cam.z <= (denseOverview ? .68 : OVERVIEW_ZOOM);
   if (overview !== denseOverview || lastProfile!==app.settings.rendering) { lastProfile=app.settings.rendering; denseOverview = overview; resize(); }
-  watchFrameTime(dt); frameNo++; spriteTime = performance.now(); buildUntil = spriteTime + (warm-- > 0 ? 60 : 7) /* the first frames of a realm may paint more, but never stall for long: chunks arrive over a few frames */; // the first frames of a realm may paint everything in view
+  watchFrameTime(dt); frameNo++; buildUntil = performance.now() + (warm-- > 0 ? 60 : 7) /* the first frames of a realm may paint more, but never stall for long: chunks arrive over a few frames */; // the first frames of a realm may paint everything in view
   refreshVis(s);
   reduced = !!motionQuery?.matches;
   if (reduced) parts.length = 0;
@@ -766,6 +771,7 @@ export function draw(dt: number, now: number, touchingMap = false) {
   lightTerrain(sky);
   const z = app.cam.z; shake = (reduced || !app.settings.shake || !app.speed) ? 0 : Math.max(0, shake - elapsed * 14);
   const sx = shake * .48 * Math.sin(time * 61), sy = shake * .39 * Math.cos(time * 83);
+  stampScale(dpr * z);
   ctx.setTransform(dpr * z, 0, 0, dpr * z, (-app.cam.x * z + sx) * dpr, (-app.cam.y * z + sy) * dpr);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = z * dpr >= 1.1 ? 'low' : 'medium'; // mip-mapped scaling only matters (and only costs) when sprites are drawn well under their own size
   const x0 = Math.max(0, Math.floor(app.cam.x / TS) - 1), y0 = Math.max(0, Math.floor(app.cam.y / TS) - 2), x1 = Math.min(s.w - 1, Math.ceil((app.cam.x + W / z) / TS) + 1), y1 = Math.min(s.h - 1, Math.ceil((app.cam.y + H / z) / TS) + 2);
