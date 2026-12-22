@@ -1,7 +1,8 @@
 // Optional solo fields. An absent count always means a fresh, fully stocked unit.
 import type { Company, State } from './sim';
-// About a minute of sustained volleys before the crew needs a new load.
-export const SHOTS=24;
+import { SUPPLY } from './data';
+// About a minute and a half of sustained volleys before the crew needs a new load.
+export const SHOTS=SUPPLY.shots;
 export const ranks=['Recruit','Seasoned','Veteran'] as const;
 export function rank(c:Company){return (c.xp??0)>=200?2:(c.xp??0)>=80?1:0}
 export function wear(c:Company){return Math.max(0,((c.fatigue??0)-40)/60)}
@@ -14,8 +15,11 @@ export function earn(c:Company,damage:number){
   if(damage>0&&c.owner>=0)c.xp=Math.min(200,(c.xp??0)+Math.ceil(Math.min(35,damage)));
 }
 export function validReadiness(s:State,c:Company){
-  if([c.xp,c.fatigue,c.ammo,c.billet,c.camped].every(n=>n===undefined))return true;
+  if([c.xp,c.fatigue,c.ammo,c.billet,c.camped,c.reload,c.supply,c.party].every(n=>n===undefined))return true;
   return !s.multiplayer&&c.owner>=0&&
+    (c.reload===undefined||c.type==='siege'&&Number.isFinite(c.reload)&&c.reload>=0&&c.reload<=SUPPLY.reload)&&
+    (c.supply===undefined||Number.isSafeInteger(c.supply)&&c.supply>0&&c.supply<s.nextId)&&
+    (c.party===undefined||Number.isFinite(c.party))&&
     (c.xp===undefined||Number.isInteger(c.xp)&&c.xp>=0&&c.xp<=200)&&
     (c.fatigue===undefined||Number.isFinite(c.fatigue)&&c.fatigue>=0&&c.fatigue<=100)&&
     (c.ammo===undefined||c.type==='siege'&&Number.isInteger(c.ammo)&&c.ammo>=0&&c.ammo<=SHOTS)&&

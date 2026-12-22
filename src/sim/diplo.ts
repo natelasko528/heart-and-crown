@@ -28,6 +28,7 @@ export function leader(s: State): Kingdom | null {
 /** '' if ruler k would join a league against `o`; otherwise why not. */
 export function leagueWhy(s: State, k: Kingdom, o: Kingdom): string {
   if (!CONTAINS[s.difficulty]) return 'On Squire, the courts do not unite against a leader';
+  if (k.vassalOf === o.id) return `Sworn to ${o.human ? 'you' : o.name}`;
   if (s.war[k.id][o.id]) return `Already at war with ${o.human ? 'you' : o.name}`;
   if (s.time < s.truce[k.id][o.id]) return `Bound by truce for ${fmtTime(s.truce[k.id][o.id] - s.time)}`;
   const r = s.rel[k.id][o.id];
@@ -125,7 +126,7 @@ function rawEtasNow(s: State, k: Kingdom): Omit<Eta, 'lo' | 'hi'>[] {
  *  keep's and its towers' hit points over what the army does to stone (trebuchets in full, other troops a quarter). Stalled when
  *  there is no trebuchet, or the defenders (with the levies a keep calls up) outmatch the army. */
 export function conquestSecs(s: State, k: Kingdom): { secs: number; stalled: boolean; why: string } {
-  const army = companiesOf(s, k.id), engines = army.filter(c => c.type === 'siege').length; const foes = s.kingdoms.filter(o => o.alive && o.id !== k.id).sort((a, b) => strength(s, a.id) - strength(s, b.id));
+  const army = companiesOf(s, k.id), engines = army.filter(c => c.type === 'siege').length; const foes = s.kingdoms.filter(o => o.alive && o.id !== k.id && o.vassalOf !== k.id).sort((a, b) => strength(s, a.id) - strength(s, b.id));
   if (!foes.length) return { secs: 0, stalled: false, why: '' };
   if (!engines) return { secs: 5400, stalled: true, why: 'no trebuchets' };
   let dps = 0; for (const c of army) dps += U[c.type].bld * (c.type === 'siege' ? (k.era >= 3 ? 1.25 : 1) : FORT_MUL) * (0.5 + 0.5 * c.hp / c.maxHp);
@@ -184,7 +185,7 @@ export function moodWhy(s: State, o: Kingdom): string[] {
   const out: string[] = []; const me = s.kingdoms[0];
   if (s.pact[o.id][0]) out.push('Trade pact: warms every minute');
   if (o.ai.wed) out.push(s.rel[o.id][0] >= 0 ? 'Married into your house' : 'Married to you, but soured');
-  if (s.time < s.truce[o.id][0] && !s.war[o.id][0]) out.push(`Truce for ${fmtTime(s.truce[o.id][0] - s.time)}`);
+  if (s.time < s.truce[o.id][0] && !s.war[o.id][0]) out.push(o.vassalOf === 0 ? 'Sworn to you' : `Truce for ${fmtTime(s.truce[o.id][0] - s.time)}`);
   const th = threat(s, me); if (th >= 0.3 && !s.war[o.id][0]) out.push(`Wary of your ${projectText(s, me)}`);
   for (const [why, v] of s.relLog?.[o.id] ?? []) out.push(v ? `${why} ${v > 0 ? '+' : '−'}${Math.abs(v)}` : why);
   if (!out.length) out.push(o.personality === 'warlord' ? 'A warlord distrusts every neighbour' : 'No dealings yet');

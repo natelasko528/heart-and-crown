@@ -204,6 +204,7 @@ console.log('Battle reports passed for sparse updates, simultaneous fights, retr
   const s = encounter();
   for (const k of s.kingdoms) k.ai.next = 1e6;
   const enemy = company(s,1,15);
+  enemy.hp = 40; // five volleys on spearmen do about 50 since the archer counter changed
   const archers = Array.from({length:5},()=>company(s,0,12,'archers'));
   for (const [i,a] of archers.entries()) {
     a.y=12+i;

@@ -157,6 +157,7 @@ const amount=Math.round((w.res.stone-before)*300);
 assert(first.text.includes('+'+amount+' stone'), first.text);
 assert(details.includes(String(amount)),details);
 for (let n=0;n<11;n++) step(b);
+w.res.timber+=10; // the spearmen above now cost 10 more timber
 assert(placeBuilding(b,w,'cottage',3,6));
 for(let n=0;n<200;n++)step(b);
 assert.equal(w.rates.staff,1);
@@ -234,6 +235,7 @@ for(const rng of [1,7]){
   assert.match(guide.hint,/0:43/);
   for(let i=0;i<215;i++)step(s);
   assert.equal(k.rates.parts.loyalty.find(([key])=>key==='Where the cottages stand')?.[1],predicted);
+  k.res.timber=Math.max(k.res.timber,30); // spearmen now cost 30 timber
   assert.equal(trainCompany(s,k,'militia'),'');
   assert.equal(k.rates.staff,computeRates(s,k).staff);
 }

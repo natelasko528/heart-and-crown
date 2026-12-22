@@ -1,7 +1,8 @@
 import { canStep } from './terrain';
 import { DT, U } from './data';
 import { fatigue, foot, SHOTS } from './readiness';
-import { bmap, getB, canReach, isDone, orderCompany, toast, type Building, type Company, type State } from './sim';
+import { SUPPLY } from './data';
+import { bmap, getB, canReach, formationSlots, hostile, isDone, orderCompany, toast, type Building, type Company, type Order, type State } from './sim';
 
 const range=(c:Company,b:Building)=>Math.hypot(c.x-b.x-.5,c.y-b.y-.5);
 function available(s:State,c:Company){
@@ -18,8 +19,23 @@ export function resupply(s:State,c:Company){
   if(!available(s,c)||c.type!=='siege'||(c.ammo??SHOTS)>=SHOTS)return false;
   const b=s.buildings.filter(v=>store(c,v)).sort((a,b)=>range(c,a)-range(c,b)).find(v=>canReach(s,c,v.x,v.y));
   if(!b)return false;
+  // the siege it leaves is taken up again once the carts are full (a fresh order from its ruler cancels that)
+  const prior=c.order.kind==='assault'||c.order.kind==='raid'?c.order:c.order.kind==='move'?c.then:undefined;
   orderCompany(s,c,{kind:'move',tx:b.x,ty:b.y,k:-1});
+  c.then=prior;
   return true;
+}
+const near=(a:Company,b:{x:number;y:number},r:number)=>Math.hypot(a.x-b.x,a.y-b.y)<=r;
+const threatened=(s:State,c:Company)=>s.companies.some(e=>hostile(s,c.owner,e.owner)&&near(e,c,SUPPLY.foe));
+/** Can this engine reload where it stands: spearmen or archers beside it and no foe near. */
+export function supplied(s:State,c:Company){
+  return s.companies.some(u=>u!==c&&u.owner===c.owner&&foot(u)&&u.hp>0&&u.route===undefined&&near(u,c,SUPPLY.near))&&!threatened(s,c);
+}
+/** A rival engine on its way to a depot: its ruler leaves it be. */
+export const fetching=(c:Company)=>c.type==='siege'&&c.order.kind==='move'&&!!c.then;
+function takeUp(s:State,c:Company,prior:Order|undefined){
+  c.then=undefined;
+  if(prior&&(prior.kind==='assault'||prior.kind==='raid')&&s.kingdoms[prior.k]?.alive&&s.war[c.owner][prior.k])orderCompany(s,c,prior);
 }
 export function restCompany(s:State,c:Company){
   if(!available(s,c)||!(c.fatigue??0)||s.time-c.fight<2&&c.fight>0)return false;
@@ -71,33 +87,64 @@ export function startDuty(s:State,c:Company){
       return true;
     }
   }
+  if(c.supply!==undefined){ // foot sent back to help an engine reload returns to its own work when the engine is full
+    const e=s.companies.find(u=>u.id===c.supply);
+    const done=!e||(e.ammo??SHOTS)>=SHOTS||e.order.kind==='move';
+    // the engine may still be rolling up to its range: follow it
+    if(!done&&c.order.kind==='hold'&&s.tick%5===0&&Math.hypot(c.order.tx+.5-e!.x,c.order.ty+.5-e!.y)>SUPPLY.near-.3){
+      const prior=c.then,[tx,ty]=formationSlots(s,Math.floor(e!.x),Math.floor(e!.y),2)[1];
+      orderCompany(s,c,{kind:'hold',tx,ty,k:-1});c.then=prior;
+    }
+    if(done||c.order.kind!=='hold'){c.supply=undefined;if(c.order.kind==='hold')takeUp(s,c,c.then);else c.then=undefined}
+  }
   if(c.type==='siege'&&(c.ammo??SHOTS)<SHOTS){
+    const ai=!s.kingdoms[c.owner].human||s.headless;
     const depot=s.buildings.some(b=>store(c,b)&&range(c,b)<=1.75);
+    // dry, or idle with a part load, and standing still: the foot beside it hand up fresh stones
+    const reloading=!depot&&c.order.kind!=='move'&&c.order.kind!=='recall'&&c.route===undefined&&
+      (c.ammo===0||c.reload!==undefined||c.order.kind==='hold'&&s.time-c.fight>3)&&supplied(s,c);
     if(depot){
-      c.ammo=SHOTS;
-      // Only resume the original siege if the depot trip was not replaced
-      // and the enemy is still at war. A truce must survive resupply.
-      if(!s.kingdoms[c.owner].human&&c.order.kind==='move'&&c.then?.kind==='assault'){
-        const prior=c.then;
-        c.then=undefined;
-        if(s.kingdoms[prior.k]?.alive&&s.war[c.owner][prior.k])orderCompany(s,c,prior);
-      }
+      c.ammo=SHOTS;c.reload=undefined;
+      // Only resume the siege if the depot trip was not replaced and the
+      // enemy is still at war. A truce must survive resupply.
+      if(c.order.kind==='move')takeUp(s,c,c.then);
       toast(s,c.owner,'Trebuchets resupplied.','good',Math.floor(c.x),Math.floor(c.y));
-    }else if(c.ammo===0&&c.order.kind!=='move'&&c.order.kind!=='recall'){
-      if(!s.kingdoms[c.owner].human&&s.tick%5===0){
-        const prior=c.order;
-        if(resupply(s,c)&&prior.kind==='assault')c.then=prior;
-      }
-      else if(c.order.kind!=='hold'){
-        hold(s,c);
-        toast(s,c.owner,'Trebuchets out of shots. Select them in Army and choose Resupply.','warn',Math.floor(c.x),Math.floor(c.y));
+    }else if(reloading){
+      c.reload=Math.min(SUPPLY.reload,(c.reload??0)+DT);
+      if(c.reload>=SUPPLY.reload-1e-6){c.ammo=SHOTS;c.reload=undefined;toast(s,c.owner,'Trebuchets reloaded where they stand.','good',Math.floor(c.x),Math.floor(c.y))}
+    }else{
+      c.reload=undefined;
+      if(c.ammo===0&&c.order.kind!=='move'&&c.order.kind!=='recall'){
+        if(ai){if(s.tick%5===0)fetchShot(s,c)}
+        else{
+          // the assault stays ordered: it fires again as soon as it is loaded
+          if(c.order.kind!=='assault'&&c.order.kind!=='raid'&&c.order.kind!=='hold')hold(s,c);
+          // spearmen or archers on the same assault step back to reload them; anyone else is left where you put them
+          const k=s.kingdoms[c.owner],o=c.order,coming=s.tick%5===0&&o.kind==='assault'&&callBack(s,c,f=>f.order.kind==='assault'&&f.order.k===o.k);
+          if(!coming&&!s.companies.some(u=>u.supply===c.id)&&(k.warn.shot??-1e9)+45<=s.time){k.warn.shot=s.time;toast(s,c.owner,`Trebuchets out of shots. Keep spearmen or archers beside them to reload in ${SUPPLY.reload} seconds, or choose Resupply in Army to fetch from a keep or barracks.`,'warn',Math.floor(c.x),Math.floor(c.y))}
+        }
       }
     }
-  }
+  }else c.reload=undefined;
   return false;
+}
+/** A rival's dry engine: call the nearest foot back to it, or else send it to the carts, to return to the siege afterwards. */
+function fetchShot(s:State,c:Company){
+  if(!callBack(s,c))resupply(s,c);
+}
+/** Send the nearest free foot company to stand by a dry engine; its own order waits until the engine is full. */
+function callBack(s:State,c:Company,fit:(f:Company)=>boolean=()=>true){
+  if(threatened(s,c))return false;
+  if(s.companies.some(u=>u.supply===c.id))return true;
+  const f=s.companies.filter(u=>u.owner===c.owner&&foot(u)&&u.hp>0&&u.route===undefined&&u.rest===undefined&&u.supply===undefined&&u.proj===undefined&&near(u,c,SUPPLY.fetch)&&fit(u))
+    .sort((a,b)=>Math.hypot(a.x-c.x,a.y-c.y)-Math.hypot(b.x-c.x,b.y-c.y))[0];
+  if(!f)return false;
+  const prior=f.order,[tx,ty]=formationSlots(s,Math.floor(c.x),Math.floor(c.y),2)[1];
+  orderCompany(s,f,{kind:'hold',tx,ty,k:-1});f.then=prior;f.supply=c.id;return true;
 }
 export function finishDuty(s:State,c:Company,x:number,y:number){
   const travel=Math.hypot(c.x-x,c.y-y);
+  if(travel>.01)c.reload=undefined;
   const fighting=c.fight>0&&s.time-c.fight<2;
   if(c.camped&&(fighting||c.order.kind!=='hold'||!c.fatigue))c.camped=undefined;
   if(c.billet!==undefined&&c.order.kind!=='move')c.billet=undefined;

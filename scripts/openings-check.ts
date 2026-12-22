@@ -163,6 +163,7 @@ for(const plan of ROAD_ORDER) {
       assert.equal(poor.kingdoms[0].res.gold,19);
       chooseRoad(free,plan);
       assert(!deliverMaps(free,false));
+      free.companies=free.companies.filter(c=>c.owner===0); free.camps=[]; // a stranger in sight halts the survey, which is not what this checks
       assert.equal(issueFieldOrder(free,0,'explore',-1,-1),'');
       const start=free.time;
       for(const u of companiesOf(free,0)) orderCompany(free,u,{kind:'scout',tx:me.hx,ty:me.hy,k:-1});

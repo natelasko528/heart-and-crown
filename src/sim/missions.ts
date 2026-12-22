@@ -17,7 +17,7 @@ export interface MissionState { v: 1; ch: number; road: Road | ''; roadSince?: n
 declare module './sim' { interface State { mis?: MissionState } }
 
 export const ROADS: Record<Road, { name: string; icon: string; win: string; needs: string }> = {
-  conquest: { name: 'Road of the Sword', icon: 'vic_conquest', win: 'Storm every rival keep.', needs: 'Barracks, iron, trebuchets and a large army. Fast and risky: every war wearies your people. Perk: companies cost 15% less, and each of your first two barracks fields 3 instead of 2.' },
+  conquest: { name: 'Road of the Sword', icon: 'vic_conquest', win: 'Take every rival keep, or their oath of fealty.', needs: 'Barracks, iron, trebuchets and a large army. Fast and risky: every war wearies your people. Perk: companies cost 15% less, and each of your first two barracks fields 3 instead of 2.' },
   cathedral: { name: 'Road of the Spire', icon: 'vic_cathedral', win: 'Raise the Great Cathedral through all five stages.', needs: 'Quarries, markets and an iron mine. Every rival sees it rising, so it must be guarded. Perk: cathedral stages cost 15% less, and Cathedral Architecture is studied 40% faster.' },
   learning: { name: 'Road of the Book', icon: 'vic_learning', win: 'Study through four ages and complete The Flowering.', needs: 'Monasteries, universities and steady gold for salaries and patrons. Quiet, slow, hard to stop. Perk: universities cost a quarter less, and all learning +10%.' },
 };
@@ -888,7 +888,7 @@ export interface Threat { k: number; road: Road; secs: number; lo: number; hi: n
 /** headline and alert are about VICTORY only (who could win first, and the answer); danger is raids and sieges at home; league is who would turn on you. */
 export interface Race { roads: RoadRace[]; verdict: 'ahead' | 'even' | 'behind' | 'danger'; headline: string; alert: Alert | null; danger: Alert | null; clock: string; threats: Threat[]; mine: Threat | null; league: string; }
 export function roadText(s: State, k: Kingdom, road: Road): string {
-  if (road === 'conquest') { const total = s.kingdoms.length - 1, dead = s.kingdoms.filter(o => !o.alive && o.id !== k.id).length, mine = k.stats.keeps ?? 0; return `${mine} of ${total} rival keeps taken${dead > mine ? `, ${dead - mine} fell to others` : ''}`; }
+  if (road === 'conquest') { const total = s.kingdoms.length - 1, dead = s.kingdoms.filter(o => !o.alive && o.id !== k.id).length, mine = k.stats.keeps ?? 0, sworn = s.kingdoms.filter(o => o.alive && o.vassalOf === k.id).length, taken = mine - sworn; return `${taken} of ${total} rival keeps taken${sworn ? `, ${sworn} sworn` : ''}${dead > taken ? `, ${dead - taken} fell to others` : ''}`; }
   if (road === 'cathedral') { const c = cathedral(s, k.id); return c ? `stage ${c.stage} of ${CATHEDRAL_STAGES}${c.stage < CATHEDRAL_STAGES ? ', ' + cathedralStatus(s, k, c) : ''}` : 'not begun'; }
   return has(k, 'the_flowering') ? 'The Flowering complete' : k.researching === 'the_flowering' ? `The Flowering ${Math.floor(k.rprog / techCost(s, 'the_flowering') * 100)}%` : `${Math.round(victoryInfo(s, k).learning * 100)}% of the learning`;
 }
@@ -1062,7 +1062,8 @@ export function ownProgress(s: State): string {
   const me = s.kingdoms[0], v = bestInfo(s, me); const road: Road = (s.mis?.road || ROAD_ORDER.slice().sort((a, b) => v[b] - v[a])[0]) as Road;
   if (road === 'cathedral') { const c = cathedral(s), best = Math.max(c ? c.stage : 0, me.best?.stage ?? 0); return best ? `Your cathedral reached stage ${best} of ${CATHEDRAL_STAGES}${c ? '' : ' before it was razed'}.` : 'You had not laid the first stone of your cathedral.'; }
   if (road === 'learning') return has(me, 'the_flowering') ? 'You completed The Flowering.' : (me.best?.flower ?? 0) > 0 || me.researching === 'the_flowering' ? `Your Flowering reached ${Math.floor(Math.max(me.best?.flower ?? 0, me.researching === 'the_flowering' ? me.rprog / techCost(s, 'the_flowering') : 0) * 100)}%.` : `You were ${Math.round(v.learning * 100)}% of the way through the learning to The Flowering.`;
-  return `You took ${me.stats.keeps ?? 0} of ${s.kingdoms.length - 1} rival keeps.`;
+  const sworn = s.kingdoms.filter(o => o.alive && o.vassalOf === 0).length;
+  return `You took ${(me.stats.keeps ?? 0) - sworn} of ${s.kingdoms.length - 1} rival keeps.${sworn ? ` ${sworn} more swore fealty to you.` : ''}`;
 }
 export function endReport(s: State) {
   const ms = ensure(s), o = s.over!, me = s.kingdoms[0], won = o.winner === 0, w = s.kingdoms[o.winner];

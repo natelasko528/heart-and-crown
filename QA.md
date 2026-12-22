@@ -158,3 +158,9 @@ To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art no
 - `#offline-extras`, `#offline-all`: Settings > Offline play.
 - `npm run test:storage` now also runs `scripts/engine-check.ts` (versions) and `scripts/engine-play.mjs` (newer save, problem card, offline extras, update carry-over).
 - `renderDebug.benchDraw(n)` and `setScale(n)` measure the 2D draw.
+
+## Overhaul: war
+- `#loot`: warning chip while your workplace is being looted (tap centres on it). The map shows `Looting Ns` over the building.
+- `#rival-N` shows a `SWORN` pill and `#vassal-N` (tribute per minute, revolt countdown) for your vassal; `VASSAL` for another realm's.
+- The fealty offer is the event card `fealty` (first choice accepts).
+- Checks: `tsx scripts/counters-check.ts`, `tsx scripts/war-rules-check.ts`.

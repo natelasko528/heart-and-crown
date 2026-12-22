@@ -1,4 +1,4 @@
-import { U } from './sim/data';
+import { SUPPLY, U } from './sim/data';
 import { getB, isDone, type Building, type Company, type State } from './sim/sim';
 import { garrison, leaveTower, restCompany, resupply } from './sim/field-duty';
 import { rank, ranks, SHOTS, foot, wear } from './sim/readiness';
@@ -8,7 +8,7 @@ export function readinessLabel(c:Company){
   const level=rank(c),strain=Math.round(c.fatigue??0);
   const xp=ranks[level]+(level?' +'+level*6+'%':'')+(level<2?' · '+(c.xp??0)+'/'+(level===0?80:200)+' XP':'');
   const energy=c.camped?'Resting':strain?'Fatigue '+strain+'%':'Fresh';
-  const stock=c.type==='siege'?' · '+(c.ammo??SHOTS)+'/'+SHOTS+' shots':'';
+  const stock=c.type==='siege'?' · '+(c.ammo??SHOTS)+'/'+SHOTS+' shots'+(c.reload!==undefined?' · Reloading '+Math.max(1,Math.ceil(SUPPLY.reload-c.reload))+'s':''):'';
   return '<small class="readiness'+(wear(c)>.2||c.ammo===0?' tired':'')+'">'+xp+' · '+energy+stock+(c.billet?' · To tower':'')+'</small>';
 }
 const distance=(c:Company,b:Building)=>Math.hypot(c.x-b.x-.5,c.y-b.y-.5);
@@ -38,7 +38,7 @@ export function fieldDuty(s:State,sel:Company[]){
   const note=sel.length?`<b>Field orders · ${sel.length} selected</b>
     <small>${sel.length===1?readinessLabel(sel[0]):'Veterans hit harder. Fatigue above 40% slows marching and weakens attacks.'}</small>
     ${actions.length?'<div class="duty-actions">'+actions.join('')+'</div>':''}
-    <small>${sel.some(c=>c.type==='siege')?'Siege engines reload near a keep or barracks. ':''}${sel.some(c=>c.fatigue)?'Rest recovers fatigue three times faster while safe.':''}</small>`:'';
+    <small>${sel.some(c=>c.type==='siege')?`Spearmen or archers beside a trebuchet reload it in ${SUPPLY.reload}s. A keep or barracks reloads at once. `:''}${sel.some(c=>c.fatigue)?'Rest recovers fatigue three times faster while safe.':''}</small>`:'';
   return '<section class="field-duty">'+note+crews+'</section>';
 }
 

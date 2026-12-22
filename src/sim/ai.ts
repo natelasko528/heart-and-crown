@@ -12,6 +12,7 @@ import { leader, leagueWhy, met, names, WARN_LEAD, LEAGUE_TRUCE, marchAt } from 
 import { State, Kingdom, rnd, countOf, canPlace, yieldAt, placeBuilding, costOfB, canAfford, unlockedB, unlockedU, matchStudy, availableTechs, setResearch, trainCompany, companiesOf, orderCompany, strength, declareWar, threat, aiWantsPeace, makePeace, offerEvent, fundCathedral, costOfU, signPact, getB, has, setAiHook, isDone, projectOf, projectText, leaguePrice, racing, stallWhy, stallPrice, stallProject } from './sim';
 import './sites';
 import './projects'; // the roads' mid-game projects
+import { fetching, resupply, supplied } from './field-duty';
 
 // Against a human ruler only: once at war, how long they raid before they may storm the keep (seconds), so a first siege is seen coming.
 const HUMAN_SIEGE_DELAY = [780, 480, 150];
@@ -481,6 +482,10 @@ function military(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
   let sent = 0, onHuman = 0;
   sorted.forEach((c, i) => {
     if (c.order.kind === 'recall') return;
+    // its own errands are left alone: healing at a rally, fetching shot or standing by an engine, out with a raid party
+    if (!s.multiplayer && (c.rest !== undefined || c.route !== undefined || fetching(c) || (c.type === 'siege' && c.ammo === 0) || c.supply !== undefined || (c.party !== undefined && !underAttack))) return;
+    // (the stand-in ruler of a measured run plays by the player's rules, so it orders its own engines to the carts)
+    if (k.human && !s.headless && c.type === 'siege' && c.ammo === 0 && !supplied(s, c) && resupply(s, c)) return;
     if (c.proj !== undefined && !underAttack) return; // on a road project (projects.ts): that party keeps its own orders
     if (waves && !k.ai.waveGo && k.waveWarn === k.waveAt && ready.includes(c)) {
       // A company mustering for the march guards the gate. It is unavailable
