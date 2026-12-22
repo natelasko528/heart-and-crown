@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Hearth &amp; Crown</string>
+    <string name="title_activity_main">Hearth &amp; Crown</string>
+    <string name="package_name">com.hearthandcrown.game</string>
+    <string name="custom_url_scheme">com.hearthandcrown.game</string>
+</resources>

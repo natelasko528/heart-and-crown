@@ -1,0 +1,63 @@
+apply plugin: 'com.android.application'
+
+// The version is the game's own (package.json). versionCode must rise with every Play upload: 1.2.3 becomes 10203,
+// and HC_BUILD_NUMBER overrides it for a second upload of the same version.
+def gameVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+def (major, minor, patch) = gameVersion.tokenize('.').collect { it.toInteger() }
+def buildNumber = (System.getenv('HC_BUILD_NUMBER') ?: (major * 10000 + minor * 100 + patch).toString()).toInteger()
+
+// Release signing comes from android/keystore.properties (never committed) or from the environment. With neither,
+// release builds stay unsigned. See docs/STORE.md.
+def signingFile = rootProject.file('keystore.properties')
+def signing = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+def signingValue = { String property, String variable -> signing.getProperty(property) ?: System.getenv(variable) }
+def storePath = signingValue('storeFile', 'HC_KEYSTORE_FILE')
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+
+android {
+    namespace = "com.hearthandcrown.game"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.hearthandcrown.game"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode buildNumber
+        versionName gameVersion
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        if (storePath) {
+            release {
+                storeFile rootProject.file(storePath)
+                storePassword signingValue('storePassword', 'HC_KEYSTORE_PASSWORD')
+                keyAlias signingValue('keyAlias', 'HC_KEY_ALIAS')
+                keyPassword signingValue('keyPassword', 'HC_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (storePath) signingConfig signingConfigs.release
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'
