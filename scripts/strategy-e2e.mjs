@@ -74,7 +74,7 @@ export async function startReplay({page, evalJs, wait, state, tapSel, tapXY, dra
   assert.ok(start.challenge);
   assert.equal(await evalJs(()=>window.__hc.app.s.opening),'cathedral');
   await show('tracker','#mis');
-  await tap('#mis-head');
+  await tap('#mis-head');if(page.viewport().width<600)await tap('#goal-more');
   await show('objectives','#screen');
   await tap('#mission-next');
   await show('quarry');

@@ -104,7 +104,7 @@ export default async function river({ page, evalJs, state, tapSel, tapXY, drag, 
 
   console.log('River journey', {viewMode, VW, VH});
   await tap('[data-s="new"]');
-  await tap('[data-s="pace:short"]');
+  await tap('[data-s="more"]');await tap('[data-s="pace:short"]');
   await tap('#seed');
   await page.keyboard.down('Control');
   await page.keyboard.press('a');
@@ -136,9 +136,9 @@ export default async function river({ page, evalJs, state, tapSel, tapXY, drag, 
   assert.ok(site.ordinary,'Land buildings should not occupy a river');
   const {hx,hy} = await state();
   const land = {x:hx+1,y:hy};
-  const before = (await state()).place;
   await tile(land);
-  assert.deepEqual((await state()).place,before,'Harbor accepted land');
+  const refused = (await state()).place; // a plot is preselected now: a land tap may clear it but never take it
+  assert.ok(refused.x!==land.x||refused.y!==land.y,'Harbor accepted land');
   await tile(site);
   assert.equal((await state()).place?.x,site.x);
   assert.equal((await state()).place?.y,site.y);

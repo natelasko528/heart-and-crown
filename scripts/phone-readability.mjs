@@ -9,7 +9,7 @@ export default async function exercise({page,wait,state,tapSel,viewMode,shot}){
     if(sel.startsWith('[data-s=')) await page.$eval(sel,e=>e.scrollIntoView({block:'nearest',behavior:'instant'}));
     assert.ok(await tapSel(sel,{wait:280}),sel);
   }
-  for(const id of ['new','pace:short','tut:0','start','brief-go']){
+  for(const id of ['new','more','pace:short','tut:0','start','brief-go']){
     if(id==='tut:0') await page.$eval('#seed',el=>el.value='1739');
     await tap('[data-s="'+id+'"]');
   }

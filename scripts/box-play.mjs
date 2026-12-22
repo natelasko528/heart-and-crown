@@ -224,7 +224,7 @@ export async function exercise(page,shot,renderer){
 }
 
 export default async function box({page,ff,wait,shot,viewMode}){
-  for(const step of ['new','pace:short','tut:0','start','brief-go']){
+  for(const step of ['new','more','pace:short','tut:0','start','brief-go']){
     if(step==='tut:0')await page.$eval('#seed',el=>el.value='1739');
     await press(page,'[data-s="'+step+'"]');
   }

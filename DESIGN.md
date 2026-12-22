@@ -179,3 +179,14 @@ Private web skirmishes use the fixed-step simulation with a host clock, per-seat
 The survey pauses the clock. It shows explored terrain, discovered sites and buildings,
 friendly companies and foreign companies currently in sight. A destination moves the camera
 without issuing orders. A suggested building site also requires confirmation before spending.
+
+## Overhaul: first
+
+- Title: **Play now** starts a realm with no setup or briefing page, using remembered choices (defaults: Knight, Small, Standard, Valley). The tutorial is on for a first-timer. **Continue** comes first when a save exists. **Customize** opens setup; waterways, campaign, house, time limit and map number are folded under **More options**, and **Raise the banner** stays pinned. `#title-extra` is an empty row for other features.
+- Setup choices (not the seed) persist in `localStorage.hc_setup`. The briefing is a goal and three ways to win; rules and rivals fold away.
+- Tutorial, 7 steps: select your spearmen, order the attack, fight, place a Farm, place a Lumber Camp, choose a study, take a gift (+15 stone or +20 timber). A guard company arrives with the scout (solo tutorial only, only if you have no troops). Nothing engages until you order it. The first scout has 22 HP and 3 attack and pays 30 gold.
+- Later lessons are one-line tips (`src/tips.ts`), at most one at a time, 9 s each, 20 s apart, once per profile (`hc_tips`); a tip counts as told after 2 s on screen or a tap.
+- Reward banner (`src/rewards.ts`): chapter, new age, first fight, study (shorter), great victory. About 2.4 s, takes no taps, hidden under full pages and cards, no flying icons with reduced motion. Solo only.
+- Phones: one alert shows at a time with a **+N** button (opens the rest for 7 s), order: warnings, raid, battle, news. The minimap starts folded (`hc_minimap` remembers). The dashed territory line shows only while placing.
+- Placement preselects the best plot, so building is one tap; the district choice is an optional toggle ("Near keep" / "Farther out").
+- Tapping the mission banner on a phone opens the **Next goal** half sheet: two objectives, a **Meanwhile** side action when both only wait, and **More** for the full page.

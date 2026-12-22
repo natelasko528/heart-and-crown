@@ -12,7 +12,7 @@ export default async function mixed({page,tapSel,clickTile,evalJs,key,ff,wait,sh
     return {speed,place,tab,orders:s.kingdoms[0].training.length,focus:document.activeElement.id,
       farm:s.buildings.some(b=>!b.owner&&b.type==='farm')};
   });
-  for(const id of ['new','pace:short','tut:0'])await click('[data-s="'+id+'"]');
+  for(const id of ['new','more','pace:short','tut:0'])await click('[data-s="'+id+'"]');
   await page.$eval('#seed',el=>{el.value='1739';el.dispatchEvent(new Event('input',{bubbles:true}))});
   for(const id of ['start','brief-go'])await click('[data-s="'+id+'"]');
   await page.waitForSelector('#clock',{visible:true});

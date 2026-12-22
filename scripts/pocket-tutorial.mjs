@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { checkPhoneHud } from './hud-check.mjs';
 
 export const waitUntil='load';
-export default async function lesson({page,wait,tapSel,drag,shot}){
+export default async function lesson({page,wait,tapSel,shot}){
   const tap=async sel=>{
     await page.waitForSelector(sel,{visible:true,timeout:9000});
     if(sel.startsWith('[data-s='))await page.$eval(sel,e=>e.scrollIntoView({block:'nearest',behavior:'instant'}));
@@ -12,7 +12,7 @@ export default async function lesson({page,wait,tapSel,drag,shot}){
     });
     assert(hit,'Tap blocked '+sel);assert(await tapSel(sel,{wait:350}));
   };
-  for(const id of ['new','pace:short','tut:1','start','brief-go']){
+  for(const id of ['new','more','pace:short','tut:1','start','brief-go']){
     if(id==='tut:1')await page.$eval('#seed',e=>e.value='1739');
     await tap('[data-s="'+id+'"]');
   }
@@ -20,11 +20,19 @@ export default async function lesson({page,wait,tapSel,drag,shot}){
   const size=async(width,height)=>{await page.setViewport({...page.viewport(),width,height});await wait(510)};
   await size(844,390);
   await shot('lesson');
-  await tap('#mis-head');await tap('[data-s="mis-close"]');
-  await tap('#tut [data-a="tutnext"]');
+  await tap('#mis-head');await tap('#goal-more');await tap('[data-s="mis-close"]');
   await size(390,844);
-  await drag(310,465,72,465);
-  await page.waitForFunction(()=>window.__hc.app.s.tut===2,{timeout:4500});
+  // The first lesson is the fight: select your men, then give the order yourself.
+  for(const foe of [false,true]){
+    await wait(400);
+    const at=await page.evaluate(foe=>{
+      const {app:{s},project}=__hc,c=s.companies.find(c=>foe?c.tut:!c.owner),map=document.getElementById('c').getBoundingClientRect();
+      const [x,y]=project(c.x,c.y);return {x:x+map.left,y:y+map.top,hit:document.elementFromPoint(x+map.left,y+map.top)?.id};
+    },foe);
+    assert.equal(at.hit,'c',JSON.stringify(at));
+    await page.touchscreen.tap(at.x,at.y);
+    await page.waitForFunction(n=>window.__hc.app.s.tut===n,{timeout:4500},foe?2:1);
+  }
   await size(568,320);
   await tap('#nav-army');
   await shot('recruit');

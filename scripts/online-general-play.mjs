@@ -90,7 +90,7 @@ try{
     return options.sort((a,b)=>a.distance-b.distance)[0];
   });
   assert(tile,'Need a reachable approach');
-  await tap(g,'.mm-expand');await tap(g,large,tile.u,tile.v);await tap(g,'.mm-general');
+  if(await g.$('.mm-restore:not([hidden])'))await tap(g,'.mm-restore');await tap(g,'.mm-expand');await tap(g,large,tile.u,tile.v);await tap(g,'.mm-general');
   await both(()=>__hc.app.s.generals[1].field?.kind==='move');
   console.log('Guest marching via battle map');
   await both(({x,y})=>Math.hypot(__hc.app.s.generals[1].x-x-.5,__hc.app.s.generals[1].y-y-.5)<.32,tile);

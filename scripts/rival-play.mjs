@@ -28,7 +28,7 @@ export default async function test({page,tapSel,tapXY,wait,ff,shot,viewMode,VW})
     if(right)await page.mouse.click(x,y,{button:'right'});else await tapXY(x,y);
     await wait(290);
   }
-  await tap('[data-s=new]');await tap('[data-s="pace:short"]');
+  await tap('[data-s=new]');await tap('[data-s="more"]');await tap('[data-s="pace:short"]');
   await page.$eval('#seed',el=>{el.value='1739';el.dispatchEvent(new Event('input',{bubbles:true}))});
   for(const sel of ['tut:0','start','brief-go'])await tap('[data-s="'+sel+'"]');
   await page.waitForFunction(()=>window.__hc?.app.s&&!__hc.view.pending,{timeout:70000});
@@ -132,7 +132,7 @@ export default async function test({page,tapSel,tapXY,wait,ff,shot,viewMode,VW})
   assert.equal(repeat.army[0].tt,'general');
   assert.deepEqual(repeat.leader,duel.leader);
   console.log('General-only, mixed force, stop and renewed direct focus passed.');
-  await tap('#cmd-stop');await tap('.mm-expand');await tap('.mm-foe');
+  await tap('#cmd-stop');if(await page.$('.mm-restore:not([hidden])'))await tap('.mm-restore');await tap('.mm-expand');await tap('.mm-foe');
   assert.match(await page.$eval('.mm-pin',e=>e.textContent),/HP/);
   await shot('tracked');
   if(process.env.SIZES){

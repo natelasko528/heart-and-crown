@@ -47,7 +47,7 @@ export default async function transport({ page, evalJs, state, tapSel, tapXY, dr
   // orders use the same controls as play. Seed 1739 has a river near home.
   console.log('Transport journey', {viewMode, VW, VH});
   await tap('[data-s="new"]');
-  await tap('[data-s="pace:short"]');
+  await tap('[data-s="more"]');await tap('[data-s="pace:short"]');
   await tap('#seed');
   await page.keyboard.down('Control');
   await page.keyboard.press('a');

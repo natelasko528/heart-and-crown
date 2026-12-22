@@ -33,7 +33,7 @@ export default async function exercise({page,wait,state,tapSel,viewMode,shot,ff}
     }
     await shot(viewMode+'-steward-'+name);
   };
-  for(const id of ['new','pace:short','tut:0','start','brief-go']){
+  for(const id of ['new','more','pace:short','tut:0','start','brief-go']){
     if(id==='tut:0') await page.$eval('#seed',el=>el.value='1739');
     await tap('[data-s="'+id+'"]');
   }

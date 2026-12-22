@@ -152,3 +152,11 @@ Run the browser checks after building. Each journey uses a disposable browser pr
 | `node scripts/shipyard.mjs --check` | Rig rendering, fading, motion, batching and sprite bounds |
 
 To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art node scripts/shipyard.mjs`. Rebuild before comparing browser captures.
+
+## Overhaul: first
+
+- Selectors: `#play-now`, `#title-extra`, `[data-s="more"]` (`#setup-more`; open it before tapping `pace:`, `layout:`, `journey:`, `house:` or typing `#seed`), `.win-three`, `.brief-more`, `#tut .lesson`, `#tut-resume`, `#banner`, `#lane-more`, `#tip-line`, `#goal-<id>`, `#goal-side`, `#goal-more`.
+- Phones fold the minimap by default: tap `.mm-restore` before `.mm-expand`.
+- Phones show one alert: a second one (a battle behind a raid, news) is behind `#lane-more`.
+- Keys: `hc_setup`, `hc_minimap`, `hc_tips` (all removed by Delete all data).
+- Checks: `tsx scripts/first-check.ts` (in `test:first-tap`); `scripts/e2e.mjs` plays the 7-step tutorial.
