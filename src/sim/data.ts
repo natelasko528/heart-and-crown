@@ -422,7 +422,8 @@ export const ANSWER = { cathRaid: [99, 3, 1], towers: [0, 2, 4], pile: [0, 0, 15
 
 // round 16: a rival's learning rate against the human, by difficulty (Squire courts study slowly, so a Squire human on the Sword or the Spire is not outstudied)
 export const RIVAL_LEARN = [0.85, 1, 1] as const;
-// round 16: with a human in the game (not in the AI-only balance runs) a Squire court builds and studies still more slowly: its cathedral stages take x2 longer, its learning x0.8
+// round 16: with a human in the game (not in the AI-only balance runs) a Squire court builds and studies still more slowly: its cathedral stages take x2 longer, its learning x0.8.
+// A King court does both faster, or a careful human wins most peaceful reigns
 export const WITH_HUMAN = { slow: [2, 1, 0.85], learn: [0.8, 1, 1.18] } as const;
 
 // ---- siege supply: a trebuchet carries `shots`; with a company of spearmen or archers within `near` tiles and no foe within `foe`,

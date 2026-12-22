@@ -774,7 +774,9 @@ export function stageBill(s: State, k: Kingdom): Cost { const m = s.pace * (k.ro
 /** Seconds a stage takes when the masons lack nothing (idle labourers make it shorter). */
 /** The late race (LATE in data.ts): 1 until the clock passes `from`, then up to 1.15 (Squire), 1.6 (Knight) or 1.8 (King). */
 export const lateMul = (s: State) => 1 + Math.min(LATE.max[s.difficulty], Math.max(0, (s.time - LATE.from) / 60 * LATE.per[s.difficulty]));
-export const stageSecs = (s: State, k: Kingdom) => CATHEDRAL.stageTime * s.pace / lateMul(s) / (1 + ((k.rates?.labour ?? 1) - 1) * CATHEDRAL.labour) / (projOf(s, k.id, 'marble') ? 1.3 : 1) / (1 + 0.1 * (k.civic?.bell ?? 0)) / (1 + CHARTER.fx.cathedral * (k.road === 'cathedral' ? (k.civic?.charter_cathedral ?? 0) : 0)) / (siteMulNow(s, k) || 1) / ((k.rushUntil ?? 0) > s.time ? RUSH_FX.masons : 1) * (k.human ? 1 : CATHEDRAL.rivalSlow[s.difficulty] * (s.headless ? 1 : WITH_HUMAN.slow[s.difficulty])); // marble from the hill: masons 30% faster; a site decision may speed or slow them for a while
+/** How much a rival's masons or scholars are slowed or hurried with a human in the game. King's extra pace is for solo reigns only. */
+const withHuman = (s: State, what: 'slow' | 'learn') => s.headless || (s.multiplayer && s.difficulty === 2) ? 1 : WITH_HUMAN[what][s.difficulty];
+export const stageSecs = (s: State, k: Kingdom) => CATHEDRAL.stageTime * s.pace / lateMul(s) / (1 + ((k.rates?.labour ?? 1) - 1) * CATHEDRAL.labour) / (projOf(s, k.id, 'marble') ? 1.3 : 1) / (1 + 0.1 * (k.civic?.bell ?? 0)) / (1 + CHARTER.fx.cathedral * (k.road === 'cathedral' ? (k.civic?.charter_cathedral ?? 0) : 0)) / (siteMulNow(s, k) || 1) / ((k.rushUntil ?? 0) > s.time ? RUSH_FX.masons : 1) * (k.human ? 1 : CATHEDRAL.rivalSlow[s.difficulty] * withHuman(s, 'slow')); // marble from the hill: masons 30% faster; a site decision may speed or slow them for a while
 const pacedCost = (s: State, c?: Cost) => { if (!c) return undefined; const o: Cost = {}; for (const r of RES) if (c[r]) o[r] = Math.round(c[r]! * s.pace / 5) * 5; return o; };
 /** The gate rules in a sentence, for the site's placement and its first toast. */
 export const CATH_RULES = 'Waive entry fees with 3 cottages within 3 tiles (stage 2), a market within 3 (stage 3) and a monastery within 4 (stage 4).';
@@ -1251,7 +1253,7 @@ function treasury(s: State, k: Kingdom, r: Rates) {
 export const warSlowed = (s: State, k: Kingdom) => s.time - (k.ai.razedAt ?? -1e9) < 120 && s.war[k.id].some(Boolean);
 export function researchRate(s: State, k: Kingdom, techId = k.researching) {
   const unpaid = techId && TECH[techId].era === 3 && k.res.gold <= 0;
-  const difficulty = k.human ? 1 : RIVAL_LEARN[s.difficulty] * (s.headless ? 1 : WITH_HUMAN.learn[s.difficulty]);
+  const difficulty = k.human ? 1 : RIVAL_LEARN[s.difficulty] * withHuman(s, 'learn');
   const local = practicalStudy(s, k, techId)?.active ? 1 + PRACTICE_BONUS : 1;
   return k.rates.learning * local * (unpaid ? 0.5 : 1) * lateMul(s) * difficulty * (warSlowed(s, k) ? 1 - WAR_DRAG : 1);
 }
