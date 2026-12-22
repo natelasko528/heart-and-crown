@@ -74,6 +74,14 @@ export async function library(): Promise<Library> {
           if(Math.abs(paint.getY(i)/red-.52)<.05 && Math.abs(paint.getZ(i)/red-.03)<.012)uv.setX(i,3.5);
         }
       }
+      // Sun-faded cloth: striped awnings should not outshine the troops.
+      if (/stall$|^tent\d/.test(obj.name)) {
+        const paint=g.getAttribute('color');
+        for(let i=0;i<paint.count;i++){
+          const r=paint.getX(i),gr=paint.getY(i),b=paint.getZ(i),mid=.25*r+.63*gr+.12*b;
+          paint.setXYZ(i,(r+(mid-r)*.36)*.9,(gr+(mid-gr)*.36)*.9,(b+(mid-b)*.36)*.9);
+        }
+      }
       if (/^(oak|fir|hedge)\d/.test(obj.name)) models.set(obj.name+'-horizon',canopy(obj.name,g));
       if (/^flowers\d/.test(obj.name)) {
         models.set(obj.name,flowers(Number(obj.name.slice(-1))));

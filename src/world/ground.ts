@@ -180,10 +180,12 @@ export function landscape(s:MapData) {
   const crop=(area?:GroundWindow)=>{floor(area);river(area)};
   return {ground,water,banks,crop,heightAt:heightSampler(s.w,bases,fine,ground.getAttribute('position'))};
 }
-export function groundMaterial(map:T3.Texture,snow?:SnowSurface) {
+export type StreetLayer={map:{value:T3.Texture};size:{value:T3.Vector2}};
+export function groundMaterial(map:T3.Texture,snow?:SnowSurface,streets?:StreetLayer) {
   const mat=new T3.MeshLambertMaterial({vertexColors:true});
   mat.onBeforeCompile=shader=>{
     shader.uniforms.earth={value:map};
+    if(streets){shader.uniforms.streets=streets.map;shader.uniforms.span=streets.size}
     shader.vertexShader='attribute float settling;varying float capacity;attribute vec4 weights; varying vec4 ground; varying vec2 coords;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       coords=position.xz;
@@ -192,6 +194,7 @@ export function groundMaterial(map:T3.Texture,snow?:SnowSurface) {
     shader.fragmentShader=`
       varying float capacity;varying vec4 ground;varying vec2 coords;
       uniform sampler2D earth;
+      ${streets?'uniform sampler2D streets;uniform vec2 span;':''}
       vec2 wrap(vec2 p){return .018+.464*abs(fract(p*.5)*2.-1.);}
       `+shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
@@ -213,6 +216,12 @@ export function groundMaterial(map:T3.Texture,snow?:SnowSurface) {
         vec3 shingle=mix(road,hill,.54)*vec3(.76,.73,.62);
         float heightDetail=dot(floorTone,vec3(.25,.62,.13))*mix(.008,.016,ground.y)*(1.-bank);
         diffuseColor.rgb=mix(diffuseColor.rgb*floorTone,shingle,bank);
+        ${streets?`
+        // Lanes, cobbles and furrows, painted once per change of the town.
+        vec4 town=texture2D(streets,coords/span);
+        diffuseColor.rgb=mix(diffuseColor.rgb,town.rgb*(.84+.62*grass.g),town.a*(1.-bank));
+        path=max(path,min(1.5,town.a*1.6)); // trodden lanes hold less snow
+        `:''}
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.106,.138,.15),ground.z*ground.z);
         ${snow?landSnow:''}
       `).replace('#include <normal_fragment_maps>',relief);

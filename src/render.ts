@@ -11,9 +11,10 @@ import { castShadow, lightTerrain, terrainLayer, warmLandscape } from './world/f
 import { coatRevision, releaseSnow, snowGround, snowSprite, startCoats } from './world/flat-snow';
 import { visualSnowCover } from './sim/snow';
 import { drawTracks } from './snow-tracks';
+import { paintStreets, streetPlan, type StreetPlan } from './world/streets';
 import { battleTime, launchFraction } from './world/time';
 import { drawFormation } from './world/flat-companies';
-import { drawHouseArc, drawPlates, placePlates, rankScale, ringRadius, spaceRanks } from './world/company-layout';
+import { drawPlates, placePlates, rankScale, ringRadius, spaceRanks } from './world/company-layout';
 import { poseSheet } from './world/pose-atlas';
 import { atmosphere, flatLighting, glow } from './atmosphere';
 import { skyAt } from './sky';
@@ -189,6 +190,10 @@ export function clampCam() {
   c.x = rail&&vw>mw ? (mw-vw)/2 : Math.max(-margin,Math.min(mw-vw+margin+pw,c.x));
   c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
   if (big) { const [x0, y0, x1, y1] = knownRect(s), mx = vw * 0.18, my = vh * 0.18; /* the explored land always keeps a good part of the view: at most 18% of it may be unexplored on each side */ if (x1 >= x0) { const lx = (x0 - 1) * TS - mx, hx = (x1 + 2) * TS + mx - vw + pw, ly = (y0 - 1) * TS - my, hy = (y1 + 2) * TS + my - vh; c.x = hx >= lx ? Math.max(lx, Math.min(hx, c.x)) : (lx + hx) / 2; c.y = hy >= ly ? Math.max(ly, Math.min(hy, c.y)) : (ly + hy) / 2; } }
+  // Never slide far past the valley's rim: at most a sliver of mist beside it (more above and below, where the bars cover it).
+  const rim = TS * .6, lo = -rim, hi = mw - vw + rim + pw, top = -rim - (app.hudTop + 8) / c.z, low = mh - vh + rim + 150 / c.z;
+  c.x = hi >= lo ? Math.max(lo, Math.min(hi, c.x)) : (lo + hi) / 2;
+  c.y = low >= top ? Math.max(top, Math.min(low, c.y)) : (top + low) / 2;
 }
 const h2 = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 668265263 + k * 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 function region(x: number, y: number, k: number) { // smooth, patchy value for picking texture variants
@@ -212,6 +217,8 @@ export function buildingSprite(s: State, b: { type: BType; owner: number; stage?
   return frames[id] ? id : frames[b.type] ? b.type : id;
 }
 const SIZE: Record<string, number> = { keep: 1.75, cathedral: 1.95, wall: 1.08, tower: 1.2, university: 1.45, market: 1.35, monastery: 1.4 };
+// Drawn size of a building: all but the keep and walls stand a little back, so the lanes show between them.
+const bulk = (type: string) => (SIZE[type] ?? 1.3) * (type === 'keep' || type === 'wall' ? 1 : .89);
 
 // ---- particles & transient visuals (never saved) ----
 interface P { x: number; y: number; vx: number; vy: number; life: number; max: number; id: string; size: number; grow: number; rot: number; spin: number; a: number; g: number; }
@@ -230,6 +237,7 @@ const cvis = new Map<number, CompanyPose>();
 const bvis = new Map<number, { done: boolean; progress: number; hp: number; hit: number }>();
 let previousTime = -1;
 const chart=new StructureChart();
+let streets:StreetPlan|undefined;
 let vis = new Uint8Array(0), terr = new Int8Array(0), visT = -1, lastN = -1;
 type PlaceTile = { x: number; y: number; v: number; ok: boolean; recommended?: boolean; district?: 'local'|'frontier'; market?: ReturnType<typeof marketNeighbors> } & StudyPreview;
 let placeCache: { key: string; list: PlaceTile[]; best: number } = { key: '', list: [], best: 0 };
@@ -241,7 +249,9 @@ const sprC = new Map<string, HTMLCanvasElement>(); let sprK = 0, sprKAt = 0, spr
 function sprImg(id: string, f: number[], w: number, source:HTMLImageElement): HTMLCanvasElement | null {
   const k = app.cam.z * dpr, now = spriteTime; if (Math.abs(k - sprK) > 1e-6) { sprK = k; sprKAt = now; sprC.clear(); sprBytes = 0; return null; } if (now - sprKAt < 250) return null; // pinching: draw straight from the atlas
   const px = Math.max(8, Math.round(w * k / 2) * 2); if (px > f[2]) return null; const key = id + '|' + px; let c = sprC.get(key);
-  if (!c) { if (sprBytes > 24 * 1048576) { sprC.clear(); sprBytes = 0; } c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d')!; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(source, f[0], f[1], f[2], f[3], 0, 0, px, px); sprC.set(key, c); sprBytes += px * px * 4; }
+  if (!c) { if (sprBytes > 24 * 1048576) { sprC.clear(); sprBytes = 0; } c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d')!; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(source, f[0], f[1], f[2], f[3], 0, 0, px, px);
+    if (/^market/.test(id)) { g.globalCompositeOperation = 'saturation'; g.globalAlpha = .34; g.fillStyle = '#808080'; g.fillRect(0, 0, px, px); g.globalCompositeOperation = 'destination-in'; g.globalAlpha = 1; g.drawImage(source, f[0], f[1], f[2], f[3], 0, 0, px, px); } // calmer awnings
+    sprC.set(key, c); sprBytes += px * px * 4; }
   return c;
 }
 function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number; snow?:number } = {}) {
@@ -321,7 +331,7 @@ function chunkKey(s: State, cx: number, cy: number, fog: boolean): number { // c
   for (let y = cy * CT - m; y < cy * CT + CT + m; y++) for (let x = cx * CT - m; x < cx * CT + CT + m; x++) {
     const inside = x >= 0 && y >= 0 && x < s.w && y < s.h, i = y * s.w + x, e = inside && s.explored[i] === 1; if (inside) any = true; if (e) none = false;
     if (!e && x >= cx * CT - 1 && x <= cx * CT + CT && y >= cy * CT - 1 && y <= cy * CT + CT) all = false;
-    h = (Math.imul(h, 31) + (e ? 1 : 0) + (!fog && inside && chart.footprints[i] ? 2 : 0)) | 0;
+    h = (Math.imul(h, 31) + (e ? 1 : 0) + (!fog && inside && chart.footprints[i] ? 2 : 0) + (!fog && inside ? streets?.stamp[i] ?? 0 : 0)) | 0;
   }
   keyEmpty = fog ? all : !any; keyFull = fog && none; return h; // full: nothing known anywhere near, the chunk is solid parchment
 }
@@ -340,6 +350,11 @@ function buildGround(s: State, ch: Chunk, cx: number, cy: number, R: number) {
   for (let y = cy * CT; y < (cy + 1) * CT && y < s.h; y++)
     for (let x = cx * CT; x < (cx + 1) * CT && x < s.w; x++)
       if (x >= 0 && y >= 0) riverBed(g, s, x, y, TS, R);
+  if(streets){
+    g.save();g.scale(TS,TS);
+    paintStreets(g,streets,cx*CT,cy*CT,(cx+1)*CT,(cy+1)*CT);
+    g.restore();
+  }
 }
 function starterGround(g:CanvasRenderingContext2D,s:State,cx:number,cy:number) {
   const ex=(x:number,y:number)=>s.explored[y*s.w+x]===1;
@@ -369,64 +384,36 @@ function starterGround(g:CanvasRenderingContext2D,s:State,cx:number,cy:number) {
   }
   layers.forEach((layer, li) => { g.globalAlpha = li === 0 ? 0.55 : li === 1 ? 0.92 : 1; for (const [x, y, id] of layer) { const c = splat(id, x, y); if (c) g.drawImage(c, x * TS - off + (h2(x, y, 11) - 0.5) * 14, y * TS - off + (h2(x, y, 12) - 0.5) * 14, SP, SP); } });
 }
-// Blend the edges of a single continuous parchment once. Both fully hidden
-// chunks and partly explored ones use exactly this texture at the same phase.
-let parchment: HTMLCanvasElement | undefined;
-function fogPaper() {
-  if (parchment) return parchment;
-  const src = tex.tex_fog;
-  if (!src) return;
-  const size = CW * 2;
-  const paper = document.createElement('canvas');
-  paper.width = paper.height = size;
-  const g = paper.getContext('2d')!;
-  g.drawImage(src, 0, 0, size, size);
-  for (const horizontal of [true, false]) {
-    const wrap = document.createElement('canvas');
-    wrap.width = wrap.height = size;
-    const w = wrap.getContext('2d')!;
-    for (const offset of [-size / 2, size / 2]) {
-      w.drawImage(paper, horizontal ? offset : 0, horizontal ? 0 : offset);
-    }
-    const fade = w.createLinearGradient(0, 0, horizontal ? size : 0, horizontal ? 0 : size);
-    fade.addColorStop(0, '#000'); fade.addColorStop(.28, 'transparent');
-    fade.addColorStop(.72, 'transparent'); fade.addColorStop(1, '#000');
-    w.globalCompositeOperation = 'destination-in'; w.fillStyle = fade;
-    w.fillRect(0, 0, size, size); g.drawImage(wrap, 0, 0);
+// Unscouted land lies under cool valley mist, the same colours as the 3D bank.
+// One seamless sheet (4 MiB), shared by every chunk at every zoom.
+let mist: HTMLCanvasElement | undefined;
+function mistSheet() {
+  if (mist) return mist;
+  const n = 256, small = document.createElement('canvas');
+  small.width = small.height = n;
+  const p = small.getContext('2d')!, im = p.createImageData(n, n);
+  // Periodic value noise in a few octaves, so the sheet tiles without a seam.
+  const wave = (u: number, v: number, f: number) => {
+    const x = u * f, y = v * f, i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, s = a * a * (3 - 2 * a), t = b * b * (3 - 2 * b);
+    const at = (c: number, r: number) => h2(c % f, r % f, f);
+    return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t;
+  };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = x / n, v = y / n, warp = wave(u, v, 4) - .5;
+    const body = .5 * wave((u + warp * .12) % 1 + (warp < 0 ? 1 : 0), v, 5) + .3 * wave(u, v, 11) + .14 * wave(u, v, 23) + .06 * wave(u, v, 61);
+    const lift = smooth((body - .28) / .5);
+    im.data.set([38 + 50 * lift, 55 + 62 * lift, 63 + 66 * lift, 255], (y * n + x) * 4);
   }
-  // Overlay several scales, so no four-tile block repeats. Keep one shared
-  // sheet (4 MiB) for every zoom level, even beyond the edge of the map.
-  const sheet = document.createElement('canvas');
-  sheet.width = sheet.height = 4 * CW;
-  const ctx = sheet.getContext('2d')!;
-  ctx.fillStyle = '#4b3524';
-  ctx.fillRect(0, 0, sheet.width, sheet.height);
-  for (const [repeat, opacity] of [[1,.76],[2,.28],[5,.35]]) {
-    ctx.globalAlpha = opacity;
-    // Vary the grain direction across scales. Blur the lowest frequency
-    // base to remove straight joins inside the source atlas.
-    ctx.translate(sheet.width,0); ctx.rotate(Math.PI/2);
-    ctx.filter = repeat===1 ? 'blur(6px)' : 'none';
-    const dim = sheet.width / repeat;
-    for (let j = 0; j < repeat; j++) for (let i = 0; i < repeat; i++) {
-      const x = Math.round(i * dim), y = Math.round(j * dim);
-      if (repeat===1) {
-        ctx.save();
-        ctx.scale(dim/size,dim/size);
-        ctx.fillStyle=ctx.createPattern(paper,'repeat')!;
-        ctx.fillRect(-12,-12,size+24,size+24);
-        ctx.restore();
-        continue;
-      }
-      ctx.drawImage(paper, x, y, Math.round((i+1)*dim)-x, Math.round((j+1)*dim)-y);
-    }
-  }
-  return parchment = sheet;
+  p.putImageData(im, 0, 0);
+  mist = document.createElement('canvas');
+  mist.width = mist.height = 4 * CW;
+  const m = mist.getContext('2d')!;
+  m.imageSmoothingQuality = 'high';
+  m.drawImage(small, 0, 0, mist.width, mist.height);
+  return mist;
 }
 function paintPaper(g: CanvasRenderingContext2D, cx:number, cy:number, x:number, y:number, w:number, h:number) {
-  const paper = fogPaper();
-  if (paper) g.drawImage(paper, (cx & 3) * CW, (cy & 3) * CW, CW, CW, x, y, w, h);
-  else { g.fillStyle = '#3b2a1a'; g.fillRect(x, y, w, h); }
+  g.drawImage(mistSheet(), (cx & 3) * CW, (cy & 3) * CW, CW, CW, x, y, w, h);
 }
 function buildFog(s: State, ch: Chunk, cx: number, cy: number, R: number) {
   const g = chunkCanvas(ch, cx, cy, R);
@@ -501,6 +488,7 @@ function regionSig(s: State, fog: boolean, k: number, ox: number, oy: number, vw
       // Ownership changes redraw the border, even when the building stays.
       b |= terr[i] << 3;
       if (chart.footprints[i]) b |= 4;
+      b = (b + Math.imul(streets?.stamp[i] ?? 0, 8)) | 0;
     }
     h = (Math.imul(h, 31) + b + 1) | 0;
   }
@@ -555,20 +543,26 @@ function paintBorders(g: CanvasRenderingContext2D, s: State, k: number, ox: numb
   g.setLineDash([]);
   g.restore();
 }
-// Unexplored land and the outside of the map share a parchment texture.
-// A ruled edge and darker margin show where scouting stops.
+// The valley's rim: land fades into the mist instead of stopping at a ruled edge.
 function paintMapEdge(g: CanvasRenderingContext2D, s: State, k: number, ox: number, oy: number, vw: number, vh: number) {
-  const w = s.w * TS, h = s.h * TS;
-  if (ox <= 0 && oy <= 0 && ox + w * k >= vw && oy + h * k >= vh) return;
+  const w = s.w * TS, h = s.h * TS, deep = 1.6 * TS;
+  if (ox + deep * k <= 0 && oy + deep * k <= 0 && ox + (w - deep) * k >= vw && oy + (h - deep) * k >= vh) return;
   g.save();
-  g.beginPath(); g.rect(0, 0, vw, vh); g.rect(ox, oy, w * k, h * k);
-  g.fillStyle = '#1c0d0660'; g.fill('evenodd');
   g.setTransform(k, 0, 0, k, ox, oy);
-  g.beginPath(); g.rect(-8, -8, w + 16, h + 16);
-  g.strokeStyle = '#2b140dbb'; g.lineWidth = 10; g.stroke();
-  g.strokeStyle = '#ffcf7888'; g.lineWidth = 7; g.stroke();
-  g.strokeStyle = '#2b140dbb'; g.lineWidth = 4; g.stroke();
-  g.strokeStyle = '#ffe2a788'; g.lineWidth = 2; g.setLineDash([2, 14]); g.stroke();
+  const far = 4 * Math.max(vw, vh) / k;
+  // [gradient from the rim inwards, the strip it fades, everything beyond the rim]
+  for (const [ax, ay, bx, by, band, beyond] of [
+    [0, 0, deep, 0, [0, 0, deep, h], [-far, -far, far, h + 2 * far]],
+    [w, 0, w - deep, 0, [w - deep, 0, deep, h], [w, -far, far, h + 2 * far]],
+    [0, 0, 0, deep, [0, 0, w, deep], [0, -far, w, far]],
+    [0, h, 0, h - deep, [0, h - deep, w, deep], [0, h, w, far]],
+  ] as [number, number, number, number, [number, number, number, number], [number, number, number, number]][]) {
+    const fade = g.createLinearGradient(ax, ay, bx, by);
+    fade.addColorStop(0, '#47626b'); fade.addColorStop(.35, '#47626bb0'); fade.addColorStop(1, '#47626b00');
+    g.fillStyle = fade; g.fillRect(...band);
+    // Past the rim the mist sheet already lies there; just close over any sprite that overhangs.
+    g.fillStyle = '#47626ba0'; g.fillRect(...beyond);
+  }
   g.restore();
 }
 function bakeTerrain(g: CanvasRenderingContext2D, s: State, k: number, ox: number, oy: number, vw: number, vh: number) {
@@ -650,6 +644,7 @@ function refreshVis(s: State) {
   vis.fill(0); terr.fill(0);
   reveal(s, vis, seat);
   chart.update(s,seat,vis);
+  streets=streetPlan(s,chart.buildings);
   if (s.multiplayer) {
     // Drop concealed interpolated positions and accumulated damage immediately.
     for (const c of s.companies) if (c.owner !== seat && !isVisible(s,Math.floor(c.x),Math.floor(c.y))) cvis.delete(c.id);
@@ -742,7 +737,7 @@ export function draw(dt: number, now: number, touchingMap = false) {
       return;
     } catch(e){fail3D(e)}
   }
-  ctx.fillStyle = '#1a120b'; ctx.fillRect(0, 0, W, H); if (!s) return;
+  ctx.fillStyle = s ? '#47626b' : '#1a120b'; ctx.fillRect(0, 0, W, H); if (!s) return;
   // Avoid painting the same large valley twice on resume (first at full
   // density, then again when adaptive scaling kicks in). The HUD stays native.
   const overview = autoScale && s.buildings.length > 80 && app.cam.z <= (denseOverview ? .68 : OVERVIEW_ZOOM);
@@ -866,7 +861,7 @@ export function draw(dt: number, now: number, touchingMap = false) {
     ctx.globalCompositeOperation = 'lighter';
     for (const row of Object.values(byRow)) for (const b of row) {
       if (!('prog' in b) || b.prog < 1 || b.hp < b.maxHp * .6 || !isVisible(s, b.x, b.y)) continue;
-      const size = SIZE[b.type] ?? 1.3;
+      const size = bulk(b.type);
       const flicker = b.type === 'keep' ? 0 : .06 * Math.sin(ambient * 5 + b.id);
       const intensity = (1 - sky.daylight) * (.87 + flicker) * coverOpacity(actors, b.x, b.y, size);
       glow(ctx, buildingSprite(s, b), (b.x + .5) * TS, (b.y + .98) * TS, size * TS, intensity);
@@ -973,6 +968,12 @@ export function draw(dt: number, now: number, touchingMap = false) {
   drawMissionFx(dt, ambient);
 }
 
+function tokenPath(g: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, foe: boolean) {
+  g.beginPath();
+  if (!foe) { g.ellipse(x, y, rx, ry, 0, 0, 7); return; }
+  g.moveTo(x - rx * 1.2, y); g.lineTo(x, y - ry * 1.32); g.lineTo(x + rx * 1.2, y); g.lineTo(x, y + ry * 1.32); g.closePath();
+}
+
 function drawDecor(s: State, x: number, y: number, t: number, r: number, now: number, elapsed = 0, moonlight = 0) {
   // Pick up moonlight on the small silhouettes before the common night
   // tint. The overview cache and anything behind cover stay untouched.
@@ -1033,7 +1034,7 @@ function upMark(s: State, b: Building) {
   return upSet.has(b.id);
 }
 function drawBuilding(s: State, b: Building, now: number, dt: number, detail: boolean) {
-  const cx = (b.x + 0.5) * TS, by = (b.y + 0.98) * TS; const k = s.kingdoms[b.owner]; const w = TS * (SIZE[b.type] ?? 1.3);
+  const cx = (b.x + 0.5) * TS, by = (b.y + 0.98) * TS; const k = s.kingdoms[b.owner]; const w = TS * bulk(b.type);
   if(b.owner!==app.onlineSeat&&!isVisible(s,b.x,b.y)){
     bvis.delete(b.id);
     if(b.type==='harbor')drawHarbor(ctx,s,b);
@@ -1272,22 +1273,15 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
   const rx = grouped || !sel ? fitted : size*(.52+Math.sin(now*5)*.03);
   const ry = sel && !grouped ? size*.25 : rx*(.2/.42);
   if (sel && def0(c).range > 1.5) { const rg = rangeOf(s, c); ctx.strokeStyle = '#ffffff40'; ctx.lineWidth = 1.5 * pz; ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rg * TS, rg * TS * 0.86, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); } // bowshot, faintly
-  ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx, ry, 0, 0, 7);
-  // Company flags retain the house colour. Selection uses the same blue
-  // and gold on every seat, including the one with red heraldry.
-  if (grouped) {
-    ctx.fillStyle = '#113f59c9'; ctx.fill();
-    ctx.strokeStyle = '#211103'; ctx.lineWidth = 5/z; ctx.stroke();
-    ctx.strokeStyle = '#ffd967'; ctx.lineWidth = 3.5/z; ctx.stroke();
-    ctx.strokeStyle = '#fff9dc'; ctx.lineWidth = 1.8/z; ctx.stroke();
-  }
-  else if ((s.multiplayer||night>.38) && c.owner === app.onlineSeat && !sel) {
-    ctx.fillStyle = '#152f3db0'; ctx.fill();
-    drawHouseArc(ctx,v.x,v.y+8,rx,ry,k!.color,z);
-  }
-  else if (c.owner === app.onlineSeat) { ctx.fillStyle = s.multiplayer ? '#145573ce' : k!.color + (sel ? 'ee' : '99'); ctx.fill(); ctx.strokeStyle = sel ? '#fff' : '#0006'; ctx.lineWidth = sel ? 3.5 * pz : 1.5; ctx.stroke(); if (sel) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 4 * pz, ry + 3 * pz, 0, 0, 7); ctx.stroke(); } }
-  else if (foeOfMine) { ctx.fillStyle = out ? '#1a1414cc' : k!.color + 'aa'; ctx.fill(); ctx.strokeStyle = '#ff3b2e'; ctx.lineWidth = 3 * pz; ctx.stroke(); }
-  else { ctx.fillStyle = k!.color + '55'; ctx.fill(); ctx.strokeStyle = '#f4f0e6'; ctx.lineWidth = 2 * pz; ctx.setLineDash([5 * pz, 4 * pz]); ctx.stroke(); ctx.setLineDash([]); }
+  // A solid token under every company: house colour, light rim, dark halo.
+  // Friends stand on a disc, foes on a red-edged diamond.
+  const gx = v.x, gy = v.y + 8, foe = foeOfMine;
+  const token = (grow = 0) => tokenPath(ctx, gx, gy, rx + grow, ry + grow * .7, foe);
+  token(5 * pz); ctx.fillStyle = '#0b060380'; ctx.fill();
+  token(); ctx.fillStyle = out ? '#1a1414' : k?.color ?? '#2b2320'; ctx.fill();
+  ctx.lineWidth = 5.5 * pz; ctx.strokeStyle = '#120a05'; ctx.stroke();
+  ctx.lineWidth = 3 * pz; ctx.strokeStyle = sel ? '#ffd24a' : foe ? '#ff3b2e' : '#e9f2ff'; ctx.stroke();
+  if (sel) { token(7 * pz); ctx.lineWidth = 5 * pz; ctx.strokeStyle = '#211103'; ctx.stroke(); ctx.lineWidth = 2.5 * pz; ctx.strokeStyle = grouped ? '#fff9dc' : '#ffd24a'; ctx.stroke(); }
   if (eyed) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([6, 5]); ctx.lineDashOffset = now * 18; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 7 * pz, ry + 5 * pz, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   if (hurt) { ctx.strokeStyle = c.owner === app.onlineSeat ? '#ff5a4a' : '#fff2c0'; ctx.lineWidth = 4 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 3 * pz, ry + 2 * pz, 0, 0, 7); ctx.stroke(); lx -= v.face * 2.8 * (1 - smooth((time - v.hurt!) / .18)); }
   if (reduced) { lx = ly = rot = bob = 0; sqy = 1; }

@@ -21,6 +21,8 @@ import { battleTime } from './time';
 import { skyAt, type Sky } from '../sky';
 import { porterTrip } from './company-motion';
 import { CompanyGround } from './company-ground';
+import { TroopDiscs } from './troop-discs';
+import { hostile } from '../sim/sim';
 import { rankScale, spaceRanks } from './company-layout';
 import { chooseDetail, formationCosts, type Detail } from './company-detail';
 import { companyModel, actor, advance, Motion, pose, type Actor, type Action, type Pose } from './motion';
@@ -28,7 +30,8 @@ import { sfx } from '../audio';
 import { design, variant } from './kit';
 import { library, light, paint, textures, type Library } from './library';
 import { centre, density, project, unproject, view, type DrawContext } from './view';
-import { altitude, landscape, groundMaterial, random, mistMaterial, RIVER_LEVEL, type MapData, type Scenery } from './ground';
+import { altitude, landscape, groundMaterial, random, mistMaterial, RIVER_LEVEL, type MapData, type Scenery, type StreetLayer } from './ground';
+import { paintStreets, streetPlan, type StreetSite } from './streets';
 import { waterMaterial } from './current';
 import { overlay } from './overlay';
 import { SightLines, CoverPass, trunkOffset } from './cover';
@@ -37,6 +40,19 @@ import { shipPose } from './river-motion';
 
 
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+// A gentle filmic curve in display space: a little more contrast, warm lit
+// faces, cool shadows and rounded highlights. A few operations per pixel.
+function gradeTones(){
+  THREE.ShaderChunk.tonemapping_pars_fragment=THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+    'vec3 CustomToneMapping( vec3 color ) { return color; }',`vec3 CustomToneMapping( vec3 color ) {
+      vec3 v=sqrt(max(color*toneMappingExposure,0.));
+      v=mix(v,v*v*(3.-2.*v),.22)+.018*(1.-v);
+      v=mix(vec3(dot(v,vec3(.25,.62,.13))),v,1.08);
+      v*=mix(vec3(.97,.99,1.05),vec3(1.05,1.01,.95),smoothstep(.15,.8,v.g));
+      v=mix(v,.8+.2*(1.-exp(min(.8-v,0.)*5.)),step(.8,v));
+      return v*v;
+    }`);
+}
 // The frontispiece is a display map. It never enters the simulation or save slot.
 function frontispiece(){
   const w=18,land:MapData={w,h:w,seed:485,explored:[],terrain:[],bAt:[]};
@@ -65,6 +81,7 @@ type Batch={mesh:THREE.InstancedMesh;front?:THREE.InstancedMesh;items:Instance[]
 export class World {
   private scene=new THREE.Scene();
   private contacts=new CompanyGround(this.scene);
+  private discs=new TroopDiscs(this.scene);
   private cropTerrain?:(area?:GroundWindow)=>void;
   private surfaceHeight: (x:number,z:number)=>number=()=>0;
   private footHeight=(x:number,z:number)=>{
@@ -98,6 +115,9 @@ export class World {
   private haze=new THREE.Fog(0xc8d4cc,49.5,73);
   private mat:THREE.MeshLambertMaterial;
   private turf:THREE.Mesh;
+  private roads:THREE.CanvasTexture;
+  private streets:StreetLayer;
+  private streetKey='';
   private water:THREE.Mesh;
   private backdrop:THREE.Mesh;
   private cover=frontispiece();
@@ -149,7 +169,11 @@ export class World {
       this.fabric.set(key,rest);
     }
     this.mat=paint(maps,this.darkness,this.snow);this.coverPass=new CoverPass(paint(maps,this.darkness,this.snow),this.sight);this.motion=new Motion(maps);
-    this.turf=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(maps[1],this.snow));
+    this.roads=new THREE.CanvasTexture(document.createElement('canvas'));
+    this.roads.colorSpace=THREE.SRGBColorSpace;this.roads.flipY=false;
+    this.roads.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+    this.streets={map:{value:this.roads},size:{value:new THREE.Vector2(1,1)}};
+    this.turf=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(maps[1],this.snow,this.streets));
     this.water=new THREE.Mesh(new THREE.BufferGeometry(),waterMaterial(this.phase,maps[1],this.riverSky));
     this.water.position.y=RIVER_LEVEL;
     this.backdrop=new THREE.Mesh(new THREE.PlaneGeometry(200,200), mistMaterial(this.phase));
@@ -158,6 +182,8 @@ export class World {
     this.scene.add(this.turf,this.water,this.backdrop);
     this.scene.background=new THREE.Color(0x5e7579);
     this.turf.receiveShadow=this.water.receiveShadow=true;
+    gradeTones();
+    this.renderer.toneMapping=THREE.CustomToneMapping;
     this.renderer.shadowMap.enabled=true;
     this.renderer.shadowMap.type=THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate=false;
@@ -183,6 +209,20 @@ export class World {
     this.hitList.length=this.trees.length=this.tileList.length=0;
     this.sight.reset(0,1);
   }
+  private pave(land:MapData,sites:readonly StreetSite[]){
+    const plan=streetPlan(land,sites),key=land.w+':'+plan.key;
+    if(key===this.streetKey)return;
+    this.streetKey=key;
+    const canvas=this.roads.image as HTMLCanvasElement,px=Math.min(32,Math.floor(1536/Math.max(land.w,land.h)));
+    if(canvas.width!==land.w*px||canvas.height!==land.h*px){
+      this.roads.dispose();canvas.width=land.w*px;canvas.height=land.h*px;
+    }
+    const g=canvas.getContext('2d')!;
+    g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,canvas.width,canvas.height);
+    g.setTransform(px,0,0,px,0,0);paintStreets(g,plan,0,0,land.w,land.h);
+    this.streets.size.value.set(land.w,land.h);
+    this.roads.needsUpdate=true;
+  }
   private map(source:MapData,tick:number,chart?:DrawContext['chart']){
     const count=chart?.revision??0;
     if(this.lastMap===source&&this.lastTick===tick&&this.lastBuildings===count)return;
@@ -194,6 +234,7 @@ export class World {
     if(this.lastMap===source&&hash===this.lastSignature)return;
     if(this.lastMap!==source){this.positions.clear();this.sites.clear();this.lastGeometry=''}
     this.lastMap=source;this.lastSignature=hash;this.shadowKey='';
+    this.pave(land,chart?chart.buildings:this.cover.town.map(([x,y,id])=>({x,y,type:id.split('_')[0],owner:0})));
     this.turf.geometry.dispose();this.water.geometry.dispose();
     const terrain=landscape(land);
     this.cropTerrain=terrain.crop;
@@ -384,16 +425,17 @@ export class World {
     this.riverSky.value.set(wind,rain,cloud,gold);
     // Cool sky fill keeps terrain and unit silhouettes legible in moonlight.
     sun.color.setHex(0xffe8c8).lerp(shade.setHex(0x97bcff),night)
-      .lerp(shade.setHex(hour>12?0xff8c42:0xffab75),gold);
+      .lerp(shade.setHex(hour>12?0xff9a3c:0xffb45e),gold);
     // Separate the directional moonlight from the grey weather wash so
     // terrain relief, armour and roofs still catch light in a valley mist.
-    sun.intensity=(1.73+1.29*daylight)*(1-.79*cloud)*(1-.24*mist);
-    sky.color.setHex(0xd7e6ff).lerp(shade.setHex(0x95b7ee),storm)
+    // Overcast softens the shadows but must leave the town bright enough to play.
+    sun.intensity=(1.86+1.36*daylight)*(1-.44*cloud)*(1-.18*mist);
+    sky.color.setHex(0xd7e6ff).lerp(shade.setHex(0xa7c2ee),storm)
       .lerp(shade.setHex(0x779be0),night).lerp(shade.setHex(0xe89c91),gold*.42);
     sky.groundColor.setHex(0xc2a599).lerp(shade.setHex(0x595781),night);
-    sky.intensity=(1.39+.08*night)*(1+cloud*.19);
+    sky.intensity=(1.37+.24*night)*(1+cloud*.27);
     rim.color.setHex(0xffe3b7).lerp(shade.setHex(0x96c4ff),night).lerp(shade.setHex(0xe88053),gold);
-    rim.intensity=(.69+.95*night)*(1-.66*cloud);
+    rim.intensity=(.69+.95*night)*(1-.45*cloud);
     // The rain scatters cool light back onto exposed leaf and roof edges.
     // Keep the shadowed faces readable as the storm obscures the sun.
     if(storm){
@@ -406,6 +448,7 @@ export class World {
       rim.intensity+=2.4*flash;
       sky.intensity+=.57*flash;
     }
+    this.renderer.toneMappingExposure=(1+.07*cloud*daylight+.05*night)*(1-.12*current.snow);
     this.haze.color.setHex(0xc8d4cc).lerp(shade.setHex(0x45587c),night).lerp(shade.setHex(0xffb47e),gold*.64);
     const clear=app.settings.clarity;
     this.haze.near=clear?59:49.5-2.4*mist;this.haze.far=clear?85:73-8*mist;
@@ -432,6 +475,7 @@ export class World {
     }
     const cam=this.camera;
     this.contacts.begin();
+    this.discs.begin();
     const dx=w/(2*scale),dy=h/(2*scale);
     const land=this.lastMap!;
     this.cropTerrain?.(this.inField?undefined:groundWindow(x,z,dx,dy/Math.sin(pitch),yaw,land.w,land.h));
@@ -548,6 +592,7 @@ export class World {
     // when shadows are cached. A paused reinforcement may get only one draw.
     const shadowPass=this.renderer.shadowMap.enabled&&this.renderer.shadowMap.needsUpdate;
     this.contacts.flush();
+    this.discs.flush();
     this.renderer.render(this.scene,this.inField?this.eyes!.camera:this.camera);
     if(shadowPass)this.renderer.info.render.frame++;
   }
@@ -617,7 +662,7 @@ export class World {
       // Keep pointer feedback and the simulation independent of costly CPU
       // rasterization. Any change of framing or placement redraws at once.
       const key=[sightKey,view.width,view.height,x,z,density(),view.yaw,view.pitch,this.cameraScale,app.settings.rendering,this.lastSignature,leaders[0]?.officer?.id,leaders[0]?.rallyUntil,
-        app.settings.weather,app.settings.light,app.settings.clarity,s.buildings.length,s.companies.length,s.ships?.length,app.place?.type,app.place?.x,app.place?.y,app.speed,reduce.matches].join('/');
+        app.settings.weather,app.settings.light,app.settings.clarity,app.sel.join(),app.selE,s.buildings.length,s.companies.length,s.ships?.length,app.place?.type,app.place?.x,app.place?.y,app.speed,reduce.matches].join('/');
       const busy=leaders.some(g=>g.hp>0&&(g.owner===app.onlineSeat||ctx.visible(s,Math.floor(g.x),Math.floor(g.y)))&&
           (g.field || g.order!=='hold' || g.rallyUntil>now || g.strikeAt>now || now-g.hurtAt<.5))||
         s.companies.some(c=>c.owner===app.onlineSeat||ctx.visible(s,Math.floor(c.x),Math.floor(c.y)))||
@@ -692,7 +737,7 @@ export class World {
     this.scenery(ctx);
     for(const b of ctx.chart.buildings){
       if(b.type==='harbor'||!seen(b.x,b.y)) continue;
-      const h=altitude(s,b.x,b.y),k=b.type==='keep'?1.12:b.type==='wall'?1:.937;
+      const h=altitude(s,b.x,b.y),k=b.type==='keep'?1.12:b.type==='wall'?1:.87;
       const x=b.x+.5,z=b.y+.5,v=variant(s.seed,b.x,b.y);
       const building=b.type!=='cathedral'&&b.prog<1;
       const lit=ctx.visible(s,b.x,b.y)?1:s.multiplayer?.8:.418;
@@ -743,9 +788,14 @@ export class World {
       const reach=id==='knights'?.076:id==='militia'?.035:id==='siege'?-.028:0;
       const shift=reach*(motion.strike-.38*motion.pull)-.041*motion.flinch;
       const size=s.multiplayer&&!field?rankScale(item.gap):1;
+      if(!field){
+        const ours=c.owner===app.onlineSeat,picked=ours?app.sel.includes(c.id):app.selE===c.id;
+        const radius=(c.type==='knights'?.47:.42)*size;
+        this.discs.add(item.x,y,item.z,radius,s.kingdoms[c.owner]?.color??'#2b2320',hostile(s,app.onlineSeat,c.owner),picked);
+      }
       this.place(id,formation,
         item.x+Math.sin(item.angle)*shift,item.z+Math.cos(item.angle)*shift,
-        y,.976*size,item.angle,(c.owner<0?.88:1.18)*(1+(app.settings.clarity?1.62:1.24)*this.darkness.value),1,[c.x,c.y],c.owner<0?4:[1,0,2,3][c.owner]??0,motion,c.id);
+        y,.976*size,item.angle,(c.owner<0?1.04:1.4)*(1+(app.settings.clarity?1.4:1.05)*this.darkness.value),1,[c.x,c.y],c.owner<0?4:[1,0,2,3][c.owner]??0,motion,c.id);
     }
     for(const id of this.sites.keys())if(!this.tracked.has(id))this.sites.delete(id);
     for(const id of this.positions.keys())if(!this.tracked.has(id))this.positions.delete(id);
@@ -819,11 +869,13 @@ export class World {
     for(const batch of this.groups.values()){batch.front?.dispose();batch.mesh.dispose()}
     this.prints.dispose();this.snow.dispose();
     this.contacts.dispose();
+    this.discs.dispose();
     this.heroes.dispose();this.eyes?.dispose();
     this.river.dispose();this.coverPass.dispose();
     for(const geo of this.lib.values())geo.dispose();
     for(const mesh of [this.turf,this.water,this.backdrop]){mesh.geometry.dispose();(mesh.material as THREE.Material).dispose()}
     this.sun.shadow.dispose();
+    this.roads.dispose();
     this.motion.dispose();this.mat.dispose();this.maps.forEach(m=>m.dispose());this.renderer.dispose();
   }
 }

@@ -112,7 +112,7 @@ function haze(g: Pen, sky: Sky, time: number, sparse: boolean) {
   const span = Math.max(width, Math.min(860, 1.15 * height));
   // Different depths pass at different rates. Fade each bank entirely off
   // screen before giving it a new latitude, size and shape on the next pass.
-  for (let i = 0; i < (sparse ? 3 : 5); i++) {
+  for (let i = 0; i < (sparse ? 2 : 3); i++) {
     const k = sky.seed + i * 914;
     // Bounded offsets let a passing gust push cloud banks ahead without
     // discontinuities as the automatic weather changes after a long game.
@@ -123,14 +123,14 @@ function haze(g: Pen, sky: Sky, time: number, sparse: boolean) {
     const w = span * (.61 + .46 * rand), h = w * (.35 + .14 * hash(k + 27));
     const left = fract(phase) * (width + 1.3 * span) - .65 * span - w / 2;
     const drift = Math.sin(time * .1 + i * 18.3) * height * .05;
-    const top = ((i + .5) / 5 + (rand - .5) * .42) * height - h / 2 + drift + y * .006;
+    const top = ((i + .5) / (sparse ? 2 : 3) + (rand - .5) * .42) * height - h / 2 + drift + y * .006;
     if(left+w*1.045<0||left>width||top+h*1.26<0||top>height)continue;
     const layer = banks[variant] ??= cloudTexture(variant);
     const distance = clamp(Math.abs((top+h*.5)/height-.51)*2);
     const bankOpacity = opacity * (1 - .36*sky.mist*(1-distance));
-    g.globalAlpha = bankOpacity * coverage * (.11 + .21 * sky.daylight + .14 * sky.storm);
+    g.globalAlpha = bankOpacity * coverage * (.05 + .09 * sky.daylight + .09 * sky.storm);
     g.drawImage(layer.shadow, left + w * .045, top + h * .26, w, h);
-    g.globalAlpha = (bankOpacity * (.11 * sky.cloud + .235 * veil) + (reduced && reduced.matches ? 0 : .22 * sky.flash)) * (.44 + .56 * sky.daylight);
+    g.globalAlpha = (bankOpacity * (.05 * sky.cloud + .15 * veil) + (reduced && reduced.matches ? 0 : .22 * sky.flash)) * (.44 + .56 * sky.daylight);
     g.drawImage(layer.clouds, left, top, w, h);
   }
 }
@@ -144,7 +144,7 @@ export function flatLighting(g: Pen, sky: Sky) {
   const dark = (1 - sky.daylight) * (1 - warm * .58) * (app.settings.clarity ? .64 : 1);
   g.globalCompositeOperation = 'multiply';
   if (dark > .002) {
-    g.globalAlpha = dark;
+    g.globalAlpha = dark * .74;
     g.fillStyle = '#779fd3';
     g.fillRect(0, 0, width, height);
   }
@@ -158,8 +158,8 @@ export function flatLighting(g: Pen, sky: Sky) {
     g.fillRect(0, 0, width, height);
   }
   if (sky.cloud > .07) {
-    g.globalAlpha = (sky.cloud - .07) * (.43 + sky.daylight * .44) * (app.settings.clarity ? .65 : 1);
-    g.fillStyle = '#889fc0';
+    g.globalAlpha = (sky.cloud - .07) * (.2 + sky.daylight * .2) * (app.settings.clarity ? .65 : 1);
+    g.fillStyle = '#93a9cc';
     g.fillRect(0, 0, width, height);
   }
   g.globalCompositeOperation = 'source-over';
