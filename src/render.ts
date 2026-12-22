@@ -29,7 +29,7 @@ import { battleState } from './sim/sim';
 import { fieldBattles, type Battle } from './battle-report';
 import { rangeOf, terrainOf, walled, abilityOn, onHillRanged } from './sim/sim'; // tactics on the map
 import { DT, VOLLEY, TACT } from './sim/data';
-import { COMBAT } from './sim/data';
+import { COMBAT, RAID } from './sim/data';
 import type { Project } from './sim/sim';
 import { projLabel, ZONE } from './sim/projects';
 import { T, B, U, BType, CATHEDRAL_STAGES, STYLES, TIERS } from './sim/data';
@@ -1425,6 +1425,8 @@ function drawBattleFx(s: State, dt: number, now: number) {
   if (waiting.length) { const k0 = waiting[0].order.k, tk = s.kingdoms[k0], keep = tk ? getB(s, tk.keepId) : undefined; const eng = s.companies.filter(c => c.owner === app.onlineSeat && c.type === 'siege' && c.order.kind === 'assault' && c.order.k === k0);
     const inPlace = keep ? eng.filter(e => Math.hypot(keep.x + 0.5 - e.x, keep.y + 0.5 - e.y) <= COMBAT.formUp + 1.5).length : 0; let top = 1e9, sx = 0; for (const c of waiting) { const v = cvis.get(c.id); sx += v ? v.x : c.x * TS; top = Math.min(top, v ? v.y : c.y * TS); }
     if (on(sx / waiting.length, top)) drawTxt(W < 600 ? `Forming up ${inPlace}/${eng.length}` : `Forming up · trebuchets ${inPlace}/${eng.length}`, sx / waiting.length, top - TS * 1.15 - Math.abs(Math.sin(now * 2)) * 3, 13, '#fff', pz); }
+  // a workplace in looters' hands: no work, and the seconds left before the goods are gone
+  for (const b of s.buildings) if (b.loot !== undefined && (b.seized ?? 0) > s.time && s.explored[b.y * s.w + b.x]) { const x = (b.x + 0.5) * TS, y = b.y * TS; if (on(x, y)) drawTxt(`Looting ${Math.max(1, Math.ceil(RAID.secs - b.loot))}s`, x, y - TS * 0.35, 13, b.owner === app.onlineSeat ? '#ffb0a6' : '#fff3d3', pz); }
 }
 // outlaws wear the same gear as honest soldiers, darkened: the painting is tinted once and kept
 const darkC = new Map<string, HTMLCanvasElement>();
