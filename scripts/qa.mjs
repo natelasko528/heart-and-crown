@@ -26,7 +26,9 @@ const page = await browser.newPage();
 await page.setViewport({ width: VW, height: VH, deviceScaleFactor: DPR, hasTouch: !MOUSE, isMobile: !MOUSE });
 if (process.env.THROTTLE) { const c = await page.createCDPSession(); await c.send('Emulation.setCPUThrottlingRate', { rate: +process.env.THROTTLE }); }
 const errors = []; page.on('pageerror', e => errors.push('PAGEERR ' + e.message)); page.on('console', m => { if (m.type() === 'error') errors.push('CONSOLE ' + m.text()); });
-page.on('requestfailed', r => errors.push('REQFAIL ' + r.url())); page.on('response', r => { if (r.status() >= 400) errors.push('HTTP ' + r.status() + ' ' + r.url()); });
+// The score cancels a track it no longer needs, as when the season turns mid-download. Any other failure counts.
+const dropped = r => r.failure()?.errorText === 'net::ERR_ABORTED' && r.url().includes('/assets/music/');
+page.on('requestfailed', r => { if (dropped(r)) console.log('Music download cancelled'); else errors.push('REQFAIL ' + r.url()); }); page.on('response', r => { if (r.status() >= 400) errors.push('HTTP ' + r.status() + ' ' + r.url()); });
 await page.goto(`http://localhost:${PORT}/?view=${viewMode === '2d' ? '2d' : '3d'}`, { waitUntil: mod.waitUntil || 'networkidle0', timeout: webgl ? 90000 : 30000 });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // The game projects to the local map. Pointer events use viewport coordinates.
