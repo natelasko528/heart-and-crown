@@ -14,7 +14,7 @@
     "test:controller": "VIEW=2d HERO_GL=1 DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/gamepad-e2e.mjs",
     "test:hero": "VIEW=3d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/action-e2e.mjs && VIEW=2d VW=1280 VH=830 DPR=1 node scripts/qa.mjs scripts/general-tap.mjs && VIEW=2d node scripts/qa.mjs scripts/leadership-e2e.mjs && VIEW=2d node scripts/qa.mjs scripts/expedition-e2e.mjs && VIEW=2d node scripts/qa.mjs scripts/hero-e2e.mjs && VIEW=2d HERO_GL=1 node scripts/qa.mjs scripts/hero-e2e.mjs",
     "test:scout": "node scripts/qa.mjs scripts/scout-e2e.mjs",
-    "test:storage": "node scripts/storage-check.mjs",
+    "test:storage": "tsx scripts/engine-check.ts && node scripts/storage-check.mjs && VIEW=2d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/engine-play.mjs",
     "test:camps": "VIEW=2d DPR=1 VW=320 VH=568 node scripts/qa.mjs scripts/banners-e2e.mjs && INPUT=mouse VIEW=2d DPR=1 VW=1280 VH=830 node scripts/qa.mjs scripts/banners-e2e.mjs && VIEW=2d DPR=1 VW=320 VH=568 node scripts/qa.mjs scripts/camp-e2e.mjs && VIEW=3d DPR=1 VW=844 VH=390 node scripts/qa.mjs scripts/camp-e2e.mjs",
     "test:combat": "tsx scripts/commander-combat-check.ts && tsx scripts/duel-check.ts && tsx scripts/generals-check.ts && tsx scripts/general-camp-check.ts && tsx scripts/banners-check.ts && tsx scripts/general-orders-check.ts && tsx scripts/officers-check.ts && tsx scripts/combat-check.ts && tsx scripts/battle-report-check.ts",
     "test:campaign": "tsx scripts/campaign-check.ts && tsx scripts/opponent-check.ts && tsx scripts/saga-check.ts && tsx scripts/saga-council-check.ts",

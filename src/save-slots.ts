@@ -1,7 +1,7 @@
 import { img } from './app';
 import { escapeText } from './court';
 import { KEYS } from './settings';
-import { looksLikeSave } from './sim/checkpoint';
+import { isNewer, looksLikeSave } from './sim/checkpoint';
 import { ERA_NAMES } from './sim/data';
 import { fmtTime, type State } from './sim/sim';
 import './save-slots.css';
@@ -21,7 +21,7 @@ export function readSlot(key: string, index: number, failed: string | null): Slo
   if (raw === null) return slot;
   try {
     const s: Save = JSON.parse(raw);
-    if (typeof s?.v === 'number' && s.v > 1) slot.issue = 'newer';
+    if (isNewer(s)) slot.issue = 'newer';
     else if (s?.v === 1 && s.over) slot.issue = 'finished';
     else if (s?.v === 1 && raw !== failed && looksLikeSave(s)) slot.state = s;
     else slot.issue = 'damaged';
@@ -40,7 +40,7 @@ export function latestSlot(slots: Slot[]) {
 function description(slot: Slot) {
   const s = slot.state;
   const label = 'Slot ' + slot.id + ' · ';
-  if (!s) return label + (slot.issue === 'newer' ? 'Needs a newer version' : slot.issue === 'finished' ? 'Finished' : 'Unreadable save');
+  if (!s) return label + (slot.issue === 'newer' ? 'Update the game to continue this reign' : slot.issue === 'finished' ? 'Finished' : 'Unreadable save');
   const date = timestamp(s,true);
   const when = date ? new Date(date).toLocaleString(undefined, { dateStyle:'medium', timeStyle:'short' }) : '';
   return `<b>${label}Map #${s.seed}</b>

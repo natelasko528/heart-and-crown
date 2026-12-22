@@ -1,6 +1,7 @@
 // An invitation grants a single seat. The fragment key never goes to the server.
 // Both transports carry the same sequence and cumulative acknowledgments, so a
 // temporary route change can neither duplicate a purchase nor skip a command.
+import { CONTENT } from './sim/data';
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export function inviteKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(24)),v=>alphabet[v&31]).join('');
@@ -10,16 +11,16 @@ export function parseKey(raw:string) {
   return /^[A-HJ-NP-Z2-9]{24}$/.test(code)?code:'';
 }
 const text=new TextEncoder(), decoder=new TextDecoder();
-// Version 12 reserves the next single-use ticket before a guest returns.
-// Reject older peers before accepting votes or gameplay orders.
-const version=12;
+// Version 13 also names the content number: builds that know different things must not share a simulation.
+// Reject other peers before accepting votes or gameplay orders.
+const version=13;
 const maxWire=18000;
 const maxPending=160;
 const grace=40000;
 const token=(v:unknown)=>typeof v==='string' && parseKey(v)===v && v.length===24;
 const direction=(host:boolean)=>host?'h':'g';
 type Hooks={message:(payload:unknown)=>void; chat?:(payload:unknown)=>void; failed:(why:string)=>void; ready:()=>void};
-type Packet={v:number;from:string;to:string;n:number;echo:number;ack:number;base:number;items:unknown[];chatBase?:number;chatAck?:number;chat?:unknown[];sdp?:string;bye?:boolean;receiving?:boolean};
+type Packet={v:number;c:number;from:string;to:string;n:number;echo:number;ack:number;base:number;items:unknown[];chatBase?:number;chatAck?:number;chat?:unknown[];sdp?:string;bye?:boolean;receiving?:boolean};
 
 export class SeatLink {
   readonly code:string;
@@ -168,7 +169,7 @@ export class SeatLink {
     return true;
   }
   private packet(sdp:boolean,bye=false,chat=true):Packet {
-    const packet:Packet={v:version,from:this.me,to:this.peer,n:++this.serial,echo:this.last,ack:this.read,
+    const packet:Packet={v:version,c:CONTENT,from:this.me,to:this.peer,n:++this.serial,echo:this.last,ack:this.read,
       base:this.base,items:this.queue.slice(0,bye?maxPending:60)};
     packet.receiving=this.receiving;
     if(bye)packet.bye=true;
@@ -195,7 +196,7 @@ export class SeatLink {
   }
   private accept(p:Packet,direct=false){
     if(this.stopped || !p || !token(p.from) || !Number.isSafeInteger(p.n) || p.n<1)return;
-    if(p.v!==version){this.fail('Different game versions. Refresh both games and invite again.');return}
+    if(p.v!==version||p.c!==CONTENT){this.fail('Different game versions. Refresh both games and invite again.');return}
     if(p.to!==this.me && p.to!==''){
       if(!this.host && !this.peer)this.fail('That seat is taken. Ask the host for a fresh invite.');
       return;

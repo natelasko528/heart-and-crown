@@ -9,6 +9,10 @@ export type ResKey = 'food' | 'timber' | 'stone' | 'iron' | 'gold';
 export const RES: ResKey[] = ['food', 'timber', 'stone', 'iron', 'gold'];
 export type Cost = Partial<Record<ResKey, number>>;
 export const DT = 0.2; // fixed simulation step, seconds
+// What this build can put in a save, a replay or a room. Raise it when new content could confuse an older build.
+export const CONTENT = 2;
+// Failures in a row before the game stops and says so: clock steps, frames drawn, HUD refreshes, whole frames.
+export const HALT_AFTER = { sim: 5, draw: 30, ui: 12, frame: 60 };
 export const MATCH_LIMIT = 45 * 60;
 export const PACE = { short: { pace: 0.85, limit: 40 * 60, name: 'Short' }, standard: { pace: 1.5, limit: 50 * 60, name: 'Standard' }, long: { pace: 2.6, limit: 110 * 60, name: 'Long' } } as const;
 export const EDICTS: Record<string, { name: string; desc: string }> = {

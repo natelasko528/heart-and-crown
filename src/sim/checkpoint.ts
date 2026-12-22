@@ -9,7 +9,7 @@ import { validDominion } from './dominion';
 import { validSaga } from './saga';
 import { validOfficer } from './officers';
 import { validFieldOrder } from './general-orders';
-import { B, DT, EDICTS, ERA_NAMES, MAP_SIZES, RES, T, TECH, U } from './data';
+import { B, CONTENT, DT, EDICTS, ERA_NAMES, MAP_SIZES, RES, T, TECH, U } from './data';
 import { AMB, EVENTS, step, type Company, type Kingdom, type Order, type State } from './sim';
 import type { Attack } from './battle';
 
@@ -63,11 +63,17 @@ function attack(a?: Attack, seats=0) {
       : ['company', 'building', 'camp', 'ship'].includes(a.target.kind)));
 }
 
+/** Written by a later build than this one: keep it whole and ask for an update, never call it damaged. */
+export function isNewer(s: {v?: unknown; content?: unknown} | null | undefined) {
+  return (typeof s?.v === 'number' && s.v > 1) || (typeof s?.content === 'number' && s.content > CONTENT);
+}
+
 /** Older realms may predate whole systems. If a collection is present, every
  * entry must be safe to read even before the first simulation update. */
 export function looksLikeSave(s: State): boolean {
   // A recovered network state would disable solo checkpoints and normal AI.
   if ((s?.multiplayer !== undefined && s.multiplayer !== false) || (s?.coop !== undefined && s.coop !== false)) return false;
+  if (s?.content !== undefined && !Number.isSafeInteger(s.content)) return false;
   if (!s || !known(MAP_SIZES, s.size) || s.w !== MAP_SIZES[s.size].dim || s.h !== s.w ||
       ![s.tick, s.nextId, s.rng, s.toastN, s.tut, s.ambDone].every(Number.isSafeInteger) || s.tick < 0 || s.nextId < 1 ||
       ![s.seed, s.time, s.pace, s.limit, s.nextEventAt, s.graceUntil, s.ambAt].every(Number.isFinite) ||

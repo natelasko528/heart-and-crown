@@ -79,6 +79,7 @@ export interface Project { id: number; kind: 'manuscript' | 'marble' | 'hold'; x
 export interface GameEvent { id: string; until: number; data: any; }
 export type Layout = 'classic' | 'straits';
 export interface State {
+  content?: number; // Stamped on checkpoints: the newest content the writing build knew (data.ts CONTENT).
   dominion?: Dominion;
   multiplayer?: boolean; // Charted terrain, allied sight and no solo campaign hooks.
   teams?: boolean; // Fixed multiplayer pairs. Seats 0 and 1 fight seats 2 and 3.

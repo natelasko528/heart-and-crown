@@ -15,7 +15,7 @@ import { generalName, generals, commandOrder } from './sim/generals';
 import { initMobile, rotateCompass, dismissTools } from './mobile';
 import { battleAudio } from './world/battle-audio';
 import { setBattleTime } from './world/time';
-import { view, active, paintTitle, orbit, setAngles, homeZoom, dragAngles, prepare3D, pick, pan, project, zoom as zoomAt } from './world/view';
+import { view, active, fail3D, paintTitle, orbit, setAngles, homeZoom, dragAngles, prepare3D, pick, pan, project, zoom as zoomAt } from './world/view';
 import { atlasHtml } from './atlas';
 import { sagaPage } from './saga';
 import { sagaAct, sagaView } from './sim/saga';
@@ -33,8 +33,9 @@ import { replaceContents, coverHud, keyboardButton } from './focus';
 import { app, img, inputHtml } from './app';
 import { newGame, step, State, canPlace, prestige, fmtTime, companiesOf, hostile, seesTile, firstSide } from './sim/sim';
 import './sim/ai';
-import { DT, ERA_NAMES } from './sim/data';
-import { canResume, looksLikeSave } from './sim/checkpoint';
+import { CONTENT, DT, ERA_NAMES } from './sim/data';
+import { canResume, isNewer, looksLikeSave } from './sim/checkpoint';
+import { failed, onProblem, passed, stalled, unsound } from './problem-card';
 import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
@@ -109,7 +110,7 @@ function snapshot(s: State) {
   const sequence=Math.max(savedAt,lastSequence+1);
   lastSequence=sequence;
   const resume = { savedAt, sequence, x, y, z: app.cam.z, yaw:view.target, tilt:view.tilt, paused: !app.speed && speedAway < 0, speed };
-  return JSON.stringify({ ...s, resume });
+  return JSON.stringify({ ...s, content: CONTENT, resume });
 }
 // Called inside the shared write lock. An already-open tab may have an older
 // clock or a stale idea of which sibling slot was saved most recently.
@@ -132,7 +133,7 @@ async function recoverExit() {
     for (const key of keys) {
       const pending = localStorage.getItem(key);
       if (pending === null) continue;
-      let data;
+      let data, later = false;
       try { data = JSON.parse(pending); } catch { data = null; }
       // Original journals predate slots and belong only to slot 1.
       const {base, next, finished, slot = KEYS.save} = data ?? {};
@@ -141,6 +142,7 @@ async function recoverExit() {
           if (localStorage.getItem(key) !== pending || localStorage.getItem(slot) !== base) return;
           try {
             const s = JSON.parse(next);
+            if (isNewer(s)) { later = true; return; } // a newer build's journal waits for that build
             if (s?.v !== 1 || !looksLikeSave(s)) return;
             if (!s.over && canResume(s)) {
               if (base!==null && data.replacing!==true) {
@@ -164,13 +166,13 @@ async function recoverExit() {
           }
         });
       }
-      if (localStorage.getItem(key) === pending) localStorage.removeItem(key);
+      if (!later && localStorage.getItem(key) === pending) localStorage.removeItem(key);
     }
   } catch { saveNote = 'Could not recover your last session. Check device storage and reload to try again.'; }
 }
 async function save(exiting = false, departure?: symbol) {
   const s = app.s;
-  if (!s || s.multiplayer) return true;
+  if (!s || s.multiplayer || unsound()) return true;
   if (!selected) return false;
   const target = selected, slot = target.key;
   // A replacement only owns the old checkpoint after the first write
@@ -519,7 +521,7 @@ function title() {
         saveNote ||= SAVE_GONE + ' The original stays on this device until you replace or delete it.';
         setAside(slot);
       } else if (slot.issue === 'newer') {
-        saveNote ||= 'A realm needs a newer version of the game. Your saved realm is still on this device.';
+        saveNote ||= 'Update the game to continue this reign. It was saved by a newer version and is still on this device.';
       }
     }
   }
@@ -1135,8 +1137,19 @@ function onScreen(s: State, x: number, y: number) {
   const [px, py] = project(x, y);
   return px >= 0 && py >= 0 && px < view.width && py < view.height;
 }
-let frameErrs = 0;
-function frame(t: number) { requestAnimationFrame(frame); try { frameBody(t); frameErrs = 0; } catch (e) { if (frameErrs++ < 5) console.error(e); } }
+function frame(t: number) { requestAnimationFrame(frame); if (stalled()) { lastT = t; return; } try { frameBody(t); passed('frame'); } catch (e) { failed('frame', e); } }
+onProblem(() => {
+  const s = app.s;
+  app.speed = 0;
+  if (!s || s.multiplayer) return false;
+  try { localStorage.setItem((selected?.key ?? KEYS.save) + '_recovery', snapshot(s)); return true; }
+  catch { return false; }
+}, () => { if (online) location.reload(); else title(); });
+/** Drawing fails on its own: the 3D view steps down to the 2D map before anything is said. The clock runs on. */
+function paint(dt: number, now: number, touching?: boolean) {
+  try { draw(dt, now, touching); passed('draw'); }
+  catch (e) { if (active()) fail3D(e); else failed('draw', e); }
+}
 let soloMap:ReturnType<typeof liveMap>|undefined,mapState:State|null=null;
 function updateMap(s:State|null,show:boolean){
   if(s!==mapState){
@@ -1168,13 +1181,13 @@ function updateMap(s:State|null,show:boolean){
 function frameBody(t: number) {
   frameMeter(t,!!app.s&&app.settings.diagnostics==='on'&&!screen.classList.contains('on'),active()?'3D':'2D');
   if(soloMap&&(online||!app.s))updateMap(null,false);
-  const dt = lastT ? Math.min(active() ? .3 : .1, (t - lastT) / 1000) : 0; lastT = t;
+  const dt = lastT ? Math.min(active() ? .3 : .25, (t - lastT) / 1000) : 0; lastT = t;
   if(online){
     const remainder=online.remainder();
     const s=app.s;
     updateRoomMusic(s,app.onlineSeat,t);
     if(s){
-      setBattleTime(s,remainder);draw(dt,t/1000);
+      setBattleTime(s,remainder);paint(dt,t/1000);
       if(!s.over&&!document.hidden&&app.settings.sound&&app.settings.sfxVol>0){
         battleAudio(s,true,onScreen,sfx);buildingAudio(s,true,onScreen);
       }
@@ -1186,12 +1199,16 @@ function frameBody(t: number) {
   if (rotateBlocked && !view.field) return; const s = app.s;
   const commander=updateHero(s,dt,screen.classList.contains('on'));
   if(commander||touchBox.tracking())held.clear();else keyPan(dt);
-  if (s && !s.over && !screen.classList.contains('on')) { acc += dt * app.speed; let n = 0; while (acc >= DT && n++ < 12) { step(s); acc -= DT; } if (n >= 12) acc = 0; }
+  if (s && !s.over && !screen.classList.contains('on')) {
+    acc += dt * app.speed; let n = 0;
+    try { while (acc >= DT && n++ < 12) { step(s); acc -= DT; passed('sim'); } if (n >= 12) acc = 0; }
+    catch (e) { acc = 0; failed('sim', e); }
+  }
   if (s) setBattleTime(s, acc);
   if (s && commander) heroFrame(s);
   if (!screen.classList.contains('on')) {
     if (s && !commander && !touchBox.tracking()) { followCutter(s); followScout(s, dt); }
-    draw(dt, t / 1000, touchBox.tracking());
+    paint(dt, t / 1000, touchBox.tracking());
     rotateCompass();
     if (s) {
       const audible = !!app.speed && !s.over && !document.hidden && app.settings.sound && app.settings.sfxVol > 0;
@@ -1206,7 +1223,7 @@ function frameBody(t: number) {
   if (s) keepArrow(s, screen.classList.contains('on') || !!s.over);
   if (s) {
     uiT += dt; saveT += dt; musT += dt;
-    if (uiT > 0.25 || lastUi !== app.ui) { uiT = 0; lastUi = app.ui; refresh(); }
+    if (uiT > 0.25 || lastUi !== app.ui) { uiT = 0; lastUi = app.ui; try { refresh(); passed('ui'); } catch (e) { failed('ui', e); } }
     if (saveT > 5) { saveT = 0; if (!s.over && !screen.querySelector('#del-yes,[data-s="save-back"]')) void save(); }
     if (musT > 1 && !s.over) { musT = 0; music.setState(musicState(s)); }
     if (s.over && !endShown) { endShown = true; setTimeout(() => { if (app.s === s) endScreen(s); }, 900); } }
