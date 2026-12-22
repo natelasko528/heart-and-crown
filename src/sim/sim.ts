@@ -1495,7 +1495,8 @@ export function hurtCompany(s: State, c: Company, dmg: number, by: number, attac
     cev(s, 'kill', c, by, attacker === 'general' ? attacker : src?.id);
     if (!k) {
       if (by === 0 && i >= 0 && s.saga?.pledge?.goal === 'battle') s.saga.outlaws++;
-      if (by === 0) toast(s, 0, `Your men cut down the ${U[c.type].name.toLowerCase()}.`, 'good', Math.floor(c.x), Math.floor(c.y));
+      const loot = c.tut && by === 0 ? OUTLAW.tutorial.loot : 0; if (loot) s.kingdoms[0].res.gold += loot;
+      if (by === 0) toast(s, 0, `Your men cut down the ${U[c.type].name.toLowerCase()}.${loot ? ` +${loot} gold.` : ''}`, 'good', Math.floor(c.x), Math.floor(c.y));
       if (i >= 0) {
         delayGarrison(s,c);
         finishOutlawRaid(s, c.order);
@@ -2334,6 +2335,20 @@ export function spawnTutorialBandit(s: State): Company | null {
     if (d < bd && findPath(s, 0, k.hx, k.hy + 1, x, y).length) { bd = d; at = [x,y]; }
   }
   if (!at) return null; const c = spawnOutlaw(s, 'bandits', at[0], at[1], { kind: 'hold', tx: at[0], ty: at[1], k: -1 }, 0); c.x = at[0] + 0.5; c.y = at[1] + 0.5; c.hp = c.maxHp = OUTLAW.tutorial.hp; c.tut = true; c.awaitingOrder=true; return c;
+}
+/** The tutorial starts with men already in the field, so the first fight comes at once.
+ *  They stand between the keep and the scout, clear of the general. */
+export function spawnTutorialGuard(s: State, foe: Company) {
+  const k = s.kingdoms[0];
+  if (s.multiplayer || s.tut < 0 || k.training.length || companiesOf(s, 0).length) return;
+  spawnCompany(s, k, 'militia'); s.toasts.pop();
+  const c = s.companies[s.companies.length - 1], mx = (k.hx + .5 + foe.x * 2) / 3, my = (k.hy + 1 + foe.y * 2) / 3;
+  let at: [number, number] | null = null, bd = 1e9;
+  for (let y = Math.floor(my) - 2; y <= Math.floor(my) + 2; y++) for (let x = Math.floor(mx) - 2; x <= Math.floor(mx) + 2; x++) {
+    const d = Math.hypot(x + .5 - mx, y + .5 - my);
+    if (walkable(s, x, y) && !s.bAt[y * s.w + x] && s.terrain[y * s.w + x] !== T.FOREST && Math.hypot(x + .5 - foe.x, y + .5 - foe.y) > 1.4 && d < bd) { bd = d; at = [x, y]; }
+  }
+  if (at) { c.x = at[0] + .5; c.y = at[1] + .5; c.order = { kind: 'hold', tx: at[0], ty: at[1], k: -1 }; }
 }
 // Count from the loss of a guard. Otherwise an established camp with an
 // expired timer can replace the defender in the very same simulation tick.

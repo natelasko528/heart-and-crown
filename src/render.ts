@@ -487,7 +487,7 @@ function paintChunks(g: CanvasRenderingContext2D, map: Map<string, Chunk>, s: St
 //      veil over it (dimmed unwatched land + parchment fog). A still or gently panning camera then costs two unscaled
 //      copies a frame; the chunks are only re-composed when the view leaves the layer's margin, zooms, or its content changes.
 const LM = 128; // spare device pixels around the screen that a pan can use before the layer is re-composed
-interface Layer { c: HTMLCanvasElement | null; k: number; ox: number; oy: number; sig: number; ok: boolean; blank: boolean; at?: number; far?: boolean; baked?: boolean }
+interface Layer { calm?: boolean; c: HTMLCanvasElement | null; k: number; ox: number; oy: number; sig: number; ok: boolean; blank: boolean; at?: number; far?: boolean; baked?: boolean }
 // zoomed out (z <= 0.6) the trees, hills, fords and the light on the water are baked into the ground layer, still, instead of
 // being drawn (and swayed) one by one every frame: hundreds of sprites a frame on a slow phone, for detail too small to see move
 const OVERVIEW_ZOOM = .6;
@@ -511,6 +511,7 @@ function regionSig(s: State, fog: boolean, k: number, ox: number, oy: number, vw
 function drawLayer(L: Layer, s: State, fog: boolean, camX: number, camY: number) {
   const bw = cv.width, bh = cv.height, k = app.cam.z * dpr, w = bw + 2 * LM, h = bh + 2 * LM, rx = Math.round(camX), ry = Math.round(camY);
   if (!L.c) L.c = document.createElement('canvas'); if (L.c.width !== w || L.c.height !== h) { L.c.width = w; L.c.height = h; L.ok = false; L.at = -Infinity; }
+  if (!fog && L.calm !== calmBorders()) { L.calm = calmBorders(); L.ok = false; L.at = -Infinity; L.sig = NaN; }
   const same = L.k === k && Math.abs(rx - L.ox) <= LM && Math.abs(ry - L.oy) <= LM && (fog || !!L.far === farNow), fits = L.ok && same; const tnow = performance.now();
   // while chunks are still being painted (after a load or a jump) the partial picture is re-composed every 35 ms, not every frame;
   // the veil (fog and the dimming of unwatched land) changes with every step a company takes, so it is re-composed at most every 0.4 s while the view fits
@@ -531,13 +532,15 @@ function drawLayer(L: Layer, s: State, fog: boolean, camX: number, camY: number)
   if (L.blank) return;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(L.c, rx - L.ox - LM, ry - L.oy - LM); ctx.restore();
 }
+/** Phones keep the realm's edge to a faint line, and dash it only while you choose a building site. */
+const calmBorders = () => !app.place && (innerWidth < 600 || innerHeight < 500);
 // Both outlines are static while the layer is current, so they don't cost a
 // map scan and dashed strokes on every animation frame.
 function paintBorders(g: CanvasRenderingContext2D, s: State, k: number, ox: number, oy: number, vw: number, vh: number) {
   const x0 = Math.max(0, Math.floor(-ox / k / TS) - 1), x1 = Math.min(s.w - 1, Math.floor((vw - ox) / k / TS) + 1);
   const y0 = Math.max(0, Math.floor(-oy / k / TS) - 1), y1 = Math.min(s.h - 1, Math.floor((vh - oy) / k / TS) + 1);
   g.save(); g.setTransform(k, 0, 0, k, ox, oy);
-  g.lineCap = 'round'; g.setLineDash([4, 8]);
+  g.lineCap = 'round'; const calm = calmBorders(); g.setLineDash(calm ? [] : [4, 8]);
   for (let o = 1; o <= s.kingdoms.length; o++) {
     let any = false; g.beginPath();
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -547,7 +550,8 @@ function paintBorders(g: CanvasRenderingContext2D, s: State, k: number, ox: numb
       if (y + 1 >= s.h || terr[(y + 1) * s.w + x] !== o) { g.moveTo(x * TS, (y + 1) * TS - 1.5); g.lineTo((x + 1) * TS, (y + 1) * TS - 1.5); }
       if (y === 0 || terr[(y - 1) * s.w + x] !== o) { g.moveTo(x * TS, y * TS + 1.5); g.lineTo((x + 1) * TS, y * TS + 1.5); }
     }
-    if (any) {
+    if (any && calm) { g.lineWidth = 1.6; g.globalAlpha = .45; g.strokeStyle = s.kingdoms[o - 1].color; g.stroke(); g.globalAlpha = 1; }
+    else if (any) {
       g.lineWidth = 4.8; g.strokeStyle = '#fff5cbcc'; g.stroke();
       g.lineWidth = 2.8; g.strokeStyle = s.kingdoms[o - 1].color; g.stroke();
     }
@@ -1521,9 +1525,9 @@ export function placementLabels(g: CanvasRenderingContext2D, type: BType, sites:
     if (x < width / 2 || x > W - width / 2 || y < app.hudTop + 16 || y > Math.min(H,app.hudBottom) - 12) return;
     if (markers?.(g, tile, x, y)) return;
     const frontier = tile.district === 'frontier';
-    const prefix = frontier ? 'F ' : tile.district ? 'L ' : '';
+    const prefix = ''; // near and far plots differ by colour; the panel says which in words
     const rate = type === 'market' ? tile.v : type === 'cottage' ? (tile.v > 0 ? '+' : '') + tile.v : Math.round(tile.v * 60);
-    const star = !!(tile.gain && compact && prefix);
+    const star = !!(tile.gain && compact && tile.district);
     const text = prefix + rate + (tile.gain && !star ? '✦' : '');
     const key = [dpr, width, featured, text, star].join('/');
     let c = yieldBadges.get(key);

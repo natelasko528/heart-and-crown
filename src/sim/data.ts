@@ -275,7 +275,7 @@ export const OUTLAW = {
   // a bounty on one bandit camp every few minutes: burn it in time for the reward
   bountyEvery: 180, bountyFor: 240, bountyGold: 60,
   sight: 3.2, leash: 5, flee: 0.35,
-  tutorial: { hp: 22, atk: 3 },          // the tutorial's lone bandit scout
+  tutorial: { hp: 22, atk: 3, loot: 30 }, // the tutorial's lone bandit scout, and the gold on him
 } as const;
 
 export interface TDef { name: string; era: number; cost: number; desc: string; excl?: string; advance?: boolean; req?: string[]; final?: boolean; }
