@@ -200,7 +200,7 @@ function pressure(s: State, k: Kingdom, mins: number, seen: Sight): boolean {
 }
 // home-guard posts around the keep (offsets), and the size of a wave against a human realm by difficulty (0 = no waves)
 const RING: [number, number][] = [[0, 2], [2, 0], [-2, 0], [0, -2], [2, 2], [-2, 2], [2, -2], [-2, -2], [1, 3], [-3, 1], [3, -1], [-1, -3], [3, 2], [-3, -2]];
-const WAVE = [0, 5, 7]; const WAVE_GAP = [0, 270, 240]; // fewer, bigger waves: the next gathers this long (plus up to a minute) after one marches
+const WAVE = [0, 5, 7]; const WAVE_GAP = [0, 260, 190]; // fewer, bigger waves: the next gathers this long (plus up to a minute) after one marches
 const WAVE_SPACING = 35, WAVE_LEAD = 25;
 
 // One sight map per decision, never a second exploration map in the save.

@@ -91,8 +91,9 @@ export default async function exercise({page,wait,state,tapSel,viewMode,shot}){
     await tap(sel);
     await page.waitForSelector(sel+'[aria-pressed="true"]',{visible:true});
     await checkPhoneHud(page,'placement',sel,'#confirm');
-    const land=await page.evaluate(()=>document.getElementById('bottom').getBoundingClientRect().top-document.getElementById('chips').getBoundingClientRect().bottom);
-    assert(land>=120,'Placement should leave visible land on both sides of the plot, got '+land);
+    // Held sideways the bar docks beside the map: the land left of it is open to the bottom edge.
+    const land=await page.evaluate(()=>{const bar=document.getElementById('bottom').getBoundingClientRect(),top=document.getElementById('chips').getBoundingClientRect().bottom;return {width:bar.left>=300?bar.left:innerWidth,height:bar.left>=300?innerHeight-top:bar.top-top}});
+    assert(land.height>=120&&land.width>=300,'Placement should leave visible land on both sides of the plot, got '+JSON.stringify(land));
   }
   await shot(viewMode+'-preview-568');
   await tap('#confirm');

@@ -2363,7 +2363,7 @@ function buildingSheet(s: State, k: Kingdom, b: any): string {
   if (founding) {
     const local=founding==='local', ongoing=!local || b.type==='farm';
     const offer = ongoing || !isDone(b) ? ' · '+foundingLabel(b.type,founding,s,true) : '';
-    body += `<p class="note">${local?'Local':'Frontier'}${offer}${isDone(b)?'':' on completion'}
+    body += `<p class="note">${local?'Near keep':'Farther out'}${offer}${isDone(b)?'':' on completion'}
       ${local?' · One fewer worker ('+siteWorkers(s,b)+' total)':''}</p>`;
   }
   if (own) {

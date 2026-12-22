@@ -39,8 +39,8 @@ const econSig = (s: any, h: any) => { const c = s.buildings.find((b: any) => b.o
 const games = +(process.argv[2] ?? 10), diff = +(process.argv[3] ?? 1), pace = (process.argv[4] || 'standard') as any, aim = process.argv[5] || '', verbose = !!process.argv[6];
 const avg = (a: number[]) => a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : 0;
 const agg: any = { types: {}, humanWins: 0, mins: [], firstKeepKill: [], siegeSecs: [], tributes: [], tributeGold: [], maxAmbSecs: [], ambDone: [], evRepeatsEarly: [], gold: { 10: [], 20: [], 30: [], 40: [], 50: [] }, stone: { 10: [], 20: [], 30: [], 40: [], 50: [] }, timber: { 10: [], 20: [], 30: [], 40: [], 50: [] }, food: { 30: [] }, iron: { 30: [] }, lead: { 30: [], 40: [], 50: [] }, humanLead: { 30: [], 40: [], 50: [] }, humanEra: { 10: [], 20: [], 30: [], 40: [] }, wars: [], humanDead: 0, winnerSeat: {}, warOn: [], warWhy: {}, demands: [], leagues: [], leagueLead: [], warnLead: [], envoys: [], envoysPerWarMin: [], winnerBy: {}, met: [], metMin: [], sites: [] };
-const t0 = Date.now();
-for (let g = 0; g < games; g++) {
+const t0 = Date.now(), first = +(process.env.FIRST ?? 0); // FIRST: skip to this game, so a long run can be split
+for (let g = first; g < first + games; g++) {
   const s = newGame({ seed: 2000 + g * 13, size: g % 2 ? 'medium' : 'small', pace, difficulty: diff, tutorial: false });
   const scripted = aim === 'siegehuman'; const h = s.kingdoms[0]; if (aim) h.ai.aim = scripted ? 'conquest' : aim;
   const evs: string[] = []; let tributes = 0, tribGold = 0, ambStart = 0, ambCur = '', maxAmb = 0, firstKill = 0; const siegeStart: Record<number, number> = {}; const wasAlive = s.kingdoms.map(() => true); let lastEv: any = null; let wars = 0; const warPrev = s.kingdoms.map(() => 0);

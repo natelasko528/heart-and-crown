@@ -141,7 +141,7 @@ export const CIVIC: Record<string, CivicDef> = {
 // The Great Cathedral: a site fee, then five stages. Masons draw each stage's bill from your stores as it arrives
 // (multiplied by the match pace), so every quarry speeds them; idle labourers help them at half their usual effect. Stages 2 to 5 each ask for something first.
 export const CATHEDRAL = { site: { stone: 120, timber: 60, gold: 80 } as Cost, bill: { stone: 700, timber: 240, gold: 120, iron: 160 } as Cost, // mostly stone: the stone pile is what raises a cathedral
-   stageTime: 120, labour: 0.5, holdGold: 150, rivalSlow: [2.2, 1, 1] } as const; // holdGold: the most gold the player's masons ever hold back; rivalSlow: a rival's stage takes this much longer, by difficulty (Squire courts build slowly)
+   stageTime: 132, labour: 0.5, holdGold: 150, rivalSlow: [2.2, 1, 1] } as const; // holdGold: the most gold the player's masons ever hold back; rivalSlow: a rival's stage takes this much longer, by difficulty (Squire courts build slowly)
 export interface StageGate { name: string; text: string; opts: { label: string; cost?: Cost; learning?: number; hint: string; need?: string; loy?: number }[]; }
 export const CATH_STAGE_NAMES = ['Foundations', 'The masons\' lodge', 'Windows of coloured glass', 'A relic for the altar', 'Consecration'];
 // each stage asks for a city task (free once it stands) or a payment; `near` counts your buildings of a kind within `r` tiles of the site
@@ -319,7 +319,7 @@ export const TECH: Record<string, TDef> = {
   printing_press: { name: 'Printing Press', era: 3, cost: 1500, desc: 'All learning +40%.' },
   banking: { name: 'Banking', era: 3, cost: 700, desc: 'All gold income +25%.' },
   gunnery: { name: 'Master Gunners', era: 3, cost: 700, desc: 'Keep and towers shoot 30% harder.' },
-  the_flowering: { name: 'The Flowering', era: 3, cost: 10200, desc: 'A golden age of learning in four acts. Complete it and the realm is yours.', req: ['printing_press'], final: true },
+  the_flowering: { name: 'The Flowering', era: 3, cost: 11600, desc: 'A golden age of learning in four acts. Complete it and the realm is yours.', req: ['printing_press'], final: true },
 };
 export const TECH_ORDER = Object.keys(TECH);
 export const ADVANCE_NEEDS = 3; // techs of the current era before you may advance
@@ -423,7 +423,7 @@ export const ANSWER = { cathRaid: [99, 3, 1], towers: [0, 2, 4], pile: [0, 0, 15
 // round 16: a rival's learning rate against the human, by difficulty (Squire courts study slowly, so a Squire human on the Sword or the Spire is not outstudied)
 export const RIVAL_LEARN = [0.85, 1, 1] as const;
 // round 16: with a human in the game (not in the AI-only balance runs) a Squire court builds and studies still more slowly: its cathedral stages take x2 longer, its learning x0.8
-export const WITH_HUMAN = { slow: [2, 1, 1], learn: [0.8, 1, 1] } as const;
+export const WITH_HUMAN = { slow: [2, 1, 0.85], learn: [0.8, 1, 1.18] } as const;
 
 // ---- siege supply: a trebuchet carries `shots`; with a company of spearmen or archers within `near` tiles and no foe within `foe`,
 // it reloads where it stands in `reload` seconds (a keep or barracks reloads it at once). `fetch`: how far a rival will call foot troops over for that.

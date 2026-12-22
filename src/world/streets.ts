@@ -38,8 +38,8 @@ export function streetPlan(s:StreetMap,sites:readonly StreetSite[]):StreetPlan{
     mark(x,y,b.type.length*131+b.type.charCodeAt(0)+7);
     if(b.type==='farm'){plan.fields.push([x,y]);continue}
     plan.yards.push([x,y]);
-    if(b.type==='keep')plan.aprons.push([x+.5,y+.5,1.2]);
-    else if(b.type==='market')plan.aprons.push([x+.5,y+.62,.56]);
+    if(b.type==='keep')plan.aprons.push([x+.5,y+.5,1.15]);
+    else if(b.type==='market')plan.aprons.push([x+.5,y+.62,.62]);
     // The street between two neighbours runs along their shared boundary.
     for(const [dx,dy] of [[1,0],[0,1]]){
       const other=x+dx<w&&y+dy<height?at.get(i+dx+dy*w):undefined;
@@ -113,17 +113,19 @@ export function paintStreets(g:CanvasRenderingContext2D,plan:StreetPlan,x0:numbe
   g.strokeStyle='#b4956a';g.lineWidth=.23;g.stroke();
   for(const [cx,cy,r] of plan.aprons){
     if(!near(cx,cy))continue;
-    g.fillStyle='#4a3a2a8c';g.beginPath();g.arc(cx,cy,r+.07,0,7);g.fill();
-    g.fillStyle='#8a7d68';g.beginPath();g.arc(cx,cy,r,0,7);g.fill();
-    // Rings of setts, each stone a slightly different grey.
-    for(let ring=.14,row=0;ring<r;ring+=.135,row++){
-      const count=Math.floor(ring*7/.145);
-      for(let i=0;i<count;i++){
-        const k=h(Math.round(cx*7)+i,Math.round(cy*7)+row,5),angle=(i+(row%2)*.5)/count*6.283;
-        g.fillStyle=k<.33?'#ab9e86':k<.66?'#998d76':'#bbae94';
-        g.beginPath();g.ellipse(cx+Math.cos(angle)*ring,cy+Math.sin(angle)*ring,.056,.047,angle,0,7);g.fill();
-      }
+    // Trodden earth first, then worn setts in rough courses. They thin out toward a ragged edge, so a yard never reads as a drawn disc.
+    g.drawImage(stamp,cx-r*1.25,cy-r*1.25,r*2.5,r*2.5);
+    const sx=Math.round(cx*7),sy=Math.round(cy*7),step=.112;
+    for(let row=-Math.ceil(r/step);row*step<r;row++)for(let col=-Math.ceil(r/step);col*step<r;col++){
+      const k=h(sx+col,sy+row,5),u=(col+(row&1)*.5+(k-.5)*.22)*step*1.12,v=(row+(h(sx+col,sy+row,8)-.5)*.2)*step;
+      const angle=Math.atan2(v,u),edge=r*(.74+.13*Math.sin(angle*3+sx)+.09*Math.sin(angle*5+sy*2));
+      const worn=1-Math.hypot(u,v)/edge;
+      if(worn<=0||h(sx+col,sy+row,12)>.35+worn*2.2)continue;
+      g.globalAlpha=Math.min(.8,.3+worn*1.3);
+      g.fillStyle=k<.33?'#8d8069':k<.66?'#80745f':'#998b73';
+      g.beginPath();g.ellipse(cx+u,cy+v,.053,.041,(k-.5)*.7,0,7);g.fill();
     }
+    g.globalAlpha=1;
   }
   g.restore();
 }

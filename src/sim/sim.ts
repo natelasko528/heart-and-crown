@@ -407,9 +407,9 @@ function finishConstruction(s: State, b: Building) {
       if (!lot.kept) reward = 'No room. Sold for 5 gold';
       else if (lot.sold) reward = lot.label+' (sold '+lot.sold+' surplus '+res+')';
     }
-    const where = benefit === 'local' ? 'Local' : 'Frontier';
+    const where = benefit === 'local' ? 'near the keep' : 'farther out';
     const note = benefit === 'local' ? ' Needs one fewer worker.' : '';
-    toast(s, 0, `${where} ${B[b.type].name} · ${reward}.${note}`, 'good', b.x, b.y);
+    toast(s, 0, `${B[b.type].name} ${where} · ${reward}.${note}`, 'good', b.x, b.y);
   }
   k.rates = computeRates(s, k);
 }

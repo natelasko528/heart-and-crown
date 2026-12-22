@@ -47,7 +47,6 @@
   #top #chips .chip.bad b {color:#fff}
   #top #chips .chip i.dn {font-size:0;width:6px;height:6px;background:#ff795d;border-radius:50%;right:4px;top:5px}
   #top #chips .chip.gain {background:linear-gradient(transparent,#537b4399)}
-  #top #chips .gainb {display:none}
   #app #strip {grid-column:2;grid-row:2;height:44px;margin:3px var(--side) 0 2px;padding:0;pointer-events:auto}
   #top #strip :is(.era,.study) {display:none}
   #top #strip #clock {margin:0;height:44px;min-width:78px;border-radius:10px;font-weight:650}
@@ -384,14 +383,16 @@
   #app.mapmode:has(#sheet .pbar) #bottom {left:auto;width:min(330px,44%);right:0}
   #app.mapmode #sheet:has(.pbar) {max-height:calc(100vh - var(--topH,96px) - 8px);border-radius:14px 0 0 0;display:block}
   #app.mapmode #sheet .pbar:has(.site-choices),#app.mapmode #sheet .pbar {display:block}
-  #app.mapmode #sheet .pbar .site-choices {display:flex;margin-top:6px}
+  html #app.mapmode:not(.guiding) #sheet .pbar:has(.site-choices),html #app.mapmode:not(.guiding) #sheet .pbar {display:block}
+  html #app.mapmode:not(.guiding) #sheet .pbar .site-choices {display:flex;margin-top:6px}
+  html #app.mapmode:not(.guiding) #sheet .pbar :is(.site-choices,.act) {width:auto}
   #app.mapmode #sheet .pbar .site-choices~.act {margin:6px -10px -8px;padding:4px 10px 8px;position:sticky}
 }
 .goal-chapter {font-weight:700;margin:0 0 6px}
 #app #sheet .list>.item>.go {flex:none;font:700 13px system-ui,sans-serif}
 #app #sheet #goal-more,#app #sheet #goal-side {min-height:46px}
 #app #toasts #tmore {min-width:84px;white-space:nowrap;flex:none;padding-inline:8px}
-#app #sheet .pbar .site-choices button {white-space:normal}
+#app #sheet .pbar .site-choices button,#app #sheet .pbar .site-choices #suggest {white-space:normal;padding-inline:4px}
 /* A highlighted card must scroll under the sheet heading, not paint over it. */
 #app #sheet .pulse:not(h2 *) {z-index:1}
 /* Held sideways there is little height: the goal sheet takes what the screen has, so its action and More stay in view. */

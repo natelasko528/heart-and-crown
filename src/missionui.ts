@@ -244,7 +244,7 @@ const doneLevel = (b: Building) => b.type === 'cathedral' ? b.stage : isDone(b) 
 function applyGains() {
   const now = performance.now();
   for (const key of Object.keys(gains)) { const g = gains[key]; const el = key === 'learning' ? document.querySelector('#strip .study') : document.getElementById('chip-' + key); const on = now < g.until; if (!on) delete gains[key]; if (!el) continue;
-    el.classList.toggle('gain', on); let badge = el.querySelector('.gainb'); if (on && !badge) el.insertAdjacentHTML('beforeend', `<em class="gainb">${esc(g.text.replace(/ a minute$/, '/min'))}</em>`); else if (!on && badge) badge.remove(); }
+    el.classList.toggle('gain', on); }
 }
 /** One line for a building's info sheet: what it is doing for you at this moment. */
 export function nowLine(s: State, k: Kingdom, b: Building) { const t = M.buildingNow(s, k, b); return t ? `<p class="nowline"><img src="${img('ui_goal')}" alt=""><span>${esc(t)}</span></p>` : ''; }

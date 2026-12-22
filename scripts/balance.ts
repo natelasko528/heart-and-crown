@@ -11,7 +11,8 @@ const wins: Record<string, number> = {}, types: Record<string, number> = {}, aim
 const seats: Record<string, number> = {}, learn30: Record<string, number[]> = {}, winBy: Record<string, number> = {}; /* per-personality: seats played, learning a minute at minute 30, wins by road */
 const t0 = Date.now(); let twoKeeps = 0, snow = 0, keepKills = 0, firstKill = 0, firstKillN = 0; const lead: Record<number, number[]> = { 30: [], 40: [], 50: [] }; // extra pacing measures
 // For the human seat (cards, ambitions, tribute) use scripts/measure.ts; for keep durability use scripts/siege.ts.
-for (let g = 0; g < games; g++) {
+const first = +(process.env.FIRST ?? 0); // skip to this game, so a long run can be split
+for (let g = first; g < first + games; g++) {
   const pers = [P[g % 3], P[(g + 1) % 3], P[(g + 2) % 3], P[(g + (g >> 1)) % 3]];
   const s = newGame({ seed: 1000 + g * 7, size: g % 2 ? 'medium' : 'small', pace: (process.argv[5] as any) ?? 'standard', difficulty: diff, tutorial: false, headless: true, personalities: pers });
   let dead = 0; const seen = new Set<number>(); for (const k of s.kingdoms) seats[k.personality] = (seats[k.personality] ?? 0) + 1; let l30 = false;

@@ -5,10 +5,10 @@ export default async function camp({page,evalJs,shot,tapSel,tapTile,ff,wait,view
   const tap=async selector=>{
     await page.waitForSelector(selector,{visible:true,timeout:45000});
     await page.$eval(selector,e=>e.scrollIntoView({block:'nearest',behavior:'instant'}));
-    const [w,h,hit]=await page.$eval(selector,e=>{
-      const r=e.getBoundingClientRect();
+    const [w,h,hit]=await page.evaluate(selector=>{ // one round trip: the clock may be rebuilt between a lookup and a read
+      const e=document.querySelector(selector),r=e.getBoundingClientRect();
       return [r.width,r.height,e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))];
-    });
+    },selector);
     assert(hit && w>=43.99 && h>=43.99,selector+' blocked or small '+[w,h,hit]);
     assert(await tapSel(selector));
   };

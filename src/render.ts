@@ -167,6 +167,8 @@ export function knownRect(s: State): [number, number, number, number] {
 export function fitKnown(s: State, vw: number, vh: number) { const [bw, bh] = knownBox(s); return Math.min(vw / bw, vh / bh); }
 /** Width in CSS px of the open right-hand panel on wide screens (0 when none): the camera may pan that much further east, so land behind the panel can be brought into the free map. */
 function panelW() { const de = document.documentElement; if (!de.classList.contains('wide')) return 0; const b = document.getElementById('bottom'), open = (document.getElementById('sheet')?.childElementCount ?? 0) > 0 || (document.getElementById('cmd')?.childElementCount ?? 0) > 0 || document.getElementById('event')?.style.display !== 'none'; return b && open ? Math.max(0, W - (b.getBoundingClientRect().left - (document.getElementById('app')?.getBoundingClientRect().left ?? 0))) : 0; }
+/** Width in CSS px of the column of cards down the left of a wide screen: the camera may pan that much further west, so a town near the rim clears the cards. */
+function cardsW() { return document.documentElement.classList.contains('wide') ? Math.min(392, Math.max(314, W * .28)) + 14 : 0; }
 function clampZoom(s: State) {
   const c = app.cam, big = W >= 600; // tablets and desktops: zoom in further, and never out to a small island in the fog
   if(active()){ c.z=Math.max(.55,Math.min(5,c.z)); return; }
@@ -187,13 +189,13 @@ export function clampCam() {
   // columns of scenery when jumping to a corner keep.
   const rail=s.multiplayer && big;
   const margin=rail?Math.min(pad,TS*.55+24/c.z):pad;
-  const pw = big && !rail ? panelW() / c.z : 0;
-  c.x = rail&&vw>mw ? (mw-vw)/2 : Math.max(-margin,Math.min(mw-vw+margin+pw,c.x));
+  const pw = big && !rail ? panelW() / c.z : 0, lw = big && !rail ? cardsW() / c.z : 0;
+  c.x = rail&&vw>mw ? (mw-vw)/2 : Math.max(-margin-lw,Math.min(mw-vw+margin+pw,c.x));
   c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
-  if (big) { const [x0, y0, x1, y1] = knownRect(s), mx = vw * 0.18, my = vh * 0.18; /* the explored land always keeps a good part of the view: at most 18% of it may be unexplored on each side */ if (x1 >= x0) { const lx = (x0 - 1) * TS - mx, hx = (x1 + 2) * TS + mx - vw + pw, ly = (y0 - 1) * TS - my, hy = (y1 + 2) * TS + my - vh; c.x = hx >= lx ? Math.max(lx, Math.min(hx, c.x)) : (lx + hx) / 2; c.y = hy >= ly ? Math.max(ly, Math.min(hy, c.y)) : (ly + hy) / 2; } }
+  if (big) { const [x0, y0, x1, y1] = knownRect(s), mx = vw * 0.18, my = vh * 0.18; /* the explored land always keeps a good part of the view: at most 18% of it may be unexplored on each side */ if (x1 >= x0) { const lx = (x0 - 1) * TS - Math.max(mx, lw + vw * .06), hx = (x1 + 2) * TS + mx - vw + pw, ly = (y0 - 1) * TS - my, hy = (y1 + 2) * TS + my - vh; c.x = hx >= lx ? Math.max(lx, Math.min(hx, c.x)) : (lx + hx) / 2; c.y = hy >= ly ? Math.max(ly, Math.min(hy, c.y)) : (ly + hy) / 2; } }
   // Never slide far past the valley's west or east rim. Above and below, the bars and alerts cover
   // the margin, and a keep near the edge still needs to come clear of them.
-  const rim = TS * .6, lo = -rim, hi = mw - vw + rim + pw;
+  const rim = TS * .6, lo = -rim - lw, hi = mw - vw + rim + pw;
   c.x = hi >= lo ? Math.max(lo, Math.min(hi, c.x)) : (lo + hi) / 2;
 }
 const h2 = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 668265263 + k * 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -1596,7 +1598,7 @@ export function selectedSite(g: CanvasRenderingContext2D, x: number, y: number, 
   if(p?.type==='farm' && H<360 && x>0 && x<W){
     const site=sites.find(t=>t.x===p.x && t.y===p.y);
     if(site && site.district){
-      const name=site.district==='frontier'?'Frontier':'Local';
+      const name=site.district==='frontier'?'Farther out':'Near keep';
       const text=name+' · '+Math.round(site.v*60);
       g.font='700 13px system-ui,sans-serif';
       const w=Math.ceil(g.measureText(text).width)+20;
