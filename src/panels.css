@@ -401,8 +401,8 @@ html.wide #app #toasts>button.toast.more{position:static;align-self:stretch;widt
 
 /* Phones share the alert column with News, so the health bar takes its own row. */
 @media (max-width:599px){
-  #app #toasts .toast.battle:has(.hp):not(:nth-child(n+3)){grid-template-columns:max-content auto}
+  #app #toasts .toast.battle:has(.hp):not(:nth-child(n+3)){grid-template-columns:minmax(max-content,1fr) auto}
   #app #toasts .toast.battle:has(.hp) .bt{max-width:none}
-  #app #toasts .toast.battle:has(.hp) .hp{grid-column:1/-1;width:100%;min-width:110px}
+  #app #toasts .toast.battle:has(.hp) .hp{grid-column:1/-1;width:100%;min-width:0}
   #app #toasts .toast.battle:has(.hp) .go{grid-column:2}
 }
