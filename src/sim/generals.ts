@@ -189,6 +189,7 @@ export function wound(s: State, g: General, damage: number) {
   g.hp = Math.max(0, g.hp - damage);
   g.hurtAt = s.time;
   if (g.hp > 0) return;
+  if (!s.multiplayer && g.owner > 0 && s.war[0]?.[g.owner]) s.kingdoms[0].stats.felled = (s.kingdoms[0].stats.felled ?? 0) + 1;
   controls.delete(g);
   if (incoming(s,g.owner)?.hero===g) endDuel(s,g.owner);
   releaseGuard(s, g);

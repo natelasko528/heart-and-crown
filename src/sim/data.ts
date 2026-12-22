@@ -471,3 +471,54 @@ export const CONTRACTS: ContractDef[] = [
   { id: 'c_fair', kind: 'trades', n: 4, perk: 'speed', title: 'The merchants\' fair', text: 'Merchants gather at your market. Trade with them before they pack their wagons.', pic: 'ev_merchant' },
   { id: 'c_iron', kind: 'give', n: 1, cost: { iron: 120, timber: 120 }, perk: 'loy', title: 'A great bell', text: 'The bishop wants a bell for the valley. The people will love whoever casts it.', pic: 'ev_relic' },
 ];
+// ---- replay value: rival rulers, house signatures, weekly decrees ----
+/** A ruler's one felt trait. Plain multipliers the simulation reads: bld (harm to buildings), speed (march), cost and hp (companies),
+ *  food/timber/gold/learning (yields), fort (keep and tower strength), mason (cathedral pace), rel (how they feel about you at the start). */
+export interface RulerDef { name: string; p: Personality; color: string; trait: string; desc: string; counter: string; lines: [meet: string, war: string, peace: string];
+  bld?: number; speed?: number; cost?: number; hp?: number; food?: number; timber?: number; gold?: number; learning?: number; fort?: number; mason?: number; rel?: number; }
+export const RULERS: Record<string, RulerDef> = {
+  hrodgar: { name: 'Jarl Hrodgar', p: 'warlord', color: '#c8362f', trait: 'Wall-breaker', desc: 'His companies do 25% more harm to buildings.', counter: 'Meet him in the field, away from your walls.', bld: 1.25,
+    lines: ['"Fine houses. They will burn well."', '"I have axes for every door you own."', '"Keep your roof. For now."'] },
+  brenna: { name: 'Brenna Redmane', p: 'warlord', color: '#d9661f', trait: 'Hard riders', desc: 'Her companies march 18% faster.', counter: 'Raise a watchtower and keep spearmen at home.', speed: 1.18,
+    lines: ['"You will hear us late."', '"Run if you like. We are faster."', '"The horses need rest. So do you."'] },
+  otmar: { name: 'Margrave Otmar', p: 'warlord', color: '#8f2436', trait: 'Cheap levies', desc: 'His companies cost 25% less but have 15% less health.', counter: 'Hold with archers and walls; his men break early.', cost: 0.75, hp: 0.85,
+    lines: ['"Men are cheaper than you think."', '"I can lose two for your one."', '"Peace costs me nothing. Pay me anyway."'] },
+  isolde: { name: 'Duchess Isolde', p: 'expansionist', color: '#3d8f4a', trait: 'Full barns', desc: 'Her farms and woodcutters yield 20% more.', counter: 'Raid her fields before the barns fill.', food: 1.2, timber: 1.2,
+    lines: ['"There is room in this valley. Mostly mine."', '"My barns can outlast your courage."', '"Let us both get on with the harvest."'] },
+  aveline: { name: 'Queen Aveline', p: 'expansionist', color: '#1f8a80', trait: 'Patron of scholars', desc: 'Her scholars learn 20% faster.', counter: 'Press her before The Flowering.', learning: 1.2,
+    lines: ['"Have you read anything lately?"', '"You force me to close my books."', '"Good. I was in the middle of a chapter."'] },
+  corwin: { name: 'Thane Corwin', p: 'expansionist', color: '#7d8a2c', trait: 'Stone-bound', desc: 'His keep and towers are 35% stronger.', counter: 'Bring trebuchets.', fort: 1.35,
+    lines: ['"My grandfather built these walls thick."', '"Come and knock. Bring a big fist."', '"The gate closes. Quietly, this time."'] },
+  marcellin: { name: 'Doge Marcellin', p: 'merchant', color: '#8a4fc0', trait: 'Deep purse', desc: 'His realm earns 30% more gold.', counter: 'Sign a pact, or burn his markets.', gold: 1.3,
+    lines: ['"Everything in this valley has a price."', '"War is so wasteful. Yours will be."', '"Excellent. Trade may resume."'] },
+  oda: { name: 'Mistress Oda', p: 'merchant', color: '#b04a8e', trait: 'Master masons', desc: 'Her cathedral rises 25% faster.', counter: 'Strike the site while it is still low.', mason: 1.25,
+    lines: ['"God likes a tall roof. So do I."', '"You would fight a woman building a church?"', '"Back to work, all of us."'] },
+  lucan: { name: 'Lord Lucan', p: 'merchant', color: '#b8892a', trait: 'Silver tongue', desc: 'He starts friendly (+30), but his soldiers have 15% less health.', counter: 'Befriend him early, or take him first.', rel: 30, hp: 0.85,
+    lines: ['"My dear neighbour! We shall be such friends."', '"I am wounded. Truly. To arms."', '"You see? Friends again."'] },
+};
+export type RulerId = string;
+export const rulerOf = (k: { trait?: RulerId } | null | undefined): RulerDef | undefined => k?.trait ? RULERS[k.trait] : undefined;
+const FACE: Record<Personality, number> = { warlord: 1, expansionist: 2, merchant: 3 };
+/** Which of the three ruler portraits (and keep banners) a court uses. Older and multiplayer realms go by colour. */
+export const faceOf = (k: { trait?: RulerId; color: string }) => rulerOf(k) ? FACE[rulerOf(k)!.p] : STYLES.findIndex(x => x.color === k.color);
+
+// One signature for each house (the human realm, single player only).
+export const HOUSE_SIG = {
+  muster: { companies: 2 },              // Rowan Vale: free spearmen, once in each age
+  shields: 0.6,                          // Ironfell: share of arrow and bolt harm its spearmen take
+  bows: { gold: 90, gap: 150 },          // Greyhaven: hired crossbows (archers) at once, no barracks or study
+  wardens: 6,                            // Larkmere: how far its spearmen see (others see 4)
+} as const;
+
+// Weekly decrees: one rule, the same for every realm, shown before the reign and during it.
+export const DECREES = {
+  lean: { name: 'Lean Year', rule: 'Farms give 30% less food, for every realm.' },
+  winter: { name: 'Iron Winter', rule: 'Everyone marches 25% slower. Mines and quarries give 20% more.' },
+  nowalls: { name: 'No Walls', rule: 'No realm may build walls or watchtowers.' },
+  opengold: { name: 'Open Gold', rule: 'Every realm starts with 150 more gold and earns 30% more.' },
+  peace: { name: 'King\'s Peace', rule: 'No realm may declare war for the first 15 minutes.' },
+  night: { name: 'Long Night', rule: 'Every lookout sees 2 tiles less far.' },
+  quills: { name: 'Year of Quills', rule: 'All learning is 40% faster. Every realm earns 25% less gold.' },
+} as const;
+export type Decree = keyof typeof DECREES;
+export const DECREE_FX = { lean: 0.7, march: 0.75, ore: 1.2, gold: 150, goldMul: 1.3, peace: 900, night: 2, quills: 1.4, quillGold: 0.75 } as const;

@@ -171,3 +171,7 @@ To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art no
 - The Flowering gate in Learn: `#act-gate`, `#work-0` / `#work-1`. Realm sheet: `#oaths`. Gold breakdown warning: `#wages`.
 - Switching studies takes one tap (the old "Tap again to switch" is gone).
 - `npx tsx scripts/realm-check.ts` covers the rules; `scripts/measure.ts` reports the longest stretch without a decision after 14:00.
+## Overhaul: replay
+- Title: `#title-extra`, `#title-daily`, `#title-annals`. Daily page: `#play-daily`, `#play-decree`, `#share-line`, `#share-daily`. End screen: `#annals-end`. Annals: `[data-s="banner:<id>"]`, `.deeds`, `.deed.done`.
+- Army sheet: `#house-skill` (Rowan Vale, Greyhaven). Briefing of a daily or decree reign: `#contest-note`.
+- Checks: `npx tsx scripts/replay-check.ts`, `npx tsx scripts/events.ts`, `VIEW=2d VW=390 VH=844 DPR=1 node scripts/qa.mjs scripts/replay-play.mjs`.

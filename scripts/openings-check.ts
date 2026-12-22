@@ -246,7 +246,11 @@ for (const road of ROAD_ORDER) {
   const goals=chapterObjectives(s).filter(o=>o.canSkip&&!o.opt);
   assert(goals.length);
   for (const goal of goals) skipObjective(s,goal.id);
-  assert.equal(chapterProgress(s).done,0);
+  // Passed goals never count. A goal the realm really met still does (a fast rival can
+  // ride up and be charted, which fills "Chart new ground" on its own).
+  const earned=chapterObjectives(s).filter(o=>!o.opt&&o.done&&!o.skipped).length;
+  assert(earned<=(road==='conquest'?1:0));
+  assert.equal(chapterProgress(s).done,earned);
   const resumed:State=JSON.parse(JSON.stringify(s));
   assert(canResume(resumed));
   assert.deepEqual(resumed.mis!.passed,[0]);

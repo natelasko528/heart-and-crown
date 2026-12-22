@@ -27,7 +27,7 @@ import './command.css';
 import './panels.css';
 import './artwork.css';
 import './pocket.css';
-import { archiveHtml, crownsHtml, recent, resultFor, setupFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
+import { archiveHtml, crownsHtml, recent, resultFor, beaten, setupFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
 import { challengeHtml, recordTime, replayFor, pickRace, sameSetup, type Replay } from './challenge';
 import { replaceContents, coverHud, keyboardButton } from './focus';
 import { app, img, inputHtml } from './app';
@@ -47,6 +47,9 @@ import { chooseOpening, chooseRoad, skipObjective, Road } from './sim/missions';
 import { registerServiceWorker, initLifecycle, haptic, resetZoomOnMap } from './platform';
 import { frameMeter } from './field-preferences';
 import { loadSettings, saveSettings, changeSky, deleteAllData, resetPreferences, settingsHtml, aboutHtml, privacyHtml, KEYS } from './settings';
+import { annalsHtml, dailyHtml, annalsEndHtml, beginContest, bannerColor, setBanner, annals, shareLine } from './annals';
+import './annals.css';
+import { dayKey, dailyRealm, weeklyDecree } from './daily';
 import { slotKeys, readSlot, latestSlot, timestamp, realmsHtml, confirmSlotHtml, type Slot, type Save } from './save-slots';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -454,9 +457,14 @@ function frameRealm(s:State,snapshot?:Save['resume']) {
     const k = s.kingdoms[0]; centerOn(k.hx, k.hy,active()?.55:.42);
   }
 }
+// The Daily Realm or the weekly decree being raised, instead of the setup screen's choices.
+let contest: { setup: Setup; day?: string } | undefined;
 function prepareRealm() {
-  pending = newGame({ house:opts.house, chapter:opts.chapter, layout:opts.layout, pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial });
-  if (replay?.picked && sameSetup(opts, replay.source)) pending.challenge = replay.picked;
+  const o = contest?.setup ?? opts;
+  pending = newGame({ house:o.house, chapter:o.chapter, layout:o.layout, decree:o.decree, pace: o.pace, seed: o.seed, size: o.size, difficulty: o.difficulty, tutorial: o.tutorial });
+  pending.kingdoms[0].color = bannerColor();
+  if (contest?.day) pending.daily = { key: contest.day, first: !annals().daily[contest.day]?.started };
+  if (!contest && replay?.picked && sameSetup(opts, replay.source)) pending.challenge = replay.picked;
   chooseOpening(pending, pending.challenge?.kind === 'road' || pending.challenge?.kind === 'time' ? pending.challenge.road ?? 'hearth' : 'hearth');
   briefing(pending, true);
 }
@@ -569,7 +577,7 @@ function endScreen(s: State) {
   const recorded = remember(s);
   const line = (e: { t: number; text: string; kind: string }) => `<div class="${e.kind.replace(/[^a-z-]/gi, '')}"><b>${fmtTime(e.t)}</b><span>${e.text.replace(/</g, '&lt;')}</span></div>`;
   show(`<h1>${won ? 'Victory' : 'Defeat'}<small>${escapeText(o.why)}</small></h1>
-    <div class="panel parch">${campaignResult(s)}${challengeHtml(s)}${crownsHtml(resultFor(s),recent())}${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${recordTime(o.time)} played · ${ERA_NAMES[k.era]} · ${Math.round(s.explored.filter(Boolean).length * 100 / (s.w * s.h))}% explored</p>
+    <div class="panel parch">${campaignResult(s)}${challengeHtml(s)}${annalsEndHtml(s)}${crownsHtml(resultFor(s),recent())}${endReportHtml(s)}<label class="f">Your reign in numbers</label><p style="margin:0 0 6px">${recordTime(o.time)} played · ${ERA_NAMES[k.era]} · ${Math.round(s.explored.filter(Boolean).length * 100 / (s.w * s.h))}% explored</p>
     <div class="kv"><span>People</span><b>${k.pop}</b></div><div class="kv"><span>Buildings raised / lost</span><b>${k.stats.built} / ${k.stats.lost}</b></div><div class="kv"><span>Upgrades completed</span><b>${k.stats.ups ?? 0}</b></div><div class="kv"><span>Studies mastered</span><b>${k.techs.length}</b></div><div class="kv"><span>Enemy buildings razed</span><b>${k.stats.razed}</b></div><div class="kv"><span>Companies slain / lost</span><b>${k.stats.kills} / ${k.stats.losses}</b></div><div class="kv tot"><span>Prestige</span><b>${prestige(s, k)}</b></div>
     <label class="f">The chronicle of your reign</label><div class="timeline">${s.log.map(line).join('')}</div></div>
     <div class="stack pin">
@@ -616,11 +624,11 @@ screen.addEventListener('click', async ev => {
   else if(a==='continue-chapter'&&!app.s){
     const record=historyList[Number(arg)];
     if(!record)return;
-    const next=nextChapter(record,el.dataset.s!.split(':')[2]);
+    const next=nextChapter({...record,won:beaten(record)},el.dataset.s!.split(':')[2]);
     if(!next)return;
     const {size,difficulty,pace}=record;
     Object.assign(opts,{size,difficulty,pace},next);
-    replay=undefined;
+    replay=undefined;contest=undefined;opts.decree=undefined;
     confirmNewRealm();
   }
   else if(a==='passage'&&app.s?.over){
@@ -629,10 +637,24 @@ screen.addEventListener('click', async ev => {
     if(finishing)await finishing;
     if(!el.isConnected||!app.s)return;
     Object.assign(opts,setupFor(app.s),next);
-    app.s=null;replay=undefined;
+    app.s=null;replay=undefined;contest=undefined;
     confirmNewRealm();
   }
-  else if (a === 'new' || a === 'again') { replay = undefined; opts.chapter=undefined; opts.house=undefined; opts.seed = Math.floor(Math.random() * 99999) + 1; app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
+  else if (a === 'daily') { contest = undefined; show(dailyHtml(), 'screen_chronicle'); }
+  else if (a === 'annals') show(annalsHtml(), 'screen_chronicle');
+  else if (a === 'banner') { setBanner(arg); const y = screen.scrollTop; show(annalsHtml(), 'screen_chronicle'); screen.scrollTop = y; }
+  else if (a === 'share-daily') {
+    const line = shareLine(annals(), el.dataset.s!.slice(a.length + 1));
+    try { await navigator.clipboard.writeText(line); el.textContent = 'Copied'; } catch { el.textContent = 'Select the line above to copy it'; }
+  }
+  else if (a === 'contest') {
+    const day = dayKey();
+    contest = arg === 'daily' ? { setup: dailyRealm(day), day } : { setup: weeklyDecree(day).setup };
+    replay = undefined; app.s = null;
+    if (finishing) await finishing;
+    confirmNewRealm();
+  }
+  else if (a === 'new' || a === 'again') { contest = undefined; replay = undefined; opts.decree=undefined; opts.chapter=undefined; opts.house=undefined; opts.seed = Math.floor(Math.random() * 99999) + 1; app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
   else if (a === 'online') multiplayer();
   else if (a === 'history') { historyList = recent(); show(archiveHtml(historyList), 'screen_chronicle'); }
   else if (a === 'rematch' || a === 'replay' || a === 'crown' || a === 'hunt') {
@@ -644,7 +666,7 @@ screen.addEventListener('click', async ev => {
       if(!replay.picked)return;
     }
     if(a==='crown'&&!pickRace(replay,arg))return;
-    opts.house=r.house; opts.chapter=r.chapter; opts.seed = r.seed; opts.layout = r.layout ?? 'classic'; opts.size = r.size; opts.difficulty = r.difficulty;
+    contest=undefined; opts.decree=r.decree; opts.house=r.house; opts.chapter=r.chapter; opts.seed = r.seed; opts.layout = r.layout ?? 'classic'; opts.size = r.size; opts.difficulty = r.difficulty;
     opts.pace = r.pace; opts.tutorial = r.tutorial;
     app.s = null; newScreen();
   }
@@ -726,7 +748,7 @@ screen.addEventListener('click', async ev => {
     const input = $('seed') as HTMLInputElement;
     if (!input.reportValidity()) return;
     readSeed(); confirmNewRealm(); }
-  else if (a === 'replace-cancel') newScreen();
+  else if (a === 'replace-cancel') { if (contest) show(dailyHtml(), 'screen_chronicle'); else newScreen(); }
   else if (a === 'replace-yes' && selected) { selected.replacing=true; prepareRealm(); }
   else if (a === 'save-back') backToRealm();
   else if (a === 'save-retry') saveAndLeave();
@@ -744,7 +766,7 @@ screen.addEventListener('click', async ev => {
     briefing(pending, true);
     screen.querySelector<HTMLButtonElement>(`[data-s="opening:${arg}"]`)?.focus({preventScroll:true});
   }
-  else if (a === 'brief-back' && pending) { pending = null; newScreen(); }
+  else if (a === 'brief-back' && pending) { pending = null; if (contest) show(dailyHtml(), 'screen_chronicle'); else newScreen(); }
   else if (a === 'brief-go' || a === 'brief-saga') {
     const g = pending, target = selected; pending = null;
     if (g) whenReady(() => {
@@ -755,7 +777,7 @@ screen.addEventListener('click', async ev => {
           title(); return;
         }
       } catch { /* Play is still possible without storage. */ }
-      start(g); sfx.horn(); save();
+      beginContest(g); start(g); sfx.horn(); save();
       if (a === 'brief-saga') story();
       try { localStorage.setItem(KEYS.tutorial, '1'); } catch { /* private browsing */ }
     });
@@ -1280,8 +1302,9 @@ function androidBack(): boolean {
     else if (sv('[data-s="history-close"]')) title();
     else if (sv('[data-s="realm-cancel"]')) returnToSlots();
     else if (sv('[data-s="mis-close"],[data-s="save-back"],[data-s="atlas-close"]')) backToRealm();
-    else if (sv('[data-s="replace-cancel"]')) newScreen();
-    else if (sv('[data-s="brief-go"]')) { if (pending) { pending = null; newScreen(); } else backToRealm(); }
+    else if (sv('[data-s="replace-cancel"]')) { if (contest) show(dailyHtml(), 'screen_chronicle'); else newScreen(); }
+    else if (sv('[data-s="brief-go"]')) { if (pending) { pending = null; if (contest) show(dailyHtml(), 'screen_chronicle'); else newScreen(); } else backToRealm(); }
+    else if (sv('.annals')) title();
     else if (sv('[data-s="start"]')) title();
     else if (sv('[data-s="again"]')) title();        // the end-of-reign report: the reign is over
     else if (s) return true;

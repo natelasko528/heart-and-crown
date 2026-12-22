@@ -5,6 +5,8 @@ import { allocation, kitDiscount, staffed, stewardTick, trainingLanes } from './
 import { attackDue, beginAttack, braced, cancelWindup, disrupt, formations, recordHit, expireAttack, posted, strengthFactor, type Attack } from './battle';
 export { battleState, battleEvents, type BattleHit, type BattleState, type BattleTarget } from './battle';
 import { FORMATION, TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE, ARMY, LOYALTY } from './data'; // tactics
+import { RULERS, rulerOf, HOUSE_SIG, DECREES, DECREE_FX, type Decree, type RulerId } from './data';
+import { moreEvents, MORE_POOL, CHAIN_STARTS } from './events-more';
 import { CIVIC_FX, CATH_START, FULL_GO, EVENT_RULES, GATE, ECON16, LATE, RIVAL_LEARN, ANSWER, WITH_HUMAN } from './data';
 import { MAP_SIZES, type MapSize, B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
 import { ACT, ARREARS, BOONS, BOON_FX, FAVOUR_MAX, RUSH_FX, TOWNHOUSE } from './data';
@@ -54,6 +56,7 @@ export interface Rates { net: Record<ResKey, number>; learning: number; popCap: 
 export interface Kingdom {
   banners?: Banners;
   id: number; name: string; ruler: string; color: string; personality: Personality; human: boolean; alive: boolean;
+  trait?: RulerId; freeLevy?: number; bowsAt?: number; // replay: a rival's ruler; Rowan Vale's muster (age + 1 when last used); Greyhaven's last hired crossbows
   res: Record<ResKey, number>; pop: number; popAcc: number; loyalty: number; tax: number; era: number;
   techs: string[]; researching: string | null; rprog: number; keepId: number; hx: number; hy: number;
   weariness: number; loyBuff: number; famineUntil: number; plagueUntil: number; nextCalamity: number; calamity: string; calWarned: boolean;
@@ -72,7 +75,7 @@ export interface Kingdom {
   alarm?: { x: number; y: number; t: number }; rally?: { x: number; y: number };
   vassalOf?: number; swornAt?: number; revoltAt?: number /* a vassal's rising, announced */; fealtyAt?: number /* no oath is offered before this */; raidNext?: number /* when its next raid party rides */;
   edict: string; edictAt: number; levied: boolean; armyLostAt?: number /* when most of its army fell */; lossT?: number[]; autoAb?: boolean; // Auto skills for the player's companies (unset: on below King)
-  stats: { camps?: number; towersAtFall?: number; built: number; razed: number; lost: number; kills: number; losses: number; keeps?: number; ups?: number; trades?: number; feasts?: number; proj?: number };
+  stats: { camps?: number; towersAtFall?: number; built: number; razed: number; lost: number; kills: number; losses: number; keeps?: number; felled?: number; ups?: number; trades?: number; feasts?: number; proj?: number };
   warn: Record<string, number>;
   arms?: Record<string, number>; waveAt?: number; waveN?: number; waveSiege?: number; waveWarn?: number; waveWarnT?: number; // armoury tiers bought (see ARMS in data.ts); a rival's next wave against the human realm
   // the late-game economy (all optional, so older saves load): market price pressure per good (lots, + bought / − sold); when the last feast was held;
@@ -89,9 +92,14 @@ export interface Kingdom {
 /** A road's mid-game project on the map (src/sim/projects.ts): a lost manuscript to recover, the marble hill or a border hold to take and keep. owner: who has it (-1 none); cap/capBy: a capture under way. */
 export interface Project { id: number; kind: 'manuscript' | 'marble' | 'hold'; x: number; y: number; name: string; owner: number; cap?: number; capBy?: number; cont?: number; seen?: number; warnAt?: number; }
 export interface GameEvent { id: string; until: number; data: any; }
+/** A story card that will come back at `at`. */
+export interface Later { id: string; at: number; data: any; }
 export type Layout = 'classic' | 'straits';
 export interface State {
   content?: number; // Stamped on checkpoints: the newest content the writing build knew (data.ts CONTENT).
+  decree?: Decree; // the weekly decree this reign is played under
+  daily?: { key: string; first: boolean }; // the Daily Realm; only the first try is scored
+  later?: Later[];
   dominion?: Dominion;
   multiplayer?: boolean; // Charted terrain, allied sight and no solo campaign hooks.
   teams?: boolean; // Fixed multiplayer pairs. Seats 0 and 1 fight seats 2 and 3.
@@ -127,6 +135,9 @@ export interface State {
 export interface Site { id: number; sk: 'village' | 'abbey' | 'shrine' | 'cache'; x: number; y: number; name: string; res?: ResKey; amt?: number; friend?: number; seen?: number; asked?: number; next?: number; }
 
 // ---------- utilities ----------
+/** The house whose signature applies to this realm: the human's, in single player. No charter means Rowan Vale. */
+export const houseOf = (s: State, k: number) => k === 0 && !s.multiplayer && !s.headless && s.kingdoms[0]?.human ? s.dominion?.house ?? 'vale' : undefined;
+export const unitName = (s: State, t: UType) => t === 'militia' && houseOf(s, 0) === 'anvil' ? 'Shieldbearers' : t === 'militia' && houseOf(s, 0) === 'archive' ? 'Wardens' : U[t].name;
 export function rnd(s: State) { s.rng = (s.rng + 0x6d2b79f5) >>> 0; let t = s.rng; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 const cache = new WeakMap<State, Map<number, Building>>();
 export function bmap(s: State) { let m = cache.get(s); if (!m || m.size !== s.buildings.length) { m = new Map(); for (const b of s.buildings) m.set(b.id, b); cache.set(s, m); } return m; }
@@ -175,7 +186,8 @@ export function costOfB(s: State, k: Kingdom, type: BType): Cost {
 /** Without a lumber camp after the Dark Age the remaining timber can be bought with stone or gold. */
 export const woodless = (s: State, k: Kingdom) => !econCfg.legacy && k.era >= 1 && countOf(s, k.id, 'lumber') === 0;
 export function costOfU(k: Kingdom, type: UType): Cost {
-  const c: Cost = {}; const mul = (has(k, 'levy_law') ? 0.75 : 1) * (k.road === 'conquest' ? ROAD_PERK.sword.unit : 1); // the Road of the Sword
+  const c: Cost = {}; let mul = (has(k, 'levy_law') ? 0.75 : 1) * (k.road === 'conquest' ? ROAD_PERK.sword.unit : 1); // the Road of the Sword
+  mul *= rulerOf(k)?.cost ?? 1;
   for (const r of RES) if (U[type].cost[r]) c[r] = Math.round(U[type].cost[r]! * mul / 5) * 5;
   kitDiscount(k,type,c);
   return c;
@@ -315,6 +327,7 @@ export function territory(s: State, k: number, x: number, y: number, future?:{x:
 }
 export function canPlace(s: State, k: Kingdom, type: BType, x: number, y: number, future?:{x:number;y:number}): string {
   if (x < 0 || y < 0 || x >= s.w || y >= s.h) return 'Off the map';
+  if (s.decree === 'nowalls' && (type === 'wall' || type === 'tower')) return 'No walls or towers may be built: this week\'s decree.';
   const i = y * s.w + x; const t = s.terrain[i];
   if (k.human && !s.headless && !s.explored[i]) return 'Unexplored';
   if (s.bAt[i]) return 'Occupied';
@@ -412,7 +425,8 @@ export function placeBuilding(s: State, k: Kingdom, type: BType, x: number, y: n
   retireRuins(s, x, y);
   // All courts begin with the same defences. A stronger keep takes research.
   const hpMul = (type === 'keep' || type === 'wall' || type === 'tower') && has(k, 'fortification') ? 1.6 : 1;
-  const b: Building = { id: s.nextId++, type, owner: k.id, x, y, hp: B[type].hp * hpMul, maxHp: B[type].hp * hpMul, prog: free ? 1 : 0, stage: 0 };
+  const fort = type === 'keep' || type === 'tower' ? rulerOf(k)?.fort ?? 1 : 1;
+  const b: Building = { id: s.nextId++, type, owner: k.id, x, y, hp: B[type].hp * hpMul * fort, maxHp: B[type].hp * hpMul * fort, prog: free ? 1 : 0, stage: 0 };
   if (!free && k.id === 0 && foundingSite(s, type, x, y)) (s.founding ??= {})[type] = b.id;
   s.buildings.push(b); s.bAt[y * s.w + x] = b.id; cache.delete(s); k.stats.built++;
   if (type === 'cathedral') { chronicle(s, `${k.name} laid the first stone of a Great Cathedral.`, 'wonder'); if (!k.human) toast(s, 0, `${k.name} has begun a Great Cathedral!`, 'warn', x, y);
@@ -806,7 +820,7 @@ function masons(s: State, b: Building) {
   if (siteMulNow(s, k) === 0) { k.cathShort = ''; return; } /* on strike */
   // The final tick often covers only part of a work step. Charge exactly
   // the remaining fraction, even when the stage speed changes mid-build.
-  const bill = stageBill(s, k), dp = Math.min(1 - b.prog, DT / stageSecs(s, k));
+  const bill = stageBill(s, k), dp = Math.min(1 - b.prog, DT / stageSecs(s, k) * (rulerOf(k)?.mason ?? 1));
   let f = 1, short = '';
   for (const r of RES) { const want = (bill[r] ?? 0) * dp; if (want <= 0) continue; const have = Math.max(0, k.res[r] - masonHold(s, k, r)); if (have < want) { const g = have / want; if (g < f) { f = g; short = r; } } }
   for (const r of RES) if (bill[r]) k.res[r] = Math.max(0, k.res[r] - bill[r]! * dp * f);
@@ -916,6 +930,12 @@ export function callLevy(s: State, k: Kingdom, at?: Building): string {
   const why = levyWhy(s, k); if (why) return why; pay(k, LEVY.cost); k.pop -= LEVY.people; k.levyAt = s.time; const cs: Company[] = [];
   for (let i = 0; i < LEVY.companies; i++) cs.push(spawnCompany(s, k, 'militia')); if (at && at.type !== 'keep') orderGroup(s, cs, 'guard', at.x, at.y, { id: at.id }); return '';
 }
+// ---- house signatures: Rowan Vale's muster and Greyhaven's hired crossbows
+export function musterWhy(s: State, k: Kingdom): string { if (houseOf(s, k.id) !== 'vale') return 'Only Rowan Vale can muster.'; if (k.freeLevy === k.era + 1) return k.era < 3 ? 'Mustered in this age. The next age brings another.' : 'Mustered in this age.'; return ''; }
+export function callMuster(s: State, k: Kingdom): string { const why = musterWhy(s, k); if (why) return why; k.freeLevy = k.era + 1; for (let i = 0; i < HOUSE_SIG.muster.companies; i++) spawnCompany(s, k, 'militia'); chronicle(s, 'The Vale answered your muster.', 'note'); return ''; }
+export function bowsWhy(s: State, k: Kingdom): string { if (houseOf(s, k.id) !== 'haven') return 'Only Greyhaven can hire crossbows.'; const w = (k.bowsAt ?? -1e9) + HOUSE_SIG.bows.gap - s.time; if (w > 0) return `The next company lands in ${Math.ceil(w)}s.`; if (armyOver(s, k)) return `Your army is over its limit already. ${armyInfo(s, k).fix}`; if (k.res.gold < HOUSE_SIG.bows.gold) return `They want ${HOUSE_SIG.bows.gold} gold.`; return ''; }
+export function hireBows(s: State, k: Kingdom): string { const why = bowsWhy(s, k); if (why) return why; k.res.gold -= HOUSE_SIG.bows.gold; k.bowsAt = s.time; spawnCompany(s, k, 'archers'); return ''; }
+const shields = (s: State, c: Company, ranged: boolean) => ranged && c.type === 'militia' && houseOf(s, c.owner) === 'anvil' ? HOUSE_SIG.shields : 1;
 export function swordsWhy(s: State, k: Kingdom): string { const w = (k.swordsAt ?? -1e9) + SELLSWORDS.gap - s.time; if (w > 0) return `No more sellswords on the road for ${Math.ceil(w)}s.`; if (armyOver(s, k)) return `Your army is ${hireOver(k)} over its limit already. ${armyInfo(s, k).fix}`; if (k.res.gold < SELLSWORDS.gold) return `They want ${SELLSWORDS.gold} gold.`; return ''; }
 export const swordsType = (k: Kingdom): UType => has(k, 'fletching') ? 'archers' : 'militia';
 /** Hired men may take the army this many companies over its limit (more on the Road of the Sword). */
@@ -1146,6 +1166,12 @@ export function computeRates(s: State, k: Kingdom): Rates {
     const gross=parts[house.resource].reduce((n,[,v])=>n+Math.max(0,v),0);
     put(house.resource,house.name,gross*house.bonus);
   }
+  { const r = rulerOf(k), d = s.decree; const gross = (key: string) => parts[key].reduce((n, [, v]) => n + Math.max(0, v), 0);
+    if (r) for (const key of ['food', 'timber', 'gold', 'learning'] as const) if (r[key]) put(key, r.trait, gross(key) * (r[key]! - 1));
+    if (d === 'lean') put('food', DECREES.lean.name, -(sums.farm ?? 0) * (1 - DECREE_FX.lean));
+    if (d === 'winter') { put('stone', DECREES.winter.name, gross('stone') * (DECREE_FX.ore - 1)); put('iron', DECREES.winter.name, gross('iron') * (DECREE_FX.ore - 1)); }
+    if (d === 'opengold') put('gold', DECREES.opengold.name, gross('gold') * (DECREE_FX.goldMul - 1));
+    if (d === 'quills') { put('learning', DECREES.quills.name, gross('learning') * (DECREE_FX.quills - 1)); put('gold', DECREES.quills.name, -gross('gold') * (1 - DECREE_FX.quillGold)); } }
   if (famine < 1) parts.food.push(['Hard winter (farms)', 0]);
   if (staff < 1) for (const key of ['food', 'timber', 'stone', 'iron', 'gold', 'learning']) parts[key].push([`Only ${Math.round(staff * 100)}% of jobs filled`, 0]);
   // loyalty
@@ -1396,7 +1422,7 @@ export function trainCompany(s: State, k: Kingdom, type: UType): string {
   return '';
 }
 export function spawnCompany(s: State, k: Kingdom, type: UType) {
-  const hp = U[type].hp * (type === 'militia' && has(k, 'militia_drill') ? 1.25 : 1);
+  const hp = U[type].hp * (type === 'militia' && has(k, 'militia_drill') ? 1.25 : 1) * (rulerOf(k)?.hp ?? 1);
   const c: Company = { id: s.nextId++, owner: k.id, type, x: k.hx + 0.5 + (rnd(s) - 0.5), y: k.hy + 1.4 + rnd(s) * 0.4, hp, maxHp: hp, order: { kind: 'hold', tx: k.hx, ty: k.hy + 1, k: -1 }, path: [], repath: 0, fight: 0 };
   s.companies.push(c);
   const [sx, sy] = homeSlot(s, k, c);
@@ -1755,7 +1781,7 @@ function moveToward(s: State, c: Company, tx: number, ty: number, cap = 99) {
     c.order.kind === 'guard' || c.order.kind === 'hold';
   if (ground && c.route === undefined && screeningLine(s, c, tx, ty)) return;
   const cx = Math.floor(c.x), cy = Math.floor(c.y), gx = Math.floor(tx), gy = Math.floor(ty);
-  const budget = Math.min(U[c.type].speed, cap) * DT * (1-.18*wear(c)) * (c.route !== undefined ? TACT.routeSpeed : 1) *
+  const budget = Math.min(U[c.type].speed, cap) * DT * (c.owner >= 0 ? rulerOf(s.kingdoms[c.owner])?.speed ?? 1 : 1) * (s.decree === 'winter' ? DECREE_FX.march : 1) * (1-.18*wear(c)) * (c.route !== undefined ? TACT.routeSpeed : 1) *
     (c.type === 'knights' && abilityOn(s, c) ? CHARGE.speed : 1);
   if (cx === gx && cy === gy) { advanceLand(s, c, tx, ty, budget); return; }
   // From a shore tile, finish closing to melee range without stepping into the harbor.
@@ -1785,7 +1811,7 @@ function hitBuilding(s: State, c: Company, b: Building, cycle: number) {
     1 + .15 * Math.min(2, projOf(s, k.id, 'hold')) + SIEGE.works * (k.civic?.siege ?? 0) : 1;
   const power = c.type === 'siege' ? (k && k.era >= 3 ? 1.25 : 1) * (abilityOn(s, c) ? POTS : 1)
     : isFort(b.type) ? FORT_MUL : 1;
-  const perSecond = U[c.type].bld * vigor(c) * strengthFactor(c) * (k ? atkMul(k) : 1) *
+  const perSecond = U[c.type].bld * vigor(c) * strengthFactor(c) * (k ? atkMul(k) * (rulerOf(k)?.bld ?? 1) : 1) *
     (isFort(b.type) ? COMBAT.siegePace : 1);
   hurtBuilding(s, b, perSecond * works * power * cycle, c.owner);
 }
@@ -1880,7 +1906,7 @@ function resolveAttack(s: State, source: Company | Building) {
     const shield = walled(s, target);
     if (company) {
       blocked = shield || (U[source.type].range < 1.5 && braced(s, target) && !isFlanked(s, target, source));
-      hurtCompany(s, target, dps(s, source, target) * cycle * (nearFort(s, target) ? COMBAT.siegePace : 1), source.owner, source);
+      hurtCompany(s, target, dps(s, source, target) * cycle * (nearFort(s, target) ? COMBAT.siegePace : 1) * shields(s, target, U[source.type].range > 1.5), source.owner, source);
       if (source.type === 'knights' && abilityOn(s, source) && source.chgHit !== source.ab) {
         source.chgHit = source.ab;
         if (target.hp > 0) chargeHit(s, source, target, blocked);
@@ -1889,7 +1915,7 @@ function resolveAttack(s: State, source: Company | Building) {
       blocked = shield;
       const fire = (source.type === 'keep' ? 6 : source.garrison ? 6*fightingPower(source.garrison) : 4) * fireMul(s.kingdoms[source.owner]) *
         (target.type === 'siege' ? .5 : 1) * armsMail(target.owner >= 0 ? s.kingdoms[target.owner] : null) *
-        (shield ? TACT.wallFort : 1) * ((source.supp ?? 0) > s.time ? VOLLEY.suppFire : 1);
+        (shield ? TACT.wallFort : 1) * ((source.supp ?? 0) > s.time ? VOLLEY.suppFire : 1) * shields(s, target as Company, true);
       hurtCompany(s, target, fire * cycle, source.owner);
       target.fortHit = s.time;
     }
@@ -2568,6 +2594,7 @@ export function projectText(s: State, k: Kingdom) { if (projectOf(s, k) === 'Flo
 export function declareWar(s: State, a: number, b: number, why = '') {
   // In a room only a negotiated treaty, expiry or defeat can change sides.
   if (s.multiplayer || a === b || s.war[a][b] || !s.kingdoms[a].alive || !s.kingdoms[b].alive) return;
+  if (s.decree === 'peace' && s.time < DECREE_FX.peace) { if (a === 0) toast(s, 0, `The ${DECREES.peace.name} holds for another ${fmtTime(Math.ceil(DECREE_FX.peace - s.time))}. No war may be declared.`, 'warn'); return; }
   if (!s.kingdoms[a].human && s.time < s.truce[a][b]) return;
   releaseVassal(s, a, b); releaseVassal(s, b, a);
   // two rivals do not pile onto the human realm in the same breath: a second declaration waits three minutes after the first
@@ -2589,8 +2616,9 @@ export function declareWar(s: State, a: number, b: number, why = '') {
   if (a === 0) noteRel(s, b, 0, inTruce ? 'You broke the truce and declared war' : 'You declared war'); else if (b === 0) noteRel(s, a, 0, why ? `War: ${why.replace(/\.$/, '')}` : 'They declared war');
   if (A.ai.wary && A.ai.wary.k === b) A.ai.wary = undefined;
   chronicle(s, `${A.name} declared war on ${Bk.name}.`, 'war');
-  if (b === 0) toast(s, 0, `${A.name} has declared war on you!${hadPact ? ' They have torn up your trade pact.' : ''}${why ? ' ' + why : ''}`, 'bad', A.hx, A.hy); else if (a !== 0) toast(s, 0, `${A.name} declared war on ${Bk.name}.`, 'info');
-  else toast(s, 0, `You are now at war with ${Bk.name}.${hadPact ? ' Your trade pact is torn up, and every court trusts you less.' : ''}${inTruce ? ' You broke a truce: every court trusts you less.' : ''} Their troops will be attacked on sight.`, 'bad', Bk.hx, Bk.hy);
+  const said = (o: Kingdom) => { const r = rulerOf(o); return r ? ` ${o.ruler}: ${r.lines[1]}` : ''; };
+  if (b === 0) toast(s, 0, `${A.name} has declared war on you!${hadPact ? ' They have torn up your trade pact.' : ''}${why ? ' ' + why : ''}${said(A)}`, 'bad', A.hx, A.hy); else if (a !== 0) toast(s, 0, `${A.name} declared war on ${Bk.name}.`, 'info');
+  else toast(s, 0, `You are now at war with ${Bk.name}.${hadPact ? ' Your trade pact is torn up, and every court trusts you less.' : ''}${inTruce ? ' You broke a truce: every court trusts you less.' : ''} Their troops will be attacked on sight.${said(Bk)}`, 'bad', Bk.hx, Bk.hy);
 }
 export function makePeace(s: State, a: number, b: number, truce = 180) {
   if (s.multiplayer || !s.war[a][b]) return;
@@ -2600,6 +2628,7 @@ export function makePeace(s: State, a: number, b: number, truce = 180) {
   if (a === 0 || b === 0) noteRel(s, a || b, 0, truce > 1e6 ? 'An oath of fealty' : `Peace, with a truce of ${Math.round(truce / 60)} minutes`);
   for (const id of [a, b]) { const h = s.kingdoms[id]; if (h.human && !s.headless && !econCfg.legacy) razeAid(s, h); }
   chronicle(s, `${s.kingdoms[a].name} and ${s.kingdoms[b].name} made peace.`, 'peace');
+  if (a === 0 || b === 0) { const o = s.kingdoms[a || b], r = rulerOf(o); if (r && o.alive) toast(s, 0, `${o.ruler}: ${r.lines[2]}`, 'info', o.hx, o.hy); }
   if (a !== 0 && b !== 0) toast(s, 0, `${s.kingdoms[a].name} and ${s.kingdoms[b].name} made peace.`, 'info');
 }
 // A decision can wait on screen while the world moves on. End a war that
@@ -2914,7 +2943,8 @@ export const EVENTS: Record<string, EventDef> = {
     { label: 'Hire their men', cost: { gold: 45 }, hint: '45 gold: a company of spearmen at once', run: (s, k, d) => { const v = s.sites?.find(x => x.id === d.id); if (v) v.asked = s.time; if (armyRoster(s, 0).length + k.training.length >= k.rates.capCompanies) { k.res.gold += 45; return 'Your army is at its limit: they stay at home. Build a barracks first.'; } spawnCompany(s, k, 'militia'); return 'Thirty young men shoulder spears and follow your banner.'; } },
     { label: 'Sack it', hint: '+120 gold, +80 food; every court trusts you less', run: (s, k, d) => { const v = s.sites?.find(x => x.id === d.id); if (!v) return 'The village is gone.'; s.sites!.splice(s.sites!.indexOf(v), 1); k.res.gold += 120; k.res.food += 80; for (const o of s.kingdoms) if (o.id && o.alive) noteRel(s, o.id, -10, `You sacked ${v.name}`); s.rubble.push({ x: v.x, y: v.y, t: s.time }); chronicle(s, `You sacked the village of ${v.name}.`, 'war'); return `${v.name} burns. +120 gold, +80 food. Every court has heard of it.`; } }] },
 };
-export const EVENT_POOL = ['wanderers', 'merchant', 'tourney', 'relic', 'harvest', 'bandits', 'deserters', 'comet', 'wolves', 'scholar', 'spring', 'fire', 'troupe', 'smugglers', 'masons', 'wedding', 'heir'];
+Object.assign(EVENTS, moreEvents({ spawnCompany, companiesOf, removeBuilding, countOf, noteRel, chronicle }));
+export const EVENT_POOL = ['wanderers', 'merchant', 'tourney', 'relic', 'harvest', 'bandits', 'deserters', 'comet', 'wolves', 'scholar', 'spring', 'fire', 'troupe', 'smugglers', 'masons', 'wedding', 'heir', ...MORE_POOL, ...CHAIN_STARTS];
 // how likely a card is, given what the realm needs right now
 function eventWeight(id: string, s: State, k: Kingdom): number {
   const low = k.loyalty < 50, rich = k.res.gold > 300 + 200 * k.era;
@@ -3206,8 +3236,10 @@ export function step(s: State) {
     if (s.tick % 5 === 0) { ambitions(s); missionHook(s); }
     // nothing interrupts the steward: decision cards and calamities wait until the tutorial is over
     if (s.tut >= 0) { s.nextEventAt = Math.max(s.nextEventAt, s.time + 50); const hk = s.kingdoms[0]; hk.nextCalamity = Math.max(hk.nextCalamity, s.time + 150); }
+    const due = s.tut < 0 && !s.event ? s.later?.find(l => l.at <= s.time) : undefined;
+    if (due && offerEvent(s, due.id, due.data)) { s.later = s.later!.filter(l => l !== due); s.nextEventAt = Math.max(s.nextEventAt, s.time + 60); }
     if (!s.event && s.time >= s.nextEventAt) {
-      const k = s.kingdoms[0]; const stat = s.evStat ?? (s.evStat = {}); const pool = EVENT_POOL.filter(id => (!EVENTS[id].ok || EVENTS[id].ok!(s, k)) && (stat[id]?.n ?? 0) < (EVENT_RULES.caps[id] ?? 99) && s.time - (stat[id]?.t ?? -1e9) >= EVENT_RULES.gap && eventTakeable(s, k, id));
+      const k = s.kingdoms[0]; const stat = s.evStat ?? (s.evStat = {}); const pool = EVENT_POOL.filter(id => (!EVENTS[id].ok || EVENTS[id].ok!(s, k)) && (stat[id]?.n ?? 0) < (CHAIN_STARTS.includes(id) ? 1 : EVENT_RULES.caps[id] ?? 99) && s.time - (stat[id]?.t ?? -1e9) >= EVENT_RULES.gap && eventTakeable(s, k, id));
       let used = s.evUsed ?? (s.evUsed = []); let ids = pool.filter(id => !used.includes(id));
       if (!ids.length) { used = s.evUsed = []; ids = pool.filter(id => id !== s.lastEvent); } // the whole pool has been seen: shuffle again
       const peers = s.kingdoms.filter(o => o.alive && o.id !== 0 && !s.war[0][o.id] && (s.met ?? []).includes(o.id)); /* envoys come from courts you have met */ if (!peers.length) ids = ids.filter(id => id !== 'wedding' && id !== 'heir');
@@ -3242,9 +3274,10 @@ function lookouts(s:State,owner:number,visit:(x:number,y:number,r:number)=>boole
   const shares = (u: {owner: number; hp: number}) => s.multiplayer
     ? u.owner >= 0 && (mask & (1 << u.owner)) && u.hp > 0
     : u.owner === owner;
-  for (const b of s.buildings) if ((s.multiplayer||b.type!=='wall') && shares(b) && visit(b.x, b.y, b.type === 'tower' ? 6 : b.type === 'keep' ? 5 : 3)) return true;
-  for (const v of s.ships ?? []) if (shares(v) && visit(Math.floor(v.x), Math.floor(v.y), v.type === 'cutter' ? CUTTER_SIGHT : 3)) return true;
-  for (const c of s.companies) if (shares(c) && visit(Math.floor(c.x), Math.floor(c.y), COMPANY_SIGHT)) return true;
+  const dim = s.decree === 'night' ? DECREE_FX.night : 0, wardens = houseOf(s, owner) === 'archive' ? HOUSE_SIG.wardens : COMPANY_SIGHT;
+  for (const b of s.buildings) if ((s.multiplayer||b.type!=='wall') && shares(b) && visit(b.x, b.y, (b.type === 'tower' ? 6 : b.type === 'keep' ? 5 : 3) - (b.type === 'keep' || b.type === 'tower' ? dim : 1 * +!!dim))) return true;
+  for (const v of s.ships ?? []) if (shares(v) && visit(Math.floor(v.x), Math.floor(v.y), (v.type === 'cutter' ? CUTTER_SIGHT : 3) - dim)) return true;
+  for (const c of s.companies) if (shares(c) && visit(Math.floor(c.x), Math.floor(c.y), (c.type === 'militia' ? wardens : COMPANY_SIGHT) - dim)) return true;
   for (const g of s.multiplayer ? s.generals ?? [] : generals(s)) {
     if (shares(g) && g.hp > 0 && s.kingdoms[g.owner].alive && (!s.multiplayer || g.downUntil <= s.time) &&
         visit(Math.floor(g.x), Math.floor(g.y), GENERAL.sight)) return true;
@@ -3276,7 +3309,7 @@ function checkVictory(s: State, completedCathedral?: number) {
 }
 
 // ---------- new game ----------
-export interface GameOpts extends Charter { players?: number; coop?: boolean; teams?: boolean; layout?: Layout; pace?: 'short' | 'standard' | 'long'; seed: number; size: MapSize; difficulty: number; tutorial: boolean; headless?: boolean; personalities?: Personality[]; }
+export interface GameOpts extends Charter { decree?: Decree; players?: number; coop?: boolean; teams?: boolean; layout?: Layout; pace?: 'short' | 'standard' | 'long'; seed: number; size: MapSize; difficulty: number; tutorial: boolean; headless?: boolean; personalities?: Personality[]; }
 export function newGame(o: GameOpts): State {
   const { dim, rivals } = MAP_SIZES[o.size], nK = o.players ?? rivals + 1;
   const { terrain, starts } = genMap(o.seed, dim, dim, nK, o.layout, o.coop || o.teams);
@@ -3301,8 +3334,18 @@ export function newGame(o: GameOpts): State {
     };
     s.kingdoms.push(k);
   }
+  if (o.decree && !o.players && !o.coop && !o.teams) s.decree = o.decree;
+  // Each solo game draws one ruler for each temperament from the map seed, apart from every other random draw.
+  if (!o.headless && !o.players && !o.coop && !o.teams && !o.personalities) {
+    const roll = mulberry(o.seed ^ 0x52554c45), ids = Object.keys(RULERS), used = new Set<string>();
+    for (const k of s.kingdoms) if (k.id) {
+      const free = ids.filter(id => RULERS[id].p === k.personality && !used.has(id)); if (!free.length) continue;
+      k.trait = free[Math.floor(roll() * free.length)]; used.add(k.trait); k.ruler = RULERS[k.trait].name; k.color = RULERS[k.trait].color;
+    }
+  }
   for (const k of s.kingdoms) { s.war.push(s.kingdoms.map(() => 0)); s.pact.push(s.kingdoms.map(() => 0)); s.warSince.push(s.kingdoms.map(() => 0)); s.truce.push(s.kingdoms.map(() => 0)); s.rel.push(s.kingdoms.map(o2 => o2.personality === 'warlord' || k.personality === 'warlord' ? -15 : 5)); }
   if(!o.players)inherit(s,o);
+  for (const k of s.kingdoms) { const like = rulerOf(k)?.rel; if (like) { s.rel[0][k.id] += like; s.rel[k.id][0] += like; } if (s.decree === 'opengold') k.res.gold += DECREE_FX.gold; }
   for (const k of s.kingdoms) { const b = placeBuilding(s, k, 'keep', k.hx, k.hy, true)!; k.keepId = b.id; k.stats.built = 0; k.rates = computeRates(s, k); }
   genCamps(s); generals(s); reveal(s);
   chronicle(s, o.headless ? 'The chronicle begins.' : 'You raised your banner over a wooden hall and a handful of huts.', 'start');

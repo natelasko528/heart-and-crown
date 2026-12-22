@@ -227,3 +227,11 @@ Numbers live in `src/sim/data.ts` (BOONS, BOON_FX, ARREARS, TOWNHOUSE, CONTRACT,
 - The Flowering has four acts. At 25%, 50% and 75% the work waits until one of two ways is taken (goods, or buildings you hold). Up to 8% of the study's learning waits at a closed act. Saves from before keep what they had studied open.
 - Royal contracts: once the three commissions are done, from 17:30 a card every 140 s offers two contracts against a named rival (60 s to take one, then 150/130/115 s by difficulty). Left alone or failed, the rival takes the prize.
 - Fed townhouses eat 12 food and pay 10 gold and 8 learning a minute. Below 20 food they stop until there is 80.
+## Overhaul: replay
+- Royal Annals (`hc_annals_v1`, validated on read, removed by erase-data): 24 deeds, 2 renown each; a victory adds 1/2/3 by rivals. Titles Reeve 0, Baron 6, Earl 16, Duke 32, Prince 52, High King 76; each rank opens a banner colour (looks only). Each reign is entered once.
+- Daily Realm: the local date fixes house, size, layout and seed; Knight, Standard. Only the first reign begun that day is scored (prestige, +500 for a win, +10 per minute left). Streak counts days with a scored try.
+- Weekly decree (Monday to Sunday, seven in rotation): Lean Year, Iron Winter, No Walls, Open Gold, King's Peace, Long Night, Year of Quills. Numbers in `DECREE_FX`; solo only, stored as `State.decree`.
+- Rulers: nine, three per temperament, each with one trait (`RULERS`). One per temperament is drawn from the map seed. Traits show after scouting. Headless benches, named personalities, rooms and old saves keep the original three without traits.
+- House signatures (solo): Rowan Vale 2 free spearmen once per age; Ironfell spearmen take 40% less arrow harm; Greyhaven hires archers for 90 gold every 150 s and earns 10% on barge takings; Larkmere spearmen see 6 tiles.
+- Cards: 36 in the random pool, six of them opening three-step stories (`State.later`, next card after 180 s and 210 s; unanswered, the last free choice happens).
+- A campaign chapter stays beaten after a later defeat on the same map. A finished saga's ending is kept with its reign.

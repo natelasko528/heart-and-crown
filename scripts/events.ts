@@ -1,9 +1,12 @@
 // Event-card check: every decision card must offer at least one choice the realm can take, in sampled states (real stores, and stores emptied with no soldiers).
 //   npx tsx scripts/events.ts [games]
-import { newGame, step, EVENTS, EVENT_POOL, eventTakeable } from '../src/sim/sim';
+import assert from 'node:assert/strict';
+import { newGame, step, EVENTS, EVENT_POOL, eventTakeable, offerEvent, resolveEvent, spawnCompany, type State } from '../src/sim/sim';
+import { CHAIN_STARTS, MORE_POOL } from '../src/sim/events-more';
+import { canResume } from '../src/sim/checkpoint';
 import '../src/sim/ai';
 const games = +(process.argv[2] ?? 4); let checked = 0, bad = 0; const worst: Record<string, number> = {};
-const data = (id: string, from: number) => ({ from, m: 2, amount: 200, paid: 0, truce: 300, g: 150, f: 100, t: 100, i: 40, n: 2, cost: { gold: 100 }, ks: [1], pay: [1], stone: 200, timber: 100, secs: 60, what: 'cathedral', patron: 'A patron', r: 200, id: 0, name: 'x' } as any);
+const data = (id: string, from: number) => ({ from, m: 2, amount: 200, paid: 0, truce: 300, g: 150, f: 100, t: 100, i: 40, n: 2, cost: { gold: 100 }, ks: [1], pay: [1], stone: 200, timber: 100, secs: 60, what: 'cathedral', patron: 'A patron', r: 200, id: 0, name: 'x', good: 2 } as any);
 for (let g = 0; g < games; g++) {
   const s = newGame({ seed: 500 + g, size: 'small', difficulty: g % 3, tutorial: false }); const h = s.kingdoms[0];
   while (!s.over && s.time < 2400) { step(s);
@@ -15,3 +18,60 @@ for (let g = 0; g < games; g++) {
 }
 console.log({ games, pool: EVENT_POOL.length, cards: Object.keys(EVENTS).length, checked, cardsWithNoTakeableChoice: bad, which: worst });
 if (bad) process.exit(1);
+
+// Every choice of every new card runs from a full realm, and leaves whole numbers of nothing below zero.
+const rich = () => {
+  const s = newGame({ seed: 77, size: 'small', difficulty: 1, tutorial: false }), k = s.kingdoms[0];
+  for (const r of Object.keys(k.res) as (keyof typeof k.res)[]) k.res[r] = 600;
+  k.pop = 12; k.era = 1; k.rates.capCompanies = 20; k.researching = 'crop_rotation';
+  spawnCompany(s, k, 'militia').hp = 50; return s;
+};
+let ran = 0;
+const run = (s: State, id: string, i: number, data: any) => {
+  s.event = null; assert(offerEvent(s, id, data), id + ' cannot be offered');
+  const c = EVENTS[id].choices[i]; if (c.why?.(s, s.kingdoms[0], data)) { s.event = null; return false; }
+  assert(EVENTS[id].text(s, data).length > 10 && c.label && c.hint, id);
+  assert(resolveEvent(s, i).length > 5, id); assert.equal(s.event, null, id + ' choice ' + i + ' was refused'); ran++;
+  for (const v of Object.values(s.kingdoms[0].res)) assert(v >= 0 && Number.isFinite(v), id);
+  return true;
+};
+for (const id of MORE_POOL) EVENTS[id].choices.forEach((_c, i) => assert(run(rich(), id, i, { from: 1, m: 2 }), id + ' ' + i));
+// Every path through every story: three cards, the later two arriving minutes after the choice before.
+assert.equal(CHAIN_STARTS.length, 6);
+for (const start of CHAIN_STARTS) {
+  const reached = new Set<number>();
+  for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) for (let c = 0; c < 3; c++) {
+    const s = rich(); run(s, start, a, {});
+    const second = s.later![0]; assert(second.at >= s.time + 150, start); s.later = [];
+    run(s, second.id, b, second.data);
+    const third = s.later![0]; assert(third.id !== second.id); s.later = [];
+    assert(!EVENT_POOL.includes(second.id) && !EVENT_POOL.includes(third.id));
+    reached.add(third.data.good);
+    if (run(s, third.id, c, third.data)) assert(!s.later.length, third.id + ' is the end');
+    else assert(c < 2, third.id + ' must keep its free choice');
+  }
+  assert.deepEqual([...reached].sort(), [0, 1, 2], start);
+}
+// A due story card arrives by itself, survives a save, and an unanswered one still moves the story on.
+{
+  const s = rich(); run(s, 'rider1', 0, {}); assert(canResume(s));
+  s.nextEventAt = 1e9; s.later![0].at = s.time + 1; const copy: State = JSON.parse(JSON.stringify(s));
+  for (let i = 0; i < 10; i++) step(copy);
+  assert.equal(copy.event?.id, 'rider2');
+  for (let i = 0; i < 300; i++) step(copy);
+  assert.equal(copy.later![0].id, 'rider3');
+}
+// No card comes round again until the pool is spent, and another seed deals another order.
+const deal = (seed: number) => {
+  const s = newGame({ seed, size: 'small', difficulty: 0, tutorial: false }), seen: string[] = [];
+  for (let n = 0; n < 16; n++) {
+    s.event = null; s.nextEventAt = s.time; s.later = []; for (const r of Object.keys(s.kingdoms[0].res) as ('food')[]) s.kingdoms[0].res[r] = 500;
+    step(s); if (s.event) seen.push((s.event as { id: string }).id); s.time += 700;
+    if (s.over || s.time > s.limit - 800) s.time = 100;
+  }
+  return seen;
+};
+const one = deal(11), two = deal(12);
+assert(one.length >= 12, String(one.length)); assert.equal(new Set(one).size, one.length, one.join());
+assert.notDeepEqual(one, two);
+console.log({ random: EVENT_POOL.length, stories: CHAIN_STARTS.length, choicesRun: ran });
