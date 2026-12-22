@@ -65,8 +65,11 @@ export default async ({ page, wait, shot, tapSel, evalJs, errors }) => {
   });
   // let the harvest icons and chapter banners finish before the town is photographed
   await wait(9000); await evalJs(() => { window.__hc.app.s.event = null; }); await wait(1500);
-  // a wide screen shows a calamity notice over the map: acknowledge it as a player would
-  await evalJs(() => [...document.querySelectorAll('#event button')].find(b => /So be it/.test(b.textContent))?.click());
+  // a wide screen shows a calamity notice over the map, sometimes a few seconds late: acknowledge it as a player would
+  for (let i = 0; i < 6; i++) {
+    await evalJs(() => [...document.querySelectorAll('button')].find(b => /So be it/.test(b.textContent) && b.offsetParent)?.click());
+    await wait(1500);
+  }
   await take('1-town');
   await tap('#nav-build'); await take('3-build'); await tap('#nav-build');
   await tap('#nav-learn'); await take('4-studies'); await tap('#nav-learn');
