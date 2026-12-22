@@ -179,3 +179,10 @@ Private web skirmishes use the fixed-step simulation with a host clock, per-seat
 The survey pauses the clock. It shows explored terrain, discovered sites and buildings,
 friendly companies and foreign companies currently in sight. A destination moves the camera
 without issuing orders. A suggested building site also requires confirmation before spending.
+
+## Overhaul: engine
+- Offline: the install holds the 2D core (about 17 MB). Music, story plates, detailed miniatures and the 3D valley are saved on first use; Settings > Offline play downloads the rest and shows the size.
+- A clock slower than 4 frames a second runs the realm in slow motion; faster than that it keeps true time.
+- After 5 failed clock steps, 30 failed frames or 12 failed HUD refreshes in a row the game stops on "The game hit a problem" (Reload, Back to title). A failing 3D view drops to 2D first. The last checkpoint is never overwritten by a failed realm; a copy goes to `<slot>_recovery`.
+- Saves, replays and rooms carry `CONTENT` (data.ts). Raise it when an older build could not understand new content: that build then says "Update the game to continue this reign" and keeps the save.
+- Pages and panels may be zoomed with two fingers; the map keeps its own pinch and returns the page to normal size when touched.

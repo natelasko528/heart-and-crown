@@ -44,7 +44,7 @@ import { sfx, music, audioAway, buildingAudio } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, goWhere, setMissionPage, roadAsk } from './missionui';
 import { chooseOpening, chooseRoad, skipObjective, Road } from './sim/missions';
-import { registerServiceWorker, initLifecycle, haptic } from './platform';
+import { registerServiceWorker, initLifecycle, haptic, resetZoomOnMap } from './platform';
 import { frameMeter } from './field-preferences';
 import { loadSettings, saveSettings, changeSky, deleteAllData, resetPreferences, settingsHtml, aboutHtml, privacyHtml, KEYS } from './settings';
 import { slotKeys, readSlot, latestSlot, timestamp, realmsHtml, confirmSlotHtml, type Slot, type Save } from './save-slots';
@@ -1298,7 +1298,9 @@ function androidBack(): boolean {
   }
   openTab('menu'); app.ui++; refresh(); sfx.tap(); return true;
 }
-for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, e => e.preventDefault());
+// Two fingers zoom a page or panel for readers who need larger text. Everywhere else they belong to the map.
+const zoomable = (el: EventTarget | null) => !!(el as Element | null)?.closest?.('#screen,#sheet');
+for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, e => { if (!zoomable(e.target)) e.preventDefault(); });
 // phones: no long-press menu on the map, no page rubber-banding from drags that start outside a scrolling panel (iOS before 16 ignores overscroll-behavior)
 document.getElementById('app')!.addEventListener('contextmenu', e => e.preventDefault()); // a right click is an order, not a browser menu
 const scrolls = (el: Element | null): boolean => { for (; el && el !== document.body; el = el.parentElement) { if (el.tagName === 'INPUT') return true; const o = getComputedStyle(el); if ((/auto|scroll/.test(o.overflowY) && el.scrollHeight > el.clientHeight + 1) || (/auto|scroll/.test(o.overflowX) && el.scrollWidth > el.clientWidth + 1)) return true; } return false; };
@@ -1307,7 +1309,7 @@ const scrolls = (el: Element | null): boolean => { for (; el && el !== document.
 let touchOrigin:Touch | undefined;
 document.addEventListener('touchstart', e => { touchOrigin=e.touches.length===1?e.touches[0]:undefined; }, {passive:true});
 document.addEventListener('touchmove', e => {
-  if (!e.cancelable) return;
+  if (!e.cancelable || (e.touches.length>1 && zoomable(e.target))) return;
   const target=e.target as Element;
   if (touchOrigin && e.touches.length===1) {
     const dx=e.touches[0].clientX-touchOrigin.clientX, dy=e.touches[0].clientY-touchOrigin.clientY;
@@ -1343,7 +1345,7 @@ void recoverExit().then(() => {
     multiplayer(invite);
   }else if(location.pathname==='/multiplayer') multiplayer();
   else openCouncilLetter();
-  requestAnimationFrame(frame); preloadArt();
+  requestAnimationFrame(frame); preloadArt(); resetZoomOnMap(screen);
 });
 const loadMap = () => { initRender(cv, bootProgress, bootSlow).then(bootReady, e => { console.warn('map art failed', e); bootFailed(loadMap); }); };
 loadMap();

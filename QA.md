@@ -152,3 +152,9 @@ Run the browser checks after building. Each journey uses a disposable browser pr
 | `node scripts/shipyard.mjs --check` | Rig rendering, fading, motion, batching and sprite bounds |
 
 To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art node scripts/shipyard.mjs`. Rebuild before comparing browser captures.
+
+## Overhaul: engine
+- `#problem`, `#problem-reload`, `#problem-title-back`: the problem card.
+- `#offline-extras`, `#offline-all`: Settings > Offline play.
+- `npm run test:storage` now also runs `scripts/engine-check.ts` (versions) and `scripts/engine-play.mjs` (newer save, problem card, offline extras, update carry-over).
+- `renderDebug.benchDraw(n)` and `setScale(n)` measure the 2D draw.

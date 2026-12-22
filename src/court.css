@@ -149,7 +149,7 @@
 .legend span:first-child {color:#7dcaff}
 .legend span:nth-child(2) {color:#ff977b}
 .legend span:last-child {color:#ffdb63}
-.destinations {display:flex;flex-wrap:wrap;gap:6px;max-height:24vh;overflow:auto;touch-action:pan-y}
+.destinations {display:flex;flex-wrap:wrap;gap:6px;max-height:24vh;overflow:auto;touch-action:pan-y pinch-zoom}
 .destinations button {min-height:46px;padding:6px 10px;border:1px solid #ba9045;border-radius:6px;background:#2b1a0c;color:#fff2d6}
 .destinations button:hover {background:#594124}
 @media(min-width:760px) {

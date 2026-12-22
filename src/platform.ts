@@ -108,6 +108,17 @@ function watchExtras() {
   });
 }
 
+// ---- page zoom: readable panels may be zoomed, but the map must never be left zoomed behind its own pinch ----------
+export function resetZoomOnMap(screen: HTMLElement) {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]'), view = window.visualViewport;
+  if (!meta || !view) return;
+  const open = meta.content;
+  // A momentary ceiling of 1 returns the page to its natural size.
+  const reset = () => { if (view.scale < 1.02) return; meta.content = open + ',maximum-scale=1'; setTimeout(() => { meta.content = open; }, 300); };
+  document.addEventListener('touchstart', e => { if (e.target instanceof HTMLCanvasElement) reset(); }, { capture: true, passive: true });
+  new MutationObserver(() => { if (!screen.classList.contains('on')) reset(); }).observe(screen, { attributes: true, attributeFilter: ['class'] });
+}
+
 // ---- haptics -----------------------------------------------------------------------------------------------------
 /** A short tick under the finger, if the player has haptics on. Native: the Taptic Engine / vibrator; web: vibrate(). */
 export function haptic(ms = 12) {

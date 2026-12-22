@@ -178,7 +178,7 @@
 .capbox .ok .capacity-fix {display:inline}
 @media (max-width:599px) {
   #app #sheet {
-    border-top:1px solid #99723e;max-height:40dvh;touch-action:pan-x pan-y;
+    border-top:1px solid #99723e;max-height:40dvh;touch-action:pan-x pan-y pinch-zoom;
     box-shadow:0 -4px 16px #21130666,inset 0 1px #fff4d8;
     padding-bottom:8px;scroll-padding-block:48px 10px
   }
