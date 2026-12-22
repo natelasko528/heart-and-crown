@@ -10,11 +10,13 @@ export default async function check({ page, evalJs, tapXY }) {
     const cues = [['step', 0], ['step', 0], ['step', 2], ['step', 3], ['step', 5],
       ['attack', 0], ['attack', 1], ['attack', 2], ['hit', 0], ['hit', 2],
       ['blocked'], ['lift'], ['parry'], ['hurt'], ['draw', 0], ['draw', 1], ['loose', 0], ['loose', 1],
-      ['attack', 0, 'spear'], ['attack', 0, 'axe']];
+      ['attack', 0, 'spear'], ['attack', 0, 'axe'],
+      ['attack', 0, 'sword','backhand'], ['attack', 1, 'sword','point'],
+      ['attack', 0, 'axe','hewingCut']];
     const rate = 44100;
     const ctx = new OfflineAudioContext(2, (cues.length + 2) * rate, rate);
     const engine = new Engine(ctx);
-    cues.forEach(([cue, index, kind], i) => heroFoley(engine, i + .25, cue, index, kind));
+    cues.forEach((args, i) => heroFoley(engine, i + .25, ...args));
     engine.setVol(true, 0, 0, cues.length + .2);
     heroFoley(engine, cues.length + 1.5, 'hit', 2);
     const buf = await ctx.startRendering();
@@ -32,7 +34,7 @@ export default async function check({ page, evalJs, tapXY }) {
     return {
       readings: cues.map((_, i) => meter(i + .25, .37)),
       rushes: [18,19].map(i=>[meter(i+.45,.055).rms,meter(i+.55,.055).rms]),
-      windup: [meter(5.25, .09), meter(6.25, .09)],
+      windup: [5,6,20,21,22].map(i=>meter(i+.25,.09)),
       muted: meter(cues.length + 1.5, .3).peak
     };
   });
@@ -51,6 +53,7 @@ export default async function check({ page, evalJs, tapXY }) {
     assert(finish.rms > Math.max(cut.rms, backhand.rms) && heavy.rms > hit.rms, 'Heavier finisher');
     assert(lift.pan < 0 && lift.rms < block.rms && lift.rms < parry.rms, 'Quiet shield lift');
     assert(windup[0].pan > 0 && windup[1].pan < 0);
+    assert(windup[2].pan<0&&windup[3].pan>0&&windup[4].pan>0,'Pan must follow the actual attack direction');
     assert(muted < .0001);
   }
   for (const i of [8, 9, 10, 12]) assert(Math.abs(full.readings[i].rms - dry.readings[i].rms) > .001, 'Recorded layer');

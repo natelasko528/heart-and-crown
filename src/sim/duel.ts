@@ -3,7 +3,7 @@ import { evading, endActions } from './hero-actions';
 // can run an attack after pause, a return to the map, or a change of realm.
 import type { State, Company } from './sim';
 import { GENERAL, shotContact, type General } from './generals';
-import { power, weapon, weapons, type Weapon } from './armory';
+import { attackForms, power, weapon, weapons, type AttackForm, type Weapon } from './armory';
 import type { Flight } from './hero-shot';
 import type { BattleState } from './battle';
 import { CADENCE, DT } from './data';
@@ -192,6 +192,9 @@ export class Duel {
   counterUntil=-100;
   counter=false;
   swungWeapon:Weapon;
+  form:AttackForm;
+  previousForm?:AttackForm;
+  private nextForm:Record<Weapon,number>={sword:0,spear:0,axe:0,bow:0,crossbow:0};
   drawing=false;
   fired=-100;
   // Visual history for easing off a partial draw. Never restored as a shot.
@@ -204,6 +207,7 @@ export class Duel {
   constructor(readonly hero:General,readonly threats=new Threats(hero),private readonly field?:State){
     this.ready=hero.strikeAt;
     this.swungWeapon=weapon(hero);
+    this.form=attackForms[this.swungWeapon][0];
     threats.active=this;
   }
   private get replies(){return this.threats.replies}
@@ -222,11 +226,16 @@ export class Duel {
     this.letDown=0;
     this.equipped=now;
     this.swungWeapon=weapon(this.hero);
+    this.previousForm=undefined;
+    this.form=attackForms[this.swungWeapon][this.nextForm[this.swungWeapon]];
     this.hit=undefined;
     this.index=0;
     this.started=this.shieldUp=this.fired=this.counterUntil=-100;
     this.counter=this.queued=false;
     this.wait(Math.max(this.ready,now+.36));
+  }
+  private advanceForm(id:Weapon){
+    this.nextForm[id]=(this.nextForm[id]+1)%attackForms[id].length;
   }
   start(now:number){
     if(!Number.isFinite(now)||this.threats.active!==this||this.hero.hp<=0)return false;
@@ -239,6 +248,11 @@ export class Duel {
     }
     this.swungWeapon=id;
     this.index=id==='sword'&&this.hit&&now-this.contact<1.55 ? (this.index+1)%3 : 0;
+    // Count accepted strokes, never button repeats or rendered frames.
+    // A cancelled draw retries the same form. Only firing consumes it.
+    this.previousForm=this.form;
+    this.form=this.index===2?'overhead':attackForms[id][this.nextForm[id]];
+    if(!w.ranged&&this.index!==2)this.advanceForm(id);
     this.counter=now<this.counterUntil;
     this.started=now;
     this.drawing=w.ranged;
@@ -272,6 +286,7 @@ export class Duel {
     const {x,y,yaw}=this.hero, {reach,recovery}=weapons[id];
     this.drawing=false;
     this.fired=now;
+    this.advanceForm(id);
     this.wait(now+recovery);
     this.flight={weapon:id,x,y,yaw,reach,started:now,travelled:0,speed:id==='bow'?9:12,power:this.strength()};
     return true;

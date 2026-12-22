@@ -442,7 +442,7 @@ function swing(s:State){
   const d=duel(s);
   if(d?.start(battleTime(s))){
     if(d.drawing)sfx.drawString(d.swungWeapon==='crossbow');
-    else sfx.heroAttack(d.index,d.swungWeapon);
+    else sfx.heroAttack(d.index,d.swungWeapon,d.form);
     if(!d.hit?.camp || !d.hit.down)hint('');
   }
 }

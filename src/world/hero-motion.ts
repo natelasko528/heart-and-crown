@@ -1,4 +1,5 @@
 import type { State } from '../sim/sim';
+import type { AttackForm, attackForms } from '../sim/armory';
 import { traceShot } from '../sim/hero-shot';
 import { battleTime } from './time';
 import { duel, type Duel, shield, strokes } from '../sim/duel';
@@ -37,6 +38,68 @@ const chop:Key[]=[
   [1.32,-.04,-.86,1.14,-1.55,1.26,-.36,0],[1.53,.11,-.89,.98,-1.14,1.19,-.21,0],
   [1.79,.54,-.66,.93,-.34,.04,.22,0],[1.91,.59,-.57,.98,-.2,-.18,.2,0],end,
 ];
+
+// Keep the shield in play during the straight thrust. Withdraw the point
+// before turning the wrist back into guard.
+const point:Key[]=[
+  rest,[.31,.61,-.46,.84,-.81,-.16,.45,.04],[.54,.51,-.34,.88,-1.18,.14,.53,.4],
+  [.78,.32,-.27,1.19,-1.29,.19,.41,.9],[1,.19,-.23,1.54,-1.38,.12,.36,1],
+  [1.14,.17,-.22,1.59,-1.38,.1,.34,1],[1.42,.32,-.32,1.22,-1.27,.05,.32,.68],
+  [1.67,.55,-.52,.93,-.82,-.21,.22,.06],[1.85,.6,-.59,.97,-.31,-.18,.14,0],end,
+];
+const backhand:Key[]=[
+  rest,[.32,.24,-.33,.96,-.34,.79,-.3,0],[.55,-.13,-.11,1,-.13,1.27,-.47,0],
+  [.78,-.08,-.14,1.2,-.71,.93,-.29,.19],[1,.13,-.33,1.38,-1.06,.11,.1,1],
+  [1.19,.53,-.51,1.29,-1.12,-.72,.41,.29],[1.38,.73,-.68,1.1,-.8,-1.21,.59,0],
+  [1.62,.72,-.71,.96,-.43,-.78,.45,0],[1.83,.58,-.57,.98,-.21,-.09,.13,0],end,
+];
+// The spear point stays ahead of the grip on both lines. The top hand
+// pitches down from shoulder height or lifts into the target from below.
+const highThrust:Key[]=[
+  rest,[.29,.69,-.26,.92,-.35,-.6,.29,0],[.53,.62,.12,.9,-.76,-.79,.32,.12],
+  [.74,.51,.17,1.13,-1.32,-.53,.18,.57],[1,.36,.08,1.47,-1.62,-.21,.05,1],
+  [1.14,.32,.01,1.54,-1.57,-.13,.04,.95],[1.38,.46,-.01,1.24,-1.37,-.23,.14,.63],
+  [1.63,.62,-.19,.96,-.62,-.43,.28,.03],[1.86,.58,-.55,.98,-.28,-.25,.17,0],end,
+];
+const lowLunge:Key[]=[
+  rest,[.26,.42,-.73,.91,-.39,.07,.03,0],[.54,.29,-.89,.8,-.56,.32,-.07,.09],
+  [.76,.2,-.82,1.09,-.74,.34,-.08,.62],[1,.14,-.63,1.58,-1.03,.18,-.05,1],
+  [1.15,.14,-.54,1.69,-1.11,.14,.02,.98],[1.32,.23,-.53,1.55,-1.05,.07,.08,.79],
+  [1.58,.39,-.76,1.02,-.7,.21,.14,.16],[1.81,.54,-.7,.91,-.38,.04,.22,0],end,
+];
+// A level cross-body hew and a low-to-high hook. Both land on the
+// sharpened cheek, then the heavy head pulls the hands past contact.
+const hewingCut:Key[]=[
+  rest,[.31,.76,-.54,.89,-.19,-1.14,.51,0],[.58,.8,-.36,.93,-.29,-1.56,.68,0],
+  [.8,.59,-.27,1.15,-.83,-.95,.32,.16],[1,.24,-.24,1.37,-1.08,.12,-.08,1],
+  [1.17,-.07,-.26,1.31,-1.17,.84,-.3,.34],[1.38,-.26,-.37,1.12,-.94,1.57,-.46,0],
+  [1.57,-.16,-.69,.97,-.62,1.56,-.33,0],[1.79,.36,-.74,.9,-.42,.53,.04,0],
+  [1.92,.55,-.57,.98,-.21,-.08,.14,0],end,
+];
+const risingHook:Key[]=[
+  rest,[.27,.61,-.79,.92,-.58,-.56,.33,0],[.51,.63,-.88,.91,-1.08,-1.02,.52,0],
+  [.79,.48,-.71,1.1,-1.27,-.61,.27,.14],[1,.22,-.41,1.35,-1.04,.29,.01,1],
+  [1.17,.05,-.08,1.31,-.74,.92,-.28,.32],[1.36,-.04,.11,1.09,-.31,1.19,-.35,0],
+  [1.56,.05,.04,.96,-.14,1.04,-.26,0],[1.78,.42,-.38,.93,-.21,.29,-.01,0],
+  [1.93,.56,-.59,.99,-.27,-.15,.14,0],end,
+];
+
+type MeleeForm=Exclude<AttackForm,(typeof attackForms)['bow'|'crossbow'][number]>;
+// Signed travel across the aim point, then rotation carried into guard.
+const strokesByForm:Record<MeleeForm,{path:Key[];x:number;y:number;exit:number}>={
+  forehand:{path:cuts[0],x:-.32,y:-.19,exit:1.12},
+  risingCut:{path:cuts[1],x:.32,y:.19,exit:-.72},
+  overhead:{path:cuts[2],x:-.065,y:-.48,exit:.26},
+  point:{path:point,x:0,y:0,exit:.11},
+  backhand:{path:backhand,x:.29,y:-.28,exit:-.61},
+  hipJab:{path:jab,x:0,y:0,exit:0},
+  highThrust:{path:highThrust,x:0,y:-.085,exit:0},
+  lowLunge:{path:lowLunge,x:0,y:.072,exit:0},
+  chop:{path:chop,x:-.19,y:-.48,exit:0},
+  hewingCut:{path:hewingCut,x:-.39,y:-.04,exit:0},
+  risingHook:{path:risingHook,x:-.22,y:.35,exit:0},
+};
+function isMelee(form:AttackForm):form is MeleeForm{return form in strokesByForm}
 const smooth=(x:number)=>x<=0?0:x>=1?1:x*x*(3-2*x);
 
 // Shape-preserving Hermite interpolation. Use seconds for both tangents,
@@ -56,8 +119,8 @@ export function gesture(d:Duel|undefined,now:number,still:boolean){
     const age=now-d.started, {impact,duration}=d.stroke;
     const spear=d.swungWeapon==='spear',axe=d.swungWeapon==='axe';
     const heavy=axe||d.index===2;
-    if(!still&&age>=0&&age<duration&&d.swungWeapon!=='bow'&&d.swungWeapon!=='crossbow'){
-      const path=spear?jab:axe?chop:cuts[d.index];
+    if(!still&&age>=0&&age<duration&&isMelee(d.form)){
+      const stroke=strokesByForm[d.form],{path}=stroke;
       const hit=d.resolved&&d.hit,blocked=!!hit&&hit.blocked;
       const hold=hit?(blocked?.05:heavy?.068:spear?.024:.039):0;
       const down=duration-impact-hold;
@@ -74,12 +137,12 @@ export function gesture(d:Duel|undefined,now:number,still:boolean){
       const value=(n:number)=>a[n]+(b[n]-a[n])*t+dt*x*(1-x)*(
         (1-x)*tangent(path,i,n,impact,down)-x*tangent(path,i+1,n,impact,down));
       u=value(1);v=value(2);reach=value(3);pitch=value(4);roll=value(5);twist=value(6);aim=value(7);
-      const side=d.index===1?-1:1;
+      const side=stroke.x>0?-1:1;
       const sweep=Math.tanh((blocked&&since>=0?(f-1)*impact:through)/.059);
       // Sweep the edge across the target, with zero offset on the exact
       // damage frame. A spear stays on line through its extra extension.
-      sliceX=spear?0:-side*sweep*(heavy?(axe?.19:.065):.32);
-      sliceY=spear?0:-sweep*(heavy?.48:side*.19);
+      sliceX=stroke.x*sweep;
+      sliceY=stroke.y*sweep;
       drive=smooth(age/(impact*.88))*smooth((duration-age)/(down*.77));
       brace=Math.sin(Math.PI*f)*side;
       cant=brace*(spear?.005:heavy?.017:.012);
@@ -94,7 +157,8 @@ export function gesture(d:Duel|undefined,now:number,still:boolean){
       const last=d.resolved?d.index:(d.index+2)%3;
       const linger=d.resolved?smooth((age-duration+.16)/.16)*smooth((duration+.23-age)/.23):
         smooth((.23-(d.started-d.contact-strokes[last].duration+strokes[last].impact))/.23)*smooth(1-age/(impact*.68));
-      const angle=[1.12,-.72,.26][last]*linger;
+      const from=d.resolved?d.form:d.previousForm;
+      const angle=from&&isMelee(from)?strokesByForm[from].exit*linger:0;
       u-=angle*.29;v-=.08*angle;roll+=angle;twist-=.27*angle;
     }
     const up=now-d.shieldUp;
@@ -128,7 +192,19 @@ export function archery(d:Duel|undefined,now:number,bolt:boolean,still:boolean){
   const follow=fired?smooth(1-(release-.085)/.38):0;
   const crank=bolt?smooth(draw/.12)*smooth((.675-draw)/.075):0;
   const feed=bolt?(1-crank)*smooth((draw-.6)/.04)*smooth((.985-draw)/.145):0;
-  return {draw,lock,recoil,flexion,loaded,load,follow,crank,feed,release,fired};
+  // A high set lifts first and settles onto the sight. A low set scoops
+  // the weapon in from the side. Roll about the shaft once on target.
+  // Use draw (including a cancelled draw) so time spent holding is free.
+  const low=d?.form==='cantDraw'||d?.form==='cradle';
+  const high=d?.form==='highDraw'||d?.form==='shoulder';
+  const line=still?0:low?-1:high?1:0;
+  const raise=smooth(draw/(bolt?.27:.39))*(1-lock);
+  const bank=line*(raise*(low?.55:.31)+lock*(bolt?.16:low?.58:.32));
+  const settle=fired?Math.sin(Math.PI*smooth((release-clear)/(bolt?.54:.43))):0;
+  const lift=line*(raise*(low?.135:.26)+settle*(low?.105:.095));
+  const across=line*(raise*(bolt?.19:.22)-settle*.12);
+  return {draw,lock,recoil,flexion,loaded,load,follow,crank,feed,release,fired,
+    line,bank,lift,across};
 }
 
 // Use the same interpolated shot position in both renderers. Check the

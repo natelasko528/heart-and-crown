@@ -12,6 +12,16 @@ export const weapons = {
   crossbow: {name:'Crossbow',      reach:5.75,damage:9,  impact:1.2,recovery:.78,ranged:true},
 } as const;
 export type Weapon=keyof typeof weapons;
+// Each direct-control session advances these independently of the damage
+// combo. The third connected sword cut always uses the overhead finisher.
+export const attackForms={
+  sword:['forehand','risingCut','point','backhand'],
+  spear:['hipJab','highThrust','lowLunge'],
+  axe:['chop','hewingCut','risingHook'],
+  bow:['upright','cantDraw','highDraw'],
+  crossbow:['level','cradle','shoulder'],
+} as const satisfies Record<Weapon,readonly string[]>;
+export type AttackForm=(typeof attackForms)[Weapon][number] | 'overhead';
 export type Armory={equipped:Weapon; levels:Partial<Record<Weapon,number>>};
 export const weaponIds=Object.keys(weapons) as Weapon[];
 export const upgradeCost=[12,24,40] as const;

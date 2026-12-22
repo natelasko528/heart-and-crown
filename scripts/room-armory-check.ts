@@ -165,6 +165,7 @@ for(const reason of ['early','cancel','switch','leave','wall','dodge','miss','di
     const copy=new Playback(book.snapshot(s));
     while(!copy.complete)copy.step();
     assert.equal(matchDigest(copy.state),matchDigest(s));
+    for(let i=0;i<4;i++)assert.equal(duel(copy.state,i)?.form,duel(s,i)?.form);
     assert.equal(copy.journal.length,book.length);
   };
   for(let i=0;i<4;i++){
@@ -176,6 +177,20 @@ for(const reason of ['early','cancel','switch','leave','wall','dodge','miss','di
   ticks(s,3);
   for(let i=0;i<4;i++)order(i,release());
   replay();ticks(s,6);
+  // Views can render at different rates. Replay the second draw and a
+  // cancelled draw from the order journal with no intervening render calls.
+  order(0,press());order(1,press());ticks(s);
+  order(1,cancel);ticks(s);
+  order(1,press());ticks(s,5);
+  for(const i of [0,1]){
+    assert.equal(duel(s,i)?.form,'cantDraw');
+    order(i,release());
+  }
+  ticks(s,6);
+  order(0,press());order(3,press());
+  assert.equal(duel(s,0)?.form,'highDraw');
+  assert.equal(duel(s,3)?.form,'cantDraw');
+  replay();
   for(let i=0;i<4;i++)order(i,leave);
   replay();
 }

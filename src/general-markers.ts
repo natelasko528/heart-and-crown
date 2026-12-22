@@ -1,4 +1,4 @@
-import { weapon,weapons,type Weapon } from './sim/armory';
+import { weapon,weapons,type AttackForm,type Weapon } from './sim/armory';
 import { archery, missilePosition } from './world/hero-motion';
 import { duel } from './sim/duel';
 import { app, assetUrl } from './app';
@@ -25,6 +25,7 @@ type Pose = {
   tick:number;time:number;phase:number;stride:number;speed:number;
   style:Livery; equipment:Weapon; draw:number; tension:number; change:number; hit:number; reaction:number; ready:number; signal:number;
   action:ReturnType<typeof marshalAction>;
+  form?:AttackForm; bank?:number; lift?:number;
   walk:number; hip:number; stance:number; step:number; breath:number; gust:number;
 };
 const poses = new WeakMap<General,Pose>();
@@ -72,6 +73,9 @@ export function generalPose(s:State,h:General,owner:number,visible:Visible,proje
   const attack=(s.multiplayer||owner===0)?duel(s,owner):undefined;
   p.equipment=weapon(h);
   const shot=attack&&weapons[p.equipment].ranged?archery(attack,now,p.equipment==='crossbow',still):undefined;
+  p.form=still?undefined:attack?.form;
+  p.bank=shot?.bank;
+  p.lift=shot?.lift;
   // Separate the string from the shoulders. The string has already
   // returned to rest while a remote archer is still holding their aim.
   p.tension=shot?.flexion??0;

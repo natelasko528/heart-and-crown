@@ -17,7 +17,7 @@ import { app } from './app';
 import { T } from './sim/data';
 import type { State } from './sim/sim';
 import { strokes } from './sim/duel';
-import { weapons, type Weapon } from './sim/armory';
+import { weapons, type AttackForm, type Weapon } from './sim/armory';
 import { skyAt, type Sky } from './sky';
 import { WeatherAudio } from './weather-audio';
 import { battleTime } from './world/time';
@@ -1072,7 +1072,7 @@ const heroGap = { draw: .16, loose: .16, hurt: .32, attack: .12, hit: .08, block
 type HeroCue = keyof typeof heroGap;
 const feet = new WeakMap<Engine, number>();
 
-function heroFoley(e: Engine, t: number, cue: HeroCue, index = 0, kind: Weapon = 'sword') {
+function heroFoley(e: Engine, t: number, cue: HeroCue, index = 0, kind: Weapon = 'sword', form?: AttackForm) {
   const c = e.ctx, random = e.rand;
   const out = S(e, 'hero');
   const pitch = [.96, 1.04, .89, 1.1][take(e, 'close/' + cue, [0, 1, 2, 3])] * (.96 + .08 * random());
@@ -1151,9 +1151,12 @@ function heroFoley(e: Engine, t: number, cue: HeroCue, index = 0, kind: Weapon =
   const finish = index === 2 || kind === 'axe';
   if (cue === 'attack') {
     const contact = kind === 'sword' ? (strokes[index] ?? strokes[0]).impact : weapons[kind].impact;
-    const thrust = kind === 'spear';
-    const side = index === 1 ? -1 : 1;
-    const arc = thrust ? pan(.32,.015,contact) : pan(finish ? .17 : side * .56, finish ? -.07 : -side * .43, contact + .08);
+    const thrust = kind === 'spear' || form === 'point';
+    const reverse = form ? form === 'risingCut' || form === 'backhand' : index === 1;
+    const side = reverse ? -1 : 1;
+    const vertical = finish && form !== 'hewingCut' && form !== 'risingHook';
+    const arc = thrust ? pan(form === 'lowLunge' ? .14 : .32,.015,contact)
+      : pan(vertical ? .17 : side * .56, vertical ? -.07 : -side * .43, contact + .08);
     rustle(arc, t, .31);
     // Two broad bands give an unvoiced exhale, then the passing air
     // brightens as the hand accelerates into the centre of the view.
@@ -1201,7 +1204,7 @@ function heroFoley(e: Engine, t: number, cue: HeroCue, index = 0, kind: Weapon =
   } else rustle(bus, t + .018, body * .27);
 }
 
-function heroSound(cue: HeroCue, index = 0, kind: Weapon = 'sword') {
+function heroSound(cue: HeroCue, index = 0, kind: Weapon = 'sword', form?: AttackForm) {
   const st = settings();
   if (!app.s || app.s.over || app.speed <= 0 || !st.on || st.sfx <= 0 || !unlocked ||
       hidden() || !live || !actx || actx.state !== 'running') return;
@@ -1210,7 +1213,7 @@ function heroSound(cue: HeroCue, index = 0, kind: Weapon = 'sword') {
     if (now < (nextOk[key] ?? 0)) return;
     nextOk[key] = now + heroGap[cue];
     if (cue !== 'step') pendingTap = false;
-    heroFoley(live, now + .005, cue, index, kind);
+    heroFoley(live, now + .005, cue, index, kind, form);
   } catch { /* Audio availability must not affect combat. */ }
 }
 
@@ -1250,7 +1253,7 @@ export const sfx = {
   drawString: (crossbow:boolean) => heroSound('draw', Number(crossbow)),
   looseString: (crossbow:boolean) => heroSound('loose', Number(crossbow)),
   heroHurt: () => heroSound('hurt'),
-  heroAttack: (index: number, kind: Weapon) => heroSound('attack', index, kind),
+  heroAttack: (index: number, kind: Weapon, form: AttackForm) => heroSound('attack', index, kind, form),
   heroContact: (index: number, blocked: boolean, kind?: Weapon) => heroSound(blocked ? 'blocked' : 'hit', index, kind),
   heroDefend: (parry: boolean) => heroSound(parry ? 'parry' : 'lift'),
   heroStep: (terrain: number) => heroSound('step', terrain),

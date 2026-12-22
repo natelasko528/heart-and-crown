@@ -2,10 +2,9 @@
 import assert from 'node:assert/strict';
 import { statSync } from 'node:fs';
 import sharp from 'sharp';
-import { MathUtils, Mesh, PerspectiveCamera, Scene, SkinnedMesh, Vector3 } from 'three';
+import { MathUtils, Mesh, PerspectiveCamera, Quaternion, Scene, SkinnedMesh, Vector3 } from 'three';
 import { generalPose } from '../src/general-markers';
-import { pov } from '../src/hero-view';
-import { equip, weaponIds, weapons } from '../src/sim/armory';
+import { attackForms, equip, weaponIds, weapons } from '../src/sim/armory';
 import { beginDuel } from '../src/sim/duel';
 import { generals, setGeneralControl } from '../src/sim/generals';
 import { newGame } from '../src/sim/sim';
@@ -49,7 +48,7 @@ for(const software of [false,true]){
     assert(calls>=4&&calls<=8&&triangles>0&&triangles<30000,'Weapon draw budget exceeded');
   }
   for(const id of weaponIds){
-    const {impact,ranged}=weapons[id];
+    const {ranged}=weapons[id];
     s.time+=2;
     assert.equal(equip(s,h,id,false),'');
     const p=generalPose(s,h,0,visible)!;
@@ -60,70 +59,107 @@ for(const software of [false,true]){
     assert(officer instanceof SkinnedMesh&&officer!==previous);
     if(previous)assert(!previous.parent);
     previous=officer;
-    const start=s.time+1;
-    assert(d.start(start));
-    for(const aspect of [390/844,768/1024,16/9,844/390]){
-      camera.aspect=aspect;
-      camera.fov=MathUtils.clamp(75/aspect**.42,57,96);
-      camera.updateProjectionMatrix();
-      for(let frame=0;frame<=60;frame++)draw(start+frame/60*impact);
-      const pose=generalPose(s,h,0,visible)!;
-      // Test the projected mesh at the actual simulation contact time.
-      // Checking only the scalar aim weight would miss an offset axe head.
-      const mesh=camera.getObjectByName(ranged?'Loaded shaft':'Weapon grip')!;
-      assert(mesh.visible);
-      const point=ranged?new Vector3(0,0,id==='bow'?-493:-361):
-        id==='axe'?new Vector3(-158,357,0):new Vector3(0,id==='spear'?951:472,0);
-      const tip=point.clone().applyMatrix4(mesh.matrixWorld).project(camera);
-      if(ranged){
-        assert(Math.abs(tip.x)<.04&&tip.y<0&&tip.y>-.06,id+' must leave the target visible');
-        assert.equal(pose.draw,1);
-        assert.equal(pose.action.windup,1);
-        assert.equal(marshalCell(pose),27);
-      }else{
-        assert(Math.hypot(tip.x,tip.y)<.0001,id+' must meet the reticle');
-        draw(start+impact,-.28,.19);
-        const left=point.clone().applyMatrix4(mesh.matrixWorld).project(camera);
-        assert(Math.hypot(left.x+.28,left.y-.19)<.0001,id+' must follow a visible off-centre target');
-        assert.equal(pose.action.strike,1);
-        assert(Math.abs(gesture(d,start+impact,false).aim-1)<1e-6);
+    const sequence=id==='sword'?['forehand','risingCut','overhead','point','backhand']:attackForms[id];
+    const grips:{offset:Vector3;angle:Quaternion}[]=[];
+    for(const form of sequence){
+      const start=Math.max(s.time,d.ready);
+      assert(d.start(start));
+      assert.equal(d.form,form);
+      const {impact}=d.stroke;
+      for(const aspect of [390/844,768/1024,16/9,844/390]){
+        camera.aspect=aspect;
+        camera.fov=MathUtils.clamp(75/aspect**.42,57,96);
+        camera.updateProjectionMatrix();
+        for(let frame=0;frame<=60;frame++)draw(start+frame/60*impact);
+        const pose=generalPose(s,h,0,visible)!;
+        assert.equal(pose.form,form);
+        if(aspect===16/9){
+          const grip=camera.getObjectByName('Weapon grip')!;
+          const offset=new Vector3().setFromMatrixPosition(grip.matrixWorld);
+          for(const old of grips)assert(offset.distanceTo(old.offset)>.01||grip.quaternion.angleTo(old.angle)>.1,
+            form+' repeats a contact pose');
+          grips.push({offset,angle:grip.quaternion.clone()});
+        }
+        // Test the projected mesh at the actual simulation contact time.
+        // Checking only the scalar aim weight would miss an offset axe head.
+        const mesh=camera.getObjectByName(ranged?'Loaded shaft':'Weapon grip')!;
+        assert(mesh.visible);
+        const point=ranged?new Vector3(0,0,id==='bow'?-493:-361):
+          id==='axe'?new Vector3(-158,357,0):new Vector3(0,id==='spear'?951:form==='point'?597:472,0);
+        const tip=point.clone().applyMatrix4(mesh.matrixWorld).project(camera);
+        if(ranged){
+          assert(tip.y<0&&tip.y>-.06,form+' must rest below the sight');
+          if(id==='crossbow')assert(Math.abs(tip.x)<.04,'Rail must face the target');
+          else{
+            const short=Math.min(1,aspect);
+            const gap=-tip.x*aspect/short;
+            assert(gap>.08&&gap<.22,form+' arrow must sit just left of the target');
+            // The arrowhead alone can miss the fact that the upper limb
+            // crosses the centre of the enemy when the player cants the bow.
+            const bow=camera.getObjectByName('Weapon grip')!;
+            for(const [x,y] of [[0,0],[-.28,.19],[.21,-.1]]){
+              draw(start+impact,x,y);
+              for(let z=0;z<=280;z+=5){
+                const limb=new Vector3(0,z,0).applyMatrix4(bow.matrixWorld).project(camera);
+                const distance=Math.hypot((limb.x-x)*aspect,limb.y-y)/short;
+                assert(distance>.062,form+' limb obscures target at '+aspect+' gap '+distance);
+              }
+            }
+          }
+          assert.equal(pose.draw,1);
+          assert.equal(pose.action.windup,1);
+          assert.equal(marshalCell(pose),27);
+        }else{
+          assert(Math.hypot(tip.x,tip.y)<.0001,form+' must meet the reticle');
+          draw(start+impact,-.28,.19);
+          const left=point.clone().applyMatrix4(mesh.matrixWorld).project(camera);
+          assert(Math.hypot(left.x+.28,left.y-.19)<.0001,form+' must follow a visible off-centre target');
+          assert.equal(pose.action.strike,1);
+          assert(Math.abs(gesture(d,start+impact,false).aim-1)<1e-6);
+        }
       }
-    }
-    if(ranged){
-      const release=s.time+.9;
-      draw(release);
-      assert.equal(generalPose(s,h,0,visible)!.draw,1,'A held shot must stay nocked');
-      assert(d.release(release));
-      const bolt=id==='crossbow',shaft=camera.getObjectByName('Loaded shaft')!;
-      assert.equal(archery(d,release,bolt,false).flexion,1);
-      draw(release+stringTime(bolt)*.5);
-      models.draw(s,visible,0);
-      assert(shaft.visible&&!scene.getObjectByName('General projectile 0')?.visible,'A shot must never appear twice');
-      draw(release+stringTime(bolt)+.001);
-      models.draw(s,visible,0);
-      assert(!shaft.visible&&scene.getObjectByName('General projectile 0')?.visible,'Projectile handoff left a gap');
-      draw(release+.09);
-      const releasing=generalPose(s,h,0,visible)!;
-      assert(releasing.draw>.98&&Math.abs(releasing.tension)<.1,'Remote commander should hold aim through release');
-      const point=missilePosition(s,0,visible)!;
-      assert(point&&point.x===h.x&&point.z<h.y&&point.bolt===(id==='crossbow'));
-      assert.equal(missilePosition(s,0,()=>false),undefined,'Fog must conceal the shot');
-      models.draw(s,visible,0);
-      assert(scene.getObjectByName('General projectile 0')?.visible);
-      models.draw(s,()=>false,0);
-      assert(!scene.getObjectByName('General projectile 0')?.visible);
-      // The interpolated position may never pass through a friendly unit.
-      const ally=generals(s)[1],at=[ally.x,ally.y];
-      ally.x=h.x;ally.y=h.y-.45;
+      if(ranged){
+        const release=s.time+.9;
+        draw(release);
+        assert.equal(generalPose(s,h,0,visible)!.draw,1,'A held shot must stay nocked');
+        assert(d.release(release));
+        const bolt=id==='crossbow',shaft=camera.getObjectByName('Loaded shaft')!;
+        assert.equal(archery(d,release,bolt,false).flexion,1);
+        draw(release+stringTime(bolt)*.5);
+        models.draw(s,visible,0);
+        assert(shaft.visible&&!scene.getObjectByName('General projectile 0')?.visible,'A shot must never appear twice');
+        draw(release+stringTime(bolt)+.001);
+        models.draw(s,visible,0);
+        assert(!shaft.visible&&scene.getObjectByName('General projectile 0')?.visible,'Projectile handoff left a gap');
+        draw(release+.09);
+        const releasing=generalPose(s,h,0,visible)!;
+        assert(releasing.draw>.98&&Math.abs(releasing.tension)<.1,'Remote commander should hold aim through release');
+        const point=missilePosition(s,0,visible)!;
+        assert(point&&point.x===h.x&&point.z<h.y&&point.bolt===(id==='crossbow'));
+        assert.equal(missilePosition(s,0,()=>false),undefined,'Fog must conceal the shot');
+        models.draw(s,visible,0);
+        assert(scene.getObjectByName('General projectile 0')?.visible);
+        models.draw(s,()=>false,0);
+        assert(!scene.getObjectByName('General projectile 0')?.visible);
+        // The interpolated position may never pass through a friendly unit.
+        const ally=generals(s)[1],at=[ally.x,ally.y];
+        ally.x=h.x;ally.y=h.y-.45;
+        assert.equal(missilePosition(s,0,visible),undefined);
+        [ally.x,ally.y]=at;
+      }
+      const at=ranged?s.time+1:start+impact;
+      assert(d.resolve(at,()=>({x:13.5,y:12.5,damage:4,blocked:false,down:false})));
       assert.equal(missilePosition(s,0,visible),undefined);
-      [ally.x,ally.y]=at;
+      if(!ranged){
+        for(let frame=0;frame<=45;frame++)draw(at+frame/45*(d.ready-at));
+      }
+      s.time=Math.max(d.ready,at);
     }
-    s.time+=1;
-    assert(d.resolve(s.time,()=>undefined));
-    assert.equal(missilePosition(s,0,visible),undefined);
+    const {impact}=weapons[id];
     if(ranged){
       const at=s.time+1,part=at+impact*.55,bolt=id==='crossbow';
       assert(d.start(at));
+      assert.equal(d.form,sequence[0]);
       const tension=archery(d,part,bolt,false).flexion;
       assert(tension>0&&tension<1&&d.cancel(part));
       assert.equal(archery(d,part,bolt,false).flexion,tension);

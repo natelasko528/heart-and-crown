@@ -96,7 +96,7 @@ export function roomHero(hud:HTMLElement,s:State,seat:number,send:(o:Order)=>voi
     if(d.started>heard.attack){
       heard.attack=d.started;
       if(weapons[d.swungWeapon].ranged)sfx.drawString(d.swungWeapon==='crossbow');
-      else sfx.heroAttack(d.index,d.swungWeapon);
+      else sfx.heroAttack(d.index,d.swungWeapon,d.form);
     }
     if(d.fired>heard.fired){heard.fired=d.fired;sfx.looseString(d.swungWeapon==='crossbow')}
     if(d.shieldUp>heard.shield){heard.shield=d.shieldUp;sfx.heroDefend(false)}

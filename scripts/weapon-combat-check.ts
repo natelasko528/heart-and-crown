@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { equip, weapons, upgradeCost, level, weapon, weaponIds, type Weapon } from '../src/sim/armory';
+import { attackForms, equip, weapons, upgradeCost, level, weapon, weaponIds, type Weapon } from '../src/sim/armory';
+import { archery, gesture } from '../src/world/hero-motion';
 import { canResume, looksLikeSave } from '../src/sim/checkpoint';
 import { appointOfficer, renameOfficer } from '../src/sim/officers';
 import { beginDuel } from '../src/sim/duel';
@@ -24,6 +25,59 @@ function setup(id:Weapon,distance=1) {
   const resolve=(at:number)=>d.resolve(at,power=>directContact(s,g,power));
   return {s,g,rival,c,d,resolve};
 }
+
+// Space attacks out so the sword combo always resets. Each weapon keeps
+// its place through a swap. A repeat press or partial draw can't skip one.
+for(const id of weaponIds){
+  const {s,d,c,g,resolve}=setup(id);
+  const w=weapons[id],forms=attackForms[id];
+  for(let i=0;i<=forms.length;i++){
+    const expected=forms[i%forms.length],start=i*5;
+    assert(d.start(start));
+    assert(!d.start(start+.01));
+    assert.equal(d.form,expected);
+    assert.equal(d.index,0);
+    near(d.stroke.impact,w.impact);
+    let contact=start+w.impact;
+    if(w.ranged){
+      const partial=start+.45*w.impact;
+      const pose=()=>archery(d,partial,id==='crossbow',false);
+      const before=pose();
+      assert(!d.release(partial));
+      assert.deepEqual(pose(),before);
+      assert(!d.flight);
+      assert(d.start(start+1));
+      assert.equal(d.form,expected);
+      contact+=1;
+      assert(d.release(contact));
+      near(d.ready,contact+w.recovery);
+      assert(!d.release(contact));
+      contact+=.5;
+    }else{
+      near(d.ready,contact+w.recovery);
+      assert.deepEqual(gesture(d,start,true),gesture(d,contact,true));
+      assert(!resolve(contact-.001));
+    }
+    const hp=c.hp;
+    assert(resolve(contact));
+    near(hp-c.hp,w.damage);
+    assert(!resolve(contact+.1));
+    s.time=start+3;
+    assert.equal(equip(s,g,id==='axe'?'sword':'axe',false),'');
+    assert.equal(equip(s,g,id,false),'');
+  }
+}
+for(const id of ['sword','spear','axe'] as const){
+  const {s,d,resolve}=setup(id);
+  s.companies=[];
+  for(const form of attackForms[id]){
+    assert(d.start(d.ready));
+    assert.equal(d.form,form);
+    assert(resolve(d.ready));
+    assert(!d.hit);
+  }
+}
+console.log('PASS independent attack forms through missed strikes, cancelled shots, repeat presses and swaps');
 
 // Old save slots have no armory, and equipping must not spend gold.
 // The same officer name and upgrades survive serialization and re-entry.

@@ -631,7 +631,8 @@ export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery,
     }
     // The shoulder leads the motion. The head stays on the target while
     // the mantle, crest and belt follow with progressively longer delays.
-    const twist=.14*step+.38*load-.24*windup+.16*follow-.17*flinch;
+    const reverse=p.form==='risingCut'||p.form==='backhand';
+    const twist=.14*step+(.38*load-.24*windup+.16*follow)*(reverse?-.65:1)-.17*flinch;
     bones[body].rotation.set(-.14*walk+.21*flinch-.32*load+.07*raise,
       twist,.018*breath+.04*step-.13*windup+.11*follow-.11*raise);
     bones[head].rotation.set(.07*walk+.17*load-.14*flinch+.041*breath+.08*raise,
@@ -659,18 +660,36 @@ export function marshal(k:Kingdom,material:THREE.MeshPhongMaterial,style:Livery,
       bones[banner].rotation.x-=.78;
       bones[banner].rotation.z-=.37;
     }
+    // Carry the same line of attack on a general seen by another player.
+    // Lead with the shoulder and keep the point on line through extension.
+    if(reverse){
+      bones[right].rotation.y+=.55*(windup-follow);
+      bones[banner].rotation.z+=.81*(windup-follow);
+      bones[right].rotation.x+=(p.form==='backhand'?.36:-.26)*(windup-follow);
+    }else if(p.form==='point'){
+      bones[banner].rotation.x-=1.23*windup+.63*strike+.52*follow;
+      bones[elbows[1]].rotation.x+=.29*strike;
+    }else if(kind==='spear'){
+      const high=p.form==='highThrust'?1:p.form==='lowLunge'?-1:0;
+      bones[right].rotation.x+=high*(.47*windup+.31*strike+.18*follow);
+      bones[banner].rotation.x-=high*(.69*windup+.59*strike+.29*follow);
+    }else if(p.form==='hewingCut'||p.form==='risingHook'){
+      bones[banner].rotation.z+=.61*(follow-windup);
+      bones[right].rotation.y+=.26*(follow-windup);
+      if(p.form==='risingHook')bones[right].rotation.x+=.54*(follow-windup);
+    }
     if(bolt){
       bones[nock].position.z=79*(p.tension??Math.min(1,draw/.68));
-      bones[right].rotation.x+=.38*draw;
+      bones[right].rotation.x+=.38*draw+(p.lift??0);
       bones[right].rotation.y+=.37*draw;
       bones[elbows[1]].rotation.x+=.17*draw;
-      bones[banner].rotation.set(-shoulderR-elbowR+.05*walk+.2*strike-.55*draw,.36*(1-draw),-.14*(1-draw));
+      bones[banner].rotation.set(-shoulderR-elbowR+.05*walk+.2*strike-.55*draw,.36*(1-draw),-.14*(1-draw)+(p.bank??0));
     }
     if(bow){
       bones[nock].position.z=95*(p.tension??draw);
-      bones[guard].rotation.z+=.21;
+      bones[guard].rotation.z+=.21+(p.bank??0);
       bones[guard].rotation.x-=.08+.88*draw;
-      bones[left].rotation.x+=.88*draw;
+      bones[left].rotation.x+=.88*draw+(p.lift??0);
       bones[left].rotation.y-=.42*draw;
       bones[guard].rotation.y+=.42*draw;
       bones[elbows[1]].rotation.set(elbowR+.37*draw,1.32*draw,-.9*draw);

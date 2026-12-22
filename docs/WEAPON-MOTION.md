@@ -10,11 +10,27 @@ These are original poses for the general's existing equipment. Each reference be
 | [Mount & Blade II Bannerlord](https://store.steampowered.com/app/261550/) · E3 2016 Siege Gameplay Extended, 1:43–1:53 | A distinct lift, hold and lowering of the bow between shots. | The bow arm stays up while the fingers open and the string springs forward. |
 | [Kingdom Come Deliverance II](https://store.steampowered.com/app/1771300/) · Gameplay Teaser, 1:05–1:06 | The support hand moves over the crossbow mechanism. | The bolt settles between the rails before the hand returns under the stock. |
 
+## Attack variations
+
+Use the existing attack button. Hold it to keep swinging a melee weapon. For each shot, hold until the label reads **Release**, then let go. Movement, damage, cooldowns and projectile travel use the same combat rules for every variation of a given attack.
+
+| Weapon | Sequence |
+| --- | --- |
+| Sword and shield | Forehand, rising cut, straight thrust, descending backhand. The third beat of a connected combo inserts an overhead finisher. |
+| War spear | Hip jab, high thrust, low lunge |
+| Battle axe | Overhead chop, cross-body hew, rising hook |
+| Longbow | Upright draw, low canted draw, high draw |
+| Crossbow | Level reload, low cradle, shoulder reload |
+
+Each weapon keeps its place when you swap within a direct-control session. A miss advances a melee sequence. Canceling a shot, getting interrupted during a draw or trying to attack while recovering leaves the next variation available. Re-entering direct control starts a fresh sequence. In a room every player reconstructs the same sequence from accepted orders, even after reconnecting.
+
 ## Review a change
 
 Use the match clock for the hands, camera and the shot. Damage, reach and recovery belong to the simulation. Keep the aim steady during contact and leave the target visible above a loaded shaft. Check the moving grip, blade edge, projectile and target together.
 
 - Run `npm run build`, `npm run test:motion` and `npm run test:combat`. The render test projects the actual model onto the target through four aspect ratios. It checks both rendering paths and the handoff to the world projectile.
+- Run `node_modules/.bin/tsx scripts/room-armory-check.ts` to check that the four seats keep independent sequences through canceled draws and reconnects.
+- Check all three longbow stances at full draw. The enemy and the aiming mark should stay visible beside the upper limb. The crossbow sight should settle just below the aiming mark.
 - Run `VIEW=3d DPR=1 node scripts/qa.mjs scripts/action-e2e.mjs` for timed defence, counters, chained attacks and pause.
 - Run `VIEW=2d HERO_GL=1 DPR=1 node scripts/qa.mjs scripts/armory-play.mjs` for all five weapons and touch release. Add `RECORD=1` and set `OUT` to an empty directory for a 20 fps frame sequence.
 - Run `VIEW=2d node scripts/qa.mjs scripts/hero-audio.mjs` to compare the timing of the spear and axe sounds using the Web Audio output.
