@@ -23,6 +23,31 @@ function valid(r: Reign) {
     && typeof r.won === 'boolean' && Number.isSafeInteger(r.score) && r.score >= 0 && r.score < Number.MAX_SAFE_INTEGER
     && Number.isFinite(r.time) && Math.round(r.time * 10) > 0 && Math.round(r.time * 10) <= PACE[r.pace].limit * 10;
 }
+// The last choices made on the Customize page, kept for "Play now" and the next visit.
+const SETUP_KEY = 'hc_setup';
+type Saved = Partial<Pick<Setup, 'difficulty' | 'size' | 'pace' | 'layout' | 'house' | 'tutorial'>> & { campaign?: boolean };
+const isNew = () => { try { return !localStorage.getItem('hc_tut_done'); } catch { return true; } };
+function savedSetup(): Saved {
+  try { const v = JSON.parse(localStorage.getItem(SETUP_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
+/** Put the remembered choices (or the defaults) into the setup. The map seed is not remembered. */
+export function applySetup(o: Setup) {
+  const v = savedSetup();
+  o.difficulty = Number.isInteger(v.difficulty) && ranks[v.difficulty!] ? v.difficulty! : 1;
+  o.size = sizes.includes(v.size!) ? v.size! : 'small';
+  o.pace = Object.keys(PACE).includes(v.pace!) ? v.pace! : 'standard';
+  o.layout = v.layout === 'straits' ? 'straits' : undefined;
+  o.house = typeof v.house === 'string' && Object.prototype.hasOwnProperty.call(HOUSES, v.house) && v.house !== 'vale' ? v.house : undefined;
+  o.chapter = v.campaign ? 'oath' : undefined;
+  o.tutorial = typeof v.tutorial === 'boolean' ? v.tutorial : isNew(); // a first-timer is guided
+}
+/** Remember one choice. The tutorial is only kept when the player picked it. */
+export function keepChoice(o: Setup, key: keyof Saved) {
+  const v = savedSetup() as Record<string, unknown>;
+  v[key] = key === 'campaign' ? !!o.chapter : o[key] ?? (key === 'house' ? 'vale' : 'classic');
+  try { localStorage.setItem(SETUP_KEY, JSON.stringify(v)); } catch { /* private browsing */ }
+}
+
 export function recent(): Reign[] {
   try {
     const list = JSON.parse(localStorage.getItem(archive) || '[]');
@@ -111,10 +136,12 @@ export function titleHtml(sv: State | null, note: string, speed: number, occupie
     ${note ? `<div class="panel parch" id="save-note" role="alert"><p style="margin:0">${escapeText(note)}</p></div>` : ''}
     <div class="stack">
       ${sv && k ? `<button class="btn go resume" data-s="continue">Continue your reign<small>#${sv.seed} · ${ERA_NAMES[k.era] ?? 'Realm'} · ${fmtTime(sv.time)} · ${k.techs.length} ${k.techs.length === 1 ? 'study' : 'studies'}${paused ? ' · Paused' : speed > 1 ? ' · ' + speed + '×' : ''}</small></button>` : ''}
+      <button class="btn ${sv ? '' : 'go '}play-now" data-s="playnow" id="play-now">Play now<small>${playNowLine()}</small></button>
       <div class="play-modes">
-        <button class="btn ${sv ? '' : 'go'}" data-s="new">New realm<small>Single player</small></button>
+        <button class="btn" data-s="new">Customize<small>New realm</small></button>
         ${multiplayerButton('multiplayer')}
       </div>
+      <div id="title-extra"></div>
       ${occupied ? `<button class="btn" data-s="realms">Saved realms · ${occupied}</button>` : ''}
       ${recent().length ? '<button class="btn" data-s="history">Hall of Reigns</button>' : ''}
       <div class="row sound-row">
@@ -124,6 +151,13 @@ export function titleHtml(sv: State | null, note: string, speed: number, occupie
       </div>
       <div class="row links"><button class="grow" data-s="settings" id="title-settings">Settings</button><button class="grow" data-s="about" id="title-about">About &amp; privacy</button></div>
     </div></div>`;
+}
+
+/** What "Play now" will start, in the player's own terms. */
+function playNowLine() {
+  const o = {} as Setup; applySetup(o);
+  const size = o.size[0].toUpperCase() + o.size.slice(1);
+  return o.tutorial ? 'Guided first reign' : `${ranks[o.difficulty]} rivals · ${size} map`;
 }
 
 function replayHtml({ source: r, goals, picked, times }: Replay) {
@@ -158,7 +192,7 @@ function replayHtml({ source: r, goals, picked, times }: Replay) {
     <small>${picked ? goalTitle(picked) + ' · Tap again to clear.' : clock.kind==='time' ? 'Tap Win before to race any crown.' : 'Pick a path or beat your prestige.'}</small></fieldset>`;
 }
 
-export function setupHtml(o: Setup, replay?: Replay) {
+export function setupHtml(o: Setup, replay?: Replay, more = false) {
   const group = (name: string, heading: string, current: string | number, items: [string | number, string, string, string][]) =>
     `<fieldset class="choice-${name}"><legend>${heading}</legend><div class="seg">${items.map(([v, icon, label, hint]) =>
       `<button data-s="${name}:${v}" aria-pressed="${current === v}" class="${current === v ? 'on' : ''}">
@@ -176,6 +210,10 @@ export function setupHtml(o: Setup, replay?: Replay) {
       const label = size[0].toUpperCase() + size.slice(1);
       return [size, size === 'grand' ? 'size_large' : 'size_' + size, label, `${dim}×${dim} <span>${rivals} rivals</span>`];
     }))}
+    <div class="realm-options">
+    ${group('tut', 'Tutorial', +o.tutorial, [[1, '', 'On', 'Guided start'], [0, '', 'Off', 'Play unaided']])}
+    </div>
+    <details class="setup-more"${more ? ' open' : ''}><summary data-s="more" id="setup-more"><b>More options</b><small>${o.layout === 'straits' ? 'Straits' : 'Valley'} · ${PACE[o.pace].name} · Map #${o.seed}</small></summary>
     ${group('layout', 'Waterways', o.layout ?? 'classic', [
       ['classic', '', 'Valley', 'Corner keeps'], ['straits', '', 'Straits', 'Inland sea']])}
     ${group('journey','Campaign',o.chapter?'campaign':'single',[
@@ -185,11 +223,9 @@ export function setupHtml(o: Setup, replay?: Replay) {
     <div class="hc-house">${HOUSES[o.house??'vale'].rule}${o.chapter?'<br><b>'+CHAPTERS[o.chapter].name+'</b> · '+CHAPTERS[o.chapter].story:''}</div>
     ${group('pace', 'Time limit at 1× speed', o.pace, [
       ['short', 'ui_speed', 'Short', '40 min'], ['standard', 'ui_time', 'Standard', '50 min'], ['long', 'ui_pause', 'Long', '110 min']])}
-    <div class="realm-options">
-    ${group('tut', 'Tutorial', +o.tutorial, [[1, '', 'On', 'Guided start'], [0, '', 'Off', 'Play unaided']])}
     <div class="row seedrow"><label for="seed">Map seed</label><input id="seed" inputmode="numeric" required pattern="0*[1-9][0-9]*" title="Use a number from 1 to 999999" maxlength="6" value="${o.seed}">
     <button class="btn" data-s="reseed" aria-label="Roll a new map seed">Roll</button></div>
-    </div>
+    </details>
     </div>
     <div class="row embark"><button class="btn" data-s="title">Back</button><button class="btn go grow" data-s="start">Raise the banner</button></div></div>`;
 }

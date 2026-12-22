@@ -27,7 +27,7 @@ import './command.css';
 import './panels.css';
 import './artwork.css';
 import './pocket.css';
-import { archiveHtml, crownsHtml, recent, resultFor, setupFor, setupHtml, titleHtml, remember, escapeText, type Setup } from './court';
+import { archiveHtml, crownsHtml, recent, resultFor, setupFor, setupHtml, titleHtml, remember, escapeText, applySetup, keepChoice, type Setup } from './court';
 import { challengeHtml, recordTime, replayFor, pickRace, sameSetup, type Replay } from './challenge';
 import { replaceContents, coverHud, keyboardButton } from './focus';
 import { app, img, inputHtml } from './app';
@@ -456,7 +456,24 @@ function prepareRealm() {
   pending = newGame({ house:opts.house, chapter:opts.chapter, layout:opts.layout, pace: opts.pace, seed: opts.seed, size: opts.size, difficulty: opts.difficulty, tutorial: opts.tutorial });
   if (replay?.picked && sameSetup(opts, replay.source)) pending.challenge = replay.picked;
   chooseOpening(pending, pending.challenge?.kind === 'road' || pending.challenge?.kind === 'time' ? pending.challenge.road ?? 'hearth' : 'hearth');
-  briefing(pending, true);
+  if (quick) launch(); else briefing(pending, true);
+}
+/** Start the waiting realm in the chosen slot. */
+function launch(saga = false) {
+  const g = pending, target = selected; pending = null;
+  if (g) whenReady(() => {
+    if (!target || target !== selected) return;
+    try {
+      if (localStorage.getItem(target.key) !== target.raw) {
+        saveNote = 'The selected slot changed in another window. Start a new realm to choose an available slot.';
+        title(); return;
+      }
+    } catch { /* Play is still possible without storage. */ }
+    start(g); sfx.horn(); save();
+    if (saga) story();
+    try { localStorage.setItem(KEYS.tutorial, '1'); } catch { /* private browsing */ }
+  });
+  else backToRealm();
 }
 function confirmNewRealm() {
   readSlots();
@@ -542,13 +559,16 @@ function refreshIdleTitle() {
 }
 window.addEventListener('storage', e => { if (!e.key || slotKeys.includes(e.key)) refreshIdleTitle(); });
 window.addEventListener('focus', refreshIdleTitle);
-const opts: Setup = { pace: 'standard', difficulty: 1, size: 'small', seed: Math.floor(Math.random() * 99999) + 1, tutorial: (() => { try { return !localStorage.getItem('hc_tut_done'); } catch { return true; } })() };
-let replay: Replay | undefined;
+const newSeed = () => Math.floor(Math.random() * 99999) + 1;
+const opts: Setup = { pace: 'standard', difficulty: 1, size: 'small', seed: newSeed(), tutorial: true };
+applySetup(opts);
+let replay: Replay | undefined, setupMore = false;
+let quick = false; // "Play now": straight to the map, with no setup page and no briefing
 function newScreen() {
   music.setState({ screen: 'title' });
   const y = screen.querySelector('.setup') ? screen.scrollTop : 0;
   if (replay && !sameSetup(opts, replay.source)) replay = undefined;
-  show(setupHtml(opts, replay), 'screen_newgame');
+  show(setupHtml(opts, replay, setupMore), 'screen_newgame');
   screen.scrollTop = y;
 }
 let historyList: ReturnType<typeof recent> = [];
@@ -618,7 +638,7 @@ screen.addEventListener('click', async ev => {
     if(!next)return;
     const {size,difficulty,pace}=record;
     Object.assign(opts,{size,difficulty,pace},next);
-    replay=undefined;
+    replay=undefined; quick=false;
     confirmNewRealm();
   }
   else if(a==='passage'&&app.s?.over){
@@ -627,10 +647,16 @@ screen.addEventListener('click', async ev => {
     if(finishing)await finishing;
     if(!el.isConnected||!app.s)return;
     Object.assign(opts,setupFor(app.s),next);
-    app.s=null;replay=undefined;
+    app.s=null;replay=undefined;quick=false;
     confirmNewRealm();
   }
-  else if (a === 'new' || a === 'again') { replay = undefined; opts.chapter=undefined; opts.house=undefined; opts.seed = Math.floor(Math.random() * 99999) + 1; app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
+  else if (a === 'new' || a === 'again') { replay = undefined; quick = setupMore = false; applySetup(opts); opts.seed = newSeed(); app.s = null; if (a === 'again') opts.tutorial = false; newScreen(); }
+  else if (a === 'playnow') {
+    if (finishing) { await finishing; if (!el.isConnected) return; }
+    replay = undefined; quick = true; applySetup(opts); opts.seed = newSeed(); app.s = null;
+    confirmNewRealm();
+  }
+  else if (a === 'more') setupMore = !setupMore;
   else if (a === 'online') multiplayer();
   else if (a === 'history') { historyList = recent(); show(archiveHtml(historyList), 'screen_chronicle'); }
   else if (a === 'rematch' || a === 'replay' || a === 'crown' || a === 'hunt') {
@@ -644,7 +670,7 @@ screen.addEventListener('click', async ev => {
     if(a==='crown'&&!pickRace(replay,arg))return;
     opts.house=r.house; opts.chapter=r.chapter; opts.seed = r.seed; opts.layout = r.layout ?? 'classic'; opts.size = r.size; opts.difficulty = r.difficulty;
     opts.pace = r.pace; opts.tutorial = r.tutorial;
-    app.s = null; newScreen();
+    app.s = null; quick = false; setupMore = true; newScreen();
   }
   else if(a==='race' && replay) {
     if(pickRace(replay,arg))newScreen();
@@ -708,13 +734,13 @@ screen.addEventListener('click', async ev => {
   else if (a === 'privacy-close') aboutPage();
   else if (a === 'music') { const st = app.settings as typeof app.settings & { musicWas?: number }; if (st.music > 0) { st.musicWas = st.music; st.music = 0; } else st.music = st.musicWas || 0.75; /* switching back on restores the volume chosen in the menu */ saveSettings(); title(); }
   else if(a==='journey'){
-    readSeed();opts.chapter=arg==='campaign'?'oath':undefined;newScreen();
+    readSeed();opts.chapter=arg==='campaign'?'oath':undefined;if(!replay)keepChoice(opts,'campaign');newScreen();
   }
   else if(a==='house'&&Object.prototype.hasOwnProperty.call(HOUSES,arg)){
-    readSeed();opts.house=arg==='vale'?undefined:arg as House;newScreen();
+    readSeed();opts.house=arg==='vale'?undefined:arg as House;if(!replay)keepChoice(opts,'house');newScreen();
   }
-  else if (a === 'layout' && (arg==='classic' || arg==='straits')) { readSeed(); opts.layout=arg; newScreen(); }
-  else if (a === 'diff') { readSeed(); opts.difficulty = +arg; newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as Setup['size']; newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; newScreen(); }
+  else if (a === 'layout' && (arg==='classic' || arg==='straits')) { readSeed(); opts.layout=arg; if (!replay) keepChoice(opts, 'layout'); newScreen(); }
+  else if (a === 'diff') { readSeed(); opts.difficulty = +arg; if (!replay) keepChoice(opts, 'difficulty'); newScreen(); } else if (a === 'size') { readSeed(); opts.size = arg as Setup['size']; if (!replay) keepChoice(opts, 'size'); newScreen(); } else if (a === 'pace') { readSeed(); opts.pace = arg as any; if (!replay) keepChoice(opts, 'pace'); newScreen(); } else if (a === 'tut') { readSeed(); opts.tutorial = arg === '1'; if (!replay) keepChoice(opts, 'tutorial'); newScreen(); }
   else if (a === 'reseed') { opts.seed = Math.floor(Math.random() * 99999) + 1; newScreen(); }
   else if (a === 'start') {
     if (finishing) {
@@ -722,9 +748,10 @@ screen.addEventListener('click', async ev => {
       if (!el.isConnected) return;
     }
     const input = $('seed') as HTMLInputElement;
+    if (!input.checkValidity()) { setupMore = true; input.closest('details')!.open = true; }
     if (!input.reportValidity()) return;
-    readSeed(); confirmNewRealm(); }
-  else if (a === 'replace-cancel') newScreen();
+    readSeed(); quick = false; confirmNewRealm(); }
+  else if (a === 'replace-cancel') { if (quick) title(); else newScreen(); }
   else if (a === 'replace-yes' && selected) { selected.replacing=true; prepareRealm(); }
   else if (a === 'save-back') backToRealm();
   else if (a === 'save-retry') saveAndLeave();
@@ -743,22 +770,7 @@ screen.addEventListener('click', async ev => {
     screen.querySelector<HTMLButtonElement>(`[data-s="opening:${arg}"]`)?.focus({preventScroll:true});
   }
   else if (a === 'brief-back' && pending) { pending = null; newScreen(); }
-  else if (a === 'brief-go' || a === 'brief-saga') {
-    const g = pending, target = selected; pending = null;
-    if (g) whenReady(() => {
-      if (!target || target !== selected) return;
-      try {
-        if (localStorage.getItem(target.key) !== target.raw) {
-          saveNote = 'The selected slot changed in another window. Start a new realm to choose an available slot.';
-          title(); return;
-        }
-      } catch { /* Play is still possible without storage. */ }
-      start(g); sfx.horn(); save();
-      if (a === 'brief-saga') story();
-      try { localStorage.setItem(KEYS.tutorial, '1'); } catch { /* private browsing */ }
-    });
-    else backToRealm();
-  }
+  else if (a === 'brief-go' || a === 'brief-saga') launch(a === 'brief-saga');
   else if (a === 'brief') { if (app.s) briefing(app.s, false); }
   else if(a==='embassy-close'){negotiation=undefined;backToRealm()}
   else if(a==='embassy'&&negotiation&&app.s&&!app.s.over){
@@ -1263,7 +1275,7 @@ function androidBack(): boolean {
     else if (sv('[data-s="history-close"]')) title();
     else if (sv('[data-s="realm-cancel"]')) returnToSlots();
     else if (sv('[data-s="mis-close"],[data-s="save-back"],[data-s="atlas-close"]')) backToRealm();
-    else if (sv('[data-s="replace-cancel"]')) newScreen();
+    else if (sv('[data-s="replace-cancel"]')) { if (quick) title(); else newScreen(); }
     else if (sv('[data-s="brief-go"]')) { if (pending) { pending = null; newScreen(); } else backToRealm(); }
     else if (sv('[data-s="start"]')) title();
     else if (sv('[data-s="again"]')) title();        // the end-of-reign report: the reign is over
