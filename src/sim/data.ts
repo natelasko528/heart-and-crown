@@ -164,9 +164,9 @@ export const isFort = (t: BType) => t === 'keep' || t === 'wall' || t === 'tower
 export type UType = 'militia' | 'archers' | 'knights' | 'siege' | 'bandits' | 'brigands';
 export interface UDef { name: string; desc: string; cost: Cost; time: number; hp: number; atk: number; bld: number; speed: number; range: number; food: number; gold: number; tech?: string; barracks: boolean; outlaw?: boolean; }
 export const U: Record<UType, UDef> = {
-  militia: { name: 'Spearmen', desc: 'Brace on dry ground to stop charges. Vulnerable to archers.', cost: { food: 40, timber: 20 }, time: 10, hp: 110, atk: 7, bld: 6, speed: 1.1, range: 1.1, food: 0.10, gold: 0.03, barracks: false },
-  archers: { name: 'Archers', desc: 'Shoot from range. Cut down spearmen; ridden down by knights.', cost: { food: 30, timber: 40, gold: 25 }, time: 12, hp: 75, atk: 9, bld: 5, speed: 1.1, range: 2.4, food: 0.10, gold: 0.045, tech: 'fletching', barracks: true },
-  knights: { name: 'Knights', desc: 'Fast and heavy. Scatter archers; die on spears.', cost: { food: 60, iron: 50, gold: 80 }, time: 16, hp: 170, atk: 12, bld: 9, speed: 1.8, range: 1.1, food: 0.16, gold: 0.09, tech: 'knighthood', barracks: true },
+  militia: { name: 'Spearmen', desc: 'Brace on dry ground to stop charges. Vulnerable to archers.', cost: { food: 45, timber: 30 }, time: 10, hp: 110, atk: 7, bld: 6, speed: 1.1, range: 1.1, food: 0.10, gold: 0.03, barracks: false },
+  archers: { name: 'Archers', desc: 'Shoot from range. Cut down spearmen; ridden down by knights.', cost: { food: 35, timber: 50, gold: 35 }, time: 12, hp: 75, atk: 9, bld: 5, speed: 1.1, range: 2.4, food: 0.10, gold: 0.045, tech: 'fletching', barracks: true },
+  knights: { name: 'Knights', desc: 'Fast and heavy. Scatter archers; die on spears.', cost: { food: 60, iron: 50, gold: 80 }, time: 16, hp: 200, atk: 14, bld: 9, speed: 1.8, range: 1.1, food: 0.16, gold: 0.09, tech: 'knighthood', barracks: true },
   // outlaws: never trained by anyone; they belong to no realm (owner -1) and are hostile to all
   bandits: { name: 'Bandits', desc: 'Outlaws from a camp in the wilds. They pillage farms and stores and run from a real fight.', cost: {}, time: 0, hp: 80, atk: 6, bld: 4, speed: 1.2, range: 1.1, food: 0, gold: 0, barracks: false, outlaw: true },
   brigands: { name: 'Brigands', desc: 'Bowmen squatting in old ruins. They guard what they have stolen.', cost: {}, time: 0, hp: 60, atk: 6, bld: 2, speed: 1.1, range: 2.2, food: 0, gold: 0, barracks: false, outlaw: true },
@@ -176,9 +176,9 @@ export const SEL_HINT_MS = 14000; // the first-selection tip stays over the comm
 export const UNIT_ORDER: UType[] = ['militia', 'archers', 'knights', 'siege'];
 // damage multiplier attacker -> defender
 export const COUNTER: Record<UType, Record<UType, number>> = {
-  militia: { militia: 1, archers: 0.8, knights: 1.7, siege: 1.6, bandits: 1, brigands: 0.8 },
-  archers: { militia: 1.6, archers: 1, knights: 0.7, siege: 1.6, bandits: 1.6, brigands: 1 },
-  knights: { militia: 0.7, archers: 1.7, knights: 1, siege: 1.8, bandits: 0.9, brigands: 1.7 },
+  militia: { militia: 1, archers: 0.8, knights: 0.8, siege: 1.6, bandits: 1, brigands: 0.8 },
+  archers: { militia: 0.7, archers: 1, knights: 0.7, siege: 1.6, bandits: 1.6, brigands: 1 },
+  knights: { militia: 1, archers: 1.15, knights: 1, siege: 1.8, bandits: 0.9, brigands: 1.7 },
   siege: { militia: 1, archers: 1, knights: 1, siege: 1, bandits: 1, brigands: 1 },
   bandits: { militia: 1, archers: 0.8, knights: 1.2, siege: 1.6, bandits: 1, brigands: 1 },
   brigands: { militia: 1.4, archers: 1, knights: 0.7, siege: 1.6, bandits: 1, brigands: 1 },
@@ -238,6 +238,8 @@ export const TACT = {
   routeSpeed: 1.25, routeTaken: 1.25,     // a routing company runs faster but is cut down if caught
   wallTaken: 0.45,                        // a shield wall takes this share of the harm
   wallFort: 0.45,                          // ... and this share of the arrows from keeps and towers
+  wallArrows: 0.6,                        // a shield wall takes only this share again of bowmen's arrows
+  chargeArrows: 0.5, chargeNerve: 0.5,    // knights in a charge take this share of arrows, and lose this share of nerve
 } as const;
 export type AbilityId = 'wall' | 'volley' | 'charge' | 'pots';
 export interface AbilityDef { id: AbilityId; name: string; short: string; desc: string; cd: number; dur: number }
@@ -355,7 +357,7 @@ export const ALLY = { minLead: 0.6, gap: 600 } as const;
 // a league against a race leader forms once the leader is this share of the way to victory, by difficulty (Squire never; Knight 0.7, King 0.45: the harder court gangs up earlier)
 export const LEAGUE = { at: [1, 0.7, 0.2] } as const;
 // how a court picks its private aim, by difficulty: the share of warlords that go for conquest (the rest build a cathedral), and the share of other courts that turn to conquest (Squire: fewer wars; King: peaceable courts join the war on a builder)
-export const AIM_MIX = { warlordConquest: [0.7, 0.8, 0.7], otherConquest: [0, 0, 0.15], merchantCath: [0.5, 0.55, 0.7] } as const;
+export const AIM_MIX = { warlordConquest: [0.7, 0.95, 0.7], otherConquest: [0, 0.06, 0.15], merchantCath: [0.5, 0.55, 0.7] } as const;
 export const SNOW = { rest: [0, 1080, 0] } as const;
 export const STEWARD_AFTER = 90;
 // round 12: what the civic works give besides their price: a Guildhall `gold` a minute, an aqueduct `homes`; new works cost ×1.35 more each
@@ -416,3 +418,20 @@ export const ANSWER = { cathRaid: [99, 3, 1], towers: [0, 2, 4], pile: [0, 0, 15
 export const RIVAL_LEARN = [0.85, 1, 1] as const;
 // round 16: with a human in the game (not in the AI-only balance runs) a Squire court builds and studies still more slowly: its cathedral stages take x2 longer, its learning x0.8
 export const WITH_HUMAN = { slow: [2, 1, 1], learn: [0.8, 1, 1] } as const;
+
+// ---- siege supply: a trebuchet carries `shots`; with a company of spearmen or archers within `near` tiles and no foe within `foe`,
+// it reloads where it stands in `reload` seconds (a keep or barracks reloads it at once). `fetch`: how far a rival will call foot troops over for that.
+export const SUPPLY = { shots: 40, reload: 12, near: 2, foe: 4, fetch: 7 } as const;
+// ---- rivals in a fight: a company of theirs on a raid or assault falls back below this share of its strength, heals and returns (by difficulty);
+// on King a hurt company is rotated out sooner while `rotateWith` fresh comrades stand near, and they strike the weakest foe in reach (`focus` tiles of preference)
+export const RIVALS = { heal: 4 /* their field rally mends this many times as fast, or an assault loses its escort */, back: 0.5, hurt: [0.25, 0.3, 0.3], rotate: 0.5, rotateWith: 2, focus: 1.5 } as const;
+// ---- raiding: an enemy company beside an undefended workplace stops its work and after `secs` carries off goods; troops within `guard` or a
+// tower or keep within `tower` tiles prevent it. A place just looted is safe for `rest` seconds. Rivals at war send a raid party every
+// `every` seconds (by difficulty) of `party` companies, gone for at most `out` seconds
+export const RAID = { reach: 1.5, secs: 10, guard: 3, tower: 3.6, rest: 90, every: [480, 260, 150], party: [1, 2, 3], out: 90,
+  goods: { farm: ['food', 40], lumber: ['timber', 40], quarry: ['stone', 35], mine: ['iron', 25], market: ['gold', 45], monastery: ['gold', 25], university: ['gold', 40] } as Partial<Record<BType, [ResKey, number]>>,
+  perEra: 0.5 } as const;
+// ---- fealty: a realm whose field army is broken (`army` companies or fewer besides engines, or strength under `weak` of the conqueror's) and whose
+// keep is under `keep` of its strength offers to swear fealty. A vassal pays `tribute` of its income; if the lord's army falls under `revolt` of the
+// vassal's (after `settle` seconds), it rises `warn` seconds later. `again`: seconds before a refused oath is offered again
+export const FEALTY = { keep: 0.3, army: 2, weak: 0.4, tribute: 0.2, revolt: 0.6, settle: 180, warn: 60, again: 240, hold: 0.1 } as const;

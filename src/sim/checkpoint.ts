@@ -35,6 +35,7 @@ function kingdom(k: Kingdom) {
     && [0, 1, 2].includes(k.tax) && Number.isInteger(k.era) && !!ERA_NAMES[k.era] && known(EDICTS, k.edict)
     && Array.isArray(k.techs) && k.techs.every(id => known(TECH, id))
     && (k.researching === null || known(TECH, k.researching))
+    && [k.vassalOf, k.swornAt, k.revoltAt, k.fealtyAt, k.raidNext].every(optionalNumber)
     && (k.rq === undefined || (Array.isArray(k.rq) && k.rq.every(id => known(TECH, id))))
     && Array.isArray(k.training) && k.training.every(q => q && known(U, q.type) && Number.isFinite(q.t))
     && record(ai) && [ai.next, ai.target, ai.lastPeaceAsk, ai.demand].every(Number.isFinite) && typeof ai.aim === 'string'
@@ -117,13 +118,14 @@ export function looksLikeSave(s: State): boolean {
         g.guards.every(id => Number.isSafeInteger(id) && id > 0 && id < s.nextId)))) return false;
   if (![s.war, s.warSince, s.pact, s.truce, s.rel].every(a => Array.isArray(a) && a.length === ks.length &&
     a.every(row => Array.isArray(row) && row.length === ks.length && row.every(Number.isFinite)))) return false;
+  if (ks.some(k => k.vassalOf !== undefined && (!owns(k.vassalOf) || k.vassalOf === k.id))) return false;
   if (s.met !== undefined && (!Array.isArray(s.met) || !s.met.every(owns))) return false;
   if (s.relLog !== undefined && (!record(s.relLog) || !Object.values(s.relLog).every(entries =>
     Array.isArray(entries) && entries.every(e => Array.isArray(e) && typeof e[0] === 'string' && [e[1], e[2]].every(Number.isFinite))))) return false;
 
   if (!Array.isArray(s.buildings) || !s.buildings.every(b => place(b) && owns(b.owner) && known(B, b.type)
     && s.bAt[b.y * s.w + b.x] === b.id && [b.hp, b.maxHp, b.prog, b.stage].every(Number.isFinite) && b.maxHp > 0
-    && [b.tier, b.up, b.upTo].every(optionalNumber) && attack(b.swing)
+    && [b.tier, b.up, b.upTo, b.loot, b.seized, b.looted].every(optionalNumber) && attack(b.swing)
     && (b.launch === undefined || (b.type === 'harbor' && b.launch && vessel(b.launch.type) && Number.isFinite(b.launch.t))))) return false;
   if (s.bAt.filter(Boolean).length !== s.buildings.length || ks.some(k => k.alive && !s.buildings.some(b =>
     b.id === k.keepId && b.owner === k.id && b.type === 'keep' && b.x === k.hx && b.y === k.hy))) return false;
@@ -153,7 +155,7 @@ export function looksLikeSave(s: State): boolean {
   if (s.event) {
     const { id, until, data } = s.event;
     if (!known(EVENTS, id) || !Number.isFinite(until) || !record(data)) return false;
-    if (['wedding', 'heir', 'tribute', 'lastpush', 'peace_offer', 'pact_offer'].includes(id) && !owns(data.from)) return false;
+    if (['wedding', 'heir', 'tribute', 'lastpush', 'peace_offer', 'pact_offer', 'fealty'].includes(id) && !owns(data.from)) return false;
     if (id === 'coalition' && (!Array.isArray(data.ks) || !data.ks.every(owns) ||
       (data.pay !== undefined && (!Array.isArray(data.pay) || !data.pay.every(owns))) ||
       (data.skip !== undefined && !strings(data.skip)))) return false;
