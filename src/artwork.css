@@ -199,7 +199,7 @@
     grid-template-rows:13px 19px 14px;row-gap:0
   }
   #app #top #chips .chip:not(:is(#chip-pop,#chip-loyalty)) .stock-name{
-    display:block;grid-area:1/2;color:#e4c991;font:600 11.5px/13px Georgia,serif
+    display:block;grid-area:1/2;color:#e4c991;font:600 12px/13px Georgia,serif
   }
   #app #top #chips .chip:not(:is(#chip-pop,#chip-loyalty)) img.stock-art{grid-row:1/4}
   #app #top #chips .chip:not(:is(#chip-pop,#chip-loyalty)) b{grid-row:2}

@@ -260,3 +260,4 @@ Numbers live in `src/sim/data.ts` (BOONS, BOON_FX, ARREARS, TOWNHOUSE, CONTRACT,
 - **The News chip** counts only danger and decisions that have left the map unread, from the last 2 minutes, at most "9+". Opening the log (or Menu, Recent news) clears it.
 - **The log** is grouped: Danger and decisions, Losses and gains, Routine news. Unread rows say New; rows with a place still jump there.
 - On phones a waiting decision and fresh danger are never folded behind "+N".
+- **Phone safety** (iPhone web view): a phone on its side keeps the nav, command bar, sheet, floating buttons and news out of the notch strips; text fields are 16px on iOS so focusing one does not zoom; heights use `dvh`. Touch text is 12px or more in the solo HUD.

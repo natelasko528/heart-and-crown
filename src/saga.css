@@ -220,7 +220,7 @@
   #app #screen .saga-steps {display:none}
 }
 @media(min-width:750px) {
-  #app #screen .saga-book {display:flex;flex-direction:column;min-height:calc(100vh - 20px - var(--sab))}
+  #app #screen .saga-book {display:flex;flex-direction:column;min-height:calc(100dvh - 20px - var(--sab))}
   #app #screen .saga-spread {margin-top:auto;flex:none}
   #app #screen .saga-spread:last-child,#app #screen .saga-bond {margin-bottom:auto}
   #app #screen .saga-bar {flex:none}
