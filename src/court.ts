@@ -1,5 +1,8 @@
 import { CHAPTERS, HOUSES, charter, type Charter, validCharter } from './sim/dominion';
 import { view } from './world/view';
+import { titleExtra } from './annals';
+import { SAGA_ACTS } from './sim/saga-story';
+import { DECREES, type Decree } from './sim/data';
 import { app, img } from './app';
 import { ERA_NAMES, PACE, MAP_SIZES, type MapSize } from './sim/data';
 import { fmtTime, prestige, type Layout, type State } from './sim/sim';
@@ -11,12 +14,13 @@ const limit = RECENT_REIGNS + RECORD_MAPS;
 const ranks = ['Squire', 'Knight', 'King'];
 const roads = { conquest: 'Conquest', cathedral: 'Great Cathedral', learning: 'The Flowering', prestige: 'Prestige' };
 const sizes = Object.keys(MAP_SIZES) as MapSize[];
-export type Setup = Charter & { layout?:Layout; seed: number; size: MapSize; difficulty: number; pace: keyof typeof PACE; tutorial: boolean };
-export type Reign = Setup & { won: boolean; score: number; time: number; road: keyof typeof roads; bestTimes?: BestTimes; opening?: Opening };
+export type Setup = Charter & { decree?: Decree; layout?:Layout; seed: number; size: MapSize; difficulty: number; pace: keyof typeof PACE; tutorial: boolean };
+export type Reign = Setup & { won: boolean; score: number; time: number; road: keyof typeof roads; bestTimes?: BestTimes; opening?: Opening; saga?: string };
 export const escapeText = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function valid(r: Reign) {
-  return r && validCharter(r) && (r.layout===undefined || r.layout==='classic' || r.layout==='straits') && Number.isSafeInteger(r.seed) && r.seed > 0 && r.seed <= 999999 && sizes.includes(r.size)
+  return r && validCharter(r) && (r.layout===undefined || r.layout==='classic' || r.layout==='straits') && (r.decree===undefined || Object.prototype.hasOwnProperty.call(DECREES, r.decree))
+    && (r.saga===undefined || typeof r.saga==='string') && Number.isSafeInteger(r.seed) && r.seed > 0 && r.seed <= 999999 && sizes.includes(r.size)
     && Number.isInteger(r.difficulty) && !!ranks[r.difficulty] && typeof r.tutorial === 'boolean'
     && typeof r.pace === 'string' && Object.keys(PACE).includes(r.pace)
     && typeof r.road === 'string' && Object.keys(roads).includes(r.road)
@@ -31,11 +35,12 @@ export function recent(): Reign[] {
 }
 export function setupFor(s: State): Setup {
   const pace = (Object.keys(PACE) as (keyof typeof PACE)[]).find(p => PACE[p].limit === s.limit) ?? 'standard';
-  return { ...charter(s), ...(s.layout==='straits' ? { layout:s.layout } : {}), seed: s.seed, size: sizes.find(v => v === s.size) ?? 'small', difficulty: s.difficulty, pace, tutorial: !!s.tutorial };
+  return { ...charter(s), ...(s.layout==='straits' ? { layout:s.layout } : {}), seed: s.seed, ...(s.decree ? { decree: s.decree } : {}), size: sizes.find(v => v === s.size) ?? 'small', difficulty: s.difficulty, pace, tutorial: !!s.tutorial };
 }
 export function resultFor(s: State): Reign {
   const o = s.over!;
-  return { ...setupFor(s), opening: openingOf(s), won: o.winner === 0, score: prestige(s, s.kingdoms[0]), time: o.time, road: o.type as Reign['road'] };
+  const saga = s.saga?.choices.length === SAGA_ACTS ? s.saga.journal[s.saga.journal.length - 1]?.title : undefined;
+  return { ...setupFor(s), ...(saga ? { saga } : {}), opening: openingOf(s), won: o.winner === 0, score: prestige(s, s.kingdoms[0]), time: o.time, road: o.type as Reign['road'] };
 }
 export function remember(s: State) {
   const record = resultFor(s);
@@ -70,8 +75,10 @@ function openingLine(r: Reign) {
   return `<br>${name} opening`;
 }
 
+// A later defeat on the same map folds an old victory into its records; the chapter stays beaten.
+export const beaten = (r: Reign) => r.won || !!Object.keys(r.bestTimes ?? {}).length;
 function chapterChoices(r:Reign,index:number){
-  if(!r.won||!r.chapter||!CHAPTERS[r.chapter].next.length)return '';
+  if(!beaten(r)||!r.chapter||!CHAPTERS[r.chapter].next.length)return '';
   return `<div class="hc-next"><b>Continue your campaign</b>${CHAPTERS[r.chapter].next.map(id=>
     `<button class="btn" data-s="continue-chapter:${index}:${id}"><b>${CHAPTERS[id].name}</b><small>${CHAPTERS[id].story}</small></button>`).join('')}</div>`;
 }
@@ -92,7 +99,7 @@ export function archiveHtml(history: Reign[]) {
     <div class="panel parch">${list.length ? crownsHtml(list[0],list) : ''}${shelf}<div class="list">${list.map((r, i) =>
       `<button class="item" data-s="replay:${i}"><img class="ic" src="${img('diff_' + r.difficulty)}" alt="">
       <span class="t"><b>${r.won ? 'Victory' : 'Defeat'} · ${roads[r.road]}</b>
-      ${recordTime(r.time)} · ${r.score} prestige<br>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name} · #${r.seed}${r.layout==='straits'?' · Straits':''}${openingLine(r)}${r.house?'<br>'+HOUSES[r.house].name:''}${r.chapter?' · '+CHAPTERS[r.chapter].name:''}</span>
+      ${recordTime(r.time)} · ${r.score} prestige<br>${ranks[r.difficulty]} · ${r.size} · ${PACE[r.pace].name} · #${r.seed}${r.layout==='straits'?' · Straits':''}${openingLine(r)}${r.decree?'<br>'+DECREES[r.decree].name:''}${r.saga?'<br>Saga · '+escapeText(r.saga):''}${r.house?'<br>'+HOUSES[r.house].name:''}${r.chapter?' · '+CHAPTERS[r.chapter].name:''}</span>
       <strong>Replay ›</strong></button>${chapterChoices(r,i)}`).join('')}</div>
     <p>Changing the rules clears the goal. This device keeps the last ${RECENT_REIGNS} reigns and up to ${RECORD_MAPS} earlier winning maps.</p></div>`;
 }
@@ -115,6 +122,7 @@ export function titleHtml(sv: State | null, note: string, speed: number, occupie
         <button class="btn ${sv ? '' : 'go'}" data-s="new">New realm<small>Single player</small></button>
         ${multiplayerButton('multiplayer')}
       </div>
+      <div id="title-extra">${titleExtra()}</div>
       ${occupied ? `<button class="btn" data-s="realms">Saved realms · ${occupied}</button>` : ''}
       ${recent().length ? '<button class="btn" data-s="history">Hall of Reigns</button>' : ''}
       <div class="row sound-row">
@@ -169,6 +177,7 @@ export function setupHtml(o: Setup, replay?: Replay) {
       <span aria-current="page">Single player<small>Choose your map</small></span>
       ${multiplayerButton('multiplayer-setup')}
     </div>`}
+    ${o.decree ? `<div class="replay-goal"><b>Weekly decree · ${DECREES[o.decree].name}</b><br>${DECREES[o.decree].rule}</div>` : ''}
     ${group('diff', 'Rivals', o.difficulty, [
       [0, 'diff_0', 'Squire', 'Late raids'], [1, 'diff_1', 'Knight', 'Rivals team up'], [2, 'diff_2', 'King', 'Earlier wars']])}
     ${group('size', 'Map', o.size, sizes.map(size => {

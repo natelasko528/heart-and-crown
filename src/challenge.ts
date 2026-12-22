@@ -1,6 +1,6 @@
 import { previewStudy } from './sim/studies';
 import { tradeRoute, SURVEY_GRANT, SHIPS } from './sim/navy';
-import { PACE } from './sim/data';
+import { PACE, DECREES } from './sim/data';
 import type { Reign, Setup } from './court';
 import { chapterInfo, ROAD_ORDER, ROADS, type Road } from './sim/missions';
 import { canPlace, costOfB, yieldAt, fmtTime, prestige, victoryInfo, type State } from './sim/sim';
@@ -11,7 +11,7 @@ declare module './sim/sim' { interface State { challenge?: Goal } }
 export type Replay = { source: Reign; goals: Goal[]; times:BestTimes; picked?: Goal };
 
 export function sameSetup(a: Setup, b: Setup) {
-  return (a.house??'vale')===(b.house??'vale') && a.chapter===b.chapter && (a.layout ?? 'classic') === (b.layout ?? 'classic') && a.seed === b.seed && a.size === b.size && a.difficulty === b.difficulty && a.pace === b.pace && a.tutorial === b.tutorial;
+  return (a.house??'vale')===(b.house??'vale') && a.decree===b.decree && a.chapter===b.chapter && (a.layout ?? 'classic') === (b.layout ?? 'classic') && a.seed === b.seed && a.size === b.size && a.difficulty === b.difficulty && a.pace === b.pace && a.tutorial === b.tutorial;
 }
 
 // Compare in tenths to distinguish adjacent 0.2s turns without floating point drift.
@@ -117,9 +117,13 @@ function preparation(s:State, road:Road) {
   };
 }
 
+// The Daily Realm and the decree are named where a personal goal would be.
+const contestName = (s: State) => s.daily ? `Daily · ${s.daily.first ? 'scored try' : 'practice'}` : s.decree ? DECREES[s.decree].name : '';
+const contestHtml = (s: State) => (s.daily ? `<div class="replay-goal"><b>Daily Realm · ${s.daily.key}</b><br>${s.daily.first ? 'This is your scored try.' : 'Practice: today\'s score is already set.'}</div>` : '') +
+  (s.decree && DECREES[s.decree] ? `<div class="replay-goal"><b>Weekly decree · ${DECREES[s.decree].name}</b><br>${DECREES[s.decree].rule}</div>` : '');
 export function challengeLabel(s: State): string {
   const g = target(s);
-  if (!g) return '';
+  if (!g) return contestName(s);
   if (g.kind === 'time') {
     const left = g.before - tenths(s.time);
     return left > 0 ? `Goal · ${g.road?roadNames[g.road]+' ':''}${fmtTime(Math.ceil(left / 10))} left` : 'Record missed';
@@ -131,7 +135,7 @@ export function challengeLabel(s: State): string {
 
 export function challengeHtml(s: State): string {
   const g = target(s);
-  if (!g) return '';
+  if (!g) return contestHtml(s);
   const o = s.over, won = o?.winner === 0;
   let met: boolean, detail: string, expired = false;
   if (g.kind === 'time') {
@@ -157,7 +161,7 @@ export function challengeHtml(s: State): string {
   }
   const heading = expired ? 'Record missed' : !o ? 'Personal goal' : met ? 'Goal met' : 'Goal missed';
   const title = expired && g.kind === 'time' ? recordTime(g.before / 10) : goalTitle(g);
-  return `<div class="replay-goal${met ? ' met' : ''}"><b>${heading} · ${title}</b><br>${detail}</div>`;
+  return contestHtml(s) + `<div class="replay-goal${met ? ' met' : ''}"><b>${heading} · ${title}</b><br>${detail}</div>`;
 }
 
 // Only read surveyed, currently buildable land. Two otherwise identical
