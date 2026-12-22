@@ -179,3 +179,11 @@ Private web skirmishes use the fixed-step simulation with a host clock, per-seat
 The survey pauses the clock. It shows explored terrain, discovered sites and buildings,
 friendly companies and foreign companies currently in sight. A destination moves the camera
 without issuing orders. A suggested building site also requires confirmation before spending.
+
+## Overhaul: looks
+- Weather: cloud cuts 3D sunlight by 35% (was 63% at a cloudy sky) and the 2D grey wash is under half as strong. Night and storms stay blue but readable.
+- Every company stands on a token in its house colour: a round disc for your own and for realms at peace, a red-edged diamond for foes and outlaws. Gold marks the selected one.
+- Towns paint their own ground (`src/world/streets.ts`): lanes between neighbours and to the keep, cobbled yards at the keep and markets, furrowed farms. Both maps bake it, so it costs nothing per frame. It never touches the simulation.
+- Buildings other than the keep and walls are drawn about 0.89 (2D) and 0.87 (3D) of a tile so the lanes show.
+- Gains of one resource within about a second share a plate ("4 farms +288 food a minute"). Both maps show at most 2 rising lines on a narrow screen, 4 on a wide one, and they step aside from the corner map.
+- Unscouted land and the world beyond the rim are cool valley mist. The 2D camera shows at most 0.6 tile of it past the west and east edges.

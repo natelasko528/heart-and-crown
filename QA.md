@@ -152,3 +152,8 @@ Run the browser checks after building. Each journey uses a disposable browser pr
 | `node scripts/shipyard.mjs --check` | Rig rendering, fading, motion, batching and sprite bounds |
 
 To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art node scripts/shipyard.mjs`. Rebuild before comparing browser captures.
+
+## Overhaul: looks
+- `npx tsx scripts/looks-check.ts` (part of `test:art`): street plan rules and an emblem for every study.
+- `scripts/compose-gunnery.mjs` rebuilds `tech_gunnery.webp` from existing emblems.
+- Selectors used to look: `.gainb` sits inside `#chip-<resource>`; `#battle .hp`; `.mm-tray` is the area rising lines avoid.
