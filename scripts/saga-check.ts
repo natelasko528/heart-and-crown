@@ -73,6 +73,7 @@ const muster = (s: State) => {
   const k = s.kingdoms[0];
   k.pop = 8;
   k.res.food = 180;
+  k.res.timber = Math.max(k.res.timber, 60); // spearmen now cost 45 food and 30 timber
   assert.equal(trainCompany(s,k,'militia'),'');
   wait(s,17);
 };
@@ -155,6 +156,7 @@ const ride = (s: State, x: number, y: number) => {
   take(s,'bread','witness');
   wait(s,46);
   k.res.food = 180;
+  k.res.timber = Math.max(k.res.timber, 60); // spearmen now cost 45 food and 30 timber
   assert(sagaView(s).side?.ready);
   report(s);
   assert.deepEqual(s.saga!.side,['lanterns','names','watch']);

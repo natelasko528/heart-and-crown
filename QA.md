@@ -152,3 +152,9 @@ Run the browser checks after building. Each journey uses a disposable browser pr
 | `node scripts/shipyard.mjs --check` | Rig rendering, fading, motion, batching and sprite bounds |
 
 To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art node scripts/shipyard.mjs`. Rebuild before comparing browser captures.
+
+## Overhaul: war
+- `#loot`: warning chip while your workplace is being looted (tap centres on it). The map shows `Looting Ns` over the building.
+- `#rival-N` shows a `SWORN` pill and `#vassal-N` (tribute per minute, revolt countdown) for your vassal; `VASSAL` for another realm's.
+- The fealty offer is the event card `fealty` (first choice accepts).
+- Checks: `tsx scripts/counters-check.ts`, `tsx scripts/war-rules-check.ts`.

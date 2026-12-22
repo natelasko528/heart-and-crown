@@ -81,15 +81,15 @@ function build(s: State, type: BType) {
   assert.deepEqual(owner.smithy,{kits:1,remaining:1,elapsed:0});
   assert.equal(owner.res.timber,timber-KIT.timber);
   assert.equal(owner.res.iron,12-KIT.iron);
-  assert.equal(costOfU(owner,'archers').gold,15);
-  assert.equal(costOfU(owner,'militia').timber,10);
+  assert.equal(costOfU(owner,'archers').gold,25); // archers cost 35 gold, a kit takes 10 off
+  assert.equal(costOfU(owner,'militia').timber,20);
   owner.res.food=0;
   assert(trainCompany(resumed,owner,'militia'));
   assert.equal(owner.smithy?.kits,1);
   owner.res.food=100;
   assert.equal(trainCompany(resumed,owner,'militia'),'');
   assert.equal(owner.smithy?.kits,0);
-  assert.equal(owner.res.timber,timber-KIT.timber-10);
+  assert.equal(owner.res.timber,timber-KIT.timber-20);
   assert(orderKits(resumed,owner,0));
   assert.equal(owner.smithy?.remaining,0);
 }

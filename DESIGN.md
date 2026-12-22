@@ -179,3 +179,31 @@ Private web skirmishes use the fixed-step simulation with a host clock, per-seat
 The survey pauses the clock. It shows explored terrain, discovered sites and buildings,
 friendly companies and foreign companies currently in sight. A destination moves the camera
 without issuing orders. A suggested building site also requires confirmation before spending.
+
+## Overhaul: war
+Numbers live in `src/sim/data.ts` (SUPPLY, RIVALS, RAID, FEALTY). All of these rules are solo-only.
+
+### Siege supply
+- A trebuchet company holds 40 shots.
+- It reloads where it stands in 12 s when spearmen or archers are within 2 tiles and no enemy is within 4. Dry, it calls back the nearest spearmen or archers on the same assault (rivals: any free foot within 7). A finished keep or barracks reloads it at once.
+- An assault or raid order survives running dry and a trip to a depot, for the player and rivals. Rivals do not re-order an engine that is fetching shot.
+- The assault forecast counts the loads needed and the gap each reload leaves.
+
+### Rivals in the field
+- Routed or badly hurt rival companies fall back, heal and return with their objective.
+- On King they rotate hurt companies out and focus fire. Rival spearmen raise the shield wall under arrows; rival knights charge at once under arrows.
+
+### Counters
+- Archers cost 35 food, 50 timber, 35 gold. Spearmen cost 45 food, 30 timber.
+- Knights take half damage from arrows while charging and lose half the nerve. Spears in Shield wall take 40% less from arrows.
+- `scripts/counters-check.ts`: at equal cost on flat ground each intended counter wins with 25-50% strength left (checked at the listed army sizes; other sizes can end higher).
+
+### Raiding
+- A hostile company within 1.5 tiles of a workplace with no troops within 3 and no tower or keep within 3.6 stops its work. After 10 s it carries off goods (40 food or timber, 35 stone, 25 iron, 45 gold at a market, +50% per era). The place cannot be looted again for 90 s.
+- Rivals at war send 1, 2 or 3 raiding companies (Squire, Knight, King) about every 8, 4.3 or 2.5 minutes, never during the opening protection or the tutorial.
+
+### Fealty
+- A realm whose keep is under 30% and whose field army is broken offers its oath to the realm that hurt its keep most. The player accepts or fights on (an unanswered offer lapses); a rival conqueror accepts.
+- A vassal keeps its town, pays a fifth of its income, stops warring with its lord and counts toward conquest. Rivals all fallen or sworn wins by conquest.
+- After 3 minutes, if the lord's strength falls under 0.6 of the vassal's, the vassal warns, then 60 s later rises. Declaring war on a vassal also ends the oath.
+- The player is never made to kneel.
