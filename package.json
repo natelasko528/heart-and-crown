@@ -45,7 +45,7 @@
     "test:strategy-ui": "node scripts/qa.mjs scripts/strategy-e2e.mjs && node scripts/qa.mjs scripts/town-e2e.mjs && node scripts/qa.mjs scripts/record-e2e.mjs && node scripts/qa.mjs scripts/maps-e2e.mjs",
     "test:motion": "tsx scripts/company-layout-check.ts && tsx scripts/pad-state-check.ts && tsx scripts/company-frames-check.ts && tsx scripts/poses-check.ts && tsx scripts/marshal-motion-check.ts && tsx scripts/weapon-render-check.ts && tsx scripts/vessel-motion-check.ts && node scripts/company-overview.mjs --check && tsx scripts/company-detail-check.ts",
     "test:story": "VIEW=2d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/saga-e2e.mjs && VIEW=2d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/saga-council-e2e.mjs && VIEW=2d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/errand-e2e.mjs",
-    "test:viewport": "VIEW=2d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/viewport-art.mjs && VIEW=3d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/viewport-art.mjs && VIEW=2d DPR=1 node scripts/qa.mjs scripts/phone-readability.mjs && VIEW=3d DPR=1 node scripts/qa.mjs scripts/phone-readability.mjs",
+    "test:viewport": "tsx scripts/news-check.ts && VIEW=2d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/viewport-art.mjs && VIEW=3d DPR=1 VW=390 VH=844 node scripts/qa.mjs scripts/viewport-art.mjs && VIEW=2d DPR=1 node scripts/qa.mjs scripts/phone-readability.mjs && VIEW=3d DPR=1 node scripts/qa.mjs scripts/phone-readability.mjs",
     "postmodels": "node scripts/company-overview.mjs",
     "art:thumbnails": "node scripts/bake-thumbnails.mjs && node scripts/pack-atlas.mjs"
   },

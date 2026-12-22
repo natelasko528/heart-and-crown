@@ -66,7 +66,7 @@
 @media(max-width:360px),(max-height:615px){
   #hero-card header{min-height:100px}
   #hero-card header button{top:-5px;right:-5px}
-  #hero-card header small{font-size:11px;letter-spacing:.08em}
+  #hero-card header small{font-size:12px;letter-spacing:.08em}
   #hero-card h2{font-size:23px}
   #hero-card article{padding:10px 12px}
   #hero-card p{font-size:13px}
@@ -82,7 +82,7 @@
 #field-focus small{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 #field-focus em{font:650 12px/1.2 system-ui,sans-serif;color:#95eac3}
 #field-focus b{font:bold 16px Georgia,serif;color:#ffdf91}
-#field-focus small{font:500 11.5px/1.35 system-ui,sans-serif;color:#e2efd8}
+#field-focus small{font:500 12px/1.35 system-ui,sans-serif;color:#e2efd8}
 #cmd #field-enter{color:#2d1b0a;background:linear-gradient(#ffdf89,#ddb456);padding:0 12px;font:700 15px Georgia,serif}
 #cmd #field-close{font:22px Georgia,serif;color:#f7ccaa;background:#160e086e}
 .field-note{display:flex;align-items:center;justify-content:space-between;gap:3px;background:#142927;border-radius:7px;padding-left:8px}
@@ -117,6 +117,6 @@
 @media(max-width:370px){
   #cmd #field-enter{font-size:14px;padding:0 7px}
   #cmd #field-focus{grid-template-columns:25px minmax(0,1fr);gap:3px}
-  #field-focus small,.field-note{font-size:11.5px}
-  #cmd .general-orders .field-buttons button{font-size:11.5px}
+  #field-focus small,.field-note{font-size:12px}
+  #cmd .general-orders .field-buttons button{font-size:12px}
 }

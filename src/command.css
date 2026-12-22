@@ -233,4 +233,4 @@ html.tab #app #mis {border-top:1px solid var(--fillet)}
   }
 }
 /* While the steward teaches, ordinary news waits: only battles and bad news may cover the town. */
-html.wide #app:has(#tut.on:not(.fold)) #toasts .toast:not(.battle,.warn,.bad,#evpill) {display:none}
+html.wide #app:has(#tut.on:not(.fold)) #toasts .toast:not(.battle,.warn,.bad,.decide,.alert,#evpill) {display:none}

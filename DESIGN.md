@@ -252,3 +252,13 @@ Numbers live in `src/sim/data.ts` (BOONS, BOON_FX, ARREARS, TOWNHOUSE, CONTRACT,
 - Phones: one alert shows at a time with a **+N** button (opens the rest for 7 s), order: warnings, raid, battle, news. The minimap starts folded (`hc_minimap` remembers). The dashed territory line shows only while placing.
 - Placement preselects the best plot, so building is one tap; the district choice is an optional toggle ("Near keep" / "Farther out").
 - Tapping the mission banner on a phone opens the **Next goal** half sheet: two objectives, a **Meanwhile** side action when both only wait, and **More** for the full page.
+
+## Overhaul: alerts
+
+- **Which news reaches the map** (`src/news.ts`, solo only, display only): *danger* and *decisions* are always shown, one at a time on phones (three on wide screens), each for 8 s on screen (4 s when more wait); *losses* 4.5 s and *gains* 4 s when there is room, else only the log; *routine* news (trained troops, scouts turning back, other courts' affairs, discoveries) goes straight to the log. Unrecognised warnings and bad news count as danger.
+- **Repeats merge** with a ×count; the same news within 60 s (decisions 180 s) does not show again.
+- A receipt or the answer to a tap shows at once above the news for 4.5 s (repeating barge payments go to the log only).
+- **The News chip** counts only danger and decisions that have left the map unread, from the last 2 minutes, at most "9+". Opening the log (or Menu, Recent news) clears it.
+- **The log** is grouped: Danger and decisions, Losses and gains, Routine news. Unread rows say New; rows with a place still jump there.
+- On phones a waiting decision and fresh danger are never folded behind "+N".
+- **Phone safety** (iPhone web view): a phone on its side keeps the nav, command bar, sheet, floating buttons and news out of the notch strips; text fields are 16px on iOS so focusing one does not zoom; heights use `dvh`. Touch text is 12px or more in the solo HUD.

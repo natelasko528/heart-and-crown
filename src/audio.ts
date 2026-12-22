@@ -1027,7 +1027,7 @@ function pump() {
     const s = settings();
     // master switch off: fade out, then put the context to sleep so a silent game costs nothing
     if (!s.on) { if (actx.state === 'running') { live.setVol(false, s.music, s.sfx); live.tick(actx.currentTime); if (!offAt) offAt = actx.currentTime; else if (actx.currentTime - offAt > 0.4) actx.suspend(); } return; }
-    offAt = 0; if (actx.state !== 'running') { if (unlocked && !hidden()) actx.resume(); return; }
+    offAt = 0; if (actx.state !== 'running') { if (unlocked && !hidden()) actx.resume().catch(() => { /* iOS refuses until the next tap; unlock() retries then */ }); return; }
     if (hidden()) { live.pauseLoad(); actx.suspend(); return; }
     live.setVol(true, s.music, s.sfx); live.tick(actx.currentTime);
   } catch { /* never let audio break the game */ }
