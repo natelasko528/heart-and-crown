@@ -30,7 +30,7 @@ Use the match clock for the hands, camera and the shot. Damage, reach and recove
 
 - Run `npm run build`, `npm run test:motion` and `npm run test:combat`. The render test projects the actual model onto the target through four aspect ratios. It checks both rendering paths and the handoff to the world projectile.
 - Run `node_modules/.bin/tsx scripts/room-armory-check.ts` to check that the four seats keep independent sequences through canceled draws and reconnects.
-- Check all three longbow stances at full draw. The enemy and the aiming mark should stay visible beside the upper limb. The crossbow sight should settle just below the aiming mark.
+- Check all three longbow stances at full draw. The grip should stay to the right of the centre mark, with the shaft pointing up from the lower right toward the mark. The field of view eases to 1.4× as the player draws, holds through release and returns to 1×. Cancel halfway through a draw and check that the view eases back. With Steady camera on, the sight stays at 1×. The crossbow keeps its level sight below the mark.
 - Run `VIEW=3d DPR=1 node scripts/qa.mjs scripts/action-e2e.mjs` for timed defence, counters, chained attacks and pause.
 - Run `VIEW=2d HERO_GL=1 DPR=1 node scripts/qa.mjs scripts/armory-play.mjs` for all five weapons and touch release. Add `RECORD=1` and set `OUT` to an empty directory for a 20 fps frame sequence.
 - Run `VIEW=2d node scripts/qa.mjs scripts/hero-audio.mjs` to compare the timing of the spear and axe sounds using the Web Audio output.

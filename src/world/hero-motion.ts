@@ -172,11 +172,22 @@ export function gesture(d:Duel|undefined,now:number,still:boolean){
 // Until the nock clears the string the first-person rig owns the shaft.
 // After that the world renderer owns it, including on a late frame.
 export const stringTime=(bolt:boolean)=>bolt?.034:.046;
-export function archery(d:Duel|undefined,now:number,bolt:boolean,still:boolean){
+function shotAim(d:Duel|undefined,now:number,bolt:boolean,still:boolean){
   const release=now-(d?.fired??-100);
   const fired=release>=0&&release<(bolt?.67:.53)&&!d?.drawing;
   const lower=d&&!d.drawing&&!fired&&!still?d.letDown*smooth(1-(now-d.cancelled)/.18):0;
   const draw=d?.drawing?d.draw(now):lower;
+  const lock=fired?smooth(1-(release-.11)/(bolt?.5:.37)):smooth((draw-(bolt?.77:.14))/(bolt?.23:.86));
+  return {draw,lock,release,fired};
+}
+
+// Use the same clock as the grip so pausing, interrupting a draw or
+// holding indefinitely never leaves the sight moving on its own.
+export function bowFocus(d:Duel|undefined,now:number,quiet:boolean){
+  return !quiet&&d?.swungWeapon==='bow'?shotAim(d,now,false,false).lock:0;
+}
+export function archery(d:Duel|undefined,now:number,bolt:boolean,still:boolean){
+  const {draw,lock,release,fired}=shotAim(d,now,bolt,still);
   const clear=stringTime(bolt);
   // Short, damped vibration of the tips. Both halves of the string and
   // the bow limbs use the same displacement even as the hand opens.
@@ -184,7 +195,6 @@ export function archery(d:Duel|undefined,now:number,bolt:boolean,still:boolean){
   const ring=still?0:-.087*Math.sin(108*after)*Math.exp(-24*after)*smooth(1-after/.2);
   const tension=bolt?smooth((draw-.12)/.48):smooth((draw-.2)/.8);
   const flexion=fired?smooth(1-release/clear)+ring:tension;
-  const lock=fired?smooth(1-(release-.11)/(bolt?.5:.37)):smooth((draw-(bolt?.77:.14))/(bolt?.23:.86));
   const recoil=fired&&!still?Math.sin(34*release)*Math.exp(-12*release)*smooth(1-release/.36):0;
   const launch=fired&&release<clear&&!!d?.flight;
   const loaded=launch||draw>(bolt?.63:.01);
@@ -202,7 +212,7 @@ export function archery(d:Duel|undefined,now:number,bolt:boolean,still:boolean){
   const bank=line*(raise*(low?.55:.31)+lock*(bolt?.16:low?.58:.32));
   const settle=fired?Math.sin(Math.PI*smooth((release-clear)/(bolt?.54:.43))):0;
   const lift=line*(raise*(low?.135:.26)+settle*(low?.105:.095));
-  const across=line*(raise*(bolt?.19:.22)-settle*.12);
+  const across=line*(bolt?.19*raise-.12*settle:.09*(raise-settle));
   return {draw,lock,recoil,flexion,loaded,load,follow,crank,feed,release,fired,
     line,bank,lift,across};
 }

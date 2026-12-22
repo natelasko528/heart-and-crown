@@ -62,7 +62,10 @@ function metalwork(id:Livery='rowan'){
     const i=vertex(a,tint);vertex(b,tint);vertex(c,tint);vertex(d,tint);
     faces.push(i,i+1,i+2,i,i+2,i+3);
   }
-  return {mould,rod,stud,facet,finish,blue,enamel};
+  function triangle(a:Point,b:Point,c:Point,tint:number){
+    faces.push(vertex(a,tint),vertex(b,tint),vertex(c,tint));
+  }
+  return {mould,rod,stud,facet,triangle,finish,blue,enamel};
 }
 
 export function gauntlet(){
@@ -337,10 +340,24 @@ export function armament(kind:Weapon,id:Livery,rank:number,small=false){
 
 // Built in the flight frame. The nock is at the origin and -Z points forward.
 export function shaft(bolt:boolean){
-  const {mould,rod,facet,finish}=metalwork();
+  const {mould,rod,facet,triangle,finish}=metalwork();
   const length=bolt?361:493;
   mould([0,0,0],[0,0,-1],[[0,3,gold],[7,5,seam],[12,4,wood],[length-60,4,wood],[length-56,5,bronze],
     [length-52,5,gilt],[length-49,4,iron],[length-42,6,plate],[length-36,8,silver],[length,0.2,iron]],12);
+  // Bevel the two wings of the longbow point. The central ridge stays
+  // dark against the sky while the honed edge catches light over grass.
+  if(!bolt){
+    for(const side of [-1,1]){
+      for(const face of [-1,1]){
+        const tip:Point=[0,0,-length],ridge:Point=[0,face*7,-length+41];
+        const heel:Point=[side*15,0,-length+46],bevel:Point=[side*11,face*2,-length+42];
+        const outside=side*face>0;
+        triangle(tip,outside?ridge:bevel,outside?bevel:ridge,face>0?plate:iron);
+        triangle(tip,outside?bevel:heel,outside?heel:bevel,silver);
+        facet([0,0,-length+41],outside?heel:ridge,bevel,outside?ridge:heel,plate);
+      }
+    }
+  }
   for(let i=0;i<3;i++){
     const a=turn*i/3;
     const p=(r:number,z:number):Point=>[r*Math.cos(a),r*Math.sin(a),-z];
@@ -371,11 +388,13 @@ export function flex(geo:T.BufferGeometry,amount:number){
   position.needsUpdate=true;
   joint.last=amount;
 }
+// A right-handed archer rests the shaft against the left of the stave.
+export const arrowRestX=-19;
 export function tendon(bolt:boolean){
   const {rod,finish}=metalwork();
   for(const sign of [-1,1]){
     const tip:Point=bolt?[sign*360,60,-192]:[0,sign*468,110];
-    const nock:Point=bolt?[0,77,-192]:[14,55,110];
+    const nock:Point=bolt?[0,77,-192]:[arrowRestX,55,110];
     rod(tip,nock,1.7,0xb89b69,2.3,8);
   }
   return flexure(finish(),(x,y)=>bolt

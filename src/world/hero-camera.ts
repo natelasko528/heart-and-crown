@@ -2,7 +2,7 @@ import { app } from '../app';
 import { sfx } from '../audio';
 import { weapon,weapons } from '../sim/armory';
 import { duel } from '../sim/duel';
-import { gesture } from './hero-motion';
+import { bowFocus, gesture } from './hero-motion';
 import { HeroHands } from './hero-hands';
 import * as T from 'three';
 import { strikeTarget, GENERAL, generals, generalName } from '../sim/generals';
@@ -116,15 +116,17 @@ export class HeroCamera {
         y=T.MathUtils.clamp(q.y,-.66,.66);
       }
     }
-    // One point drives the windup, hit marker and contact flash.
+    // Arrows leave on the player's heading. A nearby formation member
+    // can move the damage number, but must never pull the sight off axis.
+    const bow=d?.swungWeapon==='bow';
     if(focus||this.focused){
       const left=(50+50*x).toFixed(2)+'%',top=(50-50*y).toFixed(2)+'%';
       const marker=document.getElementById('hero-aim'),amount=document.getElementById('hero-impact');
-      if(marker){marker.style.left=left;marker.style.top=top}
+      if(marker){marker.style.left=bow?'50%':left;marker.style.top=bow?'50%':top}
       if(amount){amount.style.left=left;amount.style.top='calc('+top+' + 27px)'}
     }
     this.focused=!!focus;
-    this.hands.update(s,still,sky.daylight,this.travelled,x,y);
+    this.hands.update(s,still,sky.daylight,this.travelled,bow?0:x,bow?0:y);
   }
   private hands:HeroHands;
   readonly fog = new T.Fog(0xadc1c9,2.8,7.4);
@@ -196,12 +198,14 @@ export class HeroCamera {
     if(fresh||quiet)this.nod=0;
     else if(dt)this.nod+=((pov.walking?Math.sin(this.walk)*(pov.sprinting?.007:.005):0)-this.nod)*gain;
     const d=duel(s,app.onlineSeat);
+    const focus=bowFocus(d,time,quiet);
     const {cant,kick,rebound}=gesture(d,time,quiet);
     const injury=time-(d?.stagger??-100);
     const stagger=quiet||injury<0||injury>.42?0:.031*Math.sin(injury*15)*(1-injury/.42);
-    camera.position.y=.366+this.elevation+this.nod;
+    camera.position.y=.366+this.elevation+this.nod*(1-focus);
     camera.aspect=view.width/view.height;
     camera.fov=T.MathUtils.clamp(75/camera.aspect**.42,57,96);
+    camera.zoom=1+.4*focus;
     // Roll about the line of sight. Never steer the player's aim for them.
     camera.rotation.set(pov.pitch,-pov.yaw,cant-kick*.012+.024*rebound+stagger,'YXZ');
     camera.visible=true;

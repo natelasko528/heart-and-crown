@@ -8,7 +8,7 @@ import { pov } from '../hero-view';
 import { battleTime } from './time';
 
 import { weapon,level,type Weapon } from '../sim/armory';
-import { shield,vambrace,gauntlet,armament,shaft,tendon,flex,windlass } from './hero-weapons';
+import { shield,vambrace,gauntlet,armament,shaft,tendon,flex,windlass,arrowRestX } from './hero-weapons';
 const turn=Math.PI*2;
 
 // Woven backing, tarnish and fine scored lines in the moving mesh's
@@ -199,7 +199,7 @@ export class HeroHands {
     const step=motion*Math.sin(this.stride)*this.gait,bob=motion*Math.cos(this.stride*2)*this.gait;
     const breath=motion*Math.sin(now*2.22);
     const aspect=this.camera.aspect,depth=.19;
-    const h=depth*Math.tan(this.camera.fov*Math.PI/360),w=h*aspect;
+    const h=depth*Math.tan(this.camera.fov*Math.PI/360)/this.camera.zoom,w=h*aspect;
     const unit=.00264*Math.min(h,w*1.65);
     this.right.scale.setScalar(unit*1.10);
     const narrow=smooth((1.18-aspect)/.72);
@@ -222,7 +222,7 @@ export class HeroHands {
       flex(this.string.geometry,flexion);
       flex(this.right.geometry,flexion);
       this.arrow.visible=loaded;
-      const nockX=bolt?0:14,nockY=bolt?77:55,nockZ=bolt?-192+246*flexion:110+296*flexion;
+      const nockX=bolt?0:arrowRestX,nockY=bolt?77:55,nockZ=bolt?-192+246*flexion:110+296*flexion;
       // Bring the arrow up from the belt, or lay the bolt down from the
       // free side of the stock after the pawl has caught.
       const arc=Math.sin(Math.PI*load);
@@ -233,19 +233,19 @@ export class HeroHands {
       this.arrow.rotation.set((bolt?-.12:.33)*load,(bolt?.21:-.34)*load,.35*load);
       const stop=1-lock;
       const grip=bolt?.96:1.36+.44*narrow;
-      const offset=bolt?.22*stop+.14:-.256*stop-.039-.02*narrow;
-      const height=bolt?-.65+.28*lock:-.44+.24*lock;
+      const offset=bolt?.22*stop+.14:.14+.1*stop;
+      const height=bolt?-.65+.28*lock:-.51+.31*lock;
       const winding=still?0:crank*Math.sin(turn*2*flexion);
-      const strain=motion*lock*(.006*breath+.008*Math.sin(now*4.1));
+      const strain=motion*lock*(bow?stop:1)*(.006*breath+.008*Math.sin(now*4.1));
       const settleBow=bow&&!still&&fired?Math.sin(Math.PI*smooth((release-.046)/.415)):0;
       this.right.position.set(w*grip*(offset+across+.6*sway*stop+goalX*lock*.65+.013*winding-.066*settleBow),
         h*grip*(height+lift+heave*stop-.08*flinch+.15*guard+goalY*lock*.65-equip*1.06
           +strain+.018*winding-.082*crank-.10*settleBow),
         -depth*grip+(bolt?.033:.018)*recoil-.009*lock);
-      this.right.rotation.set((bolt?.14:.016+.212*lock)+(bolt?.144:.075)*recoil+.22*rebound-.21*guard-.28*equip
+      this.right.rotation.set((bolt?.14:.016+.264*lock)+(bolt?.144:.075)*recoil+.22*rebound-.21*guard-.28*equip
           -.075*crank-.17*settleBow+strain,
-        (bolt?.36:.97-.18*narrow)*stop+(bolt?.109:.27-.093*narrow)*lock+motion*this.lag*stop-.32*guard,
-        (bolt?-.13:.29)*stop+(bow?.12:0)+.04*step*stop+.76*guard+.19*flinch-.44*equip
+        (bolt?.36:.68-.16*narrow)*stop+(bolt?.109:.31-.065*narrow)*lock+motion*this.lag*stop-.32*guard,
+        (bolt?-.13:-.35)*stop+(bow?.12:0)+.04*step*stop+.76*guard+.19*flinch-.44*equip
           +.21*crank+.035*winding+.15*feed+.14*settleBow-.17*rebound,'ZXY');
       if(bank){
         // Pivot around the arrow/rail rather than the fist. The line
@@ -255,19 +255,23 @@ export class HeroHands {
         this.right.position.add(this.anchor.applyQuaternion(this.right.quaternion));
         this.right.rotateZ(bank);
       }
-      // Sight down the rail or just beside the bow. The tilted upper limb
-      // needs extra clearance on the aiming side, especially in portrait.
-      // Keep the offset through release so the grip never jumps sideways.
+      // Sight along the shaft. Project the line back from its tip toward
+      // the fingers and leave a small gap before the centre mark. Keeping
+      // the anchor at full draw lets the arrow slide past it on release.
       if(lock>0){
         this.anchor.set(nockX,nockY,(bolt?54:406)-(bolt?361:493))
           .multiplyScalar(this.right.scale.x).applyQuaternion(this.right.quaternion).add(this.right.position);
         const scale=-this.anchor.z/depth;
-        const clearance=Math.min(w,h)*(.092+.034*narrow+.14*Math.max(0,-bank));
-        const gripScale=-this.right.position.z/depth;
-        const targetX=bow?w*goalX*gripScale-scale*clearance:w*goalX*.8*scale;
-        this.right.position.x+=lock*(targetX-this.anchor.x);
-        const align=lock*(fired?1-smooth(release/.04):1);
-        this.right.position.y+=align*(h*scale*(goalY*.8-.042)-this.anchor.y);
+        if(bow){
+          this.edge.copy(this.axis).applyQuaternion(this.right.quaternion);
+          const gap=scale*Math.min(w,h)*(.055+.015*narrow)/Math.max(.01,Math.hypot(this.edge.x,this.edge.y));
+          this.right.position.x+=lock*(this.edge.x*gap-this.anchor.x);
+          this.right.position.y+=lock*(this.edge.y*gap-this.anchor.y);
+        }else{
+          this.right.position.x+=lock*(w*goalX*.8*scale-this.anchor.x);
+          const align=lock*(fired?1-smooth(release/.04):1);
+          this.right.position.y+=align*(h*scale*(goalY*.8-.042)-this.anchor.y);
+        }
       }
       if(bow){
         this.support.position.set(0,0,0);
@@ -276,7 +280,7 @@ export class HeroHands {
         // backwards independently while the bow arm holds its line.
         const peel=fired?smooth(release/.075)*follow:0;
         const relaxed=fired?1-follow:load;
-        this.glove.position.set(fired?30+176*relaxed+(56-21*line)*peel:x+16,
+        this.glove.position.set(fired?nockX+16+176*relaxed+(56-21*line)*peel:x+16,
           fired?42-240*relaxed+(13+30*line)*peel:y-13,
           fired?154+252*follow+34*peel:z);
         this.glove.rotation.set(.09+.13*peel,.07-.26*peel,-.17-.83*relaxed-.21*peel);

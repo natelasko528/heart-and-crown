@@ -10,7 +10,7 @@ import { generals, setGeneralControl } from '../src/sim/generals';
 import { newGame } from '../src/sim/sim';
 import { GeneralModels } from '../src/world/generals-art';
 import { HeroHands } from '../src/world/hero-hands';
-import { archery, gesture, missilePosition, stringTime } from '../src/world/hero-motion';
+import { archery, bowFocus, gesture, missilePosition, stringTime } from '../src/world/hero-motion';
 import { marshalCell, uniforms } from '../src/world/marshal-motion';
 
 const visible=()=>true;
@@ -28,6 +28,8 @@ for(const software of [false,true]){
   let previous:SkinnedMesh|undefined;
   function draw(t:number,x=0,y=0){
     s.time=t;
+    camera.zoom=1+.4*bowFocus(d,t,false);
+    camera.updateProjectionMatrix();
     hands.update(s,false,.91,.012,x,y);
     camera.updateMatrixWorld();
     let calls=0,triangles=0;
@@ -69,8 +71,15 @@ for(const software of [false,true]){
       for(const aspect of [390/844,768/1024,16/9,844/390]){
         camera.aspect=aspect;
         camera.fov=MathUtils.clamp(75/aspect**.42,57,96);
-        camera.updateProjectionMatrix();
-        for(let frame=0;frame<=60;frame++)draw(start+frame/60*impact);
+        let zoom=1;
+        for(let frame=0;frame<=60;frame++){
+          const time=start+frame/60*impact;
+          draw(time);
+          assert(camera.zoom>=zoom&&camera.zoom<=1.4);
+          if(id!=='bow')assert.equal(camera.zoom,1);
+          assert.equal(bowFocus(d,time,true),0,'Steady camera must suppress zoom');
+          zoom=camera.zoom;
+        }
         const pose=generalPose(s,h,0,visible)!;
         assert.equal(pose.form,form);
         if(aspect===16/9){
@@ -92,17 +101,21 @@ for(const software of [false,true]){
           if(id==='crossbow')assert(Math.abs(tip.x)<.04,'Rail must face the target');
           else{
             const short=Math.min(1,aspect);
-            const gap=-tip.x*aspect/short;
-            assert(gap>.08&&gap<.22,form+' arrow must sit just left of the target');
-            // The arrowhead alone can miss the fact that the upper limb
-            // crosses the centre of the enemy when the player cants the bow.
+            const gap=Math.hypot(tip.x*aspect,tip.y)/short;
+            assert.equal(camera.zoom,1.4);
+            assert(tip.x>0&&gap>.04&&gap<.08,form+' arrow must finish just below and right of the reticle');
+            const nock=new Vector3().applyMatrix4(mesh.matrixWorld).project(camera);
+            assert(nock.x>tip.x+.1&&nock.y<tip.y-.1,form+' should draw back to the lower right');
+            assert(Math.abs(tip.x*nock.y-tip.y*nock.x)<1e-6,'Shaft must point at screen centre');
             const bow=camera.getObjectByName('Weapon grip')!;
+            // A changing target should never pull the bow across the sight.
             for(const [x,y] of [[0,0],[-.28,.19],[.21,-.1]]){
               draw(start+impact,x,y);
-              for(let z=0;z<=280;z+=5){
-                const limb=new Vector3(0,z,0).applyMatrix4(bow.matrixWorld).project(camera);
-                const distance=Math.hypot((limb.x-x)*aspect,limb.y-y)/short;
-                assert(distance>.062,form+' limb obscures target at '+aspect+' gap '+distance);
+              assert(point.clone().applyMatrix4(mesh.matrixWorld).project(camera).distanceTo(tip)<1e-6);
+              for(let height=0;height<=280;height+=5){
+                const limb=new Vector3(0,height,0).applyMatrix4(bow.matrixWorld).project(camera);
+                if(height===0)assert(limb.x>tip.x,'Stave must be right of the arrow');
+                assert(Math.hypot(limb.x*aspect,limb.y)/short>.062,form+' limb obscures sight at '+aspect);
               }
             }
           }
@@ -124,6 +137,13 @@ for(const software of [false,true]){
         assert.equal(generalPose(s,h,0,visible)!.draw,1,'A held shot must stay nocked');
         assert(d.release(release));
         const bolt=id==='crossbow',shaft=camera.getObjectByName('Loaded shaft')!;
+        assert.equal(bowFocus(d,release,false),bolt?0:1);
+        if(!bolt){
+          assert.equal(bowFocus(d,release+.09,false),1);
+          const returning=bowFocus(d,release+.31,false);
+          assert(returning>0&&returning<1);
+          assert.equal(bowFocus(d,release+.5,false),0);
+        }
         assert.equal(archery(d,release,bolt,false).flexion,1);
         draw(release+stringTime(bolt)*.5);
         models.draw(s,visible,0);
@@ -161,7 +181,11 @@ for(const software of [false,true]){
       assert(d.start(at));
       assert.equal(d.form,sequence[0]);
       const tension=archery(d,part,bolt,false).flexion;
+      const focus=bowFocus(d,part,false);
       assert(tension>0&&tension<1&&d.cancel(part));
+      assert.equal(bowFocus(d,part,false),focus);
+      if(!bolt)assert(bowFocus(d,part+.09,false)<focus);
+      assert.equal(bowFocus(d,part+.18,false),0);
       assert.equal(archery(d,part,bolt,false).flexion,tension);
       assert(archery(d,part+.09,bolt,false).flexion<tension);
       assert.equal(archery(d,part+.18,bolt,false).flexion,0);

@@ -52,9 +52,16 @@ export default async function armory({page,evalJs,tapSel,shot,rect,VW,VH}){
   const touch=type=>client.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchStart'?[{x:point.x,y:point.y}]:[]});
   await touch('touchStart');
   await page.waitForFunction(()=>document.querySelector('#hero-strike').textContent==='Release');
+  await page.waitForFunction(()=>__hc.view.world?.eyes?.camera.zoom===1.4);
+  const centre=await evalJs(()=>{
+    const b=document.getElementById('hero-aim').getBoundingClientRect();
+    return Math.hypot(b.x+b.width/2-innerWidth/2,b.y+b.height/2-innerHeight/2);
+  });
+  assert(centre<.5,'Longbow sight must stay centred at full draw');
   await shot('touch-draw');
   await touch('touchEnd');
   await page.waitForFunction(()=>document.querySelector('#hero-strike').textContent==='Draw');
+  assert.equal(await evalJs(()=>__hc.view.world.eyes.camera.zoom),1);
   await client.detach();
   console.log('PASS purchase, field armory, motion preference, touch draw and release',VW,VH);
   await evalJs(async()=>{
