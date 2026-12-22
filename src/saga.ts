@@ -1,7 +1,7 @@
 import './saga.css';
 import { img } from './app';
 import { escapeText } from './court';
-import { STYLES } from './sim/data';
+import { faceOf } from './sim/data';
 import { met, mood } from './sim/diplo';
 import { fmtTime, type State } from './sim/sim';
 import { sagaBrief, sagaView, type SagaView, type SagaTask } from './sim/saga';
@@ -104,7 +104,7 @@ function mode(v:SagaView){
 function courtImage(s:State, id:number) {
   const k=s.kingdoms[id];
   if (!k) return '';
-  const portrait='ruler_'+Math.max(1,STYLES.findIndex(x=>x.color===k.color))+(s.war[0][id]?'_war':s.pact[0][id]?'_pact':'');
+  const portrait='ruler_'+Math.max(1,faceOf(k))+(s.war[0][id]?'_war':s.pact[0][id]?'_pact':'');
   return `<img src="${img(portrait)}" alt="">`;
 }
 function decision(s:State,v:SagaView) {

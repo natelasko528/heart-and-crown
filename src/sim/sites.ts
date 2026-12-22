@@ -2,7 +2,7 @@
 // a shrine with a relic, caches of stone, iron, timber or gold. Also first contact: meeting a rival court reveals its capital.
 // Runs once a second for every game (see setSiteHook in sim.ts); the AI's scouts can claim sites too.
 import { State, Kingdom, Site, rnd, toast, chronicle, techCost, setSiteHook, offerEvent, findPath, threat, reveal as liveSight } from './sim';
-import { T, TECH, PERSONALITY_BLURB, ResKey, type MapSize } from './data';
+import { T, TECH, PERSONALITY_BLURB, rulerOf, ResKey, type MapSize } from './data';
 import { trackEtas, SOUR_AT, coolRate } from './diplo';
 
 const COUNTS: Record<MapSize, { village: number; abbey: number; shrine: number; cache: number }> = {
@@ -68,7 +68,8 @@ const reveal = (s: State, cx: number, cy: number, r: number) => { for (let y = M
 /** First contact with a rival court: its capital is revealed and its aim is shown in Realm from now on. */
 export function meet(s: State, o: Kingdom, how: string, quiet = false) {
   const m = (s.met ??= []); if (m.includes(o.id)) return; m.push(o.id); reveal(s, o.hx, o.hy, 3); if (quiet) return;
-  toast(s, 0, `${how} You have met ${o.ruler} of ${o.name}. ${PERSONALITY_BLURB[o.personality]} Their court lies here; Realm now shows their mood and aim.`, 'info', o.hx, o.hy, 'ruler_' + ({ warlord: 1, expansionist: 2, merchant: 3 } as Record<string, number>)[o.personality], `${o.name} found`);
+  const r = rulerOf(o);
+  toast(s, 0, `${how} You have met ${o.ruler} of ${o.name}. ${r ? `${r.lines[0]} ${r.trait}: ${r.desc}` : PERSONALITY_BLURB[o.personality]} Their court lies here; Realm now shows their mood and aim.`, 'info', o.hx, o.hy, 'ruler_' + ({ warlord: 1, expansionist: 2, merchant: 3 } as Record<string, number>)[o.personality], `${o.name} found`);
   chronicle(s, `You made contact with ${o.name}.`, 'note');
 }
 /** The nearest rival not yet met (for the scouting objective's fallback). */

@@ -6,7 +6,7 @@ import { replaceContents, pressed } from './focus';
 // and the cause-and-effect feedback when a building starts doing something. State logic is in sim/missions.ts.
 import { app, img } from './app';
 import { State, Kingdom, Building, isDone, AMB, ambReward, fmtTime } from './sim/sim';
-import { B, ROAD_PERK, STYLES, ERA_NAMES, CATHEDRAL_STAGES, Personality, paceName, BType } from './sim/data';
+import { faceOf, rulerOf, B, ROAD_PERK, ERA_NAMES, CATHEDRAL_STAGES, Personality, paceName, BType } from './sim/data';
 import * as M from './sim/missions';
 import { floatText, ping, placeTiles } from './render';
 import { openTab, closeSheet, centreTile, say, startPlace, showPlaceGoal } from './ui';
@@ -15,7 +15,7 @@ import { sfx } from './audio';
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const pct = (f: number) => Math.round(Math.max(0, Math.min(1, f)) * 100);
-const rulerIdx = (k: Kingdom) => Math.max(1, STYLES.findIndex(x => x.color === k.color));
+const rulerIdx = (k: Kingdom) => Math.max(1, faceOf(k));
 export const mflags = { opened: false }; // has the player opened the mission page (the tutorial waits for it)
 let openPage: () => void = () => { }; export const setMissionPage = (f: () => void) => { openPage = f; };
 
@@ -303,12 +303,12 @@ export function briefingHtml(s: State, fresh: boolean): string {
   return `<div class="mbar briefing-actions">
       ${fresh ? '<button class="btn sm skipb" data-s="brief-back">‹ Back to setup</button>' : ''}
       <button class="btn sm skipb${fresh ? ' go' : ''}" data-s="brief-go">${fresh ? 'Start reign' : 'Close'} ›</button>
-    </div>${sagaInvite(s, fresh?'start':'mission')}${picker ? openingPicker(s,advice) : '<h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley before a rival does.</small></h1>'}
+    </div>${picker && (s.daily || s.decree) ? `<div class="panel parch" id="contest-note">${challengeHtml(s)}</div>` : ''}${sagaInvite(s, fresh?'start':'mission')}${picker ? openingPicker(s,advice) : '<h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley before a rival does.</small></h1>'}
     <div class="panel parch"><div class="row" style="align-items:flex-start"><img class="portrait" src="${img('advisor')}" alt=""><p style="margin:0;font-size:14px;line-height:1.35">My lord, this wooden hall and six souls are yours. ${rivals.length === 2 ? 'Two' : 'Three'} rival courts share the valley, and each means to rule it. <b>Win before they do.</b> I will tell you what to do next at every step.</p></div>
     ${picker ? '' : challengeHtml(s)}
     ${!picker && advice ? `<p class="valley-advice"><b>Map #${s.seed} · Opening move</b><br>${esc(advice)}</p>` : ''}
     <label class="f">Three ways to win</label><div class="list">${roadsHtml()}</div><p class="note" style="margin:6px 0 0">If nobody has won when the ${paceName(s.limit)} reign's limit of ${Math.round(s.limit / 60)} minutes runs out (most end sooner), the chroniclers crown the realm with the most prestige.</p>
-    <label class="f">Your rivals <span class="note">· meet them and Realm shows their real aim</span></label><div class="list">${rivals.map(o => `<div class="item${o.alive ? '' : ' done'}"><img class="portrait" src="${img('ruler_' + rulerIdx(o))}" alt=""><span class="t"><b>${esc(o.ruler)} of ${esc(o.name)}</b>${o.alive ? RIVAL_PLAN[o.personality] ?? '' : 'Their keep has fallen.'}</span></div>`).join('')}</div>
+    <label class="f">Your rivals <span class="note">· meet them and Realm shows their real aim</span></label><div class="list">${rivals.map(o => `<div class="item${o.alive ? '' : ' done'}"><img class="portrait" src="${img('ruler_' + rulerIdx(o))}" alt=""><span class="t"><b>${esc(o.ruler)} of ${esc(o.name)}</b>${o.alive ? (RIVAL_PLAN[o.personality] ?? '') + (rulerOf(o) ? ' Scouts will tell you their ruler\'s trait.' : '') : 'Their keep has fallen.'}</span></div>`).join('')}</div>
     <label class="f">How you will be guided</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t">The <b style="display:inline">mission banner</b> shows your chapter, objectives and the leader. Tap an objective to see where to act. On phones, the steward and unit orders temporarily take its place.</span></div></div>
     <div class="stack"><button class="btn go" data-s="brief-go">${fresh ? 'Begin · ' + esc(M.chapterInfo(0,s).title) : 'Back to the realm'}</button></div>`;
 }

@@ -9,7 +9,7 @@ import { validDominion } from './dominion';
 import { validSaga } from './saga';
 import { validOfficer } from './officers';
 import { validFieldOrder } from './general-orders';
-import { B, DT, EDICTS, ERA_NAMES, MAP_SIZES, RES, T, TECH, U } from './data';
+import { RULERS, DECREES, B, DT, EDICTS, ERA_NAMES, MAP_SIZES, RES, T, TECH, U } from './data';
 import { AMB, EVENTS, step, type Company, type Kingdom, type Order, type State } from './sim';
 import type { Attack } from './battle';
 
@@ -37,6 +37,7 @@ function kingdom(k: Kingdom) {
     && (k.researching === null || known(TECH, k.researching))
     && (k.rq === undefined || (Array.isArray(k.rq) && k.rq.every(id => known(TECH, id))))
     && Array.isArray(k.training) && k.training.every(q => q && known(U, q.type) && Number.isFinite(q.t))
+    && (k.trait === undefined || known(RULERS, k.trait)) && [k.freeLevy, k.bowsAt].every(optionalNumber)
     && record(ai) && [ai.next, ai.target, ai.lastPeaceAsk, ai.demand].every(Number.isFinite) && typeof ai.aim === 'string'
     && numbers(stats) && [stats.built, stats.razed, stats.lost, stats.kills, stats.losses].every(Number.isFinite)
     && numbers(k.warn) && [k.arms, k.civic, k.mkt].every(v => v === undefined || numbers(v))
@@ -144,6 +145,9 @@ export function looksLikeSave(s: State): boolean {
       (e.byGeneral === undefined || e.byGeneral === true) && (e.source === undefined || (Number.isSafeInteger(e.source) && e.source > 0 && e.source < s.nextId))))) return false;
   if (s.layout !== undefined && s.layout !== 'classic' && s.layout !== 'straits') return false;
   if (!validDominion(s)) return false;
+  if (s.decree !== undefined && !known(DECREES, s.decree)) return false;
+  if (s.daily !== undefined && !(record(s.daily) && typeof s.daily.key === 'string' && /^\d{4}-\d\d-\d\d$/.test(s.daily.key) && typeof s.daily.first === 'boolean')) return false;
+  if (s.later !== undefined && !(Array.isArray(s.later) && s.later.every(l => record(l) && known(EVENTS, l.id) && Number.isFinite(l.at) && numbers(l.data)))) return false;
   if (s.saga !== undefined && !validSaga(s)) return false;
   if (s.mis !== undefined && (!s.mis || !numbers(s.mis.base) || !numbers(s.mis.since) ||
     !Number.isSafeInteger(s.mis.ch) || s.mis.ch < 0 || (s.mis.road !== '' && !roads.includes(s.mis.road)) ||

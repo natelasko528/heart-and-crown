@@ -32,7 +32,7 @@ import { DT, VOLLEY, TACT } from './sim/data';
 import { COMBAT } from './sim/data';
 import type { Project } from './sim/sim';
 import { projLabel, ZONE } from './sim/projects';
-import { T, B, U, BType, CATHEDRAL_STAGES, STYLES, TIERS } from './sim/data';
+import { T, B, U, BType, CATHEDRAL_STAGES, faceOf, TIERS } from './sim/data';
 import { app, img, assetUrl } from './app';
 import { sfx } from './audio';
 
@@ -204,7 +204,7 @@ export function buildingSprite(s: State, b: { type: BType; owner: number; stage?
   // buildings with upgrade tiers wear the art of their tier, not of the age: tier 2 the late art, tier 3 the Renaissance art
   if (TIERS[b.type] && b.type !== 'cottage') { id = tier >= 3 ? b.type + '_e3' : tier === 2 ? b.type + '_late' : FOUR.has(b.type) && era >= 1 ? b.type + '_e1' : b.type; return frames[id] ? id : b.type; }
   if (b.type === 'cottage') { id = `cottage_${tier >= 3 ? 3 : tier === 2 ? 2 : Math.min(1, era)}`; return frames[id] ? id : 'cottage_0'; }
-  if (b.type === 'keep') { const st = STYLES.findIndex(x => x.color === k.color); id = st > 0 && (!k.human || s.multiplayer) ? `keepr${st}_${era < 2 ? 'a' : 'b'}` : `keep_${era}`; if (!frames[id]) id = `keep_${era}`; }
+  if (b.type === 'keep') { const st = faceOf(k); id = st > 0 && (!k.human || s.multiplayer) ? `keepr${st}_${era < 2 ? 'a' : 'b'}` : `keep_${era}`; if (!frames[id]) id = `keep_${era}`; }
   else if (FOUR.has(b.type)) id = era === 0 ? b.type : era === 1 ? b.type + '_e1' : era === 2 ? b.type + '_late' : b.type + '_e3';
   else if (THREE.has(b.type)) id = era <= 1 ? b.type : era === 2 ? b.type + '_late' : b.type + '_e3';
   else if (b.type === 'university') id = era >= 3 ? 'university_e3' : 'university';

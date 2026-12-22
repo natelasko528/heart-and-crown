@@ -32,7 +32,7 @@ import { project, anchor, pan, active, view, density } from './world/view';
 import { keyboardButton, replaceContents, pressed, directClick, trackPresses, trackSettledTap } from './focus';
 // HUD and bottom sheets. Everything you act with sits in the lower part of the screen.
 import { app, img, Tab, isFine, inputText, inputHtml } from './app';
-import { B, BType, BUILD_ORDER, U, UNIT_ORDER, SEL_HINT_MS, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, FORMATION, STANCE_DESC, OUTLAW } from './sim/data';
+import { B, BType, BUILD_ORDER, U, UNIT_ORDER, SEL_HINT_MS, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, FORMATION, STANCE_DESC, OUTLAW, faceOf, rulerOf, HOUSE_SIG, DECREES } from './sim/data';
 import { Company, Camp, Building, hostile, orderGroup, formationSlots, findPath, canReach, spawnTutorialBandit } from './sim/sim';
 import { researchRate, warSlowed, WAR_DRAG, weigh, keepTogether, queueStudy, RQ_MAX, buyArms, armsWhy, armsTier, armsCost } from './sim/sim'; // combat: battle odds, group pace, study queue, armoury
 import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T } from './sim/data';
@@ -50,7 +50,7 @@ import { missionRefresh, missionGo, goWhere, resetMissionUI, togglePeek, nowLine
 // the late-game economy: upgrades, the market exchange, feasts, the cathedral's stages, The Flowering's works
 import { sellSurplus, buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, demolitionStorage, SELL_STEPS, tributaryRate, rushPrice, rushBuilding } from './sim/sim';
 import { CIVIC, paceName, NOTICE_GAP } from './sim/data';
-import { masonKeep, UpOpt, upgradeAll, upgradeAllInfo, levyWhy, callLevy, swordsWhy, swordsType, hireSellswords } from './sim/sim';
+import { houseOf, unitName, musterWhy, callMuster, bowsWhy, hireBows, masonKeep, UpOpt, upgradeAll, upgradeAllInfo, levyWhy, callLevy, swordsWhy, swordsType, hireSellswords } from './sim/sim';
 import { LEVY, SELLSWORDS, LABOUR, LOYALTY } from './sim/data';
 import { gateReserve, siegeHireWhy, hireSiege, hireOver, goldIdle, endowFloor, CATH_RULES, siteTask, computeRates, tradeLot, foodReserve, sinkKeep, demandCardUp, ruinShare, ruinPrice, woodless } from './sim/sim'; // idle gold, the cathedral's gates
 import { ENDOW, PICK } from './sim/data';
@@ -105,7 +105,7 @@ function buildForecast(s:State,k:Kingdom,c:Cost) {
   return delay>0?'About '+fmtTime(Math.ceil(delay))+' at current income':'';
 }
 export function say(text: string, kind = 'info', x?: number, y?: number) { const s = app.s; if (s) toast(s, 0, inputText(text), kind, x, y); }
-const rulerIdx = (k: Kingdom) => Math.max(1, STYLES.findIndex(x => x.color === k.color));
+const rulerIdx = (k: Kingdom) => Math.max(1, faceOf(k));
 
 // ---- UI-only state that must outlive the sheet being rebuilt several times a second ----
 let armed: { key: string; at: number; until: number } | null = null; // a pending "tap again to confirm"
@@ -677,6 +677,7 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
       case 'sellabove': { const i = SELL_STEPS.indexOf(k.sellAbove ?? 0); k.sellAbove = SELL_STEPS[(i + 1) % SELL_STEPS.length]; sfx.place(); break; }
       case 'endtrib': { if (k.tributary !== undefined) { const f = s.kingdoms[k.tributary]; k.tributary = undefined; sfx.horn(); say(`You stop paying ${f.name}. They will ask again, and they will not ask kindly.`, 'warn'); } break; }
       case 'swords': { const why = hireSellswords(s, k); if (why) { sfx.deny(); say(why, 'warn'); } else sfx.coins(); break; }
+      case 'house': { const why = houseOf(s, 0) === 'haven' ? hireBows(s, k) : callMuster(s, k); if (why) { sfx.deny(); say(why, 'warn'); } else { sfx.horn(); say(houseOf(s, 0) === 'haven' ? 'Crossbows step off the Greyhaven boat.' : 'The Vale answers: two companies of spearmen.', 'good'); } break; }
       case 'siegehire': { const why = hireSiege(s, k); if (why) { sfx.deny(); say(why, 'warn'); } else sfx.coins(); break; }
       case 'buystone': k.buyStone = !k.buyStone; sfx.place(); say(k.buyStone ? 'The masons will buy stone at the market whenever they run short.' : 'The masons will make do with your own stone.', 'info'); break;
       case 'endow': k.endow = !k.endow; k.rates = computeRates(s, k); sfx.place(); say(k.endow ? `Your scholars are endowed: +${Math.round(ENDOW.share * 100)}% learning while the gold lasts.` : 'The endowment ends.', 'info'); break;
@@ -2366,6 +2367,14 @@ function civicBlock(s: State, k: Kingdom): string {
     return `<div class="row uprow"><span class="ln grow"><b>${d.name}</b>${d.max < 99 ? ` (${n}/${d.max})` : ''} · ${esc(d.desc)}${why && why !== 'Not enough resources.' ? `<span class="note" style="margin:0;color:#8a2a20">${esc(why)}</span>` : ''}</span><button class="btn${why ? '' : ' go'}" data-a="civic:${id}" id="civic-${id}" ${why ? 'disabled' : ''}>${n >= d.max ? 'Done' : id === 'garrison' ? 'Hire' : id === 'festival' ? 'Hold' : d.gold ? 'Buy' : 'Build'}${n < d.max ? costHtml(k, c) : ''}</button></div>`; }).join('');
   return `<div class="upg" style="margin-top:8px"><span class="ln"><b>Great works</b>: where the stone, timber and iron go. Yards hold ${storeCap(s, k)} of each.</span>${rows}</div>`;
 }
+/** The house's signature: a button for Rowan Vale and Greyhaven, a line of what it does for the others. */
+function houseRow(s: State, k: Kingdom): string {
+  const h = houseOf(s, 0); if (!h) return '';
+  if (h === 'anvil') return `<p class="note">Ironfell Shieldbearers: your spearmen take ${Math.round((1 - HOUSE_SIG.shields) * 100)}% less harm from arrows.</p>`;
+  if (h === 'archive') return `<p class="note">Larkmere Wardens: your spearmen see ${HOUSE_SIG.wardens} tiles far (others see 4).</p>`;
+  const why = h === 'vale' ? musterWhy(s, k) : bowsWhy(s, k);
+  return `<div class="row" style="margin:4px 0"><button class="btn wide" style="flex-direction:column;gap:0" data-a="house" id="house-skill" ${why ? 'disabled' : ''}>${h === 'vale' ? 'Muster the Vale' : 'Hire harbour crossbows'}<small>${esc(why || (h === 'vale' ? `${HOUSE_SIG.muster.companies} spearmen free, once in each age` : `Archers at once for ${HOUSE_SIG.bows.gold} gold, no barracks needed`))}</small></button></div>`;
+}
 /** Defence the economy can buy: the levy (people and food) and sellswords (gold alone). */
 function defenceRow(s: State, k: Kingdom, levy: boolean, swords: boolean, siege = false): string {
   const lw = levyWhy(s, k), sw = swordsWhy(s, k); let h = '';
@@ -2449,7 +2458,7 @@ function armySheet(s: State, k: Kingdom): string {
   let paths = UNIT_ORDER.map(t => ({ t, w: unitPath(s, k, t) })).filter(x => x.w) as { t: UType; w: UnitPath }[];
   { const bar = paths.filter(x => x.w.tab === 'build'); if (bar.length > 1) paths = [...paths.filter(x => x.w.tab !== 'build'), { t: bar[0].t, w: { ...bar[0].w, text: `${bar.map(x => U[x.t].name).join(', ')}: build a barracks (timber and stone).` } }]; } /* one row for the barracks, not one per unit */
   const train = UNIT_ORDER.map(t => { const d = U[t], un = unlockedU(k, t), c = costOfU(k, t); const needB = d.barracks && countOf(s, 0, 'barracks', true) === 0; const lock = !un || needB;
-    return `<button class="card${lock ? ' lock' : ''}${!lock && !canAfford(k, c) ? ' poor' : ''}" data-a="train:${t}" id="train-${t}" ${lock ? 'aria-disabled="true"' : ''}><img class="sp" src="${img(t)}" alt=""><b>${d.name}</b>${lock ? (un ? '<small>Needs a barracks</small>' : `<small>Needs ${TECH[d.tech!].name}</small>`) : costHtml(k, c)}</button>`; }).join('');
+    return `<button class="card${lock ? ' lock' : ''}${!lock && !canAfford(k, c) ? ' poor' : ''}" data-a="train:${t}" id="train-${t}" ${lock ? 'aria-disabled="true"' : ''}><img class="sp" src="${img(t)}" alt=""><b>${unitName(s,t)}</b>${lock ? (un ? '<small>Needs a barracks</small>' : `<small>Needs ${TECH[d.tech!].name}</small>`) : costHtml(k, c)}</button>`; }).join('');
   const why = paths.length ? `<div class="unitwhy" id="unitwhy">${paths.map(({ t, w }) => `<button class="uw" id="why-${t}" data-a="unitgo:${t}"><span>${esc(w.text)}</span><b id="go-${t}">${w.btn} ›</b></button>`).join('')}</div>` : '';
   const q = musterReport(s,k,!!app.speed);
   const sts = ['', ' · defensive', ' · holding fire'];
@@ -2474,7 +2483,7 @@ function armySheet(s: State, k: Kingdom): string {
   const previous=!sel&&selectionTools.recall(s)?'<button id="army-previous" data-a="sel-previous" aria-label="Restore previous selection">Previous</button>':'';
   const selection = allButton || idleButton || previous ? `<div class="tabs">${allButton}${leaderButton}${previous}${idleButton}</div>` : '';
   const info = '<button data-a="general" id="general-open" aria-keyshortcuts="J" title="Command your general (J)">General</button><button class="fleet-open" id="fleet-open" data-a="tab:fleet">Fleet</button><button class="army-info" data-a="armyinfo" aria-controls="sheet"><span>Details ↓</span><span>Train ↑</span></button>';
-  return head(`Army ${ai.raised + ai.training}/${cap}`, 'ui_army', info, true) + `${capBox}<div class="cards fit" id="traincards">${train}</div>${selection}<button data-a="tab:banners" id="army-banners"><img src="${img('banner_0')}" alt="">Banners · Groups &amp; formations</button>${aboard}${why}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div>${s.multiplayer ? '' : `<button class="sw-link" data-a="steward:forge">Smithy · ${k.smithy?.kits ?? 0} kits ready ›</button>`}<label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div>${capacity}<p class="note">Braced spearmen counter knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Tap <b>More</b> to choose a stance. <b>Brace</b> stops spearmen on dry ground. After ${FORMATION.brace}s they resist charges if cohesion is at least ${FORMATION.braceMin}. Keep allies within ${FORMATION.support} tiles to restore cohesion. Moving interrupts an attack in progress.</p>`;
+  return head(`Army ${ai.raised + ai.training}/${cap}`, 'ui_army', info, true) + `${capBox}<div class="cards fit" id="traincards">${train}</div>${houseRow(s,k)}${selection}<button data-a="tab:banners" id="army-banners"><img src="${img('banner_0')}" alt="">Banners · Groups &amp; formations</button>${aboard}${why}${upkeep}` + (s.war[0].some(v => v) ? defenceRow(s, k, true, true) : '') /* at war the levy and sellswords are here too, not only in the keep */ + orders + `<div class="list">${rows}</div>${s.multiplayer ? '' : `<button class="sw-link" data-a="steward:forge">Smithy · ${k.smithy?.kits ?? 0} kits ready ›</button>`}<label class="f">Armoury <span class="note">· for the whole army, one tier per age</span></label><div class="list">${arms}</div>${capacity}<p class="note">Braced spearmen counter knights. Knights beat archers. Archers beat spears. Trebuchets break walls and are helpless alone. Tap <b>More</b> to choose a stance. <b>Brace</b> stops spearmen on dry ground. After ${FORMATION.brace}s they resist charges if cohesion is at least ${FORMATION.braceMin}. Keep allies within ${FORMATION.support} tiles to restore cohesion. Moving interrupts an attack in progress.</p>`;
 }
 
 function learnSheet(s: State, k: Kingdom): string {
@@ -2558,6 +2567,7 @@ function realmSheet(s: State, k: Kingdom): string {
     // what matters first (mood, aim, what they are doing), then what you can do, then the detail
     const info = known ? `<span class="rl"><b class="mood ${m.cls}">${m.label} ${m.v > 0 ? '+' : m.v < 0 ? '−' : ''}${Math.abs(m.v)}</b> · aim: ${esc(D.aimName(o))}</span><span class="rl"><i>Now:</i> ${esc(D.intent(s, o))}</span>`
       : `<span class="rl">${esc(D.intent(s, o))}</span>`;
+    const r = rulerOf(o), traitLine = r ? known ? `<span class="rl"><b class="mood">${r.trait}</b> · ${r.desc} ${r.counter}</span>` : '<span class="rl">Scout this court to learn how its ruler fights.</span>' : '';
     const more = known ? `<span class="rl why">${D.moodWhy(s, o).map(esc).join(' · ')}</span><span class="rl">${ERA_NAMES[o.era]}. ${cmp}</span>` : `<span class="rl">${PERSONALITY_BLURB[o.personality]}</span>`;
     let acts = ''; const offWhy: string[] = []; const needG = (what: string, p: number) => { if (k.res.gold < p) offWhy.push(`${what}: you need ${Math.ceil(p - k.res.gold)} more gold.`); };
     if (war) { const why = peaceVerdict(s, o, k); const p = peacePrice(s, k, o); needG('Buy peace', p);
@@ -2572,7 +2582,7 @@ function realmSheet(s: State, k: Kingdom): string {
     if (known && (s.buildings.some(b => b.owner === o.id && b.type === 'cathedral') || o.researching === 'the_flowering' || stallTarget(s, o))) { const sp = stallPrice(s, k, o), sw = stallWhy(s, k, o); if (sw) offWhy.push(`Saboteurs: ${sw}`); acts2 += btn('stall:' + o.id, '', `Pay saboteurs · ${sp} gold`, sw ? 'off' : '', 'stall-' + o.id); }
     if (war) { const bp = bribePrice(s, k, o), bw = bribeWhy(s, k, o); if (bw) offWhy.push(`Bribe: ${bw}`); acts2 += btn('bribe:' + o.id, '', `Bribe the garrison · ${bp} gold`, bw ? 'off' : '', 'bribe-' + o.id); } // round 7: the Sword road's gold sink
     if (acts2) acts += `</div><div class="row" style="flex:1 1 100%">${acts2}`;
-    return `<div class="item rival" style="flex-wrap:wrap" id="rival-${o.id}"><img class="portrait" src="${img('ruler_' + rulerIdx(o) + (war ? '_war' : pact ? '_pact' : ''))}" alt=""${known ? '' : ' style="filter:grayscale(.7)"'}><span class="t"><b>${o.ruler} of ${o.name} <span class="pill ${war || wary ? 'war' : pact ? 'pact' : 'peace'}">${pill}</span></b>${info}</span>${acts ? `<div class="row" style="flex:1 1 100%">${acts}</div>` : ''}${offWhy.length ? `<span class="note" id="offwhy-${o.id}" style="flex:1 1 100%;margin:2px 0 0">Greyed: ${offWhy.map(esc).join(' ')}</span>` : ''}<span class="t" style="flex:1 1 100%">${more}</span><div style="flex:1 1 100%">${vb(o)}</div></div>`; }).join('');
+    return `<div class="item rival" style="flex-wrap:wrap" id="rival-${o.id}"><img class="portrait" src="${img('ruler_' + rulerIdx(o) + (war ? '_war' : pact ? '_pact' : ''))}" alt=""${known ? '' : ' style="filter:grayscale(.7)"'}><span class="t"><b>${o.ruler} of ${o.name} <span class="pill ${war || wary ? 'war' : pact ? 'pact' : 'peace'}">${pill}</span></b>${info}${traitLine}</span>${acts ? `<div class="row" style="flex:1 1 100%">${acts}</div>` : ''}${offWhy.length ? `<span class="note" id="offwhy-${o.id}" style="flex:1 1 100%;margin:2px 0 0">Greyed: ${offWhy.map(esc).join(' ')}</span>` : ''}<span class="t" style="flex:1 1 100%">${more}</span><div style="flex:1 1 100%">${vb(o)}</div></div>`; }).join('');
   const rank = s.kingdoms.filter(o => o.alive).sort((a, b) => prestige(s, b) - prestige(s, a)).map((o, i) => `${i + 1}. ${o.human ? 'You' : o.name} (${prestige(s, o)})`).join(' · ');
   const wait = Math.ceil(k.edictAt - s.time);
   const edicts = Object.keys(EDICTS).map(id => `<button class="item${k.edict === id ? ' sel' : ''}" data-a="edict:${id}" id="ed-${id}"><img class="ic" src="${img('ed_' + id)}" alt=""><span class="t"><b>${EDICTS[id].name}${k.edict === id ? ' · in force' : ''}</b>${EDICTS[id].desc}</span></button>`).join('');
