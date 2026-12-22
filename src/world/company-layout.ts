@@ -29,17 +29,6 @@ export function ringRadius(radius:number,unit:number,gap=Infinity) {
   return Math.min(radius,Math.max(5,unit*gap*.5-2));
 }
 
-// The local house has a silver-edged standard at the feet. Leave the
-// upper half open for weapons and use CSS-sized strokes at overview zoom.
-export function drawHouseArc(g:CanvasRenderingContext2D,x:number,y:number,rx:number,ry:number,colour:string,z=1) {
-  const px=Math.min(1,rx*z/11)/z;
-  g.beginPath();
-  g.ellipse(x,y,rx,ry,0,-.14,Math.PI+.14);
-  g.strokeStyle='#160f0b';g.lineWidth=5*px;g.stroke();
-  g.strokeStyle='#d4f0ff';g.lineWidth=3*px;g.stroke();
-  g.strokeStyle=colour;g.lineWidth=1.4*px;g.stroke();
-}
-
 export type MarkerBox={cx:number;cy:number;w:number;h:number};
 type PlateAnchor={c:Company; x:number; y:number; foot:number};
 type Plate=PlateAnchor & MarkerBox & {side:number};

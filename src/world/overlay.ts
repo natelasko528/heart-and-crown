@@ -1,4 +1,3 @@
-import { visualSnowCover } from '../sim/snow';
 import { drawGenerals } from '../general-markers';
 import { shipPose } from './river-motion';
 import { riverOverlay } from './river-overlay';
@@ -8,12 +7,12 @@ import { atmosphere } from '../atmosphere';
 import { B, CATHEDRAL_STAGES, TACT, TIERS, VOLLEY } from '../sim/data';
 import { abilityOn, battleState, hostile, onHillRanged, walled, type Company } from '../sim/sim';
 import { projLabel, ZONE } from '../sim/projects';
-import { currentBattles, TS, placementLabels, selectedSite } from '../render';
+import { clearOfMap, currentBattles, TS, placementLabels, selectedSite } from '../render';
 import { altitude } from './ground';
 import { battleFx } from './battle-fx';
 import { battleTime } from './time';
 import { density, project, view, type DrawContext } from './view';
-import { drawHouseArc, drawPlates, placePlates, rankScale, ringRadius } from './company-layout';
+import { drawPlates, placePlates, rankScale, ringRadius } from './company-layout';
 
 type Point = [number,number];
 const gold = '#ffda80', parchment = '#fff3d4', red = '#ff745e', green = '#aceda0', blue = '#83bcff';
@@ -31,7 +30,6 @@ export function overlay(ctx:DrawContext) {
   const reduced=motion?.matches, t=reduced?0:battleTime(s), clock=performance.now();
   const winter=s.time<s.kingdoms[app.onlineSeat].famineUntil;
   const sky=skyAt(battleTime(s),s.seed,s.multiplayer?{light:app.settings.light}:app.settings,winter);
-  const dusk=1-sky.daylight;
   atmosphere(g,sky,t,winter,width<480);
   const crown=drawGenerals(s,g,visible,true);
   const compact=width<600 || unit<54;
@@ -71,7 +69,7 @@ export function overlay(ctx:DrawContext) {
     if(!text || cx<0 || cx>width || cy<top+11 || cy>height)return;
     g.font='600 12px system-ui,sans-serif';
     const w=Math.min(width-10,g.measureText(text).width+15);
-    const x=clamp(cx,5+w/2,width-5-w/2);
+    const x=clearOfMap(clamp(cx,5+w/2,width-5-w/2),cy,w,20);
     let y=cy;
     for(let i=0;i<=3;i++){
       const hit=reserved.find(([ox,oy,ow,oh])=>Math.abs(x-ox)<(w+ow)/2+3 && Math.abs(y-oy)<12+oh/2);
@@ -86,14 +84,15 @@ export function overlay(ctx:DrawContext) {
     g.fill();g.strokeStyle='#f8df9966';g.lineWidth=1;g.stroke();
     g.fillStyle=color;g.fillText(text,x,y+.5,w-9);
   }
-  function bar(x:number,y:number,f:number,color:string,w=clamp(unit*.55,26,58),h=4,back='#180f0b') {
+  function bar(x:number,y:number,f:number,color:string,w=clamp(unit*.55,30,58),h=5,back='#180f0b') {
     const left=Math.round(x-w/2),row=Math.round(y);
-    g.fillStyle='#16100be8';g.fillRect(left-1.5,row-1.5,w+3,h+3);
+    g.fillStyle='#fff3d48c';g.fillRect(left-3,row-3,w+6,h+6);
+    g.fillStyle='#120c08';g.fillRect(left-2,row-2,w+4,h+4);
     g.fillStyle=back;g.fillRect(left,row,w,h);
     g.fillStyle=color;g.fillRect(left,row,w*clamp(f,0,1),h);
   }
   function hp(x:number,y:number,f:number,ours=false) {
-    bar(x,y,f, f<=.32 ? red : ours ? green : gold);
+    bar(x,y,f, ours ? (f<=.32 ? '#ffc15b' : green) : '#ff6a52');
   }
   // Tile corners follow the bearing of the camera, unlike the circular rings.
   const dx=Math.cos(view.yaw)*unit*.45,dy=Math.sin(view.yaw)*unit*.45;
@@ -212,7 +211,6 @@ export function overlay(ctx:DrawContext) {
   }
   // Keep insignia on the ground. Sparks and projectiles pass over the rings
   // while company and group health bars remain unobstructed above them.
-  const powder=visualSnowCover(s,app.settings.weather);
   const grouped=s.multiplayer && app.sel.length>1;
   const companies:{c:Company,x:number,y:number,sel:boolean,marked:boolean,scale:number,r:number}[]=[];
   for(const c of s.companies) {
@@ -225,28 +223,13 @@ export function overlay(ctx:DrawContext) {
     if(!onscreen(pos))continue;
     const gap=s.multiplayer && ours?view.world?.companyGap(c.id):undefined;
     const marked=!!(grouped&&ours&&sel);
-    const r=ringRadius(Math.max(12,unit*(c.type==='knights'?.42:.37)),unit,gap);
+    const r=ringRadius(Math.max(12,unit*(c.type==='knights'?.47:.42)),unit,gap);
     companies.push({c,x,y,sel,marked,scale:rankScale(gap),r});
-    if(marked||(ours&&sel&&width<600)||(sel&&c.order.tt==='general'&&Math.hypot(c.x-c.order.tx-.5,c.y-c.order.ty-.5)<1.12)){
-      // A front arc keeps the weapons and standard visible across a tilt.
-      g.beginPath();g.ellipse(x,y,r,r*squash,0,-.32,Math.PI+.32);stroke('#ffdc74',3.5);
-      continue;
+    // The solid token under each company is part of the 3D scene. A gold
+    // front arc stays over walls and roofs so a selection is never lost.
+    if(sel){
+      g.beginPath();g.ellipse(x,y,r*1.2,r*1.2*squash,0,-.32,Math.PI+.32);stroke('#ffd24a',marked?3.5:3);
     }
-    if((s.multiplayer||dusk>.38)&&ours&&!sel){
-      drawHouseArc(g,x,y,r,r*squash,owner(c.owner));
-      continue;
-    }
-    // A deeper front arc anchors the feet on bright snow without
-    // painting over the standard, helmets or winter camouflage.
-    if(powder>.1&&ours){
-      g.globalAlpha=powder*.92;
-      g.beginPath();g.ellipse(x,y,r,r*squash,0,.13,Math.PI-.13);
-      stroke(owner(c.owner),3.6);
-    }
-    g.globalAlpha=sel?1:enemy?.90:ours?.72+.26*powder:.72;
-    ring(pos,r,ours?blue:enemy?red:parchment,!ours&&!enemy,enemy||sel?1.8:1.3+.57*powder);
-    g.globalAlpha=1;
-    if(sel)ring(pos,r+4,gold,false,2);
   }
   battleFx(s,g,visible,altitude,centre);
   // Reserve health and morale before placing labels. When two formations
@@ -288,6 +271,11 @@ export function overlay(ctx:DrawContext) {
   for(const {c,x,y0,sel,shown,nerve} of lines){
     const ours=c.owner===app.onlineSeat,fighting=s.time-c.fight<3;
     if(!ours && (!compact || sel || !fighting))crest(x+clamp(.36*unit,19,37),y0,c.owner,compact?5:6);
+    if(sel){
+      const tip=y0-9;
+      g.beginPath();g.moveTo(x-7,tip-9);g.lineTo(x,tip);g.lineTo(x+7,tip-9);g.closePath();
+      g.fillStyle='#ffd24a';g.strokeStyle='#1b1108';g.lineWidth=3;g.stroke();g.fill();
+    }
     if(shown) {
       hp(x,y0,c.hp/c.maxHp,ours);
       if(nerve)bar(x,y0+7,(c.mor??100)/100,c.mor!<40?'#ffae67':blue,undefined,2);
@@ -360,10 +348,13 @@ export function overlay(ctx:DrawContext) {
     g.globalAlpha=1-a;
     ring(ground(mark.x/TS,mark.y/TS),reduced?16:9+35*a,orderColor[mark.kind]??gold,false,2.5);
   }
+  // The same cap as the flat map: a busy town never wallpapers the screen.
+  let risen=0;
   for(let i=texts.length-1;i>=0;i--){
     const f=texts[i];f.life+=ctx.dt;
     if(f.life>=2.6){texts.splice(i,1);continue;}
-    if(place)continue;
+    if(place||risen>=(width<600?2:4))continue;
+    risen++;
     const k=f.life/2.6,[x,y]=project(f.x/TS,f.y/TS,.49);
     g.globalAlpha=Math.min(1,4*(1-k));
     label(f.text,[x,y-(reduced?16:43*k)],f.col,true);

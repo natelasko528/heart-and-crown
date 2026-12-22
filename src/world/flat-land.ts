@@ -109,6 +109,10 @@ export function terrainLayer(g:Pen,s:State,x0:number,y0:number,count:number,tile
       }
     }
   }
+  // Clear-day grade, baked with the ground: warm sunlit turf with deeper contrast.
+  g.globalCompositeOperation='soft-light';
+  g.fillStyle='#ffd79a80';g.fillRect(x,y,side,side);
+  g.globalCompositeOperation='source-over';
   g.restore();
   return true;
 }

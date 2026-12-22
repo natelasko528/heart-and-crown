@@ -175,3 +175,7 @@ To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art no
 - Title: `#title-extra`, `#title-daily`, `#title-annals`. Daily page: `#play-daily`, `#play-decree`, `#share-line`, `#share-daily`. End screen: `#annals-end`. Annals: `[data-s="banner:<id>"]`, `.deeds`, `.deed.done`.
 - Army sheet: `#house-skill` (Rowan Vale, Greyhaven). Briefing of a daily or decree reign: `#contest-note`.
 - Checks: `npx tsx scripts/replay-check.ts`, `npx tsx scripts/events.ts`, `VIEW=2d VW=390 VH=844 DPR=1 node scripts/qa.mjs scripts/replay-play.mjs`.
+## Overhaul: looks
+- `npx tsx scripts/looks-check.ts` (part of `test:art`): street plan rules and an emblem for every study.
+- `scripts/compose-gunnery.mjs` rebuilds `tech_gunnery.webp` from existing emblems.
+- Selectors used to look: `.gainb` sits inside `#chip-<resource>`; `#battle .hp`; `.mm-tray` is the area rising lines avoid.
