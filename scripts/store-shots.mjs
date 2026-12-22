@@ -27,7 +27,9 @@ export default async ({ page, wait, shot, tapSel, evalJs, errors }) => {
   if (device) {
     const [width, height, deviceScaleFactor] = DEVICES[device];
     await page.setViewport({ width, height, deviceScaleFactor, hasTouch: true, isMobile: true });
-    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    // Without a graphics chip the game drops to a coarse 3D picture. `ultra` draws what a real phone or tablet draws.
+    const url = new URL(page.url()); url.searchParams.set('quality', 'ultra');
+    await page.goto(url.href, { waitUntil: 'load', timeout: 120000 });
     mkdirSync(path.join(process.env.OUT || '/tmp/qa/out', device), { recursive: true });
   }
   const out = [];

@@ -403,7 +403,7 @@ export const PICK = { own: 40, ownSel: 28, foe: 34, nearB: 30 } as const;
 
 // round 16: random decision cards. `gap` seconds before the same card may return, `caps` the most times one card may come in a reign, `kin` the cards of one family
 // (a second card of the family just after one of it is `kinMul` as likely), and every card must offer at least one choice the player can take now.
-export const EVENT_RULES = { gap: 600, caps: { fire: 2, wolves: 2, bandits: 3, troupe: 3, tourney: 3, comet: 2 } as Record<string, number>, kin: [['tourney', 'troupe', 'spring', 'comet', 'harvest'], ['merchant', 'masons', 'smugglers']] as string[][], kinMul: 0.35 } as const;
+export const EVENT_RULES = { gap: 600, caps: { fire: 2, wolves: 2, bandits: 3, troupe: 3, tourney: 3, comet: 2, v_guilds: 2, v_free_company: 2, v_saboteur: 2, v_envoy: 2, v_voyage: 2 } as Record<string, number>, kin: [['tourney', 'troupe', 'spring', 'comet', 'harvest'], ['merchant', 'masons', 'smugglers']] as string[][], kinMul: 0.35 } as const;
 
 // round 16: the defenders' window. A keep's gate and outer works hold `secs` seconds after the first blow on a whole keep, taking only `mul` of the damage (a gate phase: sally out, mend, bring companies home);
 // the realm is warned when hostile trebuchets come within `engines` tiles of its keep, or a host of `host` companies within `hostNear` tiles, once per `gap` seconds
@@ -418,13 +418,13 @@ export const LATE = { from: 1740, per: [0.01, 0.03, 0.04], max: [0.15, 0.6, 0.8]
 // cathRaid: from this stage of the human's cathedral a rival's raids go for the site first (Squire never); towers: how many towers a rival keeps once the human is on the Sword road or has taken a keep;
 // pile: seconds after one court declares on the human that a second warlike court joins it (0 never); counter: the chance a new company is the counter to the foe's commonest kind (King: always);
 // siteRaid: the chance that a decision at the human's cathedral site is a raid on it; home: the share of its army a rival keeps at its keep while a human on the Sword road is at war with it; push: the minute from which a ruler bent on conquest makes its last push; pact: rivals sign pacts with each other against a conquering human (King); ally: a court whose ally is attacked by the human joins the war (King)
-export const ANSWER = { cathRaid: [99, 3, 1], towers: [0, 2, 4], pile: [0, 0, 150], counter: [0, 0.5, 1], push: [35, 35, 26], home: [0, 0, 0.4], siteRaid: [0, 0.15, 0.4], pact: [0, 0, 1], ally: [0, 0, 1] } as const;
+export const ANSWER = { cathRaid: [99, 3, 1], towers: [0, 2, 4], pile: [0, 0, 150], counter: [0, 0.5, 1], push: [35, 29, 26], home: [0, 0, 0.4], siteRaid: [0, 0.15, 0.4], pact: [0, 0, 1], ally: [0, 0, 1] } as const;
 
 // round 16: a rival's learning rate against the human, by difficulty (Squire courts study slowly, so a Squire human on the Sword or the Spire is not outstudied)
 export const RIVAL_LEARN = [0.85, 1, 1] as const;
 // round 16: with a human in the game (not in the AI-only balance runs) a Squire court builds and studies still more slowly: its cathedral stages take x2 longer, its learning x0.8.
 // A King court does both faster, or a careful human wins most peaceful reigns
-export const WITH_HUMAN = { slow: [2, 1, 0.85], learn: [0.8, 1, 1.18] } as const;
+export const WITH_HUMAN = { slow: [2, 1, 0.78], learn: [0.8, 1, 1.3] } as const;
 
 // ---- siege supply: a trebuchet carries `shots`; with a company of spearmen or archers within `near` tiles and no foe within `foe`,
 // it reloads where it stands in `reload` seconds (a keep or barracks reloads it at once). `fetch`: how far a rival will call foot troops over for that.
