@@ -1,4 +1,5 @@
 import { CHAPTERS, HOUSES, charter, type Charter, validCharter } from './sim/dominion';
+import { isNative } from './platform';
 import { view } from './world/view';
 import { titleExtra } from './annals';
 import { SAGA_ACTS } from './sim/saga-story';
@@ -130,7 +131,7 @@ export function archiveHtml(history: Reign[]) {
 }
 
 function multiplayerButton(id: string) {
-  return `<button class="btn" data-s="online" id="${id}">Multiplayer<small>Host or join</small></button>`;
+  return `<button class="btn" data-s="online" id="${id}">Multiplayer<small>${isNative() ? 'In the web version' : 'Host or join'}</small></button>`;
 }
 
 export function titleHtml(sv: State | null, note: string, speed: number, occupied = 0) {

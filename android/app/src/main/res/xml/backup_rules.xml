@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8 to 11. Back up the saved realms and settings (the web view's storage) and nothing else. -->
+<full-backup-content>
+    <include domain="root" path="app_webview/" />
+</full-backup-content>

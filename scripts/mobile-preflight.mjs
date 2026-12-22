@@ -1,8 +1,8 @@
-// Generate fresh, unsigned Capacitor projects. See docs/STORE.md for the device checks.
+// Sync a disposable copy of the committed ios/ and android/ projects and check what would ship. See docs/STORE.md.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,33 +25,29 @@ const gradle = 'android/app/build.gradle';
 function stage() {
   // Capacitor rewrites the plugins' Package.swift files during sync. Copy the
   // dependency tree with independent files, preserving relative npm bin links.
-  const skip = new Set(['art/raw', 'node_modules/.vite', 'node_modules/.vite-temp', 'node_modules/.cache'].map(p => join(root, p)));
+  // node_modules may itself be a link to a shared install (git worktrees): copy what it points at.
+  const modules = realpathSync(join(root, 'node_modules'));
+  const skip = new Set([join(root, 'art/raw'), ...['.vite', '.vite-temp', '.cache'].map(p => join(modules, p)),
+    ...['android/.gradle', 'android/build', 'android/app/build', 'android/keystore.properties', 'ios/DerivedData', 'ios/App/build'].map(p => join(root, p))]);
+  const within = (file, base) => file.startsWith(base + sep);
   const filter = file => {
     if (skip.has(file)) return false;
     if (lstatSync(file).isSymbolicLink()) {
-      const link = readlinkSync(file);
-      assert(!isAbsolute(link) && resolve(file, '..', link).startsWith(root + sep), 'External link in build inputs: ' + file);
+      const link = readlinkSync(file), target = resolve(file, '..', link);
+      // ios/App/CapApp-SPM/symlinks points into node_modules; `cap sync` below recreates it in the copy.
+      if (within(file, join(root, 'ios'))) return false;
+      assert(!isAbsolute(link) && (within(target, root) || within(target, modules)), 'External link in build inputs: ' + file);
     }
     return true;
   };
   for (const name of ['package.json', 'package-lock.json', 'vite.config.ts', 'capacitor.config.ts', 'tsconfig.json',
-    'index.html', 'src', 'public', 'art', 'scripts', 'node_modules']) {
-    cpSync(join(root, name), join(work, name), { recursive: true, verbatimSymlinks: true, filter });
+    'index.html', 'src', 'public', 'art', 'api', 'scripts', 'ios', 'android', 'node_modules']) {
+    const from = name === 'node_modules' ? modules : join(root, name);
+    assert(existsSync(from), 'Missing build input ' + name);
+    cpSync(from, join(work, name), { recursive: true, verbatimSymlinks: true, filter });
   }
   // Keep the service worker closeBundle hook from masking any initial Vite errors.
   mkdirSync(join(work, 'dist'));
-}
-
-function generate(version) {
-  cap('add', 'ios');
-  cap('add', 'android');
-  // Capacitor's fresh templates default to 1.0, independently of the game.
-  // Only change display versions in these temporary projects. Build numbers
-  // are assigned separately by the release owner.
-  assert.match(version, /^\d+\.\d+\.\d+$/);
-  writeFileSync(join(work, xcode), read(xcode).replace(/MARKETING_VERSION = [^;]+;/g, `MARKETING_VERSION = ${version};`));
-  writeFileSync(join(work, gradle), read(gradle).replace(/versionName "[^"]+"/, `versionName "${version}"`));
-  cap('sync');
 }
 
 function checkProjects(config, version) {
@@ -70,15 +66,15 @@ function checkProjects(config, version) {
   assert.deepEqual(json(ios + '/capacitor.config.json').packageClassList.sort(), ['AppPlugin', 'HapticsPlugin']);
   assert.deepEqual(json(android + '/capacitor.plugins.json').map(p => p.pkg).sort(), ['@capacitor/app', '@capacitor/haptics']);
   assert(read(gradle).includes(`applicationId "${config.appId}"`));
-  assert(read(gradle).includes(`versionName "${version}"`));
+  assert.match(read(gradle), /versionName gameVersion\b/, 'Android must take its version from package.json');
+  assert.match(read(ios + '/PrivacyInfo.xcprivacy'), /NSPrivacyTracking<\/key>\s*<false\/>/);
+  assert(project.includes('PrivacyInfo.xcprivacy in Resources'), 'The privacy manifest is not part of the app target');
   const sdk = key => Number(read('android/variables.gradle').match(new RegExp(key + 'SdkVersion = (\\d+)'))?.[1]);
   assert(sdk('compile') >= sdk('target') && sdk('target') >= 36, 'Review the Play target API requirement');
   const deployment = project.match(/IPHONEOS_DEPLOYMENT_TARGET = ([\d.]+)/)?.[1];
   assert(Number(deployment) >= 16, 'Review iOS deployment target');
   console.log(`${config.appName} ${version} · ${config.appId} · iPhone/iPad ${deployment}+ · Android min ${sdk('min')}, target ${sdk('target')}, compile ${sdk('compile')}`);
-  if (/android:allowBackup="true"/.test(read('android/app/src/main/AndroidManifest.xml'))) {
-    console.warn('Android backup is enabled. Review backup and restore behavior before release.');
-  }
+  assert.match(read('android/app/src/main/AndroidManifest.xml'), /android:dataExtractionRules=/, 'Android backup needs explicit rules');
 }
 
 function checkPayload() {
@@ -107,12 +103,15 @@ function checkPayload() {
 
 try {
   stage();
+  // The committed Xcode project must already carry the game's version (npm run native:sync writes it).
+  const committed = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  assert(read(xcode).includes(`MARKETING_VERSION = ${committed};`), 'Run npm run native:sync and commit the version change');
   const config = (await import(pathToFileURL(join(work, 'capacitor.config.ts')))).default;
   assert.equal(config.webDir, 'dist');
   assert(!config.server?.url, 'Remove the remote server URL before packaging');
   const { version } = json('package.json');
   execFileSync('npm', ['run', 'build'], options);
-  generate(version);
+  cap('sync');
   checkProjects(config, version);
   checkPayload();
   if (values.smoke) {
