@@ -152,3 +152,8 @@ Run the browser checks after building. Each journey uses a disposable browser pr
 | `node scripts/shipyard.mjs --check` | Rig rendering, fading, motion, batching and sprite bounds |
 
 To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art node scripts/shipyard.mjs`. Rebuild before comparing browser captures.
+
+## Overhaul: replay
+- Title: `#title-extra`, `#title-daily`, `#title-annals`. Daily page: `#play-daily`, `#play-decree`, `#share-line`, `#share-daily`. End screen: `#annals-end`. Annals: `[data-s="banner:<id>"]`, `.deeds`, `.deed.done`.
+- Army sheet: `#house-skill` (Rowan Vale, Greyhaven). Briefing of a daily or decree reign: `#contest-note`.
+- Checks: `npx tsx scripts/replay-check.ts`, `npx tsx scripts/events.ts`, `VIEW=2d VW=390 VH=844 DPR=1 node scripts/qa.mjs scripts/replay-play.mjs`.
