@@ -2027,9 +2027,12 @@ function acquire(s: State, c: Company, R: number, ax: number, ay: number, L: num
   const fixedReach = walled(s, c) || standsGround(c) ? rangeOf(s, c) : undefined;
   let best: Company | null = null, bs = 1e9;
   for (const e of s.companies) {
+    // Most of the valley is out of reach: rule that out before any costlier question.
+    const reach = fixedReach ?? R + (e.id === c.tgt ? 1.5 : 0);
+    if (Math.abs(e.x - c.x) > reach || Math.abs(e.y - c.y) > reach) continue;
     if ((e.tut && e.awaitingOrder && s.tut>=0) || !hostile(s, c.owner, e.owner)) continue;
     const d = Math.hypot(e.x - c.x, e.y - c.y);
-    if (d > (fixedReach ?? R + (e.id === c.tgt ? 1.5 : 0))) continue;
+    if (d > reach) continue;
     if (s.multiplayer ? !spots(s,c,e) : !clearRay(s,wallMap(s),c.x,c.y,e.x,e.y)) continue;
     if (fixedReach !== undefined && fixedReach<=1.5 && !meleeLane(s,c,e)) continue;
     if (Math.hypot(e.x - ax, e.y - ay) > L && !(al && Math.hypot(e.x - al.x, e.y - al.y) <= 4)) continue;
@@ -3038,7 +3041,7 @@ export function step(s: State) {
   for (const b of s.buildings) if ((b.type === 'keep' || b.type === 'tower') && isDone(b)) {
     expireAttack(s, b);
     if (b.swing) { resolveAttack(s, b); continue; }
-    let foe: Company | null = null, fd = b.type === 'keep' ? 3.3 : 3.6; for (const c of s.companies) if (!(c.tut && c.awaitingOrder && s.tut>=0) && hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < fd && clearRay(s,wallMap(s),b.x,b.y,c.x,c.y)) { fd = d; foe = c; } }
+    let foe: Company | null = null, fd = b.type === 'keep' ? 3.3 : 3.6; for (const c of s.companies) if (Math.abs(c.x - b.x - 0.5) < fd && Math.abs(c.y - b.y - 0.5) < fd && !(c.tut && c.awaitingOrder && s.tut>=0) && hostile(s, b.owner, c.owner)) { const d = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (d < fd && clearRay(s,wallMap(s),b.x,b.y,c.x,c.y)) { fd = d; foe = c; } }
     if (foe) beginAttack(s, b, foe);
   }
   tickNavy(s);

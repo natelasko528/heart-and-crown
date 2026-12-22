@@ -107,8 +107,8 @@ export function braced(s: State, c: Company) {
 export function formations(s: State) {
   for (const c of s.companies) {
     const t = s.terrain[Math.floor(c.y) * s.w + Math.floor(c.x)];
-    c.supported = c.route === undefined && s.companies.some(e => e !== c && e.owner === c.owner &&
-      e.route === undefined && e.hp > 0 && Math.abs(e.x - c.x) <= FORMATION.support &&
+    c.supported = c.route === undefined && s.companies.some(e => e.owner === c.owner && Math.abs(e.x - c.x) <= FORMATION.support &&
+      e !== c && e.route === undefined && e.hp > 0 &&
       (e.x - c.x) ** 2 + (e.y - c.y) ** 2 <= FORMATION.support ** 2);
     // The current step is the first elapsed interval since the order.
     if (preparing(s, c) && t !== T.FORD && (c.cohesion ?? 100) >= FORMATION.braceMin)

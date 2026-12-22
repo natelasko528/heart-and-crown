@@ -73,7 +73,41 @@ export function advanceLand(s: State, c: { x: number; y: number; type?: UType },
   }
 }
 
-interface Node { tile: number; cost: number; priority: number }
+// Scratch space shared by every search, so a path costs no allocation: a tile's distance counts only while its stamp
+// matches this search, and the open set is a binary heap held in three parallel arrays.
+let dist = new Float64Array(0), prev = new Int32Array(0), seen = new Uint32Array(0), search = 0;
+let heapTile = new Int32Array(1024), heapCost = new Float64Array(1024), heapKey = new Float64Array(1024), size = 0;
+// Flat-ground time per tile for this search's troop and snow, indexed by terrain.
+const pace = new Float64Array(Object.keys(T).length);
+function grow() {
+  const tiles = new Int32Array(size * 2), costs = new Float64Array(size * 2), keys = new Float64Array(size * 2);
+  tiles.set(heapTile); costs.set(heapCost); keys.set(heapKey);
+  heapTile = tiles; heapCost = costs; heapKey = keys;
+}
+// Immutable priorities keep the heap ordered when a cheaper path is discovered.
+function push(tile: number, cost: number, priority: number) {
+  if (size === heapTile.length) grow();
+  let i = size++;
+  while (i) {
+    const p = (i - 1) >> 1;
+    if (heapKey[p] <= priority) break;
+    heapTile[i] = heapTile[p]; heapCost[i] = heapCost[p]; heapKey[i] = heapKey[p]; i = p;
+  }
+  heapTile[i] = tile; heapCost[i] = cost; heapKey[i] = priority;
+}
+/** Drop the top entry: the last one sifts down into its place. */
+function pop() {
+  if (!--size) return;
+  const tile = heapTile[size], cost = heapCost[size], priority = heapKey[size];
+  let i = 0;
+  while (2 * i + 1 < size) {
+    let child = 2 * i + 1;
+    if (child + 1 < size && heapKey[child + 1] < heapKey[child]) child++;
+    if (priority <= heapKey[child]) break;
+    heapTile[i] = heapTile[child]; heapCost[i] = heapCost[child]; heapKey[i] = heapKey[child]; i = child;
+  }
+  heapTile[i] = tile; heapCost[i] = cost; heapKey[i] = priority;
+}
 
 /** A* uses octile distance on open ground as the minimum remaining time.
  * A harbor is reached from any connected shore tile within melee range. */
@@ -82,38 +116,15 @@ export function landPath(s: State, sx: number, sy: number, tx: number, ty: numbe
   const w = s.w, n = w * s.h, start = sy * w + sx;
   if (!walkable(s, sx, sy) || (!shore && !walkable(s, tx, ty)) || (sx === tx && sy === ty)) return [];
   const radius = shore ? 1 : 0;
-  const dist = new Float64Array(n).fill(Infinity), prev = new Int32Array(n);
-  dist[start] = 0;
-  // Immutable priorities keep the heap ordered when a cheaper path is discovered.
-  const heap: Node[] = [{ tile: start, cost: 0, priority: 0 }];
-  function push(tile: number, cost: number, x: number, y: number) {
-    const dx = Math.max(0, Math.abs(x - tx) - radius), dy = Math.max(0, Math.abs(y - ty) - radius);
-    const priority = cost + Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
-    let i = heap.length;
-    while (i) {
-      const p = (i - 1) >> 1;
-      if (heap[p].priority <= priority) break;
-      heap[i] = heap[p]; i = p;
-    }
-    heap[i] = { tile, cost, priority };
-  }
-  function pop() {
-    const best = heap[0], last = heap.pop()!;
-    if (heap.length) {
-      let i = 0;
-      while (2 * i + 1 < heap.length) {
-        let child = 2 * i + 1;
-        if (child + 1 < heap.length && heap[child + 1].priority < heap[child].priority) child++;
-        if (last.priority <= heap[child].priority) break;
-        heap[i] = heap[child]; i = child;
-      }
-      heap[i] = last;
-    }
-    return best;
-  }
+  if (dist.length < n) { dist = new Float64Array(n); prev = new Int32Array(n); seen = new Uint32Array(n); search = 0; }
+  if (++search === 0xffffffff) { seen.fill(0); search = 1; }
   const snow=snowCover(s);
-  while (heap.length) {
-    const {tile, cost} = pop();
+  for (let t = 0; t < pace.length; t++) pace[t] = 1 / landSpeed(type, t, snow);
+  dist[start] = 0; seen[start] = search;
+  size = 0; push(start, 0, 0);
+  while (size) {
+    const tile = heapTile[0], cost = heapCost[0];
+    pop();
     if (cost !== dist[tile]) continue;
     const x = tile % w, y = (tile / w) | 0;
     if (Math.abs(x - tx) <= radius && Math.abs(y - ty) <= radius) {
@@ -121,15 +132,19 @@ export function landPath(s: State, sx: number, sy: number, tx: number, ty: numbe
       for (let i = tile; i !== start; i = prev[i]) path.push(i);
       return path.reverse();
     }
-    const from = 1 / landSpeed(type, s.terrain[tile],snow);
-    for (const [dx, dy] of N8) {
-      const nx = x + dx, ny = y + dy, j = ny * w + nx;
-      if (!canStep(s, x, y, nx, ny) || dist[j] <= cost) continue;
+    const from = pace[s.terrain[tile]];
+    for (let d = 0; d < 8; d++) {
+      const dx = N8[d][0], dy = N8[d][1], nx = x + dx, ny = y + dy, j = ny * w + nx;
+      if (!canStep(s, x, y, nx, ny)) continue;
+      const known = seen[j] === search ? dist[j] : Infinity;
+      if (known <= cost) continue;
       // A centre-to-centre step spends half its length on each terrain.
-      const step = (from + 1 / landSpeed(type, s.terrain[j],snow)) * (dx && dy ? Math.SQRT1_2 : .5);
+      const step = (from + pace[s.terrain[j]]) * (dx && dy ? Math.SQRT1_2 : .5);
       const next = cost + step + (s.bAt[j] ? buildingCost(s.bAt[j]) : 0);
-      if (next >= dist[j]) continue;
-      prev[j] = tile; dist[j] = next; push(j, next, nx, ny);
+      if (next >= known) continue;
+      prev[j] = tile; dist[j] = next; seen[j] = search;
+      const ex = Math.max(0, Math.abs(nx - tx) - radius), ey = Math.max(0, Math.abs(ny - ty) - radius);
+      push(j, next, next + Math.max(ex, ey) + (Math.SQRT2 - 1) * Math.min(ex, ey));
     }
   }
   return [];
