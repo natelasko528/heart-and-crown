@@ -190,10 +190,10 @@ export function clampCam() {
   c.x = rail&&vw>mw ? (mw-vw)/2 : Math.max(-margin,Math.min(mw-vw+margin+pw,c.x));
   c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
   if (big) { const [x0, y0, x1, y1] = knownRect(s), mx = vw * 0.18, my = vh * 0.18; /* the explored land always keeps a good part of the view: at most 18% of it may be unexplored on each side */ if (x1 >= x0) { const lx = (x0 - 1) * TS - mx, hx = (x1 + 2) * TS + mx - vw + pw, ly = (y0 - 1) * TS - my, hy = (y1 + 2) * TS + my - vh; c.x = hx >= lx ? Math.max(lx, Math.min(hx, c.x)) : (lx + hx) / 2; c.y = hy >= ly ? Math.max(ly, Math.min(hy, c.y)) : (ly + hy) / 2; } }
-  // Never slide far past the valley's rim: at most a sliver of mist beside it (more above and below, where the bars cover it).
-  const rim = TS * .6, lo = -rim, hi = mw - vw + rim + pw, top = -rim - (app.hudTop + 8) / c.z, low = mh - vh + rim + 150 / c.z;
+  // Never slide far past the valley's west or east rim. Above and below, the bars and alerts cover
+  // the margin, and a keep near the edge still needs to come clear of them.
+  const rim = TS * .6, lo = -rim, hi = mw - vw + rim + pw;
   c.x = hi >= lo ? Math.max(lo, Math.min(hi, c.x)) : (lo + hi) / 2;
-  c.y = low >= top ? Math.max(top, Math.min(low, c.y)) : (top + low) / 2;
 }
 const h2 = (x: number, y: number, k = 0) => { let h = (x * 374761393 + y * 668265263 + k * 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 function region(x: number, y: number, k: number) { // smooth, patchy value for picking texture variants
@@ -237,7 +237,7 @@ const cvis = new Map<number, CompanyPose>();
 const bvis = new Map<number, { done: boolean; progress: number; hp: number; hit: number }>();
 let previousTime = -1;
 const chart=new StructureChart();
-let streets:StreetPlan|undefined;
+let streets:StreetPlan|undefined, streetsFor='';
 let vis = new Uint8Array(0), terr = new Int8Array(0), visT = -1, lastN = -1;
 type PlaceTile = { x: number; y: number; v: number; ok: boolean; recommended?: boolean; district?: 'local'|'frontier'; market?: ReturnType<typeof marketNeighbors> } & StudyPreview;
 let placeCache: { key: string; list: PlaceTile[]; best: number } = { key: '', list: [], best: 0 };
@@ -644,7 +644,10 @@ function refreshVis(s: State) {
   vis.fill(0); terr.fill(0);
   reveal(s, vis, seat);
   chart.update(s,seat,vis);
-  streets=streetPlan(s,chart.buildings);
+  // Re-plan the streets only when a building or newly scouted land could move them.
+  let scouted = 0; for (let i = 0; i < n; i++) scouted += s.explored[i];
+  const planned = [s.seed, chart.revision, scouted, s.buildings.length].join();
+  if (planned !== streetsFor) { streetsFor = planned; streets = streetPlan(s, chart.buildings); }
   if (s.multiplayer) {
     // Drop concealed interpolated positions and accumulated damage immediately.
     for (const c of s.companies) if (c.owner !== seat && !isVisible(s,Math.floor(c.x),Math.floor(c.y))) cvis.delete(c.id);
@@ -968,10 +971,29 @@ export function draw(dt: number, now: number, touchingMap = false) {
   drawMissionFx(dt, ambient);
 }
 
-function tokenPath(g: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, foe: boolean) {
-  g.beginPath();
-  if (!foe) { g.ellipse(x, y, rx, ry, 0, 0, 7); return; }
-  g.moveTo(x - rx * 1.2, y); g.lineTo(x, y - ry * 1.32); g.lineTo(x + rx * 1.2, y); g.lineTo(x, y + ry * 1.32); g.closePath();
+// Company tokens are painted once per colour and stretched to size: one blit each.
+const TOKEN_W = 200, TOKEN_H = 116, TOKEN_R = 72, TOKEN_SQUASH = .48;
+const tokens = new Map<string, HTMLCanvasElement>();
+function token(fill: string, rim: string, foe: boolean, sel: boolean) {
+  const key = fill + rim + foe + sel;
+  let c = tokens.get(key);
+  if (c) return c;
+  c = document.createElement('canvas'); c.width = TOKEN_W; c.height = TOKEN_H;
+  const g = c.getContext('2d')!, x = TOKEN_W / 2, y = TOKEN_H / 2;
+  const path = (grow: number) => {
+    const rx = TOKEN_R + grow, ry = TOKEN_R * TOKEN_SQUASH + grow * .7;
+    g.beginPath();
+    if (!foe) { g.ellipse(x, y, rx, ry, 0, 0, 7); return; }
+    g.moveTo(x - rx * 1.2, y); g.lineTo(x, y - ry * 1.32); g.lineTo(x + rx * 1.2, y); g.lineTo(x, y + ry * 1.32); g.closePath();
+  };
+  g.lineJoin = 'round';
+  path(12); g.fillStyle = '#0b060380'; g.fill();
+  path(0); g.fillStyle = fill; g.fill();
+  g.lineWidth = 13; g.strokeStyle = '#120a05'; g.stroke();
+  g.lineWidth = 7.5; g.strokeStyle = rim; g.stroke();
+  if (sel) { path(16); g.lineWidth = 11; g.strokeStyle = '#211103'; g.stroke(); g.lineWidth = 6; g.strokeStyle = rim; g.stroke(); }
+  tokens.set(key, c);
+  return c;
 }
 
 function drawDecor(s: State, x: number, y: number, t: number, r: number, now: number, elapsed = 0, moonlight = 0) {
@@ -1275,13 +1297,9 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
   if (sel && def0(c).range > 1.5) { const rg = rangeOf(s, c); ctx.strokeStyle = '#ffffff40'; ctx.lineWidth = 1.5 * pz; ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rg * TS, rg * TS * 0.86, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); } // bowshot, faintly
   // A solid token under every company: house colour, light rim, dark halo.
   // Friends stand on a disc, foes on a red-edged diamond.
-  const gx = v.x, gy = v.y + 8, foe = foeOfMine;
-  const token = (grow = 0) => tokenPath(ctx, gx, gy, rx + grow, ry + grow * .7, foe);
-  token(5 * pz); ctx.fillStyle = '#0b060380'; ctx.fill();
-  token(); ctx.fillStyle = out ? '#1a1414' : k?.color ?? '#2b2320'; ctx.fill();
-  ctx.lineWidth = 5.5 * pz; ctx.strokeStyle = '#120a05'; ctx.stroke();
-  ctx.lineWidth = 3 * pz; ctx.strokeStyle = sel ? '#ffd24a' : foe ? '#ff3b2e' : '#e9f2ff'; ctx.stroke();
-  if (sel) { token(7 * pz); ctx.lineWidth = 5 * pz; ctx.strokeStyle = '#211103'; ctx.stroke(); ctx.lineWidth = 2.5 * pz; ctx.strokeStyle = grouped ? '#fff9dc' : '#ffd24a'; ctx.stroke(); }
+  const stamp = token(out ? '#1a1414' : k?.color ?? '#2b2320', sel ? (grouped ? '#fff9dc' : '#ffd24a') : foeOfMine ? '#ff3b2e' : '#e9f2ff', foeOfMine, sel);
+  const tw = rx * TOKEN_W / TOKEN_R, th = ry * TOKEN_H / (TOKEN_R * TOKEN_SQUASH);
+  ctx.drawImage(stamp, v.x - tw / 2, v.y + 8 - th / 2, tw, th);
   if (eyed) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([6, 5]); ctx.lineDashOffset = now * 18; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 7 * pz, ry + 5 * pz, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   if (hurt) { ctx.strokeStyle = c.owner === app.onlineSeat ? '#ff5a4a' : '#fff2c0'; ctx.lineWidth = 4 * pz; ctx.beginPath(); ctx.ellipse(v.x, v.y + 8, rx + 3 * pz, ry + 2 * pz, 0, 0, 7); ctx.stroke(); lx -= v.face * 2.8 * (1 - smooth((time - v.hurt!) / .18)); }
   if (reduced) { lx = ly = rot = bob = 0; sqy = 1; }

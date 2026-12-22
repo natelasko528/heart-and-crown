@@ -54,7 +54,7 @@ export function streetPlan(s:StreetMap,sites:readonly StreetSite[]):StreetPlan{
     cost.fill(1e6);from.fill(-1);
     const start=keep.x+keep.y*w,buckets:number[][]=[[start]];
     cost[start]=0;
-    for(let c=0;c<buckets.length&&c<=30;c++)for(const i of buckets[c]??[]){
+    for(let c=0;c<buckets.length&&c<=96;c++)for(const i of buckets[c]??[]){
       if(cost[i]!==c)continue;
       const x=i%w,y=(i/w)|0;
       for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
