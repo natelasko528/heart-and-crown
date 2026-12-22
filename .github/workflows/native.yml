@@ -39,6 +39,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          # Maven Central refuses shared build machines that download everything each time (429)
+          cache: gradle
       - run: npm ci
       - run: npm run native:sync
       - name: The committed projects match a fresh sync
