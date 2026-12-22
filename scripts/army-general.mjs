@@ -27,7 +27,7 @@ export default async function army({page,tapSel,ff,shot,evalJs,viewMode,wait}){
   const general=()=>evalJs(()=>__hc.app.s.generals[0]);
   const company=()=>evalJs(()=>__hc.app.s.companies.find(c=>c.owner===0));
   await tap('[data-s="new"]');
-  await tap('[data-s="pace:short"]');
+  await tap('[data-s="more"]');await tap('[data-s="pace:short"]');
   await tap('#seed');
   await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
   await page.keyboard.type('1739');

@@ -13,7 +13,7 @@ export default async function dominion({page,tapSel,shot,wait,evalJs,ff}){
   }
   await tap('new');
   await page.$eval('#seed',e=>{e.value='4242'});
-  await tap('journey:campaign');await tap('house:anvil');
+  await tap('more');await tap('journey:campaign');await tap('house:anvil');
   await shot('house');
   await tap('tut:0');await tap('start');await tap('brief-go');
   await page.waitForFunction(()=>__hc.app.s&&!__hc.view.pending,{timeout:50000});

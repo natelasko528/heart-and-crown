@@ -31,13 +31,19 @@ export default async function test({page,tapSel,wait,ff,shot,viewMode}){
     const {app}=__hc,s=app.s;
     return {cam:app.cam,sel:app.sel,leader:s.generals[0].field,orders:s.companies.filter(c=>!c.owner).map(c=>c.order)};
   });
-  await tap('[data-s=new]');await tap('[data-s="pace:short"]');
+  await tap('[data-s=new]');await tap('[data-s="more"]');await tap('[data-s="pace:short"]');
   await tap('#seed');await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.keyboard.type('1739');
   for(const step of ['tut:0','start','brief-go'])await tap('[data-s="'+step+'"]');
   await page.waitForFunction(()=>window.__hc.app.s&&!__hc.view.pending,{timeout:70000});
   assert.equal(await page.evaluate(()=>!!document.querySelector('#app.depth')),viewMode==='3d');
   await tap('#clock');await wait(550);
   const dial='.mm-dial',large='.mm-large';
+  // Phones start with the map tray folded away; one tap brings it back and the choice is kept.
+  if(page.viewport().width<600){
+    await page.waitForSelector('.mm-restore',{visible:true});
+    assert.equal(await page.$eval(dial,e=>e.getBoundingClientRect().width),0,'Folded by default on a phone');
+    await tap('.mm-restore');
+  }
   await page.waitForSelector(dial,{visible:true});
   await shot('start');
   const before=await state();

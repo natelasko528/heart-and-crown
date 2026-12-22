@@ -33,7 +33,7 @@ import { keyboardButton, replaceContents, pressed, directClick, trackPresses, tr
 // HUD and bottom sheets. Everything you act with sits in the lower part of the screen.
 import { app, img, Tab, isFine, inputText, inputHtml } from './app';
 import { B, BType, BUILD_ORDER, U, UNIT_ORDER, SEL_HINT_MS, UType, TECH, RES, ResKey, Cost, ERA_NAMES, CATHEDRAL_STAGES, PERSONALITY_BLURB, ADVANCE_NEEDS, STYLES, EDICTS, FORMATION, STANCE_DESC, OUTLAW, faceOf, rulerOf, HOUSE_SIG, DECREES } from './sim/data';
-import { Company, Camp, Building, hostile, orderGroup, formationSlots, findPath, canReach, spawnTutorialBandit } from './sim/sim';
+import { Company, Camp, Building, hostile, orderGroup, formationSlots, findPath, canReach, spawnTutorialBandit, spawnTutorialGuard } from './sim/sim';
 import { researchRate, warSlowed, WAR_DRAG, weigh, keepTogether, queueStudy, RQ_MAX, buyArms, armsWhy, armsTier, armsCost } from './sim/sim'; // combat: battle odds, group pace, study queue, armoury
 import { COMBAT, ARMS, ARMS_ORDER, COUNTER, ABIL, VOLLEY, CHARGE, T } from './sim/data';
 import { battleState, battleEvents, useAbility, abilityWhy, onHillRanged, terrainOf, walled, bestVolleySpot, assaultOdds, autoSkills } from './sim/sim'; // tactics
@@ -46,7 +46,9 @@ import { EventDef, State, Kingdom, getB, unlockedB, unlockedU, costOfB, costOfU,
 import { buildingSprite, centerOn, placeTiles, bestSite, clampCam, TS } from './render';
 import { sfx } from './audio';
 import { sagaInvite } from './saga';
-import { missionRefresh, missionGo, goWhere, resetMissionUI, togglePeek, nowLine, mflags, placeAim, clearPlaceAim } from './missionui';
+import { tipHtml, dismissTip } from './tips';
+import { rewardNews, rewardBanner, resetRewards } from './rewards';
+import { missionRefresh, missionGo, goWhere, resetMissionUI, togglePeek, nowLine, goalSheetHtml, placeAim, clearPlaceAim } from './missionui';
 // the late-game economy: upgrades, the market exchange, feasts, the cathedral's stages, The Flowering's works
 import { sellSurplus, buildCivic, civicWhy, civicCost, ruinsInfo, ruinsWhy, rebuildRuins, storeCap, demolitionStorage, SELL_STEPS, tributaryRate, rushPrice, rushBuilding } from './sim/sim';
 import { CIVIC, paceName, NOTICE_GAP, SUPPLY } from './sim/data';
@@ -119,6 +121,7 @@ const isArmed = (key: string) => !!armed && armed.key === key && performance.now
 const arm = (key: string) => { armed = { key, at: performance.now(), until: performance.now() + 6000 }; };
 // a confirmation only counts after a short pause, so a double tap can never both arm and confirm
 const confirmed = (key: string) => isArmed(key) && performance.now() - armed!.at > 450;
+let preselected = -Infinity; // when a plot was chosen for the player: a double tap on a card must not build there
 let pausedConstruction: {id:number; at:number; toast:number} | undefined;
 let newBuilding: { id:number; ready:number } | undefined;
 const settling = (id:number) => newBuilding?.id === id && performance.now() < newBuilding.ready;
@@ -170,6 +173,8 @@ function focusPlace(s: State) {
   const aim = placeAim && performance.now() < placeAim.until && p.type === 'cottage' ? placeAim.t : null; // the objective asked to build toward a place: start on the free tile nearest it
   for (const t of pc.list) { x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x); y0 = Math.min(y0, t.y); y1 = Math.max(y1, t.y); const sc = aim ? -Math.hypot(t.x - aim[0], t.y - aim[1]) : t.v * 1000 - Math.hypot(t.x - k.hx, t.y - k.hy); if (sc > bs) { bs = sc; best = t; } }
   if (aim && p.x < 0) { p.x = best.x; p.y = best.y; clearPlaceAim(); }
+  // One thumb: the best plot is already chosen, so building takes one tap. A tap elsewhere moves it.
+  if (p.x < 0 && !builtHere) { const pick = bestSite(s, pc.list); if (pick) { p.x = pick.x; p.y = pick.y; preselected = performance.now(); } }
   const f = freeWindow(), fw = f.w - 16, fh = f.bottom - f.top - 16;
   const angle = active() ? view.yaw : 0, c = Math.abs(Math.cos(angle)), si = Math.abs(Math.sin(angle)), dim = density() / app.cam.z;
   const cols = x1 - x0 + 1, rows = y1 - y0 + 1;
@@ -440,6 +445,7 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
   document.getElementById('app')!.addEventListener('click', ev => {
     const el = (ev.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || el.hasAttribute('disabled')) return;
     if (!directClick(ev) && performance.now() - mapTapAt < 350 && Math.hypot(ev.clientX - mapTapX, ev.clientY - mapTapY) < 56) return; // only the tap-through of the same finger, never a quick press elsewhere
+    if (el.id === 'tip-line') dismissTip();
     const [a, arg] = el.dataset.a!.split(':'); const s = app.s; if (!s) return; const k = s.kingdoms[0];
     if (a!=='nearby') selectionTools.nearby=undefined;
     if (a!=='selbox' && !(a==='cmd'&&arg==='info') && !(a==='field'&&arg==='select')) app.boxNext=false;
@@ -650,7 +656,7 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
       case 'pinfo': placeInfo = !placeInfo; placeKey = ''; break;
       case 'confirm': {
         const p = app.place;
-        if (!p || p.x < 0) break;
+        if (!p || p.x < 0 || ev.detail && performance.now() - preselected < 350) break;
         const placed = placeBuilding(s,k,p.type,p.x,p.y);
         if (!placed) { sfx.deny(); say('You cannot build that there right now.', 'warn'); break; }
         // Guard the newly exposed actions even if a slow paint delays the second click.
@@ -701,9 +707,9 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
         break;
       }
       case 'train': { const w = unitPath(s, k, arg as UType); if (w) {
-          if (s.tut === TUT_TRAIN) {
+          if (s.tut >= 0) {
             sfx.deny();
-            warnTarget(U[arg as UType].name + ' are locked. Train Spearmen now. Check Details for requirements.');
+            warnTarget(U[arg as UType].name + ' are locked. Train Spearmen for now. Check Details for requirements.');
           } else { sfx.tap(); goUnitPath(w); }
           break;
         }
@@ -817,7 +823,13 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
       case 'saga': actions.story(); break;
       case 'quit': actions.quit(); break;
       case 'noticeok': notice = null; noticeEnd = performance.now(); break;
-      case 'mis': actions.missions?.(); break;
+      case 'mis': {
+        // On a phone the goal line opens a short half sheet; the whole page is behind its "More".
+        if (el.closest('#mis') && (innerWidth < 600 || innerHeight < 500)) {
+          const open = app.breakdown !== 'goal'; closeSheet(); if (open) { setSel([]); app.boxNext = false; app.breakdown = 'goal'; }
+        } else { if (app.breakdown === 'goal') app.breakdown = ''; actions.missions?.(); }
+        break;
+      }
       case 'brief': actions.briefing?.(); break;
       case 'settings': actions.settings?.(); break;
       case 'about': actions.about?.(); break;
@@ -835,11 +847,13 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
           const msg='Recovered supplies · '+loot;
           say(msg,'receipt'); chronicle(s,msg);
         }
-        s.tut++; if (s.tut === STEPS.length - 1) closeSheet(); if (s.tut >= STEPS.length - 1) setSel([]); /* the mission tracker opens fully once nobody is under command */ break;
+        s.tut++; if (s.tut >= STEPS.length) { s.tut = -1; setSel([]); sfx.done(); } break;
       }
       case 'evopen': closeSheet(); app.order = null; app.selE = 0; /* your army stays selected */ cardForced = true; cardForcedAt = performance.now(); forcedNotice = pillIsNotice ? notice : null; if (app.speed) { speedBeforeCard = app.speed; app.speed = 0; } break; // the pill always opens the card, and the realm waits while you read it
       case 'tutskip': s.tut = -1; if (app.tab === 'menu') closeSheet(); break;
       case 'tx': { const n = +arg, at = toastAt.get(n); if (!openToast.has(n)) { openToast.add(n); const lt = liveToasts.find(x => x.n === n); if (lt) lt.at = performance.now(); } else if (at) { if (s.explored[at[1] * s.w + at[0]]) centreTile(at[0], at[1]); else say('That place lies beyond the fog. Send scouts to see it.', 'info'); } break; }
+      case 'tipok': dismissTip(); break;
+      case 'lane': laneUntil = performance.now() + 7000; break;
       case 'tmore': {
         // Snapshot the list so incoming news cannot shift a location out from under a finger.
         closeSheet(); app.breakdown = 'news'; news = s.toasts.slice().reverse();
@@ -1199,10 +1213,7 @@ function command(s: State, kind: string) {
     const scout = sel.find(c => c.order.kind === 'scout');
     if (scout) {
       marchLeader(s,'scout',-1,-1);
-      // An early scouting order is already a march. Leave the company
-      // selected so the next lesson can direct it to the bandit.
-      if (s.tut===TUT_MARCH) app.flags.marched=true;
-      else watchScout(scout);
+      watchScout(scout);
     }
     sfx.muster();
   } else if (kind === 'recall') {
@@ -1352,8 +1363,6 @@ export function mapTap(s: State, fx: number, fy: number, cmd = false, add = fals
     else { setSel(am ? (app.sel.includes(c.id) ? app.sel.filter(i => i !== c.id) : [...app.sel, c.id]) : [c.id]); lastOwnTap = { id: c.id, at: now }; } // a tap takes command of that company alone; with "+ Add" on, it joins or leaves the selection
     if(!am&&!exact&&lastOwnTap.id)selectionTools.showNearby(s,c.id);
     app.tab = ''; app.selB = 0; app.breakdown = ''; return; }
-  if (s.tut === 0 && (hit.b || hit.own || hit.camp)) { sfx.deny(); say('The steward is speaking. Tap his Go on button first.', 'warn'); return; } // round 15: a tap that did nothing now says why
-  if (s.tut === TUT_MARCH && sel.length && hit.b && hit.b.owner === 0) { sfx.deny(); ping(Math.floor(sel[0].x), Math.floor(sel[0].y), 1); say('Not a building. Tap open grass near your men and they will march there.', 'warn'); return; }
   if (sel.length) {
     if (hit.other) { attackCompanyOrAsk(s, sel, hit.other); return; }
     if (hit.camp) { attackCamp(s, sel, hit.camp); return; }
@@ -1681,6 +1690,7 @@ function pickHtml(s: State, k: Kingdom, p: PickCard) {
   return `<div class="pic" style="background-image:url(${img(p.pic)})"><h3>${esc(p.title)}</h3></div>${p.until !== undefined ? '<div class="timer"><u id="evt"></u></div>' : ''}<p>${esc(p.text)}</p><div class="ch">${p.opts.map((o, i) => `<button class="btn" data-a="pick:${p.key},${i}" id="pick-${i}" ${o.why ? 'disabled' : ''}>${o.art ? `<img class="pk" src="${img(o.art)}" alt="">` : ''}${esc(o.label)}${o.cost ? costHtml(k, o.cost) : ''}<small>${esc(o.why || o.hint)}</small></button>`).join('')}<button class="btn later" data-a="picklater" id="picklater">Decide later</button></div>`;
 }
 let cardAt = 0, cardKey = '', floatTapAt = 0; // when the decision card or notice now on screen first appeared; when a floating button was last tapped
+let laneUntil = 0; // phones: the lane shows one item until "+N" is tapped
 const openToast = new Set<number>(), toastAt = new Map<number, [number, number] | null>(), toastMk = new Map<number, (n: number) => string>(); let folded = 0; const foldAt: number[] = []; // toasts: opened to full text; where each points; folded count
 let lastSimT = -1, cardForced = false, speedBeforeCard = 0, cardForcedAt = 0; let forcedNotice: Notice | null = null; // the notice tapped open from its pill: it stays open until answered
 // screens under ~700 px tall: a card would cover half the map, so it waits as a pill with a clear tap to decide
@@ -1760,7 +1770,7 @@ function raidChip(s: State): string {
   const base=knownCamp(s,last.source?.camp);
   const camp=base ? `<button class="toast battle raidsend" data-a="camp:${base.id}" id="raid-camp" aria-label="Show bandit camp">Camp</button>` : '';
   const origin=last.source?.paid!==undefined?'Hired raid':last.source?.camp && last.source.camp>0 && !base?'Raid · camp hidden':'Raid';
-  return `<div class="raid-row"><button class="toast bad battle raid" data-a="toast:${last.x},${last.y}" id="raid"><span class="bt">${origin} · ${esc(location)}</span><span class="go">›</span></button>${camp}${send}</div>`;
+  return `<div class="raid-row"><button class="toast bad battle raid" data-a="toast:${last.x},${last.y}" id="raid"><span class="bt"><span>${origin}</span><i class="sep"> · </i><span>${esc(location)}</span></span><span class="go">›</span></button>${camp}${send}</div>`;
 }
 // Raiders in your workplaces (a realm's, not a bandit camp's): work has stopped there until troops drive them off.
 function lootChip(s: State): string {
@@ -1806,6 +1816,7 @@ const NOW_TXT: Record<string, (f: Side) => string> = {
   weakM: () => 'Your line has low cohesion', weakT: () => 'Their formation is breaking',
   numM: () => 'You far outnumber them', numT: () => 'They far outnumber you', routT: f => `Their ${nm(f.ty)} are routing`, routM: f => `Your ${nm(f.ty)} are routing`, wallT: () => 'Their shield wall holds', wallM: () => 'Your shield wall holds', flankT: f => `You have their ${poss(nm(f.ty))} flank`, flankM: f => `Your ${nm(f.ty)} are flanked`, hillM: () => 'Your archers hold the hill', hillT: () => 'Their archers hold the hill', fordT: () => 'They are caught in the ford', fordM: () => 'You are caught in the ford', forestT: () => 'They shelter in the forest', ctrM: f => `Your ${nm(f.ty)} counter them`, ctrT: f => `Their ${nm(f.ty)} counter you` };
 function battleChip(s: State): string {
+  if (s.tut >= 0 && s.companies.some(c => c.tut && c.awaitingOrder)) return ''; // the first fight starts when you order it
   const bs = currentBattles(s); if (!bs.length) return keepRaceChip(s); const now = performance.now();
   const b = bs.slice().sort((a, c) => c.mine.length + c.foes.length - a.mine.length - a.foes.length)[0];
   const [sx, sy] = scr(b), f = freeWindow(); const off = sx < 0 || sx > f.w || sy < f.top || sy > f.bottom;
@@ -1884,7 +1895,7 @@ export function refresh() {
     : !availableTechs(k).length ? '<span>No studies available</span>'
     : k.chosen && k.idleAt !== undefined ? s.time-k.idleAt>=45 ? '<span>Choose a study · Your decision</span>' : `<span>Pick a study · Auto in ${Math.ceil(45-s.time+k.idleAt)}s</span>`
     : '<span>Choose a study</span>';
-  const clock = app.speed === 0 && (app.sel.length || app.ship || generalMap.realm === s) ? fmtTime(s.time) : app.speed === 0 ? 'Resume' : left < 300 ? glyph('hourglass') + fmtTime(Math.max(0, left)) : fmtTime(s.time);
+  const clock = app.speed === 0 && (app.sel.length || app.ship || generalMap.realm === s) ? fmtTime(s.time) : app.speed === 0 ? 'Paused' : left < 300 ? glyph('hourglass') + fmtTime(Math.max(0, left)) : fmtTime(s.time);
   set('strip', `<span class="era">${ERA_NAMES[k.era]}${skyReadout(s.time, s.seed)}</span><button class="study" data-a="tab:learn" title="Study: open Learn (L)">${glyph('learn')}<div>${study}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="${app.speed ? `Pause at ${fmtTime(s.time)}` : `Resume at ${lastSpeed}×`}" title="Pause or resume (Space)"><span>${clock}</span></button>`);
   void amHtml; // the ambition now shows on the mission page as a side goal (see missionui.ts)
   set('speed', [0, 1, 2, 3].map(v => {
@@ -1897,7 +1908,7 @@ export function refresh() {
   dot('learn', !k.researching && availableTechs(k).length > 0); dot('army', companiesOf(s, 0).some(c => s.time - c.fight < 2)); dot('build', !!s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.prog === -1));
   reportFights(s, currentBattles(s));
   // toasts: the same news twice in a row is one toast with a count; ordinary news sits top right, bad news top left
-  for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; if (ts.pic) { const same = (n: Notice | null) => !!n && n.title === (ts.title ?? 'News') && n.html.includes(esc(ts.text)); if (same(notice) || noticeQ.some(same)) continue; noticeQ.push({ at: performance.now(), born: performance.now(), urgent: ts.kind === 'bad', reward: ts.reward, title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; }
+  for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; if (rewardNews(s, ts)) continue; if (ts.pic) { const same = (n: Notice | null) => !!n && n.title === (ts.title ?? 'News') && n.html.includes(esc(ts.text)); if (same(notice) || noticeQ.some(same)) continue; noticeQ.push({ at: performance.now(), born: performance.now(), urgent: ts.kind === 'bad', reward: ts.reward, title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; }
     // Outlaw warnings are represented by live orders. Let the outcome
     // (including a building burning down) through as ordinary news.
     if (/are pillaging your|riding for your/.test(ts.text)) continue;
@@ -2033,7 +2044,16 @@ export function refresh() {
   if (pick && pickBusy && !pill) pill = `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(pick.pic)}" alt=""><span><b>${esc(pick.title)}</b>${view.width < 460 ? '<br>' : ' · '}${pick.until !== undefined ? Math.max(0, Math.ceil(pick.until - s.time)) + 's · ' : ''}<u>Decide</u> ›</span></button>`;
   { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : pickShown ? pickShown : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
   const more = badQ.length + folded; const toastHtml = (x: LiveToast) => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }; /* a hint for a dead tap rides above the event pill, so it is always seen */
-  const isWarn = isWarnT; set('toasts', raidChip(s) + lootChip(s) + battleChip(s) + liveToasts.filter(isWarn).map(toastHtml).join('') + pill + liveToasts.filter(x => !isWarn(x)).map(toastHtml).join('') /* only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade */ + (more ? `<button class="toast more" data-a="tmore" id="tmore" aria-label="Read recent news"><span>News</span>${badQ.length ? '<span class="news-alert">Alerts</span>' : ''}</button>` : ''));
+  const isWarn = isWarnT;
+  // One lane, most pressing first. Only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade.
+  const lane = [...liveToasts.filter(isWarn).map(toastHtml), raidChip(s), lootChip(s), battleChip(s), pill, ...liveToasts.filter(x => !isWarn(x)).map(toastHtml)].filter(Boolean);
+  const journal = more ? `<button class="toast more" data-a="tmore" id="tmore" aria-label="Read recent news"><span>News +${more}</span>${badQ.length ? '<span class="news-alert">Alerts</span>' : ''}</button>` : '';
+  const hidden = lane.length - 1;
+  const folding = hidden > 0 && now > laneUntil && (innerWidth < 600 || innerHeight < 500);
+  const tip = !lane.length && !journal ? tipHtml(s, k, busy || commanding || !!ev || !!notice || !!pickShown) : '';
+  set('toasts', folding
+    ? `<div class="lane">${lane[0]}<button class="lane-n" data-a="lane" id="lane-more" aria-label="Show ${hidden} more">+${hidden}</button></div>`
+    : lane.join('') + journal + tip);
   // direct command: the bar, and the select-all / deselect buttons beside the map
   if (!app.sel.length) { addMode = false; orderPanel = ''; }
   if (!pressed($('cmd'))) {
@@ -2079,6 +2099,7 @@ export function refresh() {
   if (threat || raidLog.length) scoutView = undefined;
   missionRefresh(s, k, { busy: busy || commanding || threat, mapMode, card: (!cardBusy && !!(s.event || notice)) || !!pickShown }); // while you command, fight or are threatened, the tracker folds to one row
   tutorial(s, k);
+  rewardBanner($('screen').classList.contains('on') || $('event').style.display !== 'none');
   syncHud(kind, t ? Math.min(1,k.rprog/tc) : -1, t?.name??'');
   // tell the CSS how tall the top bar and the steward card are, so toasts and the card never sit under them
   const tutEl = $('tut'); const lk = $('top').offsetHeight + ':' + (tutEl.classList.contains('on') ? tutEl.offsetHeight + 6 : 0) + ':' + $('bottom').offsetHeight + ':' + $('mis').offsetHeight;
@@ -2113,7 +2134,7 @@ export function resetUI() { $('app').classList.remove('tabs-open'); clearShip();
   selectionTools.reset();
   generalMap.select(null);generalMap.army=null;
   app.sel = []; app.selE = 0; app.boxNext = false; siegeAsk = null; app.ask = null; app.lasso = null;
-  tutB = false; tutFocus = -1; tutSeen = -2; tutFold = false; resetMissionUI();
+  tutB = false; stagedAt = ''; tutSeen = -2; tutFold = false; resetMissionUI(); resetRewards();
   // A new realm reuses company and message IDs and starts its clock over at zero.
   follow = undefined;
   scoutView = undefined;
@@ -2159,6 +2180,7 @@ function sheet(s: State, k: Kingdom): string {
   const r = k.rates;
   if (app.place) return placeBar(s, k);
   if (app.order) return orderBar();
+  if (app.breakdown === 'goal') return head('Next goal', 'ui_goal', '', true) + goalSheetHtml(s);
   if (!s.multiplayer && app.breakdown.startsWith('steward-')) return head('Steward','ui_realm','<button class="fleet-open" data-a="tab:realm">Realm</button>',true) + stewardSheet(s,k,app.breakdown.slice(8),costHtml);
   if (app.breakdown) return breakdown(s, k, app.breakdown);
   if (app.selB) { const b = getB(s, app.selB); if (b) return buildingSheet(s, k, b); app.selB = 0; }
@@ -2253,15 +2275,13 @@ function siteOptions(s:State, type:BType, sites:WorkSite[], chosen?:WorkSite) {
     const tile = bestSite(s,sites.filter(t=>foundingSite(s,type,t.x,t.y)===zone));
     if (!tile) return '';
     const local=zone==='local';
-    const title=local?'Local':'Frontier';
-    const workers = B[type].workers - Number(local);
+    const title=local?'Near keep':'Farther out';
     const bonus=foundingLabel(type,zone,s);
     return `<button type="button" id="${tile===best?'suggest':'suggest-'+zone}" data-a="suggest:${zone}"
-      aria-pressed="${chosen===tile}" title="Preview ${title.toLowerCase()} site">
-      <b><span class="zone-${zone}" aria-hidden="true">${title[0]}</span> ${title} · ${Math.round(tile.v*60)}${tile.gain?' ✦':''}</b><small>${bonus}</small>
-      <small>${workers} worker${workers===1?'':'s'}</small></button>`;
+      aria-pressed="${chosen===tile}" title="${title}: ${bonus}${local?', one fewer worker':''}">
+      <b>${title} · ${Math.round(tile.v*60)}${tile.gain?' ✦':''}</b><small>${bonus}${local?', 1 fewer worker':''}</small></button>`;
   }).join('');
-  return `<div class="site-choices" role="group" aria-label="Preview first ${B[type].name} sites">${buttons}</div>`;
+  return `<div class="site-choices" role="group" aria-label="Optional: where the first ${B[type].name} stands">${buttons}</div>`;
 }
 function placeBar(s: State, k: Kingdom): string {
   const p = app.place!, d = B[p.type], pc = placeTiles(s, p.type), c = costOfB(s, k, p.type), afford = canAfford(k, c), cot = p.type === 'cottage';
@@ -2295,11 +2315,11 @@ function placeBar(s: State, k: Kingdom): string {
   if (!s.multiplayer && placeInfo && chosen && p.type !== 'cathedral') info = info.replace('<div class="pinfo">','<div class="pinfo"><button class="sw-link" id="steward-queue" data-a="steward:queue">Plan this site</button>');
   if (placeInfo && d.out) info += '<p>Base yield includes completed studies. Staffing, loyalty, winter and edicts can change the final amount.</p>';
   if (options && placeInfo) {
-    const trade = p.type==='lumber' ? 'Local crews return timber. Frontier foresters supply scribes with writing materials.'
-      : p.type==='quarry' ? 'Local crews deliver stone. Frontier quarries sell stone to passing traders.'
-      : 'Local farms house two more settlers. Frontier farms support an extra company up to the army limit.';
-    info += `<p>Only your first ${d.name} qualifies. Local sites lie within three steps of the keep and use one fewer worker. Diagonals count as two steps.</p>
-      <p>${trade} ${p.type==='farm'?'':'Local crews fill storage first. They sell only the excess, worth up to 5 gold.'} Bonuses start when construction finishes.</p>`;
+    const trade = p.type==='lumber' ? 'Near the keep you get timber at once. Farther out your scribes learn faster.'
+      : p.type==='quarry' ? 'Near the keep you get stone at once. Farther out the quarry earns gold.'
+      : 'Near the keep the farm houses 2 more people. Farther out you may field one more company.';
+    info += `<p>Only your first ${d.name} gets a bonus. Near the keep means within three steps: one fewer worker. Diagonals count as two steps.</p>
+      <p>${trade} ${p.type==='farm'?'':'Goods fill the stores first; any excess sells for up to 5 gold.'} Bonuses start when construction finishes.</p>`;
   }
   if (p.type === 'harbor') {
     info = `<div class="yard-prices" aria-label="Ship prices">${(['cutter','barge'] as const).map(ship =>
@@ -2657,78 +2677,83 @@ interface Step { text: string | ((s: State, k: Kingdom) => Hint); glow?: string;
 const listOpen = (t: Tab) => app.tab === t && !app.place && !app.order && !app.breakdown && !app.selB;
 function buildStep(type: BType, why: string, where: string) {
   return (): Hint => { const n = B[type].name, p = app.place;
-    if (p && p.type === type) return p.x >= 0 ? [`Good. Now tap <b>Build ${n} here</b>.`, '#confirm'] : [where, ''];
+    if (p && p.type === type) return p.x >= 0 ? [`The best plot is chosen. Tap <b>Build ${n} here</b>, or pick another tile.`, '#confirm'] : [where, ''];
     if (p) return [`That is a different building. Tap <b>Back</b>, then choose <b>${n}</b>.`, '#pback'];
     if (listOpen('build')) return [`${why} Choose <b>${n}</b>.`, '#card-' + type];
     return [`${why} Tap <b>Build</b>, then choose <b>${n}</b>.`, '#nav-build']; };
 }
-const TUT_TRAIN = 7;
-const TUT_MARCH = 9; // the step that asks for a tap on open ground
+const theScout = (s: State) => s.companies.find(c => c.tut);
+const engagedOn = (s: State, id: number) => companiesOf(s,0).find(c=>c.tgt===id || (c.order.kind==='attack' && c.order.id===id));
+/** The scout and your men, both on stage for the first two lessons. */
+function stageFight(s: State) {
+  let b = theScout(s);
+  if (!tutB) { b = spawnTutorialBandit(s) ?? undefined; tutB = true; if (b) { spawnTutorialGuard(s, b); app.ui++; } }
+  return b;
+}
+// Seven short lessons: choose your men, send them in, win, feed the town, cut timber, study, collect.
 const STEPS: Step[] = [
-  { text: 'A bandit scout crossed the border at dawn. Feed the town and train spearmen before he reaches the keep.', mood: 'advisor_happy' },
-  { text: () => [active() ? (isFine() ? 'Drag to pan and scroll to zoom. Hold Alt while dragging to rotate and tilt.' : 'Drag to pan. Pinch to zoom. Twist or tap the compass to turn.') : isFine() ? 'Drag or use WASD to pan. Scroll to zoom.' : 'Drag to explore. Pinch to zoom.', ''], done: s => app.flags.moved > 140 || app.tab === 'build' || !!app.place || countOf(s, 0, 'farm') > 0 },
-  { text: buildStep('farm', 'Your people must eat.', '<b>Tap a green tile.</b> Higher numbers give you more food each minute.'), done: s => countOf(s, 0, 'farm') > 0 },
-  { text: buildStep('lumber', 'Now timber.', '<b>Tap a tile beside trees</b> for more timber.'), done: s => countOf(s, 0, 'lumber') > 0 },
-  { text: buildStep('cottage', 'Your workers need homes.', '<b>Place a cottage</b> on a glowing tile. Markets make good neighbours.'), done: s => countOf(s, 0, 'cottage') > 0 },
-  { text: 'Tap the <b>bread</b> above to check your food supply.', glow: '#chip-food', done: () => app.flags.breakdown },
-  { text: () => listOpen('learn') ? ['Choose your first study. Any of them will serve you.', '#sheet .item:not([disabled])'] : ['Knowledge moves you through the ages. Open <b>Learn</b>.', '#nav-learn'], done: (_s, k) => !!k.researching || k.techs.length > 0 },
-  { text: () => listOpen('army') ? ['Raise a company of <b>Spearmen</b>.', '#train-militia'] : ['The land beyond is hidden. Open <b>Army</b>.', '#nav-army'], done: (s, k) => k.training.length > 0 || companiesOf(s, 0).length > 0 },
-  // direct command, learnt by doing: select, march, attack a feeble bandit scout placed near the keep, then scout
-  { text: s => { const mine = companiesOf(s, 0); if (!mine.length) {
-        const training = s.kingdoms[0];
-        if (!training.training.length) return ['Open <b>Army</b> and train a new company.', '#nav-army'];
-        if (!app.speed) return ['<span class="drill">Training paused.<button id="tut-resume" data-a="speed:t" class="btn go">Resume</button></span>', '#tut-resume'];
-        return ['Your spearmen are mustering. Ready in <b>' + Math.ceil(trainingSeconds(training)) + 's</b> of game time.', ''];
-      }
-      if (tutFocus !== 0) { tutFocus = 0; closeSheet(); setTimeout(() => { const c = app.s && app.s.tut >= 0 ? companiesOf(app.s, 0)[0] : null; if (c) centreTile(Math.floor(c.x), Math.floor(c.y)); }, 350); } // centre once the sheet has closed and this card has its full height, or the men end up underneath it on a small phone
-      if (app.tab || app.selB || app.breakdown || app.place) return ['Close this panel with the <b>×</b> so you can see your men.', '#sheet h2 .x'];
-      return ['<b>Tap your spearmen</b> in the blue ring near the keep.', '']; }, done: s => selected(s).length > 0 },
-  { text: s => { if (!selected(s).length) return ['Tap your spearmen again to select them.', '']; return ['The white ring marks your company. <b>Tap open ground</b> to march.', '']; }, done: () => !!app.flags.marched },
-  { text: s => { const b = spawnTutorialBandit(s); if (b) { if (!tutB) { tutB = true; const k = s.kingdoms[0]; if (active()) centreTile(Math.floor(b.x), Math.floor(b.y)); else centreTile(Math.round((b.x + k.hx) / 2), Math.round((b.y + k.hy + 1) / 2)); } ping(Math.floor(b.x), Math.floor(b.y), 1.2); } else tutB = true;
+  { text: s => { if (!stageFight(s)) return ['', '']; return ['Bandits at the border! <b>Tap your spearmen</b> in the blue ring.', '']; },
+    mood: 'advisor_happy', done: s => selected(s).length > 0 || tutB && !theScout(s) },
+  { text: s => { const b = stageFight(s);
       if (app.ask) return ['That is a neighbour at peace. Tap <b>Stay at peace</b>.', '#ask-no'];
-      if (b) {
-        const engaged=companiesOf(s,0).find(c=>c.tgt===b.id || (c.order.kind==='attack' && c.order.id===b.id));
-        if (engaged) {
-          const contact=s.time-engaged.fight<2.5 && (engaged.hp<engaged.maxHp || b.hp<b.maxHp);
-          if (!contact) return ['<b>Attack ordered.</b> Let your spearmen close the distance before locking shields.', ''];
-          if (walled(s,engaged)) return ['<b>Shields locked.</b> Incoming blows do less than half damage. Your men hold their ground.', ''];
-          if (engaged.type==='militia' && !abilityWhy(s,engaged) && app.sel.length===1 && app.sel[0]===engaged.id && !app.tab)
-            return ['<b>In combat.</b> Tap <b>Wall</b> to lock shields and take less damage, or let your men fight on.', '#cmd-ability'];
-          return ['<b>In combat.</b> Watch the health bars. Your company fights until the scout breaks.', ''];
-        }
-      }
-      if (!selected(s).length) return ['A bandit scout is skulking near your keep. First <b>tap your spearmen</b> to select them.', ''];
-      return ['Tap the <b>bandit in the red ring</b> to attack. Watch for the wind-up.', '']; }, done: s => tutB && !s.companies.some(c => c.tut) },
-  { text: () => {
-      if (!app.sel.length) return ['Well struck. Tap your spearmen again.', ''];
-      if (app.tab || app.selB || app.breakdown) return ['Close this panel to see your orders.', '#sheet h2 .x'];
-      return orderPanel === 'more' ? ['Tap <b>Scout</b> to explore the fog.', '#cmd-scout'] : ['Well struck. Tap <b>More</b> for stances and scouting.', '#cmd-more'];
-    }, done: s => companiesOf(s, 0).some(c => c.order.kind === 'scout') },
-  { text: () => app.sel.length && !app.tab ? ['Tap <b>Deselect</b> to return to your mission.', '#cmd-x'] : app.tab || app.selB || app.breakdown || app.place || app.order ? ['Good. Now close this panel with the <b>×</b>.', '#sheet h2 .x'] : ['Tap the <b>mission banner</b> above to see your objectives and rivals.', '#mis-head'], done: () => mflags.opened },
-  { text: 'Your scouts found a cart. Begin your reign with stone for a tower or timber for troops.', mood: 'advisor_happy' },
+      if (b) ping(Math.floor(b.x), Math.floor(b.y), 1.2);
+      if (app.tab || app.selB || app.breakdown || app.place) return ['Close this panel with the <b>×</b> so you can see your men.', '#sheet h2 .x'];
+      if (!selected(s).length) return ['Tap your spearmen in the blue ring again.', ''];
+      return ['Now tap the <b>bandit in the red ring</b> to attack.', ''];
+    }, done: s => tutB && (!theScout(s) || !!engagedOn(s, theScout(s)!.id)) },
+  { text: s => { const b = theScout(s); const c = b && engagedOn(s, b.id);
+      if (b && !c) return !selected(s).length ? ['Tap your spearmen to select them.', ''] : ['Tap the <b>bandit</b> to attack him.', ''];
+      if (!c || !b) return ['', ''];
+      if (!app.speed) return ['<span class="drill">Game paused.<button id="tut-resume" data-a="speed:t" class="btn go">Resume</button></span>', '#tut-resume'];
+      if (!(s.time-c.fight<2.5 && (c.hp<c.maxHp || b.hp<b.maxHp))) return ['<b>Attack ordered.</b> Your men are closing in.', ''];
+      if (walled(s,c)) return ['<b>Shields locked.</b> Blows do less than half damage.', ''];
+      if (c.type==='militia' && !abilityWhy(s,c) && app.sel.length===1 && app.sel[0]===c.id && !app.tab)
+        return ['<b>Fighting!</b> Tap <b>Wall</b> to take less damage.', '#cmd-ability'];
+      return ['<b>Fighting!</b> Watch the health bars.', ''];
+    }, done: s => tutB && !theScout(s) },
+  { text: buildStep('farm', 'Won! Now feed your town.', 'Tap a green tile. Higher numbers give more food.'), done: s => countOf(s, 0, 'farm') > 0 },
+  { text: buildStep('lumber', 'Now timber.', 'Tap a tile beside trees.'), done: s => countOf(s, 0, 'lumber') > 0 },
+  { text: () => listOpen('learn') ? ['Choose your first study. Any of them will serve.', '#sheet .item:not([disabled])'] : ['Studies make you stronger. Open <b>Learn</b>.', '#nav-learn'], done: (_s, k) => !!k.researching || k.techs.length > 0 },
+  { text: 'Your realm is under way. Scouts found a cart: take one.', mood: 'advisor_happy' },
 ];
+const TUT_FIGHT_END = 3; // the first lesson after the fight
 let glowing: Element[] = [];
-let tutSeen = -2, tutFold = false, tutGlow = ''; let selKey = ''; let tutB = false, tutFocus = -1; // the tutorial's bandit scout has been placed; the camera has been brought to the troops
+let tutSeen = -2, tutFold = false, stagedAt = ''; let selKey = ''; let tutB = false; // the tutorial's scout and your men have been placed; the view they were framed for
+/** Keep both sides of the first fight in the open part of the map, at any screen size. */
+function frameFight(s: State) {
+  const b = theScout(s), c = companiesOf(s, 0)[0]; if (!b || !c || view.pending) return;
+  const key = [innerWidth, innerHeight, active()].join(); if (key === stagedAt) return; stagedAt = key;
+  const f = freeWindow(), mx = (b.x + c.x) / 2, my = (b.y + c.y) / 2;
+  for (let i = 0; i < 4; i++) {
+    anchor(mx, my, f.w / 2, (f.top + f.bottom) / 2); clampCam();
+    if ([b, c].every(u => { const [x, y] = project(u.x, u.y); return x > 40 && x < f.w - 40 && y > f.top + 40 && y < f.bottom - 30; })) break;
+    app.cam.z = Math.max(.6, app.cam.z * .86);
+  }
+}
 function tutorial(s: State, k: Kingdom) {
   const el = $('tut'); for (const g of glowing) g.classList.remove('pulse'); glowing = [];
   if (s.tut < 0 || s.tut >= STEPS.length || s.over) { if (s.tut >= STEPS.length) s.tut = -1; el.className = 'parch'; last.tut = ''; return; }
   let st = STEPS[s.tut]; while (st.done && st.done(s, k)) { s.tut++; sfx.done(); if (s.tut >= STEPS.length) { s.tut = -1; el.className = 'parch'; return; } st = STEPS[s.tut]; }
   const [text, glow] = typeof st.text === 'function' ? st.text(s, k) : [st.text, st.glow ?? ''];
   // with a sheet or the placement bar open the card shrinks to a strip, so it never hides what it is talking about
-  if (s.tut !== tutSeen) { tutSeen = s.tut; tutFold = false; }
+  if (s.tut !== tutSeen) {
+    tutFold = false;
+    if (tutSeen >= 0 && s.tut === TUT_FIGHT_END) { setSel([]); app.order = null; centreTile(k.hx, k.hy); }
+    if (s.tut === STEPS.length - 1) closeSheet();
+    tutSeen = s.tut;
+  }
   const fin = s.tut === STEPS.length - 1;
-  const over = fin && !!document.querySelector('#screen.on [data-s="mis-close"]');
-  // The last steward card is part of the mission page, above its paused HUD.
-  el.inert = $('screen').classList.contains('on') && !over;
-  el.className = 'parch on' + (s.tut > 0 || app.tab || app.selB || app.breakdown || app.place || app.order || app.sel.length ? ' mini' : '') + (tutFold ? ' fold' : '') + (over ? ' over' : '');
+  el.inert = $('screen').classList.contains('on');
+  el.className = 'parch on' + (!fin && (s.tut > 0 || app.tab || app.selB || app.breakdown || app.place || app.order || app.sel.length) ? ' mini' : '') + (tutFold ? ' fold' : '');
   const step = s.tut + 1;
-  set('tut', `<button class="tpic" data-a="tuttoggle" aria-label="${tutFold ? 'Show the steward' : 'Hide the steward'}, step ${step} of ${STEPS.length}"><img src="${img(st.mood ?? 'advisor')}" alt=""><span class="lesson-progress" aria-hidden="true">${step}/${STEPS.length}</span></button><div class="t"><span class="who">Steward · ${step} of ${STEPS.length}</span><span class="lesson">${text}</span><div class="row">${st.done ? '' : `<button class="btn go" data-a="tutnext">${fin ? '+15 stone' : 'Go on'}</button>`}${fin?'<button class="btn" data-a="tuttimber">+20 timber</button>':'<button class="skip" data-a="tutskip">Skip tutorial</button>'}</div></div>`);
+  set('tut', `<button class="tpic" data-a="tuttoggle" aria-label="${tutFold ? 'Show the steward' : 'Hide the steward'}, step ${step} of ${STEPS.length}"><img src="${img(st.mood ?? 'advisor')}" alt=""><span class="lesson-progress" aria-hidden="true">${step}/${STEPS.length}</span></button><div class="t"><span class="who">Steward · ${step} of ${STEPS.length}</span><span class="lesson">${text}</span><div class="row">${fin ? '<button class="btn go" data-a="tutnext">+15 stone</button><button class="btn" data-a="tuttimber">+20 timber</button>' : '<button class="skip" data-a="tutskip">Skip tutorial</button>'}</div></div>`);
+  if (s.tut < 2) frameFight(s);
   if (glow) for (const sel of glow.split(',')) { const g = document.querySelector(sel); if (g) { g.classList.add('pulse'); glowing.push(g); } }
   tutPlace(el, glow);
 }
 /** Round 15: on a phone the steward sits under the top bar, unless that would cover the control it points at (then it rides just above the bottom row); never both. */
 function tutPlace(el: HTMLElement, glow: string) {
-  el.classList.remove('lo'); if (el.classList.contains('over') || !matchMedia('(max-width:599px)').matches || !glow || el.classList.contains('fold')) return;
+  el.classList.remove('lo'); if (!matchMedia('(max-width:599px)').matches || !glow || el.classList.contains('fold')) return;
   const tg = glow.split(',').map(x => document.querySelector(x)).filter(Boolean) as HTMLElement[]; if (!tg.length) return;
   const hit = (r: DOMRect) => tg.some(g => { const q = g.getBoundingClientRect(); return q.width > 0 && q.bottom > r.top && q.top < r.bottom && q.right > r.left && q.left < r.right; });
   if (!hit(el.getBoundingClientRect())) return; el.classList.add('lo'); if (hit(el.getBoundingClientRect())) el.classList.remove('lo');

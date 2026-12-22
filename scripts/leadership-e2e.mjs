@@ -10,7 +10,7 @@ export default async function direct({page,tapSel,tapXY,evalJs,shot,ff,viewMode,
   };
   const frame=()=>evalJs(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
   await tap('[data-s="new"]');
-  await tap('#seed');
+  await tap('[data-s="more"]');await tap('#seed');
   await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.keyboard.type('1739');
   for(const s of ['tut:0','start','brief-go'])await tap('[data-s="'+s+'"]');
   await page.waitForFunction(()=>window.__hc?.app.s && !window.__hc.view.pending && document.querySelector('#clock'),{timeout:60000});

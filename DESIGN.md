@@ -242,3 +242,13 @@ Numbers live in `src/sim/data.ts` (BOONS, BOON_FX, ARREARS, TOWNHOUSE, CONTRACT,
 - Buildings other than the keep and walls are drawn about 0.89 (2D) and 0.87 (3D) of a tile so the lanes show.
 - Gains of one resource within about a second share a plate ("4 farms +288 food a minute"). Both maps show at most 2 rising lines on a narrow screen, 4 on a wide one, and they step aside from the corner map.
 - Unscouted land and the world beyond the rim are cool valley mist. The 2D camera shows at most 0.6 tile of it past the west and east edges.
+## Overhaul: first
+
+- Title: **Play now** starts a realm with no setup or briefing page, using remembered choices (defaults: Knight, Small, Standard, Valley). The tutorial is on for a first-timer. **Continue** comes first when a save exists. **Customize** opens setup; waterways, campaign, house, time limit and map number are folded under **More options**, and **Raise the banner** stays pinned. `#title-extra` is an empty row for other features.
+- Setup choices (not the seed) persist in `localStorage.hc_setup`. The briefing is a goal and three ways to win; rules and rivals fold away.
+- Tutorial, 7 steps: select your spearmen, order the attack, fight, place a Farm, place a Lumber Camp, choose a study, take a gift (+15 stone or +20 timber). A guard company arrives with the scout (solo tutorial only, only if you have no troops). Nothing engages until you order it. The first scout has 22 HP and 3 attack and pays 30 gold.
+- Later lessons are one-line tips (`src/tips.ts`), at most one at a time, 9 s each, 20 s apart, once per profile (`hc_tips`); a tip counts as told after 2 s on screen or a tap.
+- Reward banner (`src/rewards.ts`): chapter, new age, first fight, study (shorter), great victory. About 2.4 s, takes no taps, hidden under full pages and cards, no flying icons with reduced motion. Solo only.
+- Phones: one alert shows at a time with a **+N** button (opens the rest for 7 s), order: warnings, raid, battle, news. The minimap starts folded (`hc_minimap` remembers). The dashed territory line shows only while placing.
+- Placement preselects the best plot, so building is one tap; the district choice is an optional toggle ("Near keep" / "Farther out").
+- Tapping the mission banner on a phone opens the **Next goal** half sheet: two objectives, a **Meanwhile** side action when both only wait, and **More** for the full page.

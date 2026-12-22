@@ -10,7 +10,7 @@ import { faceOf, rulerOf, B, ROAD_PERK, ERA_NAMES, CATHEDRAL_STAGES, Personality
 import * as M from './sim/missions';
 import { floatText, ping, placeTiles } from './render';
 import { openTab, closeSheet, centreTile, say, startPlace, showPlaceGoal } from './ui';
-import { unlockedB, costOfB, canAfford, civicWhy, buildCivic } from './sim/sim';
+import { unlockedB, costOfB, canAfford, civicWhy, buildCivic, availableTechs, companiesOf } from './sim/sim';
 import { sfx } from './audio';
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -39,7 +39,32 @@ function firstMove(s: State): { label: string; where: M.Where; hint: string } | 
     return {label:'Book · Study', where:{tab:'learn'},hint:'Compare research times and choose a first study.'};
 }
 
+// Never leave the player with only a wait to do.
+function waiting(s: State, id: string) {
+  const w = M.objectiveStep(s, id)?.where, k = s.kingdoms[0];
+  if (!w || w.act || w.panel) return !w;
+  return !(w.tab || w.tile || w.chip || w.sel) || w.chip === 'pop' || w.tab === 'learn' && !!k.researching;
+}
+function sideAction(s: State): { label: string; where: M.Where; hint: string } {
+  const k = s.kingdoms[0], troops = companiesOf(s, 0);
+  if (!k.researching && availableTechs(k).length) return { label: 'Start a study', where: { tab: 'learn' }, hint: 'Choose any study.' };
+  if (troops.some(c => c.order.kind === 'hold')) return { label: 'Scout the fog', where: { tile: [Math.floor(troops[0].x), Math.floor(troops[0].y)], sel: '#cmd-scout,#cmd-more,#armyall' }, hint: 'Select your company, tap More, then Scout.' };
+  if (canAfford(k, costOfB(s, k, 'farm')) && placeTiles(s, 'farm').list.length) return { label: 'Add another farm', where: { tab: 'build', sel: '#card-farm' }, hint: 'More food brings more settlers.' };
+  return { label: 'Raise a company', where: { tab: 'army', sel: '#train-militia' }, hint: 'Soldiers hold the keep and scout the valley.' };
+}
+/** The half sheet behind the goal line: the next step, its button, and the whole page behind "More". */
+export function goalSheetHtml(s: State): string {
+  const p = M.chapterProgress(s), objs = M.activeObjectives(s, 2);
+  const row = (o: M.ObjView, first: boolean) => `<button class="item${o.urgent ? ' urgent' : first ? ' sel' : ''}" data-a="mgo:${o.id}" id="goal-${o.id}"><span class="t"><b>${esc(o.label)}${o.txt ? ` <em>${esc(o.txt)}</em>` : ''}</b>${first ? esc(o.why) : ''}<div class="bar y"><u style="width:${pct(o.frac)}%"></u></div></span><i class="go">${waiting(s, o.id) ? 'Waiting' : 'Show me ›'}</i></button>`;
+  const idle = objs.every(o => waiting(s, o.id));
+  return `<p class="goal-chapter">${p.ch < M.CHAPTER_COUNT ? `Chapter ${p.ch + 1} · ${esc(p.title)} · ${p.done}/${p.total}` : esc(p.title)}</p>
+    <div class="list">${objs.map((o, i) => row(o, i === 0)).join('')}
+    ${idle ? `<button class="btn go" data-a="mgo:side" id="goal-side">Meanwhile: ${sideAction(s).label} ›</button>` : ''}
+    <button class="btn" data-a="mis" id="goal-more">More: all goals and rivals</button></div>`;
+}
+
 export function missionGo(s: State, id: string) {
+  if (id === 'side') { const a = sideAction(s); goWhere(a.where, a.hint); return; }
   if (id === 'personal') {
     const move = firstMove(s);
     if (move) goWhere(move.where,move.hint);
@@ -171,13 +196,14 @@ export function trackerHtml(s: State, mode: 'full' | 'mini' | 'line'): string {
   const record = s.challenge?.kind === 'time' && shortGoal;
   if (quick) {
     const next = nextObjective(s, objs.slice(0,2));
-    const target = move ? 'personal' : next?.id;
+    const idle = !move && !!next && objs.slice(0,2).every(o => waiting(s, o.id));
+    const target = move ? 'personal' : idle ? undefined : next?.id;
     const label = target === 'frontier' && innerWidth < 365 ? 'Scout land'
       : move?.label ?? next?.label ?? o?.label ?? p.title;
     // Reveal the remaining tasks. Repeating the same button in the first
     // expanded row would leave no room to see a second task on small phones.
     const more = objs.filter(o => o.id !== target);
-    const action = target ? shortGoal && (innerWidth < 365 || shortGoal.length > 11) ? 'Go' : 'Show me' : 'Your mission';
+    const action = target ? shortGoal && (innerWidth < 365 || shortGoal.length > 11) ? 'Go' : 'Show me' : idle ? 'Meanwhile' : 'Your mission';
     const progress = p.total ? `${p.done}/${p.total}` : '✓';
     // Give the task its own count. The left button identifies the chapter.
     const task = move ? undefined : next ?? o;
@@ -268,6 +294,7 @@ const RIVAL_PLAN: Record<Personality, string> = {
 };
 /** A road is chosen with two taps (the first arms it), so a stray tap on the mission page never commits the realm. */
 export const roadAsk = { r: '', at: 0 };
+const WIN_SHORT: Record<M.Road, string> = { conquest: 'Take their keeps', cathedral: 'Raise a cathedral', learning: 'Finish The Flowering' };
 function roadsHtml() { return M.ROAD_ORDER.map(r => `<div class="item"><img class="ic" src="${img(M.ROADS[r].icon)}" alt=""><span class="t"><b>${M.ROADS[r].name}</b>${M.ROADS[r].win}</span></div>`).join(''); }
 const openingNames: Record<M.Opening,string> = {
   hearth:'Hearth', conquest:'Sword', cathedral:'Spire', learning:'Book',
@@ -291,9 +318,9 @@ function openingPicker(s:State, advice:string) {
       <div><small>First 3 chapters</small><b>${openingNames[active]} opening</b></div>
       <div><small>Replay goal</small><b>${esc(goalTitle(s.challenge))}</b></div>
     </div>` : '<p class="opening-freedom">Your first three chapters change. Every victory stays open.</p>'}
-    <div id="opening-steps" aria-live="polite">${plan}
+    <details class="brief-more"><summary>What this opening does</summary><div id="opening-steps" aria-live="polite">${plan}
       ${advice ? `<div class="opening-advice"><b>Map #${s.seed} · ${openingNames[active]}</b><p>${esc(advice)}</p></div>` : ''}
-    </div>
+    </div></details>
   </section>`;
 }
 export function briefingHtml(s: State, fresh: boolean): string {
@@ -303,13 +330,15 @@ export function briefingHtml(s: State, fresh: boolean): string {
   return `<div class="mbar briefing-actions">
       ${fresh ? '<button class="btn sm skipb" data-s="brief-back">‹ Back to setup</button>' : ''}
       <button class="btn sm skipb${fresh ? ' go' : ''}" data-s="brief-go">${fresh ? 'Start reign' : 'Close'} ›</button>
-    </div>${picker && (s.daily || s.decree) ? `<div class="panel parch" id="contest-note">${challengeHtml(s)}</div>` : ''}${sagaInvite(s, fresh?'start':'mission')}${picker ? openingPicker(s,advice) : '<h1 style="font-size:30px">Your mission<small>Make your realm the greatest in the valley before a rival does.</small></h1>'}
-    <div class="panel parch"><div class="row" style="align-items:flex-start"><img class="portrait" src="${img('advisor')}" alt=""><p style="margin:0;font-size:14px;line-height:1.35">My lord, this wooden hall and six souls are yours. ${rivals.length === 2 ? 'Two' : 'Three'} rival courts share the valley, and each means to rule it. <b>Win before they do.</b> I will tell you what to do next at every step.</p></div>
+    </div>${picker && (s.daily || s.decree) ? `<div class="panel parch" id="contest-note">${challengeHtml(s)}</div>` : ''}${sagaInvite(s, fresh?'start':'mission')}${picker ? openingPicker(s,advice) : '<h1 style="font-size:30px">Your mission<small>Win one of three ways before a rival does.</small></h1>'}
+    <div class="panel parch">
+    <div class="win-three">${M.ROAD_ORDER.map(r => `<span><img src="${img(M.ROADS[r].icon)}" alt=""><b>${openingNames[r]}</b><small>${WIN_SHORT[r]}</small></span>`).join('')}</div>
     ${picker ? '' : challengeHtml(s)}
     ${!picker && advice ? `<p class="valley-advice"><b>Map #${s.seed} · Opening move</b><br>${esc(advice)}</p>` : ''}
+    <details class="brief-more"><summary>Rules and rivals</summary>
     <label class="f">Three ways to win</label><div class="list">${roadsHtml()}</div><p class="note" style="margin:6px 0 0">If nobody has won when the ${paceName(s.limit)} reign's limit of ${Math.round(s.limit / 60)} minutes runs out (most end sooner), the chroniclers crown the realm with the most prestige.</p>
     <label class="f">Your rivals <span class="note">· meet them and Realm shows their real aim</span></label><div class="list">${rivals.map(o => `<div class="item${o.alive ? '' : ' done'}"><img class="portrait" src="${img('ruler_' + rulerIdx(o))}" alt=""><span class="t"><b>${esc(o.ruler)} of ${esc(o.name)}</b>${o.alive ? (RIVAL_PLAN[o.personality] ?? '') + (rulerOf(o) ? ' Scouts will tell you their ruler\'s trait.' : '') : 'Their keep has fallen.'}</span></div>`).join('')}</div>
-    <label class="f">How you will be guided</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t">The <b style="display:inline">mission banner</b> shows your chapter, objectives and the leader. Tap an objective to see where to act. On phones, the steward and unit orders temporarily take its place.</span></div></div>
+    <label class="f">How you will be guided</label><div class="item"><img class="ic" src="${img('ui_goal')}" alt=""><span class="t">The <b style="display:inline">mission banner</b> shows your next goal. Tap it for the action.</span></div></details></div>
     <div class="stack"><button class="btn go" data-s="brief-go">${fresh ? 'Begin · ' + esc(M.chapterInfo(0,s).title) : 'Back to the realm'}</button></div>`;
 }
 function raceHtml(s: State, r: M.Race) {

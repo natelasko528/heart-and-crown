@@ -8,7 +8,7 @@ export default async function marshal({page,tapSel,wait,shot}){
     await wait(170);
     assert(await tapSel(selector),selector);
   };
-  await tap('[data-s="new"]');await tap('[data-s="pace:short"]');
+  await tap('[data-s="new"]');await tap('[data-s="more"]');await tap('[data-s="pace:short"]');
   await page.$eval('#seed',e=>e.value='1739');
   for(const step of ['tut:0','start','brief-go'])await tap('[data-s="'+step+'"]');
   await page.waitForFunction(()=>!!window.__hc.app.s&&!window.__hc.view.pending,{timeout:60000});

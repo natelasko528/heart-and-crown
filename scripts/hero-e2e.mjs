@@ -10,7 +10,7 @@ export default async function hero({page, tapSel, ff, state, shot, evalJs, drag,
   };
   const frame = () => evalJs(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
   await tap('[data-s="new"]');
-  await tap('[data-s="pace:short"]');
+  await tap('[data-s="more"]');await tap('[data-s="pace:short"]');
   await tap('#seed');
   await page.keyboard.down('Control');
   await page.keyboard.press('a');

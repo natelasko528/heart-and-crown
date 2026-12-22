@@ -179,3 +179,10 @@ To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art no
 - `npx tsx scripts/looks-check.ts` (part of `test:art`): street plan rules and an emblem for every study.
 - `scripts/compose-gunnery.mjs` rebuilds `tech_gunnery.webp` from existing emblems.
 - Selectors used to look: `.gainb` sits inside `#chip-<resource>`; `#battle .hp`; `.mm-tray` is the area rising lines avoid.
+## Overhaul: first
+
+- Selectors: `#play-now`, `#title-extra`, `[data-s="more"]` (`#setup-more`; open it before tapping `pace:`, `layout:`, `journey:`, `house:` or typing `#seed`), `.win-three`, `.brief-more`, `#tut .lesson`, `#tut-resume`, `#banner`, `#lane-more`, `#tip-line`, `#goal-<id>`, `#goal-side`, `#goal-more`.
+- Phones fold the minimap by default: tap `.mm-restore` before `.mm-expand`.
+- Phones show one alert: a second one (a battle behind a raid, news) is behind `#lane-more`.
+- Keys: `hc_setup`, `hc_minimap`, `hc_tips` (all removed by Delete all data).
+- Checks: `tsx scripts/first-check.ts` (in `test:first-tap`); `scripts/e2e.mjs` plays the 7-step tutorial.

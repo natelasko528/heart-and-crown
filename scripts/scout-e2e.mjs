@@ -18,7 +18,7 @@ export default async function scout({page, tapSel, ff, state, shot, evalJs, drag
       visible:document.elementFromPoint(r.left+x,r.top+y)?.id==='c'};
   });
   await tap('[data-s="new"]');
-  await tap('[data-s="pace:short"]');
+  await tap('[data-s="more"]');await tap('[data-s="pace:short"]');
   await tap('#seed');
   await page.keyboard.down('Control');
   await page.keyboard.press('a');

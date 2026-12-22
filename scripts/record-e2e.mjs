@@ -25,14 +25,14 @@ export default async function record({page,evalJs,ff,tapSel,shot,wait}) {
   await page.waitForFunction(()=>window.__hc.app.s && !window.__hc.view.pending);
   await tap('#clock');
   assert.match(await show('timer','#mis'),/\d+:\d+ left/);
-  await tap('#mis-head');
+  await tap('#mis-head');if(page.viewport().width<600)await tap('#goal-more');
   assert.match(await show('record','.replay-goal'),/Win before 6:50.*left/);
   await tap('#mission-next');
   assert.match(await show('timer-open','#mis'),/\d+:\d+ left/);
   await tap('#pback');
   await ff(415);
   assert.match(await show('expired','#mis'),/Record missed/);
-  await tap('#mis-head');
+  await tap('#mis-head');if(page.viewport().width<600)await tap('#goal-more');
   assert.match(await show('time-end','.replay-goal'),/Record missed.*still win/);
   await tap('[data-s="mis-close"]');
   const time=await evalJs(()=>window.__hc.app.s.time);
@@ -92,6 +92,6 @@ export default async function record({page,evalJs,ff,tapSel,shot,wait}) {
   await page.waitForFunction(()=>window.__hc.app.s && !window.__hc.app.s.over);
   await tap('#clock');
   assert.deepEqual(await evalJs(()=>__hc.app.s.challenge),{kind:'time',road:'cathedral',before:8918});
-  await tap('#mis-head');
+  await tap('#mis-head');if(page.viewport().width<600)await tap('#goal-more');
   assert.match(await show('path-timer','.replay-goal'),/Spire before 14:51.8.*left/);
 }

@@ -88,7 +88,7 @@ export default async function gamepad({page,evalJs,tapSel,state,rect,viewMode,sh
   await tap('[data-s="set-close"]');
   console.log('PASS Xbox remap, reload, PlayStation labels, stick inversion and reset');
 
-  for(const k of ['new','pace:short'])await tap('[data-s="'+k+'"]');
+  for(const k of ['new','more','pace:short'])await tap('[data-s="'+k+'"]');
   await page.$eval('#seed',el=>{el.value='1739';el.dispatchEvent(new Event('input',{bubbles:true}))});
   for(const k of ['tut:0','start','brief-go'])await tap('[data-s="'+k+'"]');
   await until(()=>window.__hc?.app.s&&!__hc.view.pending&&document.querySelector('#clock'));
@@ -111,6 +111,7 @@ export default async function gamepad({page,evalJs,tapSel,state,rect,viewMode,sh
   await press(6,3);
   assert.ok((await state()).cam.z<cam.z,'L2 zooms out');
   await shot('pad-map');
+  if(await page.$('.mm-restore:not([hidden])'))await tap('.mm-restore');
   await tap('.mm-expand');
   await sample(-1,[.3,0,0,0]);
   await press(0);

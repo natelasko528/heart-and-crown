@@ -7,7 +7,7 @@ export const waitUntil='load';
 export default async function({page,evalJs,wait,VW,VH,drag}){
   const ready=sel=>page.waitForSelector(sel,{visible:true});
   const paint=()=>evalJs(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
-  for(const choice of ['new','pace:short','tut:0','start','brief-go']){
+  for(const choice of ['new','more','pace:short','tut:0','start','brief-go']){
     const sel='[data-s="'+choice+'"]';
     await ready(sel);
     if(choice==='tut:0')await page.$eval('#seed',el=>el.value='1739');
