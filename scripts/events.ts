@@ -1,8 +1,8 @@
 // Event-card check: every decision card must offer at least one choice the realm can take, in sampled states (real stores, and stores emptied with no soldiers).
 //   npx tsx scripts/events.ts [games]
 import assert from 'node:assert/strict';
-import { newGame, step, EVENTS, EVENT_POOL, eventTakeable, offerEvent, resolveEvent, spawnCompany, type State } from '../src/sim/sim';
-import { CHAIN_STARTS, MORE_POOL } from '../src/sim/events-more';
+import { newGame, step, EVENTS, EVENT_POOL, declareWar, eventTakeable, offerEvent, resolveEvent, spawnCompany, type State } from '../src/sim/sim';
+import { CHAIN_STARTS, MORE_POOL, VENTURE, VENTURES } from '../src/sim/events-more';
 import { canResume } from '../src/sim/checkpoint';
 import '../src/sim/ai';
 const games = +(process.argv[2] ?? 4); let checked = 0, bad = 0; const worst: Record<string, number> = {};
@@ -75,3 +75,23 @@ const one = deal(11), two = deal(12);
 assert(one.length >= 12, String(one.length)); assert.equal(new Set(one).size, one.length, one.join());
 assert.notDeepEqual(one, two);
 console.log({ random: EVENT_POOL.length, stories: CHAIN_STARTS.length, choicesRun: ran });
+// Ventures: late, costly, and each does what its card says.
+{
+  const late = () => { const s = rich(), k = s.kingdoms[0]; s.time = VENTURE.from; k.res.gold = 600; return s; };
+  const pay = (s: State, id: string) => { assert(EVENTS[id].ok!(s, s.kingdoms[0]), id); s.event = null; assert(offerEvent(s, id, { from: 1, m: 2 }), id); resolveEvent(s, 0); assert.equal(s.event, null, id); };
+  for (const id of VENTURES) {
+    const s = rich(); s.time = VENTURE.from - 1; assert(!EVENTS[id].ok!(s, s.kingdoms[0]), id + ' waits for the late game');
+    const poor = late(); poor.kingdoms[0].res.gold = VENTURE.cost * 2; assert(!EVENTS[id].ok!(poor, poor.kingdoms[0]), id + ' leaves a reserve');
+    const free = EVENTS[id].choices.slice(-1)[0]; assert(!free.cost && !free.costFn && !free.why, id + ' can be declined');
+  }
+  let s = late(); pay(s, 'v_guilds'); assert.equal(s.kingdoms[0].rushUntil, s.time + VENTURE.haste); assert.equal(s.kingdoms[0].res.gold, 600 - VENTURE.cost * 2);
+  s = late(); const before = s.companies.filter(c => c.owner === 0).length; pay(s, 'v_free_company'); assert.equal(s.companies.filter(c => c.owner === 0).length, before + 2);
+  s = late(); declareWar(s, 1, 0); pay(s, 'v_envoy'); assert(!s.war[0][1] && s.truce[0][1] === s.time + VENTURE.truce);
+  s = late(); { const r = s.kingdoms[1]; r.techs = ['printing_press']; s.met = [1];
+    assert(!EVENTS.v_saboteur.ok!(s, s.kingdoms[0]), 'nobody leads yet');
+    const keep = s.buildings.find(b => b.id === r.keepId)!; const c = { ...keep, id: s.nextId++, type: 'cathedral' as const, x: keep.x + 1, stage: 2, prog: .8 }; s.buildings.push(c);
+    pay(s, 'v_saboteur'); assert(Math.abs(c.prog - .3) < 1e-9); }
+  const ends = new Set<number>(); for (let i = 0; i < 30; i++) { s = late(); s.rng = i * 7919 + 1; pay(s, 'v_voyage'); ends.add(s.kingdoms[0].res.gold); }
+  assert.deepEqual([...ends].sort((a, b) => a - b), [400, 400 + Math.round(VENTURE.cost * 2 * VENTURE.pays)]);
+  console.log('Five ventures pass.');
+}

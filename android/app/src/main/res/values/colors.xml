@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="hc_brown">#1A120B</color>
+    <color name="colorPrimary">#3A2616</color>
+    <color name="colorPrimaryDark">#1A120B</color>
+    <color name="colorAccent">#D9A531</color>
+</resources>

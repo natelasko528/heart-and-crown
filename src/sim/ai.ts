@@ -15,7 +15,9 @@ import './projects'; // the roads' mid-game projects
 import { fetching, resupply, supplied } from './field-duty';
 
 // Against a human ruler only: once at war, how long they raid before they may storm the keep (seconds), so a first siege is seen coming.
-const HUMAN_SIEGE_DELAY = [780, 480, 150];
+const HUMAN_SIEGE_DELAY = [780, 240, 150];
+// A host that brings two engines waits only this long. It turns for home after four minutes, so a longer wait meant it never stormed.
+const ENGINES_DELAY = [780, 90, 150];
 const D = [
   { interval: 7, sample: 1, army: 0.6, contain: false, counter: false, guard: 0, builds: 1, retreat: true, muster: true },
   { interval: 4, sample: 8, army: 1, contain: true, counter: false, guard: 1, builds: 1, retreat: true, muster: true },
@@ -83,6 +85,11 @@ setAiHook(think);
 function research(s: State, k: Kingdom) {
   // a Flowering waiting on its next act does not hold the scholars
   const waiting = k.researching === 'the_flowering' && !!k.works?.includes(-1);
+  // Late courts sit on one long study. At war with a player they set it aside for the few seconds the engineers need.
+  if (humanOf(s) && s.difficulty > 0 && s.war[k.id][0] && k.era >= 2 && k.researching && !unlockedU(k, 'siege')) {
+    const need = availableTechs(k).find(id => id === 'siege_engineering' || id === 'iron_working');
+    if (need && k.researching !== need && !['siege_engineering', 'iron_working'].includes(k.researching)) { setResearch(s, k, need); return; }
+  }
   if (k.researching && !waiting) return; const av = availableTechs(k).filter(id => !waiting || id !== 'the_flowering'); if (!av.length) return;
   const w = TECH_W[k.ai.aim]; let best = '', bs = -1;
   const eraDone = k.techs.filter(t => TECH[t].era === k.era && !TECH[t].advance).length;
@@ -93,7 +100,7 @@ function research(s: State, k: Kingdom) {
     if (t.advance) sc = k.ai.aim === 'learning' || eraDone >= 4 ? 14 : 9.5;
     // A warlord needs iron and engineers before advancing past the Feudal Age.
     if (s.difficulty > 0 && (id === 'iron_working' || id === 'siege_engineering')) {
-      if (k.ai.aim === 'conquest' || k.personality === 'warlord') sc = 15;
+      if (k.ai.aim === 'conquest' || k.personality === 'warlord' || (humanOf(s) && s.war[k.id][0])) sc = 15; // spears alone never trouble a player's walls
       else if (s.war[k.id].some(Boolean)) sc = 10;
     }
     if (t.excl && (w[t.excl] ?? 3) > (w[id] ?? 3)) sc *= 0.3;
@@ -200,7 +207,7 @@ function pressure(s: State, k: Kingdom, mins: number, seen: Sight): boolean {
 }
 // home-guard posts around the keep (offsets), and the size of a wave against a human realm by difficulty (0 = no waves)
 const RING: [number, number][] = [[0, 2], [2, 0], [-2, 0], [0, -2], [2, 2], [-2, 2], [2, -2], [-2, -2], [1, 3], [-3, 1], [3, -1], [-1, -3], [3, 2], [-3, -2]];
-const WAVE = [0, 5, 7]; const WAVE_GAP = [0, 260, 190]; // fewer, bigger waves: the next gathers this long (plus up to a minute) after one marches
+const WAVE = [0, 7, 7]; const WAVE_GAP = [0, 260, 190]; // fewer, bigger waves: the next gathers this long (plus up to a minute) after one marches
 const WAVE_SPACING = 35, WAVE_LEAD = 25;
 
 // One sight map per decision, never a second exploration map in the save.
@@ -352,7 +359,7 @@ function military(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
   // A conquest court with engines commits an escort even before the final push.
   // A player on the Sword road only draws extra guards from rival courts.
   const siegeHost = k.ai.aim === 'conquest' && enginesHeld >= 2 && s.difficulty > 0;
-  const share = !target ? 0.34 : push ? 0.12 : siegeHost || (waves && s.difficulty === 2) ? 0.2 : w.home;
+  const share = !target ? 0.34 : push ? 0.12 : siegeHost || (waves && s.difficulty === 2) ? 0.2 : waves ? Math.min(0.25, w.home) : w.home;
   const guardShare = target && humanSword(s, k) ? Math.max(share, ANSWER.home[s.difficulty]) : share;
   const guards = underAttack ? mine.length : d.guard ? Math.ceil(mine.length * guardShare) : 0;
   const homeFirst: UType = waves ? 'militia' : 'archers';
@@ -459,7 +466,7 @@ function military(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
   const roster = waves ? k.ai.waveGo?.ids ?? [] : null;
   const force = sorted.slice(guards).filter(m => m.order.kind !== 'recall' && m.proj === undefined && (!roster || roster.includes(m.id)));
   const siegeDelay = s.coop ? [240, 150, 90][s.difficulty] :
-    push ? Math.min(150, HUMAN_SIEGE_DELAY[s.difficulty]) : HUMAN_SIEGE_DELAY[s.difficulty];
+    siegeHost || (enginesHeld >= 2 && s.difficulty > 0) ? ENGINES_DELAY[s.difficulty] : push ? Math.min(150, HUMAN_SIEGE_DELAY[s.difficulty]) : HUMAN_SIEGE_DELAY[s.difficulty];
   const siegeOk = target && !awaitingEnvoy && (!target.human || s.time - s.warSince[k.id][target.id] > siegeDelay);
   const works = target ? s.buildings.filter(b => b.owner === target.id && b.type !== 'keep' && b.type !== 'wall' &&
     (seen(b) || (b.type === 'cathedral' && b.stage >= 2))) : [];

@@ -6,7 +6,7 @@ import { attackDue, beginAttack, braced, cancelWindup, disrupt, formations, reco
 export { battleState, battleEvents, type BattleHit, type BattleState, type BattleTarget } from './battle';
 import { FORMATION, TACT, ABIL, VOLLEY, CHARGE, POTS, SIEGE, STALL, BRIBE, SNOW, EVENT_GATE, ARMY, LOYALTY } from './data'; // tactics
 import { RULERS, rulerOf, HOUSE_SIG, DECREES, DECREE_FX, type Decree, type RulerId } from './data';
-import { moreEvents, MORE_POOL, CHAIN_STARTS } from './events-more';
+import { moreEvents, MORE_POOL, CHAIN_STARTS, VENTURES, VENTURE } from './events-more';
 import { CIVIC_FX, CATH_START, FULL_GO, EVENT_RULES, GATE, ECON16, LATE, RIVAL_LEARN, ANSWER, WITH_HUMAN } from './data';
 import { MAP_SIZES, type MapSize, B, BType, U, UType, TECH, RES, ResKey, Cost, T, DT, COUNTER, CATHEDRAL_STAGES, PACE, STYLES, Personality, ADVANCE_NEEDS, ERA_NAMES, EDICTS, FORT_MUL, isFort, COMBAT, OUTLAW, ARMS, TIERS, TierDef, UPGRADE_PACE, NEED_TEXT, LEVY, SELLSWORDS, STORE, TRIBUTE, CIVIC, TRADE, TRADE_RES, FEAST, LABOUR, CATHEDRAL, CATH_GATES, CATH_STAGE_NAMES, WORKS, ROAD_PERK, CALAMITY, ENDOW, IDLE_GOLD, RAZE, RUIN_FIRST, SITE_EV, CHARTER, RUSH } from './data';
 import { ACT, ARREARS, BOONS, BOON_FX, FAVOUR_MAX, RUSH_FX, TOWNHOUSE } from './data';
@@ -2960,11 +2960,13 @@ export const EVENTS: Record<string, EventDef> = {
     { label: 'Hire their men', cost: { gold: 45 }, hint: '45 gold: a company of spearmen at once', run: (s, k, d) => { const v = s.sites?.find(x => x.id === d.id); if (v) v.asked = s.time; if (armyRoster(s, 0).length + k.training.length >= k.rates.capCompanies) { k.res.gold += 45; return 'Your army is at its limit: they stay at home. Build a barracks first.'; } spawnCompany(s, k, 'militia'); return 'Thirty young men shoulder spears and follow your banner.'; } },
     { label: 'Sack it', hint: '+120 gold, +80 food; every court trusts you less', run: (s, k, d) => { const v = s.sites?.find(x => x.id === d.id); if (!v) return 'The village is gone.'; s.sites!.splice(s.sites!.indexOf(v), 1); k.res.gold += 120; k.res.food += 80; for (const o of s.kingdoms) if (o.id && o.alive) noteRel(s, o.id, -10, `You sacked ${v.name}`); s.rubble.push({ x: v.x, y: v.y, t: s.time }); chronicle(s, `You sacked the village of ${v.name}.`, 'war'); return `${v.name} burns. +120 gold, +80 food. Every court has heard of it.`; } }] },
 };
-Object.assign(EVENTS, moreEvents({ spawnCompany, companiesOf, removeBuilding, countOf, noteRel, chronicle }));
-export const EVENT_POOL = ['wanderers', 'merchant', 'tourney', 'relic', 'harvest', 'bandits', 'deserters', 'comet', 'wolves', 'scholar', 'spring', 'fire', 'troupe', 'smugglers', 'masons', 'wedding', 'heir', ...MORE_POOL, ...CHAIN_STARTS];
+Object.assign(EVENTS, moreEvents({ spawnCompany, companiesOf, removeBuilding, countOf, noteRel, chronicle, makePeace, random: rnd,
+  leading: s => s.kingdoms.filter(o => o.id && o.alive && threat(s, o) >= .3 && (s.met ?? []).includes(o.id)).sort((a, b) => threat(s, b) - threat(s, a))[0] ?? null }));
+export const EVENT_POOL = ['wanderers', 'merchant', 'tourney', 'relic', 'harvest', 'bandits', 'deserters', 'comet', 'wolves', 'scholar', 'spring', 'fire', 'troupe', 'smugglers', 'masons', 'wedding', 'heir', ...MORE_POOL, ...VENTURES, ...CHAIN_STARTS];
 // how likely a card is, given what the realm needs right now
 function eventWeight(id: string, s: State, k: Kingdom): number {
   const low = k.loyalty < 50, rich = k.res.gold > 300 + 200 * k.era;
+  if (VENTURES.includes(id)) return rich ? 5 : 2;
   switch (id) {
     case 'tourney': case 'troupe': case 'spring': return low ? 3 : 1;
     case 'merchant': case 'masons': return rich ? 2.5 : 1;
@@ -3262,7 +3264,7 @@ export function step(s: State) {
       const peers = s.kingdoms.filter(o => o.alive && o.id !== 0 && !s.war[0][o.id] && (s.met ?? []).includes(o.id)); /* envoys come from courts you have met */ if (!peers.length) ids = ids.filter(id => id !== 'wedding' && id !== 'heir');
       if (ids.length) { const ws = ids.map(id => eventWeight(id, s, k) * (EVENT_RULES.kin.some(f => f.includes(id) && f.includes(s.lastEvent)) ? EVENT_RULES.kinMul : 1)); let r = rnd(s) * ws.reduce((a, b) => a + b, 0); let pick = ids[ids.length - 1]; for (let n = 0; n < ids.length; n++) { r -= ws[n]; if (r <= 0) { pick = ids[n]; break; } }
         offerEvent(s, pick, { from: peers.length ? peers[Math.floor(rnd(s) * peers.length)].id : 0, m: 1 + k.era }); used.push(pick); s.lastEvent = pick; const st = stat[pick] ?? (stat[pick] = { n: 0, t: 0 }); st.n++; st.t = s.time; }
-      s.nextEventAt = s.time + 130 + rnd(s) * 70;
+      s.nextEventAt = s.time + (s.time > VENTURE.from ? 95 + rnd(s) * 50 : 130 + rnd(s) * 70);
     }
   }
 }

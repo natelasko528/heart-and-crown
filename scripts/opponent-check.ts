@@ -489,6 +489,18 @@ for (const difficulty of [1, 2]) {
   assert.match(intent(restored, rival), /Massing troops/);
 }
 
+// Knight: a host with engines raids for the first 90 seconds of a war, then storms the keep it can see.
+{
+  const { s, h, a } = arena(1);
+  host(s, a);
+  for (const x of s.explored.keys()) s.explored[x] = 1;
+  const stormed = () => companiesOf(s, a.id).some(c => c.order.kind === 'assault' && c.order.k === h.id);
+  const since = s.time;
+  while (s.time - since < 90) { aiHook(s, a); assert.ok(!stormed(), 'stormed without the raiding warning'); s.time++; }
+  for (let i = 0; i < 200 && !stormed(); i++) { aiHook(s, a); s.time++; }
+  assert.ok(stormed(), 'a Knight host with engines never stormed');
+}
+
 // King, war at 24:00. The first wave is already outside the keep when
 // the envoy arrives at 26:00. Let the clock run almost to zero, then fork
 // the save to check both late payment and a real assault after expiry.

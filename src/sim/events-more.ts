@@ -6,9 +6,13 @@ import type { BType, UType } from './data';
 export type CardTools = {
   spawnCompany: (s: State, k: Kingdom, t: UType) => Company; companiesOf: (s: State, k: number) => Company[];
   removeBuilding: (s: State, b: Building) => void; countOf: (s: State, k: number, t: BType, done?: boolean) => number;
+  random: (s: State) => number; makePeace: (s: State, a: number, b: number, truce?: number) => void; leading: (s: State) => Kingdom | null;
   noteRel: (s: State, o: number, v: number, why: string) => void; chronicle: (s: State, text: string, kind?: string) => void;
 };
 export const MORE_POOL = ['well', 'toll', 'volunteers', 'grain_buyers', 'oakwood', 'widow', 'drillmaster', 'rats', 'pilgrim_road', 'iron_seam', 'smith', 'minstrel', 'river_rises'];
+/** Costly offers for a realm with a full treasury, from minute 14 on. */
+export const VENTURES = ['v_guilds', 'v_free_company', 'v_saboteur', 'v_envoy', 'v_voyage'];
+export const VENTURE = { from: 840, cost: 100, haste: 150, truce: 240, voyage: 0.6, pays: 2.2 } as const;
 export const CHAIN_STARTS = ['rider1', 'bridge1', 'seed1', 'books1', 'stag1', 'ward1'];
 const STEP = [180, 210];
 
@@ -24,7 +28,31 @@ export function moreEvents(t: CardTools): Record<string, EventDef> {
   const next = (id: string, secs: number, add: number, choices: number, say: string, act: (s: State, k: Kingdom) => void = () => { }) =>
     (s: State, k: Kingdom, d: any) => { act(s, k); later(s, id, secs, (d.good ?? 0) + add, choices - 1); return say; };
   const need = (n: number) => (_s: State, _k: Kingdom, d: any) => (d.good ?? 0) >= n ? '' : 'Your earlier choices closed this door.';
+  // Ventures: the price grows with the age (d.m is the age plus one), and each asks for a purse with something left over.
+  const price = (d: any) => ({ gold: VENTURE.cost * (d.m ?? 1) });
+  const flush = (s: State, k: Kingdom) => s.time >= VENTURE.from && k.res.gold >= VENTURE.cost * (1 + k.era) + 100;
+  const foe = (s: State) => s.kingdoms.filter(o => o.id && o.alive && s.war[0][o.id]).sort((a, b) => t.companiesOf(s, b.id).length - t.companiesOf(s, a.id).length)[0];
+  const places = (s: State, k: Kingdom) => k.rates.capCompanies - t.companiesOf(s, k.id).length - k.training.length;
+  const keep = { label: 'Keep your gold', hint: 'Nothing changes' };
   return {
+    v_guilds: { pic: 'ev_masons', title: 'The guilds offer a wager', text: () => 'Every master in the valley will work through the night, if you can pay every master in the valley.', ok: flush, choices: [
+      { label: 'Pay the masters', costFn: price, hint: `Building works and training 30% faster, study 25% faster, for ${VENTURE.haste} seconds`, run: (s, k) => { k.rushUntil = Math.max(k.rushUntil ?? 0, s.time) + VENTURE.haste; return 'Hammers ring by torchlight.'; } },
+      { ...keep, run: () => 'The masters go home to bed.' }] },
+    v_free_company: { pic: 'ev_deserters', title: 'A free company', text: () => 'Two companies of hired spears wait on the road. They will serve whoever pays first.', ok: (s, k) => flush(s, k) && places(s, k) >= 2, choices: [
+      { label: 'Hire them', costFn: price, hint: 'Two companies of spearmen at once', why: (s, k) => places(s, k) >= 2 ? '' : 'You need two free places in the army.', run: (s, k) => { t.spawnCompany(s, k, 'militia'); t.spawnCompany(s, k, 'militia'); return 'They march in singing somebody else\'s song.'; } },
+      { ...keep, run: () => 'They shoulder their spears and move on.' }] },
+    v_saboteur: { pic: 'ev_bandits', title: 'A quiet man with a file', text: s => `He says ${t.leading(s)?.name ?? 'your rival'} is ahead of the others, and that scaffolds and libraries are fragile things.`, ok: (s, k) => flush(s, k) && !!t.leading(s), choices: [
+      { label: 'Send him', costFn: price, hint: 'The leading rival loses half a cathedral stage, or half its study. It thinks worse of you', why: s => t.leading(s) ? '' : 'No rival is far enough ahead.', run: (s) => {
+        const r = t.leading(s)!, c = s.buildings.find(b => b.owner === r.id && b.type === 'cathedral' && b.prog > 0 && b.prog < 1);
+        if (c) c.prog = Math.max(0, c.prog - .5); else r.rprog *= .5;
+        t.noteRel(s, r.id, -15, 'You paid for sabotage.'); return c ? 'A scaffold falls in the night.' : 'Their best pages are ash by morning.'; } },
+      { ...keep, run: () => 'He was never here.' }] },
+    v_envoy: { pic: 'ev_peace_offer', title: 'A price for peace', text: s => `A go-between can buy ${foe(s)?.name ?? 'your enemy'} off, for a while.`, ok: (s, k) => flush(s, k) && !!foe(s), choices: [
+      { label: 'Pay for a truce', costFn: price, hint: `The strongest enemy makes peace for ${VENTURE.truce / 60} minutes`, why: s => foe(s) ? '' : 'You are at war with nobody.', run: s => { const r = foe(s); t.makePeace(s, 0, r.id, VENTURE.truce); return `${r.name} calls its banners home.`; } },
+      { ...keep, run: () => 'Then let them come.' }] },
+    v_voyage: { pic: 'ev_smugglers', title: 'A ship for the far coast', text: () => 'A captain wants a backer. Three ships in five come home rich. The others do not come home.', ok: flush, choices: [
+      { label: 'Back the voyage', costFn: price, hint: `${VENTURE.voyage * 100}% chance to bring back ${VENTURE.pays} times your gold. Otherwise you lose it`, run: (s, k, d) => { if (t.random(s) >= VENTURE.voyage) return 'A single plank washes up at the ford.'; const g = Math.round(price(d).gold * VENTURE.pays); k.res.gold += g; return `Pepper, silk and ${g} gold.`; } },
+      { ...keep, run: () => 'She sails with another man\'s coin.' }] },
     well: { pic: 'ev_spring', title: 'The well turns sour', text: () => 'The keep well smells of iron and worse. Folk are falling ill.', choices: [
       { label: 'Sink a new well', cost: { stone: 40 }, hint: '−40 stone, +4 loyalty for a while', run: (_s, k) => { k.loyBuff += 4; return 'Sweet water, and a stone lip to sit on.'; } },
       { label: 'Boil every drop', cost: { timber: 45 }, hint: '−45 timber', run: () => 'Smoke over every roof, but nobody dies.' },

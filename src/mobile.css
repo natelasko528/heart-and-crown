@@ -6,7 +6,7 @@
 #tut .tpic {position:relative}
 #tut .lesson-progress {
   position:absolute;bottom:-2px;left:50%;transform:translateX(-50%);
-  font:700 11.5px/15px system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  font:700 12px/15px system-ui,sans-serif;font-variant-numeric:tabular-nums;
   color:#fff1c8;background:#25332d;border:1px solid #d3b06e;border-radius:10px;
   padding-inline:4px;white-space:nowrap
 }
@@ -90,7 +90,7 @@
   #top #mis.peek .mobj+.mobj {top:calc(100% + 54px)}
   #app.guiding #top :is(#mis,#strip) {display:none}
   #app.selmode:has(#cmd-pause) #top :is(#mis,#strip) {display:none}
-  #app:has(#tut.on:not(.fold)) #toasts .toast:not(.battle,.warn,.bad,#evpill) {display:none}
+  #app:has(#tut.on:not(.fold)) #toasts .toast:not(.battle,.warn,.bad,.decide,.alert,#evpill) {display:none}
   #app #tut:not(.over) {margin-inline:0;left:var(--side);right:var(--side);border:1px solid #724720;
     background-color:#ffefca;box-shadow:0 4px 12px #0004,inset 0 0 0 2px #fef6de80;border-radius:12px;padding:7px 9px;gap:8px}
   #app #tut .t {font:14px/1.26 Georgia,serif}
@@ -316,7 +316,11 @@
 #toasts .raid-row .toast {pointer-events:auto;min-width:0;margin:0;padding:4px 8px}
 #toasts .raid-row .raidsend {flex-shrink:0;font-size:12px}
 #toasts .raid-row #raid .bt {white-space:normal;line-height:1.13;overflow-wrap:break-word}
-#toasts .more .news-alert {color:#872017;font-size:11px}
+#toasts .more :is(.news-alert,.news-count) {min-width:20px;border-radius:10px;padding:0 6px;font:800 13px/20px system-ui,sans-serif;text-align:center;background:#5b4a2c;color:#fff4d6}
+#toasts .more .news-alert {background:#872017}
+#news-list .news-group {margin:8px 2px 0;font-size:14px;letter-spacing:.02em;grid-column:1/-1}
+#news-list .news-group small {font-size:12px;opacity:.75}
+#news-list .unread {font-style:normal;background:#872017;color:#fff4d6;border-radius:6px;padding:0 5px;font-size:12px}
 #app #toasts:has(.raid-row) #evpill {display:flex}
 #toasts .raid-row+.toast.battle {display:flex}
 @media (min-width:600px) {
@@ -381,7 +385,7 @@
 @media (orientation:landscape) and (max-height:499px) and (min-width:560px) and (max-width:899px) {
   #app.mapmode:has(#sheet .pbar) #nav {display:none}
   #app.mapmode:has(#sheet .pbar) #bottom {left:auto;width:min(330px,44%);right:0}
-  #app.mapmode #sheet:has(.pbar) {max-height:calc(100vh - var(--topH,96px) - 8px);border-radius:14px 0 0 0;display:block}
+  #app.mapmode #sheet:has(.pbar) {max-height:calc(100dvh - var(--topH,96px) - 8px);border-radius:14px 0 0 0;display:block}
   #app.mapmode #sheet .pbar:has(.site-choices),#app.mapmode #sheet .pbar {display:block}
   html #app.mapmode:not(.guiding) #sheet .pbar:has(.site-choices),html #app.mapmode:not(.guiding) #sheet .pbar {display:block}
   html #app.mapmode:not(.guiding) #sheet .pbar .site-choices {display:flex;margin-top:6px}
@@ -407,3 +411,10 @@
   #app:has(#sheet #traincards) #tut {visibility:hidden}
 }
 html #app #bottom #float #pocket-general span {padding-inline:2px}
+/* iPhone on its side: the notch and home indicator take a strip from each end; keep controls out of it (zero everywhere else). */
+@media (orientation:landscape) and (max-height:499px) {
+  html #app #bottom :is(#nav,#cmd) {padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+  html #app #bottom #sheet {margin-left:env(safe-area-inset-left);margin-right:env(safe-area-inset-right)}
+  #app #bottom #float {padding-left:max(var(--side,6px),env(safe-area-inset-left));padding-right:max(var(--side,6px),env(safe-area-inset-right))}
+  #app #toasts {margin-left:env(safe-area-inset-left)}
+}

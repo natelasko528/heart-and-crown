@@ -105,7 +105,7 @@
   #app #sheet h2 .fleet-open+.army-info {padding-inline:4px}
   #cmd #ship-focus img {height:33px;width:33px}
   #cmd #ship-focus .unit-title b {font-size:14px}
-  #cmd #ship-focus .unit-detail {font-size:11.5px}
+  #cmd #ship-focus .unit-detail {font-size:12px}
   #cmd .fleet-orders .order-grid button {font-size:12px}
 }
 @media(max-height:500px){

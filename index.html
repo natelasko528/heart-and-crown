@@ -22,6 +22,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1a120b;color:var(--in
 #app{position:fixed;inset:0;max-width:560px;margin:0 auto;overflow:hidden;background:#1a120b}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #app::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;box-shadow:inset 0 0 120px 30px #1a0e0699} /* a soft vignette so the edge of the map blends into shade */
+/* iPhone zooms the page onto any field under 16px when it takes focus */
+@supports (-webkit-touch-callout:none){input:not([type=range],[type=checkbox],[type=radio]),select,textarea{font-size:16px!important}}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
 img{pointer-events:none}
 .wood{background:#3a2616 url(assets/img/ui_wood.webp) center/256px;color:#f6e7c3}
