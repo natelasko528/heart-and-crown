@@ -80,7 +80,9 @@ function think(s: State, k: Kingdom) {
 setAiHook(think);
 
 function research(s: State, k: Kingdom) {
-  if (k.researching) return; const av = availableTechs(k); if (!av.length) return;
+  // a Flowering waiting on its next act does not hold the scholars
+  const waiting = k.researching === 'the_flowering' && !!k.works?.includes(-1);
+  if (k.researching && !waiting) return; const av = availableTechs(k).filter(id => !waiting || id !== 'the_flowering'); if (!av.length) return;
   const w = TECH_W[k.ai.aim]; let best = '', bs = -1;
   const eraDone = k.techs.filter(t => TECH[t].era === k.era && !TECH[t].advance).length;
   for (const id of av) {

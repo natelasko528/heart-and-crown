@@ -376,9 +376,10 @@ for (const [study, site, ground, neighbor] of [
   assert(setResearch(s, k, 'folk_moots'));
   assert(queueStudy(k, 'forestry'));
   k.rprog = techCost(s, 'folk_moots');
+  k.rates = computeRates(s, k); const carried = researchRate(s, k) * DT; // learning past a study's price moves to the next one
   step(s); step(s);
   assert.equal(k.researching, 'forestry');
-  assert(Math.abs(k.rprog - researchRate(s, k) * DT) < 1e-8);
+  assert(Math.abs(k.rprog - carried - researchRate(s, k) * DT) < 1e-8);
   const saved: State = JSON.parse(JSON.stringify(s));
   assert.equal(researchRate(saved, saved.kingdoms[0]), researchRate(s, k));
   const progress = k.rprog;
