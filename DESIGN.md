@@ -264,7 +264,7 @@ Numbers live in `src/sim/data.ts` (BOONS, BOON_FX, ARREARS, TOWNHOUSE, CONTRACT,
 - **Phone safety** (iPhone web view): a phone on its side keeps the nav, command bar, sheet, floating buttons and news out of the notch strips; text fields are 16px on iOS so focusing one does not zoom; heights use `dvh`. Touch text is 12px or more in the solo HUD.
 
 ## Overhaul: threat and ventures
-- Knight: a court at war with the player sets aside a long study to learn Siege Engineering, sends up to 7 companies and keeps at most a quarter at home. A host with two engines may storm 90 seconds into the war (240 otherwise). The final push starts at 29 minutes. Squire is unchanged.
+- Knight: a court at war with the player sets aside a long study to learn Siege Engineering, sends up to 7 companies and keeps at most a quarter at home. A host with two engines may storm 90 seconds into the war (240 otherwise). King's 150 seconds are unchanged. The final push starts at 29 minutes. Squire is unchanged.
 - King: rivals study 30% faster and build cathedral stages in 0.78 of the time, in solo reigns only.
 - Ventures (`VENTURES` in `src/sim/events-more.ts`): five costly cards from minute 14, for 100 gold times the age plus one, offered only when 100 gold would remain. Each comes at most twice. Late cards arrive every 95 to 145 seconds.
 - Test with a small army as well as the stand-in ruler, whose defence is far better than most players'.

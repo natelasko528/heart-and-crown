@@ -17,7 +17,7 @@ import { fetching, resupply, supplied } from './field-duty';
 // Against a human ruler only: once at war, how long they raid before they may storm the keep (seconds), so a first siege is seen coming.
 const HUMAN_SIEGE_DELAY = [780, 240, 150];
 // A host that brings two engines waits only this long. It turns for home after four minutes, so a longer wait meant it never stormed.
-const CONQUEROR_DELAY = 90;
+const ENGINES_DELAY = [780, 90, 150];
 const D = [
   { interval: 7, sample: 1, army: 0.6, contain: false, counter: false, guard: 0, builds: 1, retreat: true, muster: true },
   { interval: 4, sample: 8, army: 1, contain: true, counter: false, guard: 1, builds: 1, retreat: true, muster: true },
@@ -466,7 +466,7 @@ function military(s: State, k: Kingdom, d: typeof D[0], seen: Sight) {
   const roster = waves ? k.ai.waveGo?.ids ?? [] : null;
   const force = sorted.slice(guards).filter(m => m.order.kind !== 'recall' && m.proj === undefined && (!roster || roster.includes(m.id)));
   const siegeDelay = s.coop ? [240, 150, 90][s.difficulty] :
-    siegeHost || (enginesHeld >= 2 && s.difficulty > 0) ? Math.min(CONQUEROR_DELAY, HUMAN_SIEGE_DELAY[s.difficulty]) : push ? Math.min(150, HUMAN_SIEGE_DELAY[s.difficulty]) : HUMAN_SIEGE_DELAY[s.difficulty];
+    siegeHost || (enginesHeld >= 2 && s.difficulty > 0) ? ENGINES_DELAY[s.difficulty] : push ? Math.min(150, HUMAN_SIEGE_DELAY[s.difficulty]) : HUMAN_SIEGE_DELAY[s.difficulty];
   const siegeOk = target && !awaitingEnvoy && (!target.human || s.time - s.warSince[k.id][target.id] > siegeDelay);
   const works = target ? s.buildings.filter(b => b.owner === target.id && b.type !== 'keep' && b.type !== 'wall' &&
     (seen(b) || (b.type === 'cathedral' && b.stage >= 2))) : [];

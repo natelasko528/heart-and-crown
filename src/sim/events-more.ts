@@ -41,7 +41,7 @@ export function moreEvents(t: CardTools): Record<string, EventDef> {
     v_free_company: { pic: 'ev_deserters', title: 'A free company', text: () => 'Two companies of hired spears wait on the road. They will serve whoever pays first.', ok: (s, k) => flush(s, k) && places(s, k) >= 2, choices: [
       { label: 'Hire them', costFn: price, hint: 'Two companies of spearmen at once', why: (s, k) => places(s, k) >= 2 ? '' : 'You need two free places in the army.', run: (s, k) => { t.spawnCompany(s, k, 'militia'); t.spawnCompany(s, k, 'militia'); return 'They march in singing somebody else\'s song.'; } },
       { ...keep, run: () => 'They shoulder their spears and move on.' }] },
-    v_saboteur: { pic: 'ev_smugglers', title: 'A quiet man with a file', text: s => `He says ${t.leading(s)?.name ?? 'your rival'} is ahead of the others, and that scaffolds and libraries are fragile things.`, ok: (s, k) => flush(s, k) && !!t.leading(s), choices: [
+    v_saboteur: { pic: 'ev_bandits', title: 'A quiet man with a file', text: s => `He says ${t.leading(s)?.name ?? 'your rival'} is ahead of the others, and that scaffolds and libraries are fragile things.`, ok: (s, k) => flush(s, k) && !!t.leading(s), choices: [
       { label: 'Send him', costFn: price, hint: 'The leading rival loses half a cathedral stage, or half its study. It thinks worse of you', why: s => t.leading(s) ? '' : 'No rival is far enough ahead.', run: (s) => {
         const r = t.leading(s)!, c = s.buildings.find(b => b.owner === r.id && b.type === 'cathedral' && b.prog > 0 && b.prog < 1);
         if (c) c.prog = Math.max(0, c.prog - .5); else r.rprog *= .5;
@@ -50,7 +50,7 @@ export function moreEvents(t: CardTools): Record<string, EventDef> {
     v_envoy: { pic: 'ev_peace_offer', title: 'A price for peace', text: s => `A go-between can buy ${foe(s)?.name ?? 'your enemy'} off, for a while.`, ok: (s, k) => flush(s, k) && !!foe(s), choices: [
       { label: 'Pay for a truce', costFn: price, hint: `The strongest enemy makes peace for ${VENTURE.truce / 60} minutes`, why: s => foe(s) ? '' : 'You are at war with nobody.', run: s => { const r = foe(s); t.makePeace(s, 0, r.id, VENTURE.truce); return `${r.name} calls its banners home.`; } },
       { ...keep, run: () => 'Then let them come.' }] },
-    v_voyage: { pic: 'ev_merchant', title: 'A ship for the far coast', text: () => 'A captain wants a backer. Three ships in five come home rich. The others do not come home.', ok: flush, choices: [
+    v_voyage: { pic: 'ev_smugglers', title: 'A ship for the far coast', text: () => 'A captain wants a backer. Three ships in five come home rich. The others do not come home.', ok: flush, choices: [
       { label: 'Back the voyage', costFn: price, hint: `${VENTURE.voyage * 100}% chance to bring back ${VENTURE.pays} times your gold. Otherwise you lose it`, run: (s, k, d) => { if (t.random(s) >= VENTURE.voyage) return 'A single plank washes up at the ford.'; const g = Math.round(price(d).gold * VENTURE.pays); k.res.gold += g; return `Pepper, silk and ${g} gold.`; } },
       { ...keep, run: () => 'She sails with another man\'s coin.' }] },
     well: { pic: 'ev_spring', title: 'The well turns sour', text: () => 'The keep well smells of iron and worse. Folk are falling ill.', choices: [
