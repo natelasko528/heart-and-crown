@@ -186,3 +186,7 @@ To rebake the six WebP files and produce a proof, run `ART_OUT=/tmp/fleet-art no
 - Phones show one alert: a second one (a battle behind a raid, news) is behind `#lane-more`.
 - Keys: `hc_setup`, `hc_minimap`, `hc_tips` (all removed by Delete all data).
 - Checks: `tsx scripts/first-check.ts` (in `test:first-tap`); `scripts/e2e.mjs` plays the 7-step tutorial.
+
+## Overhaul: alerts
+
+`tsx scripts/news-check.ts` covers the news rules. News chip `#tmore` (`.news-alert` red count when danger is unread, `.news-count` otherwise); toasts carry their tier as a class (`alert`, `decide`, `loss`, `reward`); log headings `#news-list .news-group`, unread mark `.unread`. A test that needs a toast on screen should not use routine news: it only goes to the log.

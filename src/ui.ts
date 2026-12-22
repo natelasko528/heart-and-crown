@@ -1,3 +1,4 @@
+import { NewsFeed, NEWS_GROUPS, type NewsItem } from './news';
 import { boxTools, eligibleSelection, nearbyTools, rosterTools, selectionTools, soloArmy } from './solo-selection';
 import { isBoxActive, selectables, type ArmySet } from './box-touch';
 import { queueSite, staffed } from './sim/steward';
@@ -112,7 +113,8 @@ function buildForecast(s:State,k:Kingdom,c:Cost) {
   }
   return delay>0?'About '+fmtTime(Math.ceil(delay))+' at current income':'';
 }
-export function say(text: string, kind = 'info', x?: number, y?: number) { const s = app.s; if (s) toast(s, 0, inputText(text), kind, x, y); }
+export function say(text: string, kind = 'info', x?: number, y?: number) { const s = app.s; if (s && !s.multiplayer && !s.headless) { toast(s, 0, inputText(text), kind, x, y); if (kind !== 'bad') answers.add(s.toastN); } }
+const answers = new Set<number>(); // toast numbers that answer a tap: always shown at once, above the news
 const rulerIdx = (k: Kingdom) => Math.max(1, faceOf(k));
 
 // ---- UI-only state that must outlive the sheet being rebuilt several times a second ----
@@ -851,13 +853,13 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
       }
       case 'evopen': closeSheet(); app.order = null; app.selE = 0; /* your army stays selected */ cardForced = true; cardForcedAt = performance.now(); forcedNotice = pillIsNotice ? notice : null; if (app.speed) { speedBeforeCard = app.speed; app.speed = 0; } break; // the pill always opens the card, and the realm waits while you read it
       case 'tutskip': s.tut = -1; if (app.tab === 'menu') closeSheet(); break;
-      case 'tx': { const n = +arg, at = toastAt.get(n); if (!openToast.has(n)) { openToast.add(n); const lt = liveToasts.find(x => x.n === n); if (lt) lt.at = performance.now(); } else if (at) { if (s.explored[at[1] * s.w + at[0]]) centreTile(at[0], at[1]); else say('That place lies beyond the fog. Send scouts to see it.', 'info'); } break; }
+      case 'tx': { const n = +arg, at = toastAt.get(n); if (!openToast.has(n)) { openToast.add(n); const i = feed.items.find(x => x.n === n); if (i) { i.read = true; i.vis = 0; } const h = liveToasts.find(x => x.n === n); if (h) h.at = performance.now(); } else if (at) { if (s.explored[at[1] * s.w + at[0]]) centreTile(at[0], at[1]); else say('That place lies beyond the fog. Send scouts to see it.', 'info'); } break; }
       case 'tipok': dismissTip(); break;
       case 'lane': laneUntil = performance.now() + 7000; break;
       case 'tmore': {
         // Snapshot the list so incoming news cannot shift a location out from under a finger.
-        closeSheet(); app.breakdown = 'news'; news = s.toasts.slice().reverse();
-        badQ.length = foldAt.length = 0;
+        closeSheet(); app.breakdown = 'news'; news = feed.items.map(i => ({ ...i })).reverse();
+        feed.readAll();
         break;
       }
       case 'newsat': {
@@ -1664,14 +1666,14 @@ export function counterLine(t: UType) { const others = (['militia', 'archers', '
   return `strong vs ${U[best].name} / weak vs ${U[worst].name}`; }
 interface Notice { reward?: string; at: number; born: number; pillAt?: number; title: string; html: string; urgent?: boolean }
 let notice: Notice | null = null, noticeEnd = -1e9; const noticeQ: Notice[] = []; /* round 8: when the last card closed; the next ordinary one waits NOTICE_GAP s (an urgent one does not) */ // announcements wait their turn; none is dropped unread
-interface LiveToast { time?: number; n: number; at: number; html: string; bad?: boolean; text?: string; cnt?: number }
-const isWarnT = (x: LiveToast) => x.html.startsWith('<div class="toast warn');
+interface LiveToast { n: number; at: number; html: string; kind: string; text: string } // an answer to a tap
 // Targeting errors belong only to the current order, unlike battle news.
 let targetHint: {id:number; ship:number; sail:typeof app.sail; place:typeof app.place} | null = null;
 function dismissTargetHint() {
   if (!targetHint) return;
   const i = liveToasts.findIndex(t => t.n === targetHint?.id);
   if (i >= 0) liveToasts.splice(i, 1);
+  feed.drop(targetHint.id);
   targetHint = null;
 }
 export function warnTarget(message:string) {
@@ -1680,7 +1682,7 @@ export function warnTarget(message:string) {
   say(message,'warn');
   targetHint = {id:app.s.toastN, ship:app.ship, sail:app.sail, place:app.place};
 }
-let shownToast = 0; const liveToasts: LiveToast[] = [], badQ: LiveToast[] = [];
+let shownToast = 0; const liveToasts: LiveToast[] = [], feed = new NewsFeed();
 /** Which decision card or notice is waiting right now ('' for none); the mission page closes when a new one arrives. */
 export const cardNow = () => app.s?.event ? 'e' + app.s.event.id + app.s.event.until : notice ? 'n' + notice.born : pickShown;
 // boons, contracts and the acts of The Flowering: a full card for a while, then a chip that waits
@@ -1691,7 +1693,10 @@ function pickHtml(s: State, k: Kingdom, p: PickCard) {
 }
 let cardAt = 0, cardKey = '', floatTapAt = 0; // when the decision card or notice now on screen first appeared; when a floating button was last tapped
 let laneUntil = 0; // phones: the lane shows one item until "+N" is tapped
-const openToast = new Set<number>(), toastAt = new Map<number, [number, number] | null>(), toastMk = new Map<number, (n: number) => string>(); let folded = 0; const foldAt: number[] = []; // toasts: opened to full text; where each points; folded count
+function toastHtml(t: State['toasts'][number], cnt = 1, tier = '') {
+  return `<div class="toast ${t.kind}${tier ? ' ' + tier : ''}${t.text.endsWith(' under attack!') ? ' danger' : ''}${openToast.has(t.n) ? ' open' : ''}" data-a="tx:${t.n}"><span class="tx">${esc(t.text)}${cnt > 1 ? ` <b class="cnt">×${cnt}</b>` : ''}</span>${t.x !== undefined ? '<i>›</i>' : ''}${t.go ? `<button class="tgo" data-a="${t.go.a}" id="toast-go">${esc(t.go.label)}</button>` : ''}</div>`;
+}
+const openToast = new Set<number>(), toastAt = new Map<number, [number, number] | null>(); // toasts: opened to full text; where each points
 let lastSimT = -1, cardForced = false, speedBeforeCard = 0, cardForcedAt = 0; let forcedNotice: Notice | null = null; // the notice tapped open from its pill: it stays open until answered
 // screens under ~700 px tall: a card would cover half the map, so it waits as a pill with a clear tap to decide
 let vh = innerHeight;
@@ -1907,23 +1912,24 @@ export function refresh() {
   const dot = (id: string, on: boolean) => { const el = $('nav-' + id); const has2 = !!el.querySelector('.dot'); if (on && !has2) el.insertAdjacentHTML('beforeend', '<span class="dot"></span>'); else if (!on && has2) el.querySelector('.dot')!.remove(); };
   dot('learn', !k.researching && availableTechs(k).length > 0); dot('army', companiesOf(s, 0).some(c => s.time - c.fight < 2)); dot('build', !!s.buildings.find(b => b.owner === 0 && b.type === 'cathedral' && b.prog === -1));
   reportFights(s, currentBattles(s));
-  // toasts: the same news twice in a row is one toast with a count; ordinary news sits top right, bad news top left
-  for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; if (rewardNews(s, ts)) continue; if (ts.pic) { const same = (n: Notice | null) => !!n && n.title === (ts.title ?? 'News') && n.html.includes(esc(ts.text)); if (same(notice) || noticeQ.some(same)) continue; noticeQ.push({ at: performance.now(), born: performance.now(), urgent: ts.kind === 'bad', reward: ts.reward, title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; }
+  // news: src/news.ts decides what deserves the map; what a card, banner or live chip already says only goes to the log
+  for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; const now = performance.now(); toastAt.set(ts.n, ts.x !== undefined ? [ts.x, ts.y!] : null);
+    if (answers.delete(ts.n)) { const i = liveToasts.findIndex(t => t.text === ts.text); if (i >= 0) liveToasts.splice(i, 1); liveToasts.push({ n: ts.n, at: now, kind: ts.kind, text: ts.text, html: toastHtml(ts) }); feed.add(ts, now, true, 'note'); sfx.toast(ts); continue; }
+    if (rewardNews(s, ts)) { feed.add(ts, now, true); continue; }
+    if (ts.pic) { feed.add(ts, now, true); const same = (n: Notice | null) => !!n && n.title === (ts.title ?? 'News') && n.html.includes(esc(ts.text)); if (same(notice) || noticeQ.some(same)) continue; noticeQ.push({ at: now, born: now, urgent: ts.kind === 'bad', reward: ts.reward, title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; }
     // Outlaw warnings are represented by live orders. Let the outcome
     // (including a building burning down) through as ordinary news.
-    if (/are pillaging your|riding for your/.test(ts.text)) continue;
+    if (/are pillaging your|riding for your/.test(ts.text)) { feed.add(ts, now, true); continue; }
     const raidTarget = /^Your ([A-Z][\w' ]*?) is under attack!/.exec(ts.text);
     if (raidTarget && ts.x !== undefined && ts.y !== undefined) {
       raidLog.push({ t: ts.t, x: ts.x, y: ts.y, name: raidTarget[1].toLowerCase() });
-      continue;
+      feed.add(ts, now, true); continue;
     }
-    if (ts.kind === 'bad' && /under attack!|are pillaging your|were destroyed\./.test(ts.text) && currentBattles(s).length) continue;
-    if (s.time-ts.t > 30) { foldAt.push(performance.now()); continue; }
-    const q = ts.kind === 'bad' ? badQ : liveToasts, dup = [...liveToasts, ...badQ].find(x => x.text === ts.text);
-    // at most two lines (the rest shows on a tap); a toast with a place jumps there on a second tap
-    const mk = (n: number) => `<div class="toast ${ts.kind}${ts.text.endsWith(' under attack!')?' danger':''}${openToast.has(ts.n) ? ' open' : ''}" data-a="tx:${ts.n}"><span class="tx">${esc(ts.text)}${n > 1 ? ` <b class="cnt">×${n}</b>` : ''}</span>${ts.x !== undefined ? '<i>›</i>' : ''}${ts.go ? `<button class="tgo" data-a="${ts.go.a}" id="toast-go">${esc(ts.go.label)}</button>` : ''}</div>`; toastAt.set(ts.n, ts.x !== undefined ? [ts.x, ts.y!] : null); toastMk.set(ts.n, mk);
-    if (dup) { dup.cnt = (dup.cnt ?? 1) + 1; dup.time=ts.t; dup.at = performance.now(); dup.html = mk(dup.cnt); continue; }
-    q.push({ n: ts.n, time:ts.t, at: performance.now(), bad: ts.kind === 'bad', text: ts.text, html: mk(1) }); sfx.toast(ts); }
+    // the battle and looting chips stay up for as long as it lasts
+    const onChip = (/under attack!|were destroyed\.|break and run/.test(ts.text) && !!currentBattles(s).length) || (/is looting your/.test(ts.text) && looting(s).some(b => b.owner === 0));
+    const item = feed.add(ts, now, onChip);
+    if (s.time - ts.t > 30) item.done = true; // old by the time we are looking: it waits in the log, counted if it matters
+    else if (!item.done && !item.vis) sfx.toast(ts); }
   // a hint that no longer holds goes away: "Your scholars are busy with X" once they are on something else, or free
   for (let i = liveToasts.length - 1; i >= 0; i--) { const m = /^Your scholars are busy with (.+?);/.exec(liveToasts[i].text ?? ''); if (m && (!k.researching || TECH[k.researching].name !== m[1])) liveToasts.splice(i, 1); }
   if (targetHint && (targetHint.place !== app.place || targetHint.ship !== app.ship ||
@@ -1972,40 +1978,14 @@ export function refresh() {
   const pickBusy = cardBusy || (!cardForced && performance.now() - pickSince > PICK_FOLD);
   const appEl = $('app'); appEl.classList.toggle('busy', busy || troops); appEl.classList.toggle('selmode', troops && !app.tab && !app.place); appEl.classList.toggle('mapmode', mapMode); appEl.classList.toggle('cardup', (!cardBusy && !!(s.event || notice)) || (!!pc && !pickBusy));
   if (pausedConstruction && (app.speed || s.time !== pausedConstruction.at || !getB(s, pausedConstruction.id))) {
-    const n = liveToasts.findIndex(t => t.n === pausedConstruction!.toast);
-    if (n >= 0) liveToasts.splice(n,1);
+    feed.read(pausedConstruction.toast);
     pausedConstruction = undefined;
   }
-  // Retire expired alerts before choosing what is relevant now. The journal
-  // still holds the original message and its location in every case.
-  for (let i = badQ.length - 1; i >= 0; i--) {
-    const b = badQ[i];
-    if (now-b.at > 12000 || s.time-(b.time ?? s.time)>25) {
-      badQ.splice(i,1);
-      foldAt.push(now);
-    }
-  }
   // Bound the map of tap targets to current news, including paused play.
-  if (toastAt.size > 60) for (const n of toastAt.keys()) {
-    if (n > shownToast-40 || liveToasts.some(t=>t.n===n) || badQ.some(t=>t.n===n)) continue;
-    toastAt.delete(n); toastMk.delete(n); openToast.delete(n);
-  }
-  for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) ? 10000 : 6500)) liveToasts.splice(i, 1);
-  // During a decision, collect routine messages behind a single Journal button.
-  const warnT = liveToasts.filter(x => isWarnT(x) && now - x.at < 4500).slice(-1); for (const w of warnT) liveToasts.splice(liveToasts.indexOf(w), 1); /* a hint for a dead tap never counts against the room for news and is never folded */
-  {
-    const phone = matchMedia('(max-width:599px)').matches;
-    updateRaids(s);
-    const raid = raidLog.length > 0;
-    const atSea = app.ship || (app.selB && getB(s,app.selB)?.type==='harbor');
-    const room = currentBattles(s).length || raid || (warnT.length && (phone || atSea)) ? 0
-      : s.event || notice || (pc && !pickBusy) ? (phone || atSea ? 0 : 1) : phone || atSea ? 1 : 2;
-    while (liveToasts.length > room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); }
-    while (room && badQ.length && liveToasts.length >= room) { const i = liveToasts.findIndex(x => !x.bad); if (i < 0) break; liveToasts.splice(i, 1); foldAt.push(now); } // bad news (yards full, a fire) takes the place of ordinary news rather than waiting behind it until it goes stale
-    while (liveToasts.length < room && badQ.length) { const b = badQ.shift()!; b.at = now; liveToasts.push(b); }
-    while (liveToasts.length > room) { badQ.unshift(liveToasts.pop()!); }
-    while (foldAt.length && now - foldAt[0] > 12000) foldAt.shift(); folded = foldAt.length; }
-  liveToasts.unshift(...warnT);
+  if (toastAt.size > 200) for (const n of toastAt.keys()) if (n <= shownToast - 150) { toastAt.delete(n); openToast.delete(n); }
+  for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) ? 10000 : 4500)) liveToasts.splice(i, 1);
+  updateRaids(s);
+  const warnHint = liveToasts.some(x => x.kind === 'warn');
   // decision card and announcements: a full card when the map is free, a small pill under the top bar while a sheet is open
   // a card never lands under a finger that has just used the speed or home buttons it would cover
   const ev = now - floatTapAt < 900 ? null : s.event; const evEl = $('event'); let pill = '';
@@ -2021,7 +2001,7 @@ export function refresh() {
     const timer = (cardFrozen ? '⏸ ' : '') + Math.max(0, Math.ceil(ev.until - s.time)) + 's';
     // While setting a course, share one row with a live warning. Both
     // messages still open independently, including the paused decision.
-    pill = app.ship && view.width < 600 && warnT.length
+    pill = app.ship && view.width < 600 && warnHint
       ? `<button class="toast warn fleet-event" data-a="evopen" id="evpill"><span><b>${title}</b><br>${timer} · <u>Decide</u> ›</span></button>`
       : `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(EVENTS[ev.id].pic ?? 'ev_' + ev.id)}" alt="" onerror="this.remove()"><span><b>${title}</b>${view.width < 460 ? '<br>' : ' · '}${timer} · <u>Decide</u> ›</span></button>`;
   }
@@ -2034,7 +2014,7 @@ export function refresh() {
     const u = document.getElementById('evt'); if (u && pick.until !== undefined) u.style.width = Math.max(0, Math.min(100, (pick.until - s.time) / Math.max(1, pick.until - pick.at) * 100)) + '%';
   }
   else if (notice && !notice.urgent && !(cardForced && notice === forcedNotice) &&
-    (currentBattles(s).length || (!notice.reward && warnT.length &&
+    (currentBattles(s).length || (!notice.reward && warnHint &&
       (app.ship || (app.selB && getB(s,app.selB)?.type==='harbor'))))) { notice.at = now; evEl.style.display = 'none'; last.event = ''; } // ordinary news waits while the battle chip is up
   else if (notice && now - floatTapAt >= 900 && cardBusy) { evEl.style.display = 'none'; last.event = ''; pillIsNotice = true; pill = notice.reward
     ? `<button class="toast receipt" data-a="evopen" id="evpill"><span><b>${esc(notice.title)} ›</b><br>${esc(notice.reward)}</span></button>`
@@ -2043,17 +2023,28 @@ export function refresh() {
   else { evEl.style.display = 'none'; last.event = ''; }
   if (pick && pickBusy && !pill) pill = `<button class="toast warn" data-a="evopen" id="evpill"><img src="${img(pick.pic)}" alt=""><span><b>${esc(pick.title)}</b>${view.width < 460 ? '<br>' : ' · '}${pick.until !== undefined ? Math.max(0, Math.ceil(pick.until - s.time)) + 's · ' : ''}<u>Decide</u> ›</span></button>`;
   { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : pickShown ? pickShown : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
-  const more = badQ.length + folded; const toastHtml = (x: LiveToast) => { const h = (openToast.has(x.n) ? toastMk.get(x.n)?.(x.cnt ?? 1).replace('class="toast ', 'class="toast open ') : x.html) ?? x.html; return now - x.at < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; }; /* a hint for a dead tap rides above the event pill, so it is always seen */
-  const isWarn = isWarnT;
   // One lane, most pressing first. Only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade.
-  const lane = [...liveToasts.filter(isWarn).map(toastHtml), raidChip(s), lootChip(s), battleChip(s), pill, ...liveToasts.filter(x => !isWarn(x)).map(toastHtml)].filter(Boolean);
-  const journal = more ? `<button class="toast more" data-a="tmore" id="tmore" aria-label="Read recent news"><span>News +${more}</span>${badQ.length ? '<span class="news-alert">Alerts</span>' : ''}</button>` : '';
-  const hidden = lane.length - 1;
-  const folding = hidden > 0 && now > laneUntil && (innerWidth < 600 || innerHeight < 500);
-  const tip = !lane.length && !journal ? tipHtml(s, k, busy || commanding || !!ev || !!notice || !!pickShown) : '';
+  const phone = innerWidth < 600 || innerHeight < 500, raid = raidChip(s), loot = lootChip(s), battle = battleChip(s);
+  const hints = liveToasts.map(x => openToast.has(x.n) ? x.html.replace('class="toast ', 'class="toast open ') : x.html); /* an answer to a tap rides above the event pill, so it is always seen */
+  const quietLane = !phone || !(battle || raid || hints.length || s.event || notice || (pc && !pickBusy));
+  const picked = feed.pick(now, phone ? 1 : 3, quietLane ? phone ? 1 : 2 : 0);
+  const urgent = picked.filter(i => i.tier === 'alert' || i.tier === 'decide'), passing = picked.filter(i => !urgent.includes(i) && (!phone || !urgent.length || i.kind === 'receipt')).slice(0, phone ? 1 : Math.max(0, 3 - urgent.length));
+  const card = (i: NewsItem) => { const h = toastHtml(i, i.cnt, i.tier); return i.vis < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; };
+  const rows: { html: string; item?: NewsItem }[] = [...hints, raid, loot, battle, pill].filter(Boolean).map(html => ({ html }));
+  rows.push(...[...urgent, ...passing].map(item => ({ html: card(item), item })));
+  // Phones fold the lane to its first row, but a decision waiting and fresh danger are never folded away.
+  const must = rows.filter((r, i) => i === 0 || r.html === pill || r.item === urgent[0] && !!r.item);
+  const hidden = rows.length - must.length;
+  const folding = hidden > 0 && now > laneUntil && phone;
+  const drawn = (folding ? must : rows).flatMap(r => r.item ? [r.item] : []);
+  const covered = $('screen').classList.contains('on') || appEl.classList.contains('hero-active') || !!appEl.querySelector(':scope > .court');
+  feed.shown(covered ? [] : drawn, now, n => openToast.has(n));
+  const waiting = feed.unread(s.time, drawn), danger = waiting.some(i => i.tier === 'alert');
+  const journal = waiting.length ? `<button class="toast more" data-a="tmore" id="tmore" aria-label="${waiting.length} unread warnings and decisions. Read the news"><span>News</span><b class="${danger ? 'news-alert' : 'news-count'}">${waiting.length > 9 ? '9+' : waiting.length}</b></button>` : '';
+  const tip = !rows.length && !journal ? tipHtml(s, k, busy || commanding || !!ev || !!notice || !!pickShown) : '';
   set('toasts', folding
-    ? `<div class="lane">${lane[0]}<button class="lane-n" data-a="lane" id="lane-more" aria-label="Show ${hidden} more">+${hidden}</button></div>`
-    : lane.join('') + journal + tip);
+    ? `<div class="lane">${must[0].html}<button class="lane-n" data-a="lane" id="lane-more" aria-label="Show ${hidden} more">+${hidden}</button></div>${must.slice(1).map(r => r.html).join('')}`
+    : rows.map(r => r.html).join('') + journal + tip);
   // direct command: the bar, and the select-all / deselect buttons beside the map
   if (!app.sel.length) { addMode = false; orderPanel = ''; }
   if (!pressed($('cmd'))) {
@@ -2138,8 +2129,9 @@ export function resetUI() { $('app').classList.remove('tabs-open'); clearShip();
   // A new realm reuses company and message IDs and starts its clock over at zero.
   follow = undefined;
   scoutView = undefined;
-  news = []; shownToast = app.s?.toastN ?? 0; liveToasts.length = badQ.length = foldAt.length = folded = 0;
-  openToast.clear(); toastAt.clear(); toastMk.clear();
+  news = []; shownToast = app.s?.toastN ?? 0; liveToasts.length = 0; feed.reset(); answers.clear();
+  openToast.clear(); toastAt.clear();
+  for (const t of app.s?.toasts ?? []) feed.add(t, 0, true); // the saved reign's news is in the log, already read
   raidLog.length = 0; seenBattle.clear(); alertAt = -1e9;
   selKey = ''; selHintUntil = 0; lastOwnTap = { id: 0, at: 0 };
   cardKey = ''; cardForced = false; forcedNotice = notice = null; noticeQ.length = 0; pickKey = pickShown = '';
@@ -2221,16 +2213,17 @@ function loyaltyBody(s: State, k: Kingdom): string {
     <label class="f">What lifts it</label>${top.map(btn).join('') || '<p class="note">Nothing is available right now.</p>'}${later.map(x => `<p class="note" style="margin:2px 0">${esc(x.label)}: ${esc(x.why!)}</p>`).join('')}${lose}
     <label class="f">Everything that counts</label>${kv(r.parts.loyalty, '', false)}<div class="kv tot"><span>Heading toward</span><b>${tgt}</b></div>`;
 }
-let news: State['toasts'] = [];
+let news: NewsItem[] = [];
 function newsSheet(s: State): string {
-  const rows = news.map(t => {
+  const row = (t: NewsItem) => {
     const located = t.x !== undefined && t.y !== undefined && s.explored[t.y * s.w + t.x];
     const tag = located ? 'button' : 'div';
-    const kind = t.kind === 'bad' ? 'Alert' : t.kind === 'warn' ? 'Advice' : t.kind === 'good' ? 'Good news' : 'Dispatch';
-    return `<${tag} class="item${t.kind === 'bad' ? ' urgent' : ''}"${located ? ` data-a="newsat:${t.n}"` : ''}>
-      <span class="t"><b>${fmtTime(t.t)} · ${esc(t.title || kind)}</b>${esc(t.text)}${located ? '<i class="go">Show on map ›</i>' : ''}</span>
+    const kind = t.tier === 'alert' ? 'Alert' : t.tier === 'decide' ? 'Your decision' : t.tier === 'loss' ? 'Loss' : t.tier === 'reward' ? 'Good news' : 'Dispatch';
+    return `<${tag} class="item${t.tier === 'alert' ? ' urgent' : ''}"${located ? ` data-a="newsat:${t.n}"` : ''}>
+      <span class="t"><b>${t.read ? '' : '<em class="unread">New</em> '}${fmtTime(t.t)} · ${esc(t.title || kind)}${t.cnt > 1 ? ` ×${t.cnt}` : ''}</b>${esc(t.text)}${located ? '<i class="go">Show on map ›</i>' : ''}</span>
     </${tag}>`;
-  }).join('');
+  };
+  const rows = NEWS_GROUPS.map(([name, tiers]) => { const of = news.filter(t => tiers.includes(t.tier)).sort((a, b) => b.t - a.t); return of.length ? `<h3 class="news-group">${name} <small>${of.length}</small></h3>${of.map(row).join('')}` : ''; }).join('');
   return head('Recent news', 'ui_realm') + (rows ? `<div class="list" id="news-list">${rows}</div>` : '<p>Your heralds have no news yet.</p>');
 }
 function breakdown(s: State, k: Kingdom, key: string): string {
