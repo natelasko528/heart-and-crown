@@ -25,6 +25,7 @@ export function registerServiceWorker(idle: () => boolean) {
   if (isNative()) return;
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) { reportOffline('Offline play is unavailable in this browser or build.'); return; }
   const launched = performance.now();
+  watchExtras();
   const takeOver = (reg: ServiceWorkerRegistration) => {
     const w = reg.waiting; if (!w || !navigator.serviceWorker.controller) return; // first install: nothing to replace
     if (performance.now() - launched > 15000 || !idle()) return;                  // too late for this launch: next one
@@ -51,7 +52,7 @@ export function registerServiceWorker(idle: () => boolean) {
       const worker = reg.active ?? reg.installing ?? reg.waiting;
       if (!worker) { reportOffline(NO_CACHE); return; }
       const update = () => {
-        if (worker.state === 'activated') reportOffline(READY);
+        if (worker.state === 'activated') { reportOffline(READY); keepUsed(); }
         else if (worker.state === 'redundant' && !reg.active) reportOffline(NO_CACHE);
       };
       worker.addEventListener('statechange', update);
@@ -59,6 +60,52 @@ export function registerServiceWorker(idle: () => boolean) {
     } catch { reportOffline(NO_CACHE); }
   };
   if (document.readyState === 'complete') go(); else addEventListener('load', go, { once: true });
+}
+
+// ---- offline extras: music, detailed miniatures and the 3D valley are saved as they are used, or all at once ----
+let extras: { left: number; total: number; done: boolean; failed: boolean } | undefined, asked = false;
+const mb = (bytes: number) => Math.max(1, Math.round(bytes / 1048576));
+const tellWorker = (message: object) => { void navigator.serviceWorker?.getRegistration().then(reg => reg?.active?.postMessage(message)).catch(() => { }); };
+/** Files fetched before the worker could see them: the first visit's art, models and music. */
+function keepUsed() { tellWorker({ type: 'hc-keep', urls: performance.getEntriesByType('resource').map(e => e.name) }); }
+function extrasText(): [string, string] {
+  const e = extras;
+  if (!e) return ['Music, detailed art and the 3D valley are saved as you use them.', 'Download everything for offline play'];
+  if (e.left <= 0) return ['Everything is saved on this device (' + mb(e.total) + ' MB). It all plays offline.', ''];
+  if (asked && !e.done) return ['Downloading… ' + mb(e.total - e.left) + ' of ' + mb(e.total) + ' MB.', ''];
+  return [(e.failed ? 'The download stopped. Check your connection and storage. ' : '') + 'Music, detailed art and the 3D valley are saved as you use them.',
+    'Download everything for offline play (' + mb(e.left) + ' MB)'];
+}
+function paintExtras() {
+  const note = document.getElementById('offline-extras'), button = document.getElementById('offline-all');
+  if (!note || !button) return;
+  const [text, label] = extrasText();
+  note.textContent = text; button.textContent = label; button.style.display = label ? '' : 'none';
+}
+/** The Settings row. Empty where there is no worker to save anything (the native app ships every file). */
+export function offlineRow() {
+  if (isNative() || !import.meta.env.PROD || !('serviceWorker' in navigator)) return '';
+  tellWorker({ type: 'hc-status' });
+  const [text, label] = extrasText();
+  return `<h2>Offline play</h2><p id="offline-extras" aria-live="polite">${text}</p>
+    <button class="btn" id="offline-all" style="width:100%${label ? '' : ';display:none'}">${label}</button>`;
+}
+function watchExtras() {
+  performance.setResourceTimingBufferSize?.(1500);
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data?.type !== 'hc-offline') return;
+    extras = e.data; if (extras!.done) asked = false;
+    paintExtras();
+  });
+  navigator.serviceWorker.startMessages?.();
+  document.addEventListener('visibilitychange', () => { if (document.hidden) keepUsed(); });
+  document.addEventListener('click', e => {
+    if (!(e.target as Element).closest?.('#offline-all')) return;
+    asked = true;
+    extras &&= { ...extras, done: false, failed: false };
+    paintExtras();
+    tellWorker({ type: 'hc-all' });
+  });
 }
 
 // ---- haptics -----------------------------------------------------------------------------------------------------

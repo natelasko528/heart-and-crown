@@ -21,6 +21,8 @@ const PUB = path.resolve('public');
 function walk(dir: string): string[] { return fs.readdirSync(dir, { withFileTypes: true }).flatMap(d => d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]); }
 const hash = (buf: Buffer | string) => crypto.createHash('sha1').update(buf).digest('hex').slice(0, 10);
 const optionalMusic = /^assets\/music\/[^/]+\.mp3$/;
+// Saved on first use instead of at install: music, the big story plates, the detailed miniature sheets and everything only the 3D view needs.
+const onDemand = /^(assets\/music\/[^/]+\.mp3|assets\/img\/saga_[\w-]+\.webp|miniatures\/.+|static\/(scene-[\w-]+\.js|buildings-[\w-]+\.(png|webp)|[^/]+\.glb))$/;
 function artTable() {
   const t: Record<string, string> = {};
   for (const folder of ['assets', 'miniatures', 'ships']) {
@@ -64,14 +66,15 @@ function serviceWorker(): Plugin {
     buildStart() { table = artTable(); },
     closeBundle() {
       const skip = /(^|\/)(sw\.js|.*\.map|\.DS_Store)$|^assets\/screens\//; // screens: install-prompt pictures, not needed to play
-      const files = walk(outDir).map(f => path.relative(outDir, f).split(path.sep).join('/')).filter(f => !skip.test(f) && !optionalMusic.test(f)).sort();
+      const all = walk(outDir).map(f => path.relative(outDir, f).split(path.sep).join('/')).filter(f => !skip.test(f)).sort();
+      const files = all.filter(f => !onDemand.test(f));
       const template = fs.readFileSync(path.resolve('src/sw.js'), 'utf8');
       const h = crypto.createHash('sha1').update(template);
-      for (const f of files) { h.update(f); h.update(fs.readFileSync(path.join(outDir, f))); }
-      const urls = files.map(f => table[f] ? `${f}?v=${table[f]}` : f);
+      for (const f of all) { h.update(f); h.update(fs.readFileSync(path.join(outDir, f))); }
+      const url = (f: string) => table[f] ? `${f}?v=${table[f]}` : f, urls = files.map(url);
       // Never install into the live worker's cache, even if only its URL table changed.
-      const music = Object.keys(table).filter(f => optionalMusic.test(f)).sort().map(f => f + "?v=" + table[f]);
-      const src = template.replace("'__HC_VERSION__'", JSON.stringify(h.update(JSON.stringify([urls, music])).digest('hex').slice(0, 12))).replace('__HC_FILES__', JSON.stringify(urls)).replace('__HC_MUSIC__', JSON.stringify(music));
+      const lazy = all.filter(f => onDemand.test(f)).map(f => [url(f), fs.statSync(path.join(outDir, f)).size]);
+      const src = template.replace("'__HC_VERSION__'", JSON.stringify(h.update(JSON.stringify([urls, lazy])).digest('hex').slice(0, 12))).replace('__HC_FILES__', JSON.stringify(urls)).replace('__HC_LAZY__', JSON.stringify(lazy));
       fs.writeFileSync(path.join(outDir, 'sw.js'), src);
     },
   };

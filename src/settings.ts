@@ -7,7 +7,7 @@ import { setSoloSnow } from './sim/snow';
 import { clearPadConfig } from './pad-state';
 import { view } from './world/view';
 import { app } from './app';
-import { offlineStatus } from './platform';
+import { offlineRow, offlineStatus } from './platform';
 
 declare const __HC_APP_VERSION__: string | undefined;
 export const APP_VERSION = typeof __HC_APP_VERSION__ !== 'undefined' ? __HC_APP_VERSION__ : 'dev';
@@ -154,6 +154,7 @@ export function settingsHtml(o: { confirming: boolean; inGame: boolean; note?: s
         ${volumeRow('music', 'settings')}${volumeRow('sfx', 'settings')}
         <div class="field-preferences">${preference('weatherMix',st)}${preference('spatial',st)}</div>
       </section>
+      <section class="pref-offline">${offlineRow()}</section>
       <section class="pref-data">
         <h2>Saved data</h2>
         ${o.confirming
