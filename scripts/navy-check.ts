@@ -574,3 +574,15 @@ console.log('Navy checks passed for queues, fog, navigation, trade, troop pickup
   rival.x=15.5;
   assert(possibleLandings(s,v).includes(cell));
 }
+{
+  const s=arena(),k=s.kingdoms[0],v=moored(s),c=company(s);
+  c.xp=200;c.origin='Ashby';
+  assert.equal(embark(s,v),'');
+  step(s);assert(c.honors?.name);
+  const losses=k.stats.losses;
+  if(s.tick%5===4)step(s);
+  k.res.food=0;k.rates.net.food=-10;c.hp=.05;
+  step(s);step(s);
+  assert(!v.passenger);assert.equal(k.stats.losses,losses+1);
+  assert.equal(s.log.filter(l=>l.text.includes('of Ashby were lost')).length,1);
+}

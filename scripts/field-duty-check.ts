@@ -122,3 +122,15 @@ function restore(s:State){
   assert(foe.hp<foe.maxHp);assert.equal(c.xp,undefined);assert.equal(c.ammo,undefined);assert.equal(c.fatigue,undefined);
 }
 console.log('Field duty passed ranks, fatigue, rest, siege resupply, tower loss, wall sight, save validation and online isolation.');
+{
+  const s=field(),k=s.kingdoms[0],tower=placeBuilding(s,k,'tower',13,14,true)!;
+  const c=company(s,'archers',11);c.xp=200;
+  assert(garrison(s,c,tower));tick(s,40);assert.equal(tower.garrison,c);
+  delete c.honors; // old garrison save
+  tick(s,1);assert(c.honors);
+  const losses=k.stats.losses;
+  k.res.food=0;k.rates.net.food=-10;c.hp=.05;
+  tick(s,2);
+  assert(!tower.garrison);assert.equal(k.stats.losses,losses+1);
+  assert.equal(s.log.filter(l=>l.text.includes('were lost on campaign')).length,1);
+}

@@ -2,7 +2,7 @@ import { canStep } from './terrain';
 import { DT, U } from './data';
 import { fatigue, foot, SHOTS } from './readiness';
 import { SUPPLY } from './data';
-import { bmap, getB, canReach, formationSlots, hostile, isDone, orderCompany, toast, type Building, type Company, type Order, type State } from './sim';
+import { bmap, chronicle, type Site, getB, canReach, formationSlots, hostile, isDone, orderCompany, toast, type Building, type Company, type Order, type State } from './sim';
 
 const range=(c:Company,b:Building)=>Math.hypot(c.x-b.x-.5,c.y-b.y-.5);
 function available(s:State,c:Company){
@@ -36,6 +36,31 @@ export const fetching=(c:Company)=>c.type==='siege'&&c.order.kind==='move'&&!!c.
 function takeUp(s:State,c:Company,prior:Order|undefined){
   c.then=undefined;
   if(prior&&(prior.kind==='assault'||prior.kind==='raid')&&s.kingdoms[prior.k]?.alive&&s.war[c.owner][prior.k])orderCompany(s,c,prior);
+}
+// Keep the usual free Rest order. A village can instead divert a single cart
+// to refresh the nearby part of the selection without cancelling its march.
+export function villageCart(s:State,sel:Company[],id?:number){
+  if(s.multiplayer||s.over||!s.kingdoms[0].alive||!sel.some(c=>(c.fatigue??0)>40))return;
+  let best:{village:Site;troops:Company[]}|undefined;
+  for(const v of s.sites??[]){
+    if(v.sk!=='village'||v.friend!==0||(id!==undefined&&v.id!==id)||!s.explored[v.y*s.w+v.x]||
+      v.next===undefined||v.next<=s.time||v.next>s.time+60+1e-7)continue;
+    const troops=sel.filter(c=>c.owner===0&&(c.fatigue??0)>40&&!c.swing&&
+      (!c.fight||s.time-c.fight>=2)&&Math.hypot(c.x-v.x-.5,c.y-v.y-.5)<=2&&available(s,c));
+    if(troops.length>(best?.troops.length??0))best={village:v,troops};
+  }
+  return best;
+}
+export function useVillageCart(s:State,sel:Company[],id:number){
+  const offer=villageCart(s,sel,id);
+  if(!offer)return 'No cart available. Tired troops must be within two tiles and clear of combat.';
+  const {village:v,troops}=offer;
+  // Moving the existing deadline spends exactly one delivery, even across saves.
+  v.next=v.next!+60;
+  for(const c of troops){c.fatigue=undefined;c.camped=undefined;}
+  const note=`${v.name} gave up its next cart to refresh ${troops.length===1?'one company':troops.length+' companies'}.`;
+  chronicle(s,note);
+  return note;
 }
 export function restCompany(s:State,c:Company){
   if(!available(s,c)||!(c.fatigue??0)||s.time-c.fight<2&&c.fight>0)return false;

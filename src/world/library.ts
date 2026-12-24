@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import houses from '../../art/buildings.webp';
 import meadow from '../../art/valley.webp';
 import url from './valley.glb?url';
+import { honorStandard } from './honor-standard';
 import { addOverviewMeshes } from './company-detail';
 
 export type Library = Map<string, THREE.BufferGeometry>;
@@ -91,6 +92,8 @@ export async function library(): Promise<Library> {
     }
   });
   if (!models.has('hall0')) throw new Error('Missing village assets');
+  models.set('flag-veteran',honorStandard(false));
+  models.set('flag-guard',honorStandard(true));
   addOverviewMeshes(models);
   models.get('tuft')?.dispose();
   models.set('tuft',riverGrass());

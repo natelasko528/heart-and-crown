@@ -49,3 +49,8 @@
 @media(min-width:620px){
   #hero-layer.field:has(#hero-finesse) #hero-decision {top:var(--top);right:50%;transform:translateX(50%)}
 }
+#command-school .school-head {position:sticky;top:0;z-index:2;background:#f9edcc;padding-block:5px}
+#hero-card #command-school #hero-service {padding:8px 10px;line-height:1.5;border-inline-start:3px solid #805526;background:#ead5a8;color:#322211}
+#hero-card #command-school {scroll-padding-top:60px}
+#hero-card:has(#command-school){overflow:clip}
+#hero-layer:has(#command-school){scroll-padding-top:60px}

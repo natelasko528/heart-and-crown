@@ -145,6 +145,9 @@ export const renderDebug = { /** QA: median ms of n synchronous frames (battle F
 export const viewSize = () => [W, H];
 export function screenToTile(px: number, py: number): [number, number] { return unproject(px,py); }
 export function centerOn(tx: number, ty: number, bias = 0.42) {
+  // A map jump can follow discovery on the same tick, including while
+  // paused. Refresh bounds before the old frontier clamps the new focus.
+  if (app.s && !active()) kbKey = krKey = '';
   if (app.s) clampZoom(app.s);
   anchor(tx+.5,ty+.5,W/2,H*bias);
   clampCam();
@@ -832,6 +835,12 @@ export function draw(dt: number, now: number, touchingMap = false) {
   }
   for (const cp of s.camps ?? []) if (cp.y >= y0 && cp.y <= y1 && cp.x >= x0 && cp.x <= x1 && ex(cp.x, cp.y)) (byRow[cp.y] ??= []).push(cp);
   for (const st of s.sites ?? []) if (st.y >= y0 && st.y <= y1 && st.x >= x0 && st.x <= x1 && ex(st.x, st.y)) (byRow[st.y] ??= []).push(st);
+  for (const r of s.sackedVillages ?? []) {
+    if (r.x < x0 || r.x > x1 || r.y < y0 || r.y > y1 || !ex(r.x,r.y) || chart.footprints[r.y*s.w+r.x]) continue;
+    spr('rubble', (r.x+.5)*TS, (r.y+.95)*TS, TS*1.24);
+    if (detail && time-r.t<40 && isVisible(s,r.x,r.y) && Math.random()<elapsed*1.5)
+      emit('fx_smoke',(r.x+.5)*TS,(r.y+.5)*TS,{vy:-14,vx:5,max:2.2,size:16,grow:16,a:.6});
+  }
   for (const r of s.rubble) {
     if (!isVisible(s,r.x,r.y) || r.x < x0 || r.x > x1 || r.y < y0 || r.y > y1 || !ex(r.x, r.y) || chart.footprints[r.y * s.w + r.x]) continue;
     const age = time - r.t;
@@ -1324,7 +1333,7 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
     ctx.scale(scale,scale);
   }
   if (detail && !lowFx) shadow(ctx, v.x + lx + 2, v.y + ly + 5, size * .9, size * .37, .45);
-  if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx, actor.gap, z*dpr<=1.2)) {
+  if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx, actor.gap, z*dpr<=1.2,!s.multiplayer)) {
     if (out) sprDark(sprite, v.x + lx, v.y + 14 - bob + ly, size, v.face, sqy, rot, c.id);
     else spr(sprite, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot, unit:c.id });
   }
@@ -1483,6 +1492,7 @@ function drawSite(s: State, v: Site, now: number) {
   const col = v.sk === 'village' && v.friend !== undefined ? s.kingdoms[v.friend].color : '#ffd24a';
   ctx.strokeStyle = col; ctx.lineWidth = 2.5 * pz; ctx.setLineDash([5, 4]); ctx.lineDashOffset = -now * 8; ctx.beginPath(); ctx.ellipse(cx, by - 8, TS * 0.62, TS * 0.3, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
   if (v.sk === 'village') { spr('cottage_1', cx - TS * 0.22, by - 4, TS * 0.9,{snow:.96}); spr('cottage_0', cx + TS * 0.26, by + 2, TS * 0.82,{snow:.96});
+    if(v.friend!==undefined && app.cam.z>.85 && isVisible(s,v.x,v.y))porter(ctx,cx,by,TS*.54,now+v.id);
     const px = cx - TS * 0.48, py = by - TS * 1.05, fl = Math.sin(now * 4 + v.id) * 3; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px, by - 6); ctx.lineTo(px, py); ctx.stroke();
     ctx.fillStyle = v.friend !== undefined ? s.kingdoms[v.friend].color : '#f4ecd8'; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 24, py + 8 + fl); ctx.lineTo(px, py + 18); ctx.closePath(); ctx.fill(); ctx.stroke(); }
   else if (v.sk === 'abbey') spr('decor_7', cx, by, TS * 1.35);
@@ -1514,7 +1524,13 @@ function drawHoldTower(s: State, p: Project, now: number, cx: number, by: number
     ctx.fillStyle = p.owner >= 0 ? col : '#2b2b2b'; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 22, py + 7 + fl); ctx.lineTo(px, py + 15); ctx.closePath(); ctx.fill(); ctx.stroke();
 }
 // names of found places, drawn above everything standing so a neighbour's roofs cannot hide them
-function siteLabels(s: State, ex: (x: number, y: number) => boolean) { if (s.sites) for (const v of s.sites) if (ex(v.x, v.y) && (app.cam.z < 0.95 || v.sk === 'village')) label(v.name, (v.x + 0.5) * TS, (v.y + 0.98) * TS + 14, '#000'); }
+function siteLabels(s: State, ex: (x: number, y: number) => boolean) {
+  for(const r of s.sackedVillages??[]) if (ex(r.x,r.y)) label('Ruins of '+r.name, (r.x+.5)*TS,(r.y+.98)*TS+14,'#000');
+  if (s.sites) for (const v of s.sites) if (ex(v.x, v.y) && (app.cam.z < 0.95 || v.sk === 'village')) {
+    const busy=v.sk==='village'&&s.companies.some(c=>c.owner===0&&Math.abs(c.x-v.x-.5)<1&&c.y>v.y+.9&&c.y<v.y+2.8);
+    label(v.name,(v.x+.5)*TS+(busy?TS*.94:0),(v.y+.98)*TS+14,'#000');
+  }
+}
 function drawCamp(s: State, cp: Camp, now: number, dt: number, detail: boolean) {
   const cx = (cp.x + 0.5) * TS, by = (cp.y + 0.98) * TS, eyed = app.selE === cp.id, pz = 1 / Math.max(0.55, app.cam.z);
   ctx.fillStyle = '#1a141488'; ctx.strokeStyle = '#ff3b2e'; ctx.lineWidth = 2.5 * pz; ctx.beginPath(); ctx.ellipse(cx, by - 8, TS * 0.62, TS * 0.3, 0, 0, 7); ctx.fill(); ctx.stroke();

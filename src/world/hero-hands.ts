@@ -303,7 +303,10 @@ export class HeroHands {
       // beside the hip and drives through the eye line rather than sweeping.
       const tilt=free*(spear?-.59:axe?-.14:-.13);
       const sweep=free*(spear?.71:axe?.5:.31);
-      this.right.position.set(w*reach*(u*.84+goalX*aim*.84+free*sway-.14*block+.035*kick),
+      // Keep the resting sword clear of the target on portrait screens.
+      // At contact the existing grip and blade arc remain unchanged.
+      const clearSight=kind==='sword'?.24*narrow*free*(1-block):0;
+      this.right.position.set(w*reach*(u*.84+goalX*aim*.84+free*sway+clearSight-.14*block+.035*kick),
         h*reach*(v+goalY*aim*.84-.038*kick+free*(.085+heave+settle-.25*flinch+.32*block-1.42*equip)),
         -depth*reach+.023*kick-.027*extra*free+.025*rebound*block);
       this.right.rotation.set(pitch+tilt+.039*step+.23*raise+(.38+.24*rebound)*block-.31*equip+.17*flinch,

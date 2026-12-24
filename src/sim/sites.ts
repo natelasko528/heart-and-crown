@@ -13,7 +13,7 @@ const VILLAGES = ['Ashby', 'Thornwick', 'Millbrook', 'Oakhollow', 'Fenmere'];
 const CACHES: [ResKey, number, string][] = [['stone', 200, 'Old quarry'], ['iron', 110, 'Abandoned mine'], ['timber', 200, 'Woodcutters\' stacks'], ['gold', 110, 'Wrecked barge']];
 const ABBEY_GOLD = 90, RELIC_GOLD = 40, RELIC_LOYALTY = 15, PARLEY_WAIT = 240;
 const cacheAmount = (v: Site, k: Kingdom) => Math.round(v.amt! * (1 + 0.4 * k.era) / 5) * 5;
-const cart = (k: Kingdom) => ({ gold: 15 + 5 * k.era, food: 10 + 5 * k.era });
+export const cart = (k: Kingdom) => ({ gold: 15 + 5 * k.era, food: 10 + 5 * k.era });
 const tradePrice = (v: Site, s: State) => v.friend !== undefined && s.kingdoms[v.friend]?.alive ? 60 : 20;
 const waiting = (v: Site, s: State) => !!v.asked && s.time - v.asked <= PARLEY_WAIT;
 
@@ -30,7 +30,7 @@ export function siteReward(v: Site, s: State): string {
     case 'village': {
       const { gold, food } = cart(k);
       const income = `${gold} gold and ${food} food per minute`;
-      if (v.friend === 0) return `Trading · ${income}`;
+      if (v.friend === 0) return (v.next??0)>s.time+60+1e-7 ? `Troops supplied · Next cart in ${Math.ceil(v.next!-s.time)}s` : `Trading · ${income}`;
       const offer = s.event?.id === 'village' && s.event.data?.id === v.id ? s.event.data : undefined;
       if (!offer && waiting(v, s)) return `Return in ${Math.floor(PARLEY_WAIT + v.asked! - s.time) + 1}s to negotiate`;
       return `Pay ${offer?.price ?? tradePrice(v, s)} gold for ${income}`;

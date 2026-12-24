@@ -11,6 +11,7 @@ export function commandLink(s:State){
 
 export function commandSchool(s:State,notice=''){
   const h=s.generals![0], b:RecordBook=h.command??emptyBook(), id=currentOfficer(h);
+  const service=b.service?.[id];
   const {current,candidates,captain}=officerRoster(s), staff=[current,...candidates,captain];
   const points=allowance(s)-b.marshal-b.vanguard, gold=s.kingdoms[0].res.gold;
   const tree=(branch:Branch,title:string)=>`<section><h3>${title}</h3>${branches[branch].map((skill,i)=>{
@@ -32,6 +33,8 @@ export function commandSchool(s:State,notice=''){
     <p>You start with one point. Gain one for entering the next age and one for clearing a camp or defeating five companies.</p>
     <div class="school-trees">${tree('marshal','Marshal')}${tree('vanguard','Vanguard')}</div>
     ${b.marshal||b.vanguard?`<button data-hero="train-reset" id="school-reset">Refund training points</button>`:''}
+    ${service?`<h3>${current.name} · Service record</h3>
+      <p id="hero-service">Victories ${service.wins} · In first person ${service.personal}<br>Last stands ${service.stands} · Rescues ${service.rescues}<br>Rival generals defeated ${service.rivals}</p>`:''}
     <h3>${current.name} · Personal traits</h3>
     ${id==='captain'?'<p>Hire a general to earn personal traits and assign equipment.</p>':
       Object.entries(traits).map(([key,t])=>{

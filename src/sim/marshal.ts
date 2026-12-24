@@ -21,6 +21,7 @@ export type Branch = keyof typeof branches;
 export type Asset = keyof typeof kit;
 type Trait = keyof typeof traits;
 export type RecordBook = {
+  service?:Partial<Record<Officer,import('./honors').Service>>;
   marshal:number;
   vanguard:number;
   deeds: {id:Officer;trait:Trait}[];

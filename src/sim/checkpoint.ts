@@ -1,8 +1,10 @@
+import { validSupplies } from './stolen';
 import { validArmory } from './armory';
 import { validItinerary } from './maneuvers';
 import { validateSteward } from './steward';
 import {validRiverOrders} from './river-orders';
 import { validBook } from './marshal';
+import { validHonors, validService } from './honors';
 import { validReadiness, foot } from './readiness';
 import { validBanners } from './banners';
 import { validThreats } from './duel';
@@ -117,7 +119,7 @@ export function looksLikeSave(s: State): boolean {
     && (k.ruins === undefined || (Array.isArray(k.ruins) && k.ruins.every(r => tile(r) && known(B, r.type)))))) return false;
   if (s.generals !== undefined && (!Array.isArray(s.generals) || s.generals.length !== ks.length ||
       !s.generals.every((g, owner) => onMap(g) && g.owner === owner &&
-        validBook(s,g) && validArmory(g) &&
+        validBook(s,g) && validService(g) && validArmory(g) &&
         (g.officer === undefined || owner===0 && validOfficer(g.officer)) &&
         (g.rallyTraining === undefined || owner === 0 && Number.isSafeInteger(ks[0].stats.camps) &&
           (ks[0].stats.camps ?? 0) > 0 && (g.rallyTraining === 'courage' || g.rallyTraining === 'discipline')) &&
@@ -148,13 +150,18 @@ export function looksLikeSave(s: State): boolean {
   if (s.bAt.filter(Boolean).length !== s.buildings.length || ks.some(k => k.alive && !s.buildings.some(b =>
     b.id === k.keepId && b.owner === k.id && b.type === 'keep' && b.x === k.hx && b.y === k.hy))) return false;
 
+  if (s.sackedVillages !== undefined && (!Array.isArray(s.sackedVillages) || s.sackedVillages.length > 4 ||
+      !s.sackedVillages.every(r => tile(r) && Number.isFinite(r.t) && r.t >= 0 && r.t <= s.time &&
+        typeof r.name === 'string' && r.name.length > 0 && r.name.length <= 40))) return false;
   if (s.sites !== undefined && (!Array.isArray(s.sites) || !s.sites.every(v => place(v) && typeof v.name === 'string' &&
-    ['village', 'abbey', 'shrine', 'cache'].includes(v.sk) && (v.friend === undefined || owns(v.friend)) &&
+    ['village', 'abbey', 'shrine', 'cache'].includes(v.sk) && optionalNumber(v.next) && (v.friend === undefined || owns(v.friend)) &&
     (v.sk !== 'cache' || (v.res !== undefined && RES.includes(v.res) && Number.isFinite(v.amt)))))) return false;
   if (s.proj !== undefined && (!Array.isArray(s.proj) || !s.proj.every(p => place(p) && typeof p.name === 'string' &&
     ['manuscript', 'marble', 'hold'].includes(p.kind) && (p.owner === -1 || owns(p.owner))))) return false;
   if (s.camps !== undefined && (!Array.isArray(s.camps) || !s.camps.every(c => place(c) && (c.kind === 'camp' || c.kind === 'ruin')
-    && [c.hp, c.maxHp, c.next, c.gar].every(Number.isFinite)))) return false;
+    && [c.hp, c.maxHp, c.next, c.gar].every(Number.isFinite) && validSupplies(s,c) &&
+    (c.dmgBy===undefined||record(c.dmgBy)&&Object.entries(c.dmgBy).every(([seat,dmg])=>
+      String(+seat)===seat&&owns(+seat)&&Number.isFinite(dmg)&&dmg>0&&dmg<=c.maxHp+1e-6))))) return false;
   if (s.fights !== undefined && (!Array.isArray(s.fights) || !s.fights.every(f =>
       f && [f.x,f.y,f.seen].every(Number.isFinite) && f.seen <= s.time && (f.general === undefined || f.general === true) &&
       [f.mine,f.foes].every(ids => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id > 0 && id < s.nextId)) &&
@@ -194,7 +201,7 @@ export function looksLikeSave(s: State): boolean {
     && [c.hp, c.maxHp, c.fight, c.repath].every(Number.isFinite) && c.maxHp > 0
     && [c.pace, c.mor, c.cohesion].every(optionalNumber) && attack(c.swing,ks.length)
     && (c.resume === undefined || order(c.resume,ks.length)) && (c.then === undefined || order(c.then,ks.length))
-    && (c.owner === -1 || owns(c.owner)) && known(U, c.type) && validReadiness(s,c);
+    && (c.owner === -1 || owns(c.owner)) && known(U, c.type) && validReadiness(s,c) && validHonors(s,c) && validSupplies(s,c);
   if (!Array.isArray(s.companies) || !s.companies.every(company) || !validThreats(s)) return false;
   for(const b of s.buildings)if(b.garrison!==undefined){
     const c=b.garrison;

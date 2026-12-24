@@ -1,6 +1,9 @@
 // npx tsx scripts/discovery-check.ts
 import assert from 'node:assert/strict';
-import { newGame, resolveEvent, siteHook, step, techCost, type Site, type State } from '../src/sim/sim';
+import { canResume, looksLikeSave } from '../src/sim/checkpoint';
+import { sendEnvoy } from '../src/sim/dominion';
+import { useVillageCart, villageCart } from '../src/sim/field-duty';
+import { placeBuilding, newGame, resolveEvent, siteHook, step, techCost, type Site, type State } from '../src/sim/sim';
 import { discoveredSites, siteReward } from '../src/sim/sites';
 
 function realm() {
@@ -167,4 +170,65 @@ for (const rival of [undefined, 1]) {
   assert.equal(k.res.gold, gold - 20, 'the general pays once');
   assert.ok(!s.event, 'a friendly village does not ask twice');
 }
-console.log('Discovery fog, study previews, claims, era rewards, village trade, general visits and cooldown passed.');
+
+// Village history persists and refresh spends exactly one delivery, even if a
+// player taps the same command twice or saves between scheduled deliveries.
+{
+  const s=realm(), k=s.kingdoms[0], v=s.sites!.find(p=>p.sk==='village')!;
+  reveal(s,v);visit(s,v);resolveEvent(s,0);
+  const c=s.companies[0], due=v.next!, gold=k.res.gold, food=k.res.food;
+  c.fatigue=40;
+  assert.equal(villageCart(s,[c]),undefined);
+  c.fatigue=85;
+  c.fight=s.time;
+  assert.equal(villageCart(s,[c]),undefined);
+  c.fight=0;
+  assert.equal(villageCart({...s,multiplayer:true},[c]),undefined);
+  c.x+=3;
+  assert.equal(villageCart(s,[c]),undefined);
+  c.x-=3;
+  assert.equal(villageCart(s,[c])?.village.id,v.id);
+  v.friend=1;
+  assert.match(useVillageCart(s,[c],v.id),/No cart/);
+  assert.equal(c.fatigue,85);
+  v.friend=0;
+  const other={...c,id:s.nextId++,x:c.x+3};
+  s.companies.push(other);
+  assert.match(useVillageCart(s,[c,other],v.id),/refresh one company/);
+  assert.equal(other.fatigue,85);
+  assert.equal(c.fatigue,undefined);
+  c.fatigue=75;
+  assert.match(useVillageCart(s,[c],v.id),/No cart/);
+  assert.equal(v.next,due+60);
+  assert.match(siteReward(v,s),/Troops supplied/);
+  const copy=JSON.parse(JSON.stringify(s)) as State;
+  assert.ok(looksLikeSave(copy)&&canResume(copy));
+  copy.time=due;
+  siteHook(copy);
+  assert.deepEqual([copy.kingdoms[0].res.gold,copy.kingdoms[0].res.food],[gold,food]);
+  copy.time+=60;
+  siteHook(copy);
+  assert.deepEqual([copy.kingdoms[0].res.gold,copy.kingdoms[0].res.food],[gold+15,food+10]);
+}
+{
+  const s=realm(), v=s.sites!.find(p=>p.sk==='village')!;
+  reveal(s,v);visit(s,v);resolveEvent(s,1);
+  assert.equal(s.companies[s.companies.length-1]?.origin,v.name);
+  assert.ok(looksLikeSave(s)&&canResume(s));
+}
+{
+  const s=realm(),v=s.sites!.find(p=>p.sk==='village')!;
+  reveal(s,v);
+  assert.equal(sendEnvoy(s,v.id),'');
+  visit(s,v);
+  const relation=s.rel[0][1];
+  resolveEvent(s,2);
+  assert.equal(s.rel[0][1],relation-10);
+  assert.equal(s.dominion?.envoys?.[v.id],undefined);
+  assert.equal(s.sackedVillages?.[0].name,v.name);
+  assert.ok(looksLikeSave(s)&&canResume(s));
+  assert.ok(!looksLikeSave({...s,sackedVillages:[{x:-1,y:5,name:v.name,t:s.time}]}));
+  placeBuilding(s,s.kingdoms[0],'cottage',v.x,v.y,true);
+  assert.equal(s.sackedVillages?.length,0);
+}
+console.log('Discovery fog, study previews, village trade, field provisions, recruitment, sack and checkpoint recovery passed.');

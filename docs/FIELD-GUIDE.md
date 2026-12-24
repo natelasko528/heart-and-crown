@@ -58,6 +58,20 @@ Pick a formation for the next group move or **Advance**. This preference applies
 | Column | Assemble behind the lead company on a narrow bank. |
 | Wedge | Put one company at the tip with two wings behind it. |
 
+## Recover stolen supplies in solo play
+
+A loaded band rides more slowly. Tap **Find** while the thieves are visible, then **Send general** or **Send all**. You can also hit them yourself in first person. A single damaging hit from your general or troops recovers the stolen goods, even when the thieves survive. A general sent to intercept stops after getting the sack back. A second attack order continues the pursuit.
+
+If the band escapes to camp, scout it and bring it down. Your realm needs the largest share of damage to win the supplies and any bounty. Everyone receives a share of ordinary loot based on damage. Hired raiders have no camp, so catch them before they leave. A lost contact cannot be followed through the fog.
+
+## Village carts and company honors
+
+Trade with a village to receive a cart every minute. Select companies above 40% fatigue within two tiles and clear of combat. In **Army**, choose **Refresh** to spend the next delivery on immediate relief for the eligible companies. The price shows the cart's value at the current age. **Rest** costs no supplies and takes time. Hired spearmen remember their home village. Sacking a village leaves ruins until the site is built over and costs trust at other courts.
+
+At 200 XP a company earns a name and a gold chevron. The ivory chevron records a victory within four tiles of the general. Companies that recover supplies before promotion become Wardens. Companies that won beside the general become Lions unless they already qualified as Wardens. View their records in **Army**. These honors add no combat bonuses.
+
+Open **Army → General → Command school** for an officer’s record. Each company defeated, camp broken or rival general brought down counts as one victory for the finisher. A last stand is a victory at 20% health or below. A rescue can succeed without a kill. A contested camp only credits a personal victory if the finisher’s realm won the camp. Rehiring an officer restores that officer’s record in the same reign. The Royal Annals highlight deeds from the reign at the end.
+
 ## Camp victories and Rally
 
 During a raid, **Camp** points to a discovered source. A hired raid has no camp. Select a visible camp and send the general or companies. In first person, approach the tent and strike it. Finishing the raiders alone leaves their camp standing. The realm that did the most damage gets credit and the hoard is divided by damage. An active bounty pays once if you earn credit in time.

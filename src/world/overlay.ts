@@ -127,11 +127,22 @@ export function overlay(ctx:DrawContext) {
       if(p.capBy!==undefined && p.cap)ring(pos,r,owner(p.capBy),false,4,p.cap);
       label(projLabel(s,p),[pos[0],pos[1]+r*squash+13],p.cont?'#ffad9b':parchment);
     }
+    for(const r of s.sackedVillages??[])if(known(r.x,r.y)){
+      const pos=tile(r.x,r.y);
+      label('Ruins of '+r.name,[pos[0],pos[1]+.49*unit*squash+13]);
+    }
     for(const v of s.sites??[]) {
       if(!known(v.x,v.y))continue;
       const pos=tile(v.x,v.y);
       if(!onscreen(pos))continue;
       ring(pos,.49*unit,v.friend!==undefined?owner(v.friend):gold,true,1.2);
+      if(v.sk==='village'&&unit>32){
+        const x=pos[0]-.38*unit,y=pos[1]-Math.max(20,.7*lift);
+        const w=clamp(unit*.24,12,30),flutter=Math.sin(t*4+v.id)*w*.1;
+        g.beginPath();g.moveTo(x,y);g.lineTo(x,pos[1]);stroke('#b67c3a',1);
+        g.beginPath();g.moveTo(x,y);g.lineTo(x+w,y+w*.32+flutter);g.lineTo(x,y+w*.66);g.closePath();
+        g.fillStyle=v.friend===undefined?parchment:owner(v.friend);g.fill();stroke(parchment,.75);
+      }
       label(v.name,[pos[0],pos[1]+.49*unit*squash+13]);
     }
     for(const camp of s.camps??[]) {

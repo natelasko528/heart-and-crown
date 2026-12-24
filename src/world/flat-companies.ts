@@ -2,7 +2,7 @@ import rects from './pose-rects.json';
 import { poseSheet, drawPose } from './pose-atlas';
 import { ABIL } from '../sim/data';
 import type { BattleState, Company } from '../sim/sim';
-import { design, variant } from './kit';
+import { design, variant, withStandard } from './kit';
 import { companyFrame, scale, type Family, type FrameAttack } from './company-frames';
 import { shadow } from './flat-motion';
 
@@ -31,28 +31,32 @@ function rank(key:Family, v:number) {
 // Rows phase the fabric by under 0.1 px at 1x; columns follow march pace.
 type FlagPage={canvas:HTMLCanvasElement;filled:Uint8Array};
 const flags=new Map<string,FlagPage>();
-function pennon(g:Pen,x:number,y:number,colour:string,t:number,pace:number,small:boolean){
+function pennon(g:Pen,x:number,y:number,colour:string,t:number,pace:number,small:boolean,award:0|1|2){
   const flap=Math.sin(t*5.8)*1.4;
-  if(!small){paintFlag(g,x,y,colour,flap,pace);return}
-  let page=flags.get(colour);
-  const w=32,h=48,cols=6,rows=17;
+  const paint=award?honorPennon:paintFlag;
+  // Reuse the fabric shading whenever a 2× atlas covers the output.
+  if(!small&&(!award||Math.abs(g.getTransform().a)>2)){paint(g,x,y,colour,flap,pace,award===2);return}
+  const key=award?colour+award:colour;
+  let page=flags.get(key);
+  const w=award?48:32,h=award?58:48,cols=6,rows=17;
+  const dx=w-4,dy=h-4;
   if(!page){
     if(flags.size>=8)flags.delete(flags.keys().next().value!);
     const canvas=document.createElement('canvas');
     canvas.width=w*cols;canvas.height=h*rows;
     page={canvas,filled:new Uint8Array(cols*rows)};
-    flags.set(colour,page);
+    flags.set(key,page);
   }
   const col=Math.round(pace*(cols-1)),row=Math.round((flap/1.4+1)*(rows-1)/2);
   const left=col*w,top=row*h,i=row*cols+col;
   if(!page.filled[i]){
     const pen=page.canvas.getContext('2d')!;
-    pen.setTransform(2,0,0,2,left+28,top+44);
+    pen.setTransform(2,0,0,2,left+dx,top+dy);
     pen.lineCap='round';
-    paintFlag(pen,0,0,colour,1.4*(row/8-1),col/(cols-1));
+    paint(pen,0,0,colour,1.4*(row/8-1),col/(cols-1),award===2);
     page.filled[i]=1;
   }
-  g.drawImage(page.canvas,left,top,w,h,x-14,y-22,16,24);
+  g.drawImage(page.canvas,left,top,w,h,x-dx/2,y-dy/2,w/2,h/2);
 }
 function paintFlag(g:Pen,x:number,y:number,colour:string,flap:number,pace:number){
   const tip=y-16, fly=tip+flap;
@@ -71,6 +75,38 @@ function paintFlag(g:Pen,x:number,y:number,colour:string,flap:number,pace:number
   g.lineTo(end,fly);g.lineTo(x-4,fly+6);g.lineTo(x-1,tip+7);g.fill();
   g.restore();
   g.fillStyle='#f4d393';g.fillRect(x-5,tip+1.2,1.4,4);
+}
+
+// Match the cut and honours of the 3D standard. The gold chevron is
+// joined by an ivory one for a victory beside the general.
+function honorPennon(g:Pen,x:number,y:number,colour:string,flap:number,pace:number,beside:boolean) {
+  g.save();
+  g.translate(x,y-21);
+  g.fillStyle='#392416';g.fillRect(-.78,-1,1.56,22);
+  g.fillStyle='#ffe298';
+  g.beginPath();g.moveTo(0,-3.3);g.lineTo(-1.25,-.8);g.lineTo(1.25,-.8);g.fill();
+  g.scale(1+pace*.09,1);
+  g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(-8,-2,-17,flap);
+  g.lineTo(-14,flap+5.3);g.lineTo(-17,flap+10.5);
+  g.quadraticCurveTo(-9,8.5,0,10.5);g.closePath();
+  g.fillStyle=colour;g.fill();
+  g.strokeStyle='#3a2218';g.lineWidth=2;g.stroke();
+  g.strokeStyle='#fcd579';g.lineWidth=1;g.stroke();
+  g.clip();
+  const chevron=(offset:number,ink:string)=>{
+    g.beginPath();g.moveTo(-offset,-2);g.lineTo(-offset-3,4.6+flap*.4);g.lineTo(-offset,12);
+    g.strokeStyle=ink;g.lineWidth=2.6;g.stroke();
+  };
+  chevron(beside?3:5.3,'#ffc454');
+  if(beside)chevron(7.5,'#ffedbf');
+  const pleat=g.createLinearGradient(0,0,-16,2+flap);
+  pleat.addColorStop(0,'#160f2080');
+  pleat.addColorStop(.26,'#fff6c61a');
+  pleat.addColorStop(.5,'#100a1b8f');
+  pleat.addColorStop(.79,'#fff3b42a');
+  pleat.addColorStop(1,'#21152c61');
+  g.fillStyle=pleat;g.fillRect(-18,-3,19,17);
+  g.restore();
 }
 
 // The first arrow in battle-fx uses the Volley clock even when an ordinary
@@ -112,11 +148,12 @@ function drawDistant(g:Pen,src:HTMLImageElement,key:Family|'crew',frame:number,x
 
 export function drawFormation(g:Pen, seed:number, c:Company,
   v:{walk:number; moving:number; brace:number; face:number; hurt?:number},
-  attack:BattleState, time:number, x:number, y:number, colour:string, reduced:boolean, detail:boolean, gap=Infinity, small=false){
+  attack:BattleState, time:number, x:number, y:number, colour:string, reduced:boolean, detail:boolean, gap=Infinity, small=false, solo=false){
   const src=poseSheet('companies'), key=c.type;
   if(!src)return false;
   const variation=variant(seed,c.id,37);
-  const members=rank(key,variation);
+  const honors=solo&&c.owner===0&&c.honors?.name?c.honors:undefined;
+  const members=rank(key,honors?withStandard(variation):variation);
   const horse=key==='knights', siege=key==='siege';
   const spacing=siege?61:horse?79:scale[key];
   const pace=reduced ? 0 : v.moving;
@@ -143,7 +180,11 @@ export function drawFormation(g:Pen, seed:number, c:Company,
 
     if(detail)shadow(g,mx+1,my+1,engine?37:horse?30:16,horse?9:6,.45);
     const ground=my-lift-breath;
-    if(m.banner)pennon(g,mx-3,ground-m.scale*spacing*(horse?.32:.22),colour,now+delay,pace,small);
+    if(m.banner){
+      const grip=ground-m.scale*spacing*(horse?.32:.22);
+      const award=honors?honors.beside?2:1:0;
+      pennon(g,mx+(award&&m.key==='militia'?5:-3),grip,colour,now+delay,pace,small,award);
+    }
     if(small)drawDistant(g,src,crew?'crew':m.key,frame,mx,ground);
     else drawPose(g,src,crew?'crew':m.key,frame,mx,ground);
   }

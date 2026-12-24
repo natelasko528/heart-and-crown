@@ -3,6 +3,7 @@
 import { CADENCE, DT, FORMATION, T, type UType } from './data';
 import type { Building, Camp, Company, State } from './sim';
 import type { General } from './generals';
+import { honorVeteran } from './honors';
 import { earn, fatigue, SHOTS } from './readiness';
 import type { Ship } from './navy';
 
@@ -51,6 +52,7 @@ export function recordHit(s: State, c: Source | Ship, t: Target, before: number,
     const troop='order' in c?c:c.garrison;
     if(troop&&troop.owner>=0){
       earn(troop,before-Math.max(0,t.hp));
+      if(!troop.honors?.name)honorVeteran(s,troop);
       fatigue(troop,2.5);
       if(troop.type==='siege')troop.ammo=Math.max(0,(troop.ammo??SHOTS)-1);
     }

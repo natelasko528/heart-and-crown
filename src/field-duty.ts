@@ -1,15 +1,27 @@
+import { cart as delivery } from './sim/sites';
 import { SUPPLY, U } from './sim/data';
 import { getB, isDone, type Building, type Company, type State } from './sim/sim';
-import { garrison, leaveTower, restCompany, resupply } from './sim/field-duty';
+import { escapeText } from './court';
+import { useVillageCart, villageCart, garrison, leaveTower, restCompany, resupply } from './sim/field-duty';
 import { rank, ranks, SHOTS, foot, wear } from './sim/readiness';
 import './field-duty.css';
 
+function serviceLine(c:Company){
+  const h=c.honors;
+  const origin=c.origin?'From '+escapeText(c.origin):'';
+  const label=h?.name?escapeText(h.name):origin;
+  const deeds=h?[h.wins?'Victories '+h.wins:'',h.beside?'With general '+h.beside:'',h.rescues?'Rescues '+h.rescues:''].filter(Boolean):[];
+  if(!label&&!h?.rescues)return '';
+  const flag=h?.name?`<span class="rank-silk" role="img" aria-label="${h.beside?'Veteran victorious beside the general':'Veteran'}">‹${h.beside?'<i>‹</i>':''}</span>`:'';
+  return '<span class="company-honors">'+flag+(label?'<strong>'+label+'</strong>':'')+
+    (deeds.length?'<small>'+deeds.join(' · ')+'</small>':'')+'</span>';
+}
 export function readinessLabel(c:Company){
   const level=rank(c),strain=Math.round(c.fatigue??0);
   const xp=ranks[level]+(level?' +'+level*6+'%':'')+(level<2?' · '+(c.xp??0)+'/'+(level===0?80:200)+' XP':'');
   const energy=c.camped?'Resting':strain?'Fatigue '+strain+'%':'Fresh';
   const stock=c.type==='siege'?' · '+(c.ammo??SHOTS)+'/'+SHOTS+' shots'+(c.reload!==undefined?' · Reloading '+Math.max(1,Math.ceil(SUPPLY.reload-c.reload))+'s':''):'';
-  return '<small class="readiness'+(wear(c)>.2||c.ammo===0?' tired':'')+'">'+xp+' · '+energy+stock+(c.billet?' · To tower':'')+'</small>';
+  return serviceLine(c)+'<small class="readiness'+(wear(c)>.2||c.ammo===0?' tired':'')+'">'+xp+' · '+energy+stock+(c.billet?' · To tower':'')+'</small>';
 }
 const distance=(c:Company,b:Building)=>Math.hypot(c.x-b.x-.5,c.y-b.y-.5);
 const slot=(s:State,b:Building)=>b.type==='tower'&&b.owner===0&&!b.garrison&&isDone(b)&&!s.companies.some(c=>c.billet===b.id);
@@ -28,22 +40,36 @@ export function towerDuty(s:State,b:Building){
 }
 
 export function fieldDuty(s:State,sel:Company[]){
-  if(s.multiplayer)return '';
+  const empty={html:'',priority:false};
+  if(s.multiplayer)return empty;
   const crews=s.buildings.filter(b=>!b.owner&&b.garrison).map(towerRow).join('');
-  if(!crews&&!sel.length)return '';
+  if(!crews&&!sel.length)return empty;
   const actions=[];
+  const cart=villageCart(s,sel);
+  const spent=sel.length&&s.sites?.find(v=>v.sk==='village'&&v.friend===0&&v.next!==undefined&&v.next>s.time+60.000001&&
+    s.explored[v.y*s.w+v.x]&&sel.some(c=>Math.hypot(c.x-v.x-.5,c.y-v.y-.5)<=2));
+  if(cart){
+    const {gold,food}=delivery(s.kingdoms[0]);
+    actions.push(`<button data-a="provision:${cart.village.id}">Refresh ${cart.troops.length} now · Use ${escapeText(cart.village.name)}’s next cart (${gold} gold, ${food} food)</button>`);
+  }
   if(sel.some(c=>c.fatigue&&!c.camped))actions.push('<button data-a="encamp">Rest</button>');
   if(sel.some(c=>c.type==='siege'&&(c.ammo??SHOTS)<SHOTS))actions.push('<button data-a="rearm">Resupply</button>');
   if(sel.some(foot)&&s.buildings.some(b=>slot(s,b)))actions.push('<button data-a="station">Garrison nearest tower</button>');
   const note=sel.length?`<b>Field orders · ${sel.length} selected</b>
     <small>${sel.length===1?readinessLabel(sel[0]):'Veterans hit harder. Fatigue above 40% slows marching and weakens attacks.'}</small>
+    ${spent?`<small class="cart-paid" role="status">${escapeText(spent.name)} · Cart spent · Next delivery in ${Math.ceil(spent.next!-s.time)}s</small>`:''}
     ${actions.length?'<div class="duty-actions">'+actions.join('')+'</div>':''}
     <small>${sel.some(c=>c.type==='siege')?`Spearmen or archers beside a trebuchet reload it in ${SUPPLY.reload}s. A keep or barracks reloads at once. `:''}${sel.some(c=>c.fatigue)?'Rest recovers fatigue three times faster while safe.':''}</small>`:'';
-  return '<section class="field-duty">'+note+crews+'</section>';
+  return {html:'<section class="field-duty">'+note+crews+'</section>',priority:!!(cart||spent)};
 }
 
 export function giveDuty(s:State,sel:Company[],action:string,arg?:string){
   if(s.multiplayer||s.over)return '';
+  if(action==='provision'){
+    if(!villageCart(s,sel,Number(arg)))return 'No cart available. Tired troops must be nearby and clear of combat.';
+    useVillageCart(s,sel,Number(arg));
+    return ''; // The updated order shows the cost and next delivery inline.
+  }
   if(action==='sortie'){
     const b=getB(s,Number(arg));
     return b&&!b.owner&&leaveTower(s,b)?'Garrison back in the field.':'No garrison in this tower.';

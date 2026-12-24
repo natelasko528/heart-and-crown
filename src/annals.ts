@@ -1,6 +1,7 @@
 // The Royal Annals: what carries over from reign to reign. Its own storage key, read defensively,
 // cleared with everything else by "delete all save data" (every hc_ key). Unlocks are looks only.
 import { prestige, fmtTime, type State } from './sim/sim';
+import { remembered } from './sim/honors';
 import { DECREES } from './sim/data';
 import { HOUSES, CHAPTERS } from './sim/dominion';
 import { SAGA_ACTS } from './sim/saga-story';
@@ -161,6 +162,7 @@ export function annalsEndHtml(s: State) {
   const deeds = sum.deeds.map(id => DEEDS.find(d => d.id === id)!).filter(Boolean);
   return `<section class="annals-end" id="annals-end"><label class="f">The Royal Annals</label>
     <p>+${sum.renown} renown. ${rankLine(a)}${before !== titleFor(a.renown) ? '. <b>A new title, and a new banner in the Annals.</b>' : ''}</p>
+    ${remembered(s).map(e=>`<div class="deed done"><b>${fmtTime(e.t)} · Remembered in this reign</b><span>${e.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span></div>`).join('')}
     ${deeds.map(d => `<div class="deed done"><b>✓ Deed earned · ${d.name}</b><span>${d.text}</span></div>`).join('')}
     ${nextHtml(a)}${s.daily ? dailyResult(a, s.daily.key) : ''}</section>`;
 }

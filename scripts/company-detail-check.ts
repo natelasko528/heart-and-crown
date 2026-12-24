@@ -3,12 +3,26 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { addOverviewMeshes, chooseDetail, formationCosts, type Detail } from '../src/world/company-detail';
-import { variant } from '../src/world/kit';
+import { design, variant, variants, withStandard } from '../src/world/kit';
+import { honorStandard } from '../src/world/honor-standard';
 
 const bytes=readFileSync(new URL('../src/world/valley.glb',import.meta.url));
 const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
 const models=new Map<string,THREE.BufferGeometry>();
 scene.traverse(obj=>{if(obj instanceof THREE.Mesh)models.set(obj.name,obj.geometry)});
+for(const type of ['militia','knights','siege','archers']){
+  for(let v=0;v<variants;v++){
+    const pieces=design(type,withStandard(v));
+    assert.equal(pieces.filter(p=>p.key==='flag1').length,1);
+    assert.equal(pieces.length,design(type,v).filter(p=>p.key!=='flag1').length+1);
+  }
+}
+const standards=[honorStandard(false),honorStandard(true)];
+for(const banner of standards){
+  assert.ok(banner.index!.count<=models.get('flag1')!.index!.count);
+  for(const key of ['position','color','uv','normal'])assert.ok(banner.attributes[key].array.every(Number.isFinite));
+}
+assert.notDeepEqual(standards[0].attributes.color.array,standards[1].attributes.color.array);
 addOverviewMeshes(models);
 assert.equal([...models.keys()].filter(k=>k.endsWith('-overview')).length,6);
 const costs=formationCosts(models);

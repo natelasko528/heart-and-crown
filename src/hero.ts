@@ -1,3 +1,4 @@
+import { feat } from './sim/honors';
 import { armoryView, cameraDefault, medal, nextWeapon, shortName, steadyCamera } from './armory-ui';
 import { equip, upgradeCost, isWeapon, level, weapon, weapons, weaponIds, type Weapon } from './sim/armory';
 import { commandLink, commandSchool, fieldActions } from './marshal-ui';
@@ -465,6 +466,7 @@ export function heroFrame(s:State){
       else sfx.heroContact(0,true);
     }
     const gold=s.kingdoms[0].res.gold, camps=s.kingdoms[0].stats.camps??0;
+    const before=feat(s);
     const contact=d.resolve(now,power=>directContact(s,g,power));
     if(contact){
       if(d.hit){
@@ -475,8 +477,10 @@ export function heroFrame(s:State){
         if(d.hit.camp && d.hit.down){
           const earned=Math.round(s.kingdoms[0].res.gold-gold);
           const training=!camps&&rallyTrainingEarned(s)?' · Rally training unlocked in Army → General':'';
-          hint('Bandit camp destroyed'+(earned>0?' · +'+earned+' gold':'')+training,training?4500:2350);
-        }
+          const result=feat(s);
+          const victory=result&&result!==before?result.message:'Bandit camp destroyed';
+          hint((result?.rescue?'Camp destroyed · ':'')+victory+(earned>0?' · +'+earned+' gold':'')+training,training?4500:2350);
+        }else if(feat(s)!==before)hint(feat(s)!.message,2000);
       }else if(!padStrike && strikeFinger<0 && !held.has(' ')) hint(strikeHint(s),1200);
     }
     if(!weapons[weapon(g)].ranged&&!contact&&!d.attacking(now)&&(d.queued||strikeFinger>=0||padStrike||held.has(' ')))swing(s);

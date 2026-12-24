@@ -47,7 +47,7 @@ export function atlasHtml(s: State) {
   for (const c of s.companies) {
     const x = Math.floor(c.x), y = Math.floor(c.y);
     if (c.owner !== 0 && !isVisible(s, x, y)) continue;
-    link(x, y, (c.owner === 0 ? 'Your ' : c.owner < 0 ? 'Outlaw ' : 'Rival ') + U[c.type].name + ' · ' + Math.ceil(100 * c.hp / c.maxHp) + '%');
+    link(x, y, (c.owner === 0 ? 'Your ' : c.owner < 0 ? 'Outlaw ' : 'Rival ') + U[c.type].name + ' · ' + Math.ceil(100 * c.hp / c.maxHp) + '%' + (c.stolen ? ' · Stolen supplies' : ''));
     markers.push(`<circle cx="${c.x}" cy="${c.y}" r=".47" fill="${c.owner === 0 ? you : rival}"/>`);
   }
   for(const v of s.ships??[]){
@@ -58,7 +58,7 @@ export function atlasHtml(s: State) {
   }
   for (const p of [...(s.proj ?? []), ...(s.camps ?? [])]) {
     if (!known(p.x, p.y) || ('owner' in p && p.kind === 'manuscript' && p.owner >= 0)) continue;
-    link(p.x, p.y, 'name' in p ? p.name : p.kind === 'camp' ? 'Outlaw camp' : 'Ruins');
+    link(p.x, p.y, 'name' in p ? p.name : p.kind === 'camp' ? 'Outlaw camp' + (p.stolen && isVisible(s, p.x, p.y) ? ' · Stolen supplies' : '') : 'Ruins');
     markers.push(`<path fill="#ffdb63" d="M${p.x + .5} ${p.y - .2}l.6 .7 -.6 .7 -.6 -.7Z"/>`);
   }
   // Fit the known land in a square, with a margin to make edge markers easy to see.

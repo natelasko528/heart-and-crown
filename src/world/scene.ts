@@ -27,7 +27,7 @@ import { rankScale, spaceRanks } from './company-layout';
 import { chooseDetail, formationCosts, type Detail } from './company-detail';
 import { companyModel, actor, advance, Motion, pose, type Actor, type Action, type Pose } from './motion';
 import { sfx } from '../audio';
-import { design, variant } from './kit';
+import { design, variant, withStandard } from './kit';
 import { library, light, paint, textures, type Library } from './library';
 import { centre, density, project, unproject, view, type DrawContext } from './view';
 import { altitude, landscape, groundMaterial, random, mistMaterial, RIVER_LEVEL, type MapData, type Scenery, type StreetLayer } from './ground';
@@ -292,7 +292,7 @@ export class World {
     }
     return group;
   }
-  private place(id:string,v:number,x:number,z:number,y:number,k=1,yaw=0,tone=1,sy=1,hit?:[number,number],house?:number,action?:Action,company?:number){
+  private place(id:string,v:number,x:number,z:number,y:number,k=1,yaw=0,tone=1,sy=1,hit?:[number,number],house?:number|'-veteran'|'-guard',action?:Action,company?:number){
     const pieces=this.lib.has(id)&&id!=='militia'&&id!=='archers'&&id!=='knights'&&id!=='siege'&&id!=='mill'
       ?[{key:id,x:0,y:0,z:0,scale:1,sy:1,yaw:0}]:design(id,v);
     const c=Math.cos(yaw),s=Math.sin(yaw),animate=!reduce.matches&&tone>.5;
@@ -706,7 +706,9 @@ export class World {
       this.positions.set(c.id,item);
       this.tracked.add(c.id);
       const id=c.type==='bandits'?'militia':c.type==='brigands'?'archers':c.type;
-      const v=variant(s.seed,c.id,37),formation=c.tut&&v<4?v+4:v;
+      const honors=!s.multiplayer&&c.owner===0?c.honors:undefined;
+      const v=variant(s.seed,c.id,37),formation=c.tut||honors?.name?withStandard(v):v;
+      const house:number|'-veteran'|'-guard'=honors?.name?(honors.beside?'-guard':'-veteran'):c.owner<0?4:[1,0,2,3][c.owner]??0;
       const distance=Math.hypot(item.x-x,item.z-z),held=item.detail===mode;
       // Stagger the change across ranks. A retained mesh has a wider
       // exit threshold to avoid repeated swaps during small pinch gestures.
@@ -715,7 +717,7 @@ export class World {
       const close=field ? distance<(this.cpu?2.55:3.75)+(held?.38:0) : scale>=entry-(held?15:0);
       const priority=distance-(held?.45:0)-(selected&&!field?2:0);
       const cost=this.cost(c.type,id,formation);
-      return {c,item,motion,y:this.footHeight(item.x,item.z),id,formation,close,priority,selected,cost};
+      return {c,item,motion,y:this.footHeight(item.x,item.z),id,formation,house,close,priority,selected,cost};
     });
     chooseDetail(formations,mode,scale,Math.min(w,h)<600,this.cpu);
     if(s.multiplayer&&!field){
@@ -758,6 +760,24 @@ export class World {
       this.sight.watch(h.x,h.y,this.footHeight(h.x,h.y),.2,.54);
     }
     this.scenery(ctx);
+    const porter=(x:number,z:number,h:number,v:number,lit:number)=>{
+      if(lit===1&&
+          (field?Math.hypot(x-leader.x,z-leader.y)<3.5:density()>83)){
+        // Carry a crate out to the stall, stoop, and walk back empty-handed.
+        const phase=reduce.matches?0:((now+v*.76)%7)/3.5;
+        const stride=phase%1, walk=THREE.MathUtils.smoothstep(stride,.11,.85);
+        const speed=Math.sin(Math.PI*walk);
+        const tx=x+porterTrip.distance*(phase<1?walk-.5:.5-walk),tz=z+.41;
+        const angle=phase<1?Math.PI/2:-Math.PI/2;
+        const turn=Math.PI*THREE.MathUtils.smoothstep(stride,.89,1);
+        const bend=Math.sin(Math.PI*THREE.MathUtils.smoothstep(stride,.78,.97));
+        const load=THREE.MathUtils.smoothstep(stride,.84,.91);
+        this.place('porter',v,tx,tz,h,porterTrip.size,angle+turn,lit,1,undefined,undefined,{
+          type:'porter',speed,step:walk*4*Math.PI,load:phase<1?1-load:load,bend,
+          route:0,charge:0,brace:0,flinch:0,pull:0,strike:0,gain:1,lanes:[]
+        });
+      }
+    };
     for(const b of ctx.chart.buildings){
       if(b.type==='harbor'||!seen(b.x,b.y)) continue;
       const h=altitude(s,b.x,b.y),k=b.type==='keep'?1.12:b.type==='wall'?1:.87;
@@ -779,27 +799,17 @@ export class World {
       }
       if((building&&progress>.08&&progress<.96)||b.up!==undefined)
         this.place('hoist',v,x-.028,z+.31,h,.87,0,lit);
-      if(lit===1&&(building||b.up!==undefined||b.type==='market')&&
-          (field?Math.hypot(x-leader.x,z-leader.y)<3.5:density()>83)){
-        // Carry a crate out to the stall, stoop, and walk back empty-handed.
-        const phase=reduce.matches?0:((now+v*.76)%7)/3.5;
-        const stride=phase%1, walk=THREE.MathUtils.smoothstep(stride,.11,.85);
-        const speed=Math.sin(Math.PI*walk);
-        const tx=x+porterTrip.distance*(phase<1?walk-.5:.5-walk),tz=z+.41;
-        const angle=phase<1?Math.PI/2:-Math.PI/2;
-        const turn=Math.PI*THREE.MathUtils.smoothstep(stride,.89,1);
-        const bend=Math.sin(Math.PI*THREE.MathUtils.smoothstep(stride,.78,.97));
-        const load=THREE.MathUtils.smoothstep(stride,.84,.91);
-        this.place('porter',v,tx,tz,h,porterTrip.size,angle+turn,lit,1,undefined,undefined,{
-          type:'porter',speed,step:walk*4*Math.PI,load:phase<1?1-load:load,bend,
-          route:0,charge:0,brace:0,flinch:0,pull:0,strike:0,gain:1,lanes:[]
-        });
-      }
+      if(building||b.up!==undefined||b.type==='market')porter(x,z,h,v,lit);
     }
     const prop=(id:string,x:number,z:number,k=1)=>{
       if(seen(x,z))this.place(id,variant(s.seed,x,z),x+.5,z+.5,altitude(s,x,z),k,0,ctx.visible(s,x,z)?1:s.multiplayer?.8:.48);
     };
-    for(const p of s.sites??[])prop(({village:'cottage_1',abbey:'monastery',shrine:'decor_9',cache:'casks'})[p.sk],p.x,p.y,.88);
+    for(const p of s.sites??[]){
+      prop(({village:'cottage_1',abbey:'monastery',shrine:'decor_9',cache:'casks'})[p.sk],p.x,p.y,.88);
+      if(p.sk==='village'&&p.friend!==undefined&&seen(p.x,p.y)&&ctx.visible(s,p.x,p.y))
+        porter(p.x+.5,p.y+.5,altitude(s,p.x,p.y),variant(s.seed,p.x,p.y),1);
+    }
+    for(const r of s.sackedVillages??[])if(!ctx.chart.footprints[r.y*s.w+r.x])prop('rubble',r.x,r.y,1.18);
     for(const p of s.camps??[])prop(p.kind==='camp'?'decor_12':'decor_8',p.x,p.y,1.04);
     for(const p of s.proj??[])prop(p.kind==='hold'?'tower_e1':p.kind==='marble'?'quarry_e3':'shrine',p.x,p.y,1.04);
     for(const r of s.rubble)if(s.time-r.t<90&&ctx.visible(s,r.x,r.y)&&!ctx.chart.footprints[r.y*s.w+r.x])prop('rubble',r.x,r.y);
@@ -807,7 +817,7 @@ export class World {
       const p=app.place;
       this.place(ctx.sprite(s,{...s.buildings[0],type:p.type,owner:app.onlineSeat,tier:1,stage:1}),variant(s.seed,p.x,p.y),p.x+.5,p.y+.5,altitude(s,p.x,p.y),.83,0,1.5);
     }
-    for(const {c,item,motion,y,id,formation} of formations){
+    for(const {c,item,motion,y,id,formation,house} of formations){
       const reach=id==='knights'?.076:id==='militia'?.035:id==='siege'?-.028:0;
       const shift=reach*(motion.strike-.38*motion.pull)-.041*motion.flinch;
       const size=s.multiplayer&&!field?rankScale(item.gap):1;
@@ -818,7 +828,7 @@ export class World {
       }
       this.place(id,formation,
         item.x+Math.sin(item.angle)*shift,item.z+Math.cos(item.angle)*shift,
-        y,.976*size,item.angle,(c.owner<0?1.04:1.4)*(1+(app.settings.clarity?1.4:1.05)*this.darkness.value),1,[c.x,c.y],c.owner<0?4:[1,0,2,3][c.owner]??0,motion,c.id);
+        y,.976*size,item.angle,(c.owner<0?1.04:1.4)*(1+(app.settings.clarity?1.4:1.05)*this.darkness.value),1,[c.x,c.y],house,motion,c.id);
     }
     for(const id of this.sites.keys())if(!this.tracked.has(id))this.sites.delete(id);
     for(const id of this.positions.keys())if(!this.tracked.has(id))this.positions.delete(id);

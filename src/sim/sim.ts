@@ -1,3 +1,5 @@
+import { storeSupplies, supplyText, type Supplies } from './stolen';
+import { honorVeteran, memorial, recordRescue, recordWin, type Honors } from './honors';
 import { meetGeneral, nextPost, type Facing, type Itinerary } from './maneuvers';
 import { arrange, joinBanner, selectedBanner, type Banners } from './banners';
 import { allocation, kitDiscount, staffed, stewardTick, trainingLanes } from './steward';
@@ -40,8 +42,9 @@ export interface Building { launch?: Launch; id: number; type: BType; owner: num
 export interface Order { trip?: Itinerary; meeting?: true; heading?:number; kind: 'hold' | 'scout' | 'raid' | 'assault' | 'recall' | 'move' | 'amove' | 'attack' | 'patrol' | 'guard'; tx: number; ty: number; k: number; id?: number; tt?: 'c' | 'camp' | 'general'; px?: number; py?: number; leg?: number; regroupUntil?: number; }
 // Outlaw lairs: bandit camps send raids at every realm; ruins hold loot guarded by brigands. They belong to no realm (owner -1).
 export interface CombatEvent { id?: number; by?: number; source?: number; byGeneral?: true; t: number; k: 'flank' | 'route' | 'rally' | 'wall' | 'volley' | 'charge' | 'pots' | 'kill' | 'shock'; o: number; ty: UType; x: number; y: number }
-export interface Camp { id: number; kind: 'camp' | 'ruin'; x: number; y: number; hp: number; maxHp: number; next: number; gar: number; dmgBy?: Record<number, number>; }
-export interface Company { id: number; owner: number; type: UType; x: number; y: number; hp: number; maxHp: number; order: Order; path: number[]; repath: number; fight: number;
+export interface Camp { stolen?: Supplies; id: number; kind: 'camp' | 'ruin'; x: number; y: number; hp: number; maxHp: number; next: number; gar: number; dmgBy?: Record<number, number>; }
+export interface Company { stolen?: Supplies; id: number; owner: number; type: UType; x: number; y: number; hp: number; maxHp: number; order: Order; path: number[]; repath: number; fight: number;
+  origin?:string; honors?:Honors;
   xp?:number; fatigue?:number; ammo?:number; billet?:number; camped?:true;
   reload?:number /* seconds a trebuchet has spent reloading where it stands */; supply?:number /* the engine this rival company came back to help reload */; party?:number /* out with a raid party until this time */;
   swing?: Attack; cohesion?: number; supported?: boolean; braceAt?: number;
@@ -117,6 +120,7 @@ export interface State {
   event: GameEvent | null; nextEventAt: number;
   over: null | { winner: number; type: string; time: number; why: string };
   difficulty: number; nextId: number; tutorial: boolean; headless: boolean; graceUntil: number;
+  sackedVillages?: { x:number; y:number; name:string; t:number }[];
   rubble: { x: number; y: number; t: number }[]; tut: number; lastEvent: string; pace: number; limit: number; amb: { id: string; target: number; until?: number } | null; ambAt: number; evUsed?: string[]; evStat?: Record<string, { n: number; t: number }>; gateAll?: boolean /* the siege bench: every keep has a gate phase */; ambLast: string; ambDone: number;
   camps?: Camp[]; campAt?: number; proj?: Project[]; projAt?: number; // the roads' mid-game projects (optional: older saves load)
   cev?: CombatEvent[]; // recent tactical events for the HUD (human games only): flanks, routs, abilities, losses
@@ -417,6 +421,8 @@ function finishConstruction(s: State, b: Building) {
 // Reusing a plot permanently retires its old rebuild offer, even when the
 // new builder is a rival. A refused placement must leave the offer intact.
 function retireRuins(s: State, x: number, y: number) {
+  if (s.sackedVillages?.length)
+    s.sackedVillages = s.sackedVillages.filter(r => r.x !== x || r.y !== y);
   for (const k of s.kingdoms) if (k.ruins?.length)
     k.ruins = k.ruins.filter(r => r.x !== x || r.y !== y);
 }
@@ -1598,7 +1604,9 @@ function buildingStepCost(s: State, owner: number, id: number) {
 export function findPath(s: State, owner: number, sx: number, sy: number, tx: number, ty: number, type: UType = 'militia'): number[] {
   return landPath(s, sx, sy, tx, ty, type, shoreTarget(s, tx, ty), id => buildingStepCost(s, owner, id));
 }
-export function hurtCompany(s: State, c: Company, dmg: number, by: number, attacker?: Company | 'general') {
+export function hurtCompany(s: State, c: Company, dmg: number, by: number, attacker?: Company | 'general', garrison?:Company) {
+  // Settle each loss once, including passengers already off the field.
+  if(c.hp<=0)return;
   if (s.multiplayer && by >= 0 && !hostile(s, by, c.owner)) return;
   const src = attacker === 'general' ? undefined : attacker;
   const k = c.owner >= 0 ? s.kingdoms[c.owner] : null; let flanked = false;
@@ -1624,13 +1632,23 @@ export function hurtCompany(s: State, c: Company, dmg: number, by: number, attac
   c.hp -= dmg; c.fight = s.time;
   loseNerve(s, c, loss * TACT.morLoss * pressure * (flanked ? TACT.flankMor : 1) * (src ? 1 : 0.4));
   if (src) { c.hitBy = src.id; c.hitAt = s.time; if (k) k.alarm = { x: c.x, y: c.y, t: s.time }; } // a company under attack calls its neighbours
+  // A pursuing troop only needs to land a blow to make a band drop its sack.
+  // Passive fort fire still has to defeat the raiders to recover anything.
+  const dropped=c.stolen&&by===0&&!s.multiplayer&&dmg>0&&(attacker||garrison||c.hp<=0)?c.stolen:undefined;
+  if(dropped){
+    delete c.stolen;
+    if(c.hp>0)returnBag(s,c,dropped,attacker??garrison);
+  }
   if (c.hp <= 0) { const i = s.companies.indexOf(c); if (i >= 0) s.companies.splice(i, 1);
+    memorial(s,c,by<0&&!src);
+    if(i>=0)recordWin(s,by,src??garrison,attacker==='general'?'general':undefined,'company');
     cev(s, 'kill', c, by, attacker === 'general' ? attacker : src?.id);
     if (!k) {
       if (by === 0 && i >= 0 && s.saga?.pledge?.goal === 'battle') s.saga.outlaws++;
       const loot = c.tut && by === 0 ? OUTLAW.tutorial.loot : 0; if (loot) s.kingdoms[0].res.gold += loot;
-      if (by === 0) toast(s, 0, `Your men cut down the ${U[c.type].name.toLowerCase()}.${loot ? ` +${loot} gold.` : ''}`, 'good', Math.floor(c.x), Math.floor(c.y));
+      if (by === 0 && !dropped) toast(s, 0, `Your men cut down the ${U[c.type].name.toLowerCase()}.${loot ? ` +${loot} gold.` : ''}`, 'good', Math.floor(c.x), Math.floor(c.y));
       if (i >= 0) {
+        if(dropped)returnBag(s,c,dropped,attacker??garrison);
         delayGarrison(s,c);
         finishOutlawRaid(s, c.order);
       }
@@ -1646,8 +1664,20 @@ function shares(rec: Record<number, number> | undefined, last: number): { share:
   if (!tot) { share.set(last, 1); return { share, best: last }; } let best = last, bv = -1; for (const [o, v] of share) { share.set(o, v / tot); if (v > bv) { bv = v; best = o; } } return { share, best };
 }
 const addDmg = (x: { dmgBy?: Record<number, number> }, by: number, dmg: number) => { if (by < 0) return; const r = x.dmgBy ??= {}; r[by] = (r[by] ?? 0) + dmg; };
+function returnBag(s:State,c:Company,bag:Supplies,attacker?:Company|'general'){
+  toast(s,0,recoverSupplies(s,bag,attacker,c.hp<=0),'receipt',Math.floor(c.x),Math.floor(c.y));
+}
+function recoverSupplies(s: State, bag: Supplies, attacker: Company | 'general' | undefined, decisive:boolean) {
+  const k = s.kingdoms[0];
+  k.res.food += bag.food;
+  k.res.gold += bag.gold;
+  const note = 'Recovered ' + supplyText(bag);
+  chronicle(s, note + ' stolen by bandits.', 'war');
+  recordRescue(s, 0, typeof attacker === 'object' ? attacker : undefined, attacker === 'general' ? attacker : undefined,decisive);
+  return note;
+}
 /** All camp hits, including the general's, settle the same hoard exactly once. */
-export function hurtCamp(s: State, cp: Camp, dmg: number, by: number) {
+export function hurtCamp(s: State, cp: Camp, dmg: number, by: number, attacker?: Company | 'general') {
   if (cp.kind !== 'camp' || cp.hp <= 0 || !s.camps || !s.kingdoms[by] ||
       !Number.isFinite(dmg) || dmg <= 0) return;
   const i = s.camps.indexOf(cp);
@@ -1665,6 +1695,8 @@ export function hurtCamp(s: State, cp: Camp, dmg: number, by: number) {
   for (const c of s.companies) {
     const o = c.order;
     if (c.owner < 0 && c.camp === cp.id) {
+      // Scattering bands abandon stolen supplies when their lair falls.
+      storeSupplies(c, cp);
       c.swing = undefined;
       c.tgt = undefined;
       c.path = [];
@@ -1689,8 +1721,12 @@ export function hurtCamp(s: State, cp: Camp, dmg: number, by: number) {
     s.bounty=null;
   }
   chronicle(s, `${k.human ? 'You' : k.name} burned out a bandit camp.`, 'war');
+  const victor = by === finisher ? attacker : undefined;
+  if (victor) recordWin(s, by, typeof victor === 'object' ? victor : undefined, victor === 'general' ? victor : undefined, 'camp');
+  const recovered = cp.stolen && by === 0 && !s.multiplayer ? ' · ' + recoverSupplies(s, cp.stolen, victor,true) : '';
+  delete cp.stolen;
   const loot=(share.get(by)??1)>.99 ? lootText(OUTLAW.campLoot) : Math.round((share.get(by)??0)*100)+'% of the hoard';
-  toast(s, by, `Camp destroyed · ${loot}${bounty?' · +'+bounty+' gold bounty':''}${cp.kind==='camp' && k.stats.camps===1?' · Rally training unlocked in Army → General':''}`, 'receipt', cp.x, cp.y);
+  toast(s, by, `Camp destroyed${recovered} · ${loot}${bounty?' · +'+bounty+' gold bounty':''}${cp.kind==='camp' && k.stats.camps===1?' · Rally training unlocked in Army → General':''}`, 'receipt', cp.x, cp.y);
   if (by!==0 && s.explored[cp.y*s.w+cp.x]) toast(s,0,`${k.name} burned out a bandit camp.`,'info',cp.x,cp.y);
 }
 const lootText = (c: Cost) => RES.filter(r => c[r]).map(r => `+${c[r]} ${r}`).join(', ');
@@ -1784,7 +1820,7 @@ function moveToward(s: State, c: Company, tx: number, ty: number, cap = 99) {
     c.order.kind === 'guard' || c.order.kind === 'hold';
   if (ground && c.route === undefined && screeningLine(s, c, tx, ty)) return;
   const cx = Math.floor(c.x), cy = Math.floor(c.y), gx = Math.floor(tx), gy = Math.floor(ty);
-  const budget = Math.min(U[c.type].speed, cap) * DT * (c.owner >= 0 ? rulerOf(s.kingdoms[c.owner])?.speed ?? 1 : 1) * (s.decree === 'winter' ? DECREE_FX.march : 1) * (1-.18*wear(c)) * (c.route !== undefined ? TACT.routeSpeed : 1) *
+  const budget = Math.min(U[c.type].speed, cap) * (c.stolen ? .78 : 1) * DT * (c.owner >= 0 ? rulerOf(s.kingdoms[c.owner])?.speed ?? 1 : 1) * (s.decree === 'winter' ? DECREE_FX.march : 1) * (1-.18*wear(c)) * (c.route !== undefined ? TACT.routeSpeed : 1) *
     (c.type === 'knights' && abilityOn(s, c) ? CHARGE.speed : 1);
   if (cx === gx && cy === gy) { advanceLand(s, c, tx, ty, budget); return; }
   // From a shore tile, finish closing to melee range without stepping into the harbor.
@@ -1860,6 +1896,7 @@ function resolveGeneralHit(s:State,c:Company,a:Attack) {
   const d=duel(s,g.owner);
   const received=d?.hero===g?d.receive(s.time,c,damage):damage;
   if(received>0)wound(s,g,received);
+  if(g.hp<=0)recordWin(s,c.owner,c,undefined,'general',g.owner);
   // Falling back teleports the leader to the gate. Resolve the impact
   // where the strike happened, never at an unseen recovery location.
   recordHit(s,c,g.hp>0?g:{...g,x,y},hp,received<damage?'block':'hit');
@@ -1919,13 +1956,13 @@ function resolveAttack(s: State, source: Company | Building) {
       const fire = (source.type === 'keep' ? 6 : source.garrison ? 6*fightingPower(source.garrison) : 4) * fireMul(s.kingdoms[source.owner]) *
         (target.type === 'siege' ? .5 : 1) * armsMail(target.owner >= 0 ? s.kingdoms[target.owner] : null) *
         (shield ? TACT.wallFort : 1) * ((source.supp ?? 0) > s.time ? VOLLEY.suppFire : 1) * shields(s, target as Company, true);
-      hurtCompany(s, target, fire * cycle, source.owner);
+      hurtCompany(s, target, fire * cycle, source.owner, undefined, source.garrison);
       target.fortHit = s.time;
     }
   } else if (company) {
     if ('owner' in target) hitBuilding(s, source, target, cycle);
     else hurtCamp(s, target, U[source.type].bld * vigor(source) * strengthFactor(source) *
-      atkMul(s.kingdoms[source.owner]) * cycle, source.owner);
+      atkMul(s.kingdoms[source.owner]) * cycle, source.owner, source);
   }
   recordHit(s, source, target, before, blocked ? 'block' : 'hit');
 }
@@ -2000,7 +2037,7 @@ function knownCamp(s: State, k: Kingdom, cp: Camp) {
 // itself can see the tile. Exploration alone never follows a moving unit.
 function spots(s: State, c: Company, e: {x:number; y:number}) {
   const x=Math.floor(e.x),y=Math.floor(e.y);
-  if(c.owner<0 || ((x-Math.floor(c.x))**2 + (y-Math.floor(c.y))**2 <= COMPANY_SIGHT**2+1&&
+  if(c.owner<0 || (s.decree!=='night'&&(x-Math.floor(c.x))**2 + (y-Math.floor(c.y))**2 <= COMPANY_SIGHT**2+1&&
       clearRay(s,wallMap(s),c.x,c.y,x,y)))return true;
   return seesTile(s,c.owner,x,y);
 }
@@ -2225,12 +2262,34 @@ function tickOutlaw(s: State, c: Company) {
     if (foe) { engage(s, c, foe); return; } }
   c.tgt = undefined;
   if (c.order.kind === 'hold') { if (Math.hypot(c.x - o.tx - 0.5, c.y - o.ty - 0.5) > 0.3) moveToward(s, c, o.tx + 0.5, o.ty + 0.5); return; }
-  if (c.order.kind === 'recall') { if (Math.hypot(c.x - hx, c.y - hy) > 0.8 && !marchTo(s, c, Math.floor(hx), Math.floor(hy))) return; const i = s.companies.indexOf(c); if (i >= 0) s.companies.splice(i, 1); return; }
+  if (c.order.kind === 'recall') {
+    if (Math.hypot(c.x - hx, c.y - hy) > 0.8 && !marchTo(s, c, Math.floor(hx), Math.floor(hy))) return;
+    // marchTo also finishes when blocked. A loaded band must physically
+    // reach the gate before it can deposit supplies or leave the map.
+    if(c.stolen&&Math.hypot(c.x-hx,c.y-hy)>.8)return;
+    if (cp?.kind === 'camp'&&c.stolen) {
+      if(!cp.stolen && seesTile(s,0,cp.x,cp.y))
+        toast(s,0,'The raiders reached camp. Destroy it to recover supplies.','warn',cp.x,cp.y,undefined,undefined,{a:'camp:'+cp.id,label:'Camp'});
+      storeSupplies(c, cp);
+    }
+    const i = s.companies.indexOf(c);
+    if (i >= 0) s.companies.splice(i, 1);
+    return;
+  }
   const b = o.id ? getB(s, o.id) : undefined; if (!b) { c.order = { kind: 'recall', tx: Math.floor(hx), ty: Math.floor(hy), k: -1 }; c.path = []; return; }
   if (Math.hypot(b.x + 0.5 - c.x, b.y + 0.5 - c.y) > 1.45) { moveToward(s, c, b.x + 0.5, b.y + 0.5); return; }
   beginAttack(s, c, b); c.pill = (c.pill ?? 0) + DT;
-  if (c.pill >= OUTLAW.pillage) { const k = s.kingdoms[b.owner]; const took: string[] = []; for (const r of RES) { const v = Math.min(k.res[r], OUTLAW.steal[r] ?? 0); if (v >= 1) { k.res[r] -= v; took.push(`${Math.round(v)} ${r}`); } }
-    toast(s, b.owner, `Bandits rode off from your ${B[b.type].name}${took.length ? ' with ' + took.join(' and ') : ''}. Troops posted nearby would have stopped them.`, 'bad', b.x, b.y);
+  if (c.pill >= OUTLAW.pillage) {
+    const k = s.kingdoms[b.owner], bag = { food: 0, gold: 0 };
+    for (const r of ['food', 'gold'] as const) {
+      const v = Math.min(k.res[r], OUTLAW.steal[r] ?? 0);
+      if (v >= 1) { k.res[r] -= v; bag[r] = v; }
+    }
+    const took = supplyText(bag);
+    if (took && !s.multiplayer && b.owner === 0 && (cp?.kind === 'camp' || c.camp === -1)) c.stolen = bag;
+    const hint = !c.stolen ? 'Post troops nearby to stop future raids.' : cp?.kind === 'camp' ? 'Land a hit or take their camp.' : 'Hit them before they escape.';
+    toast(s, b.owner, `Bandits rode off from your ${B[b.type].name}${took ? ' with ' + took : ''}. ${took ? hint : 'Nothing was lost.'}`,
+      'bad', b.x, b.y, undefined, undefined, c.stolen ? { a: 'supplies:' + c.id, label: 'Find' } : undefined);
     c.order = { kind: 'recall', tx: Math.floor(hx), ty: Math.floor(hy), k: -1 }; c.path = []; }
 }
 /** Each company called home gets its own tile beside the keep (by its id), so a recalled army does not stack into one untappable pile. */
@@ -2254,8 +2313,8 @@ export function homeSlot(s: State, k: Kingdom, c: Company): [number, number] {
 }
 function desertion(s: State, c: Company, k: Kingdom) {
   if ((k.res.food <= 0 && k.rates.net.food < 0) || (k.res.gold <= 0 && k.rates.net.gold < 0 && (s.multiplayer || arrearsLevel(k) >= 2))) {
-    c.hp -= 0.8 * DT;
-    if (c.hp <= 0) { hurtCompany(s, c, 1, -1); return true; }
+    if(c.hp<=.8*DT){hurtCompany(s,c,c.hp,-1);return true;}
+    c.hp-=.8*DT;
     if (throttled(s, k, 'desert', 40)) toast(s, k.id, 'Unpaid, unfed soldiers are deserting.', 'bad');
   }
   return false;
@@ -2956,9 +3015,18 @@ export const EVENTS: Record<string, EventDef> = {
     { label: 'Let them come', hint: 'War when the time is up', run: () => 'Your captains sharpen their swords. Call your companies home and guard what they will strike first.' }] },
   // a free village found in the fog
   village: { title: 'A free village', text: (s, d) => { const v = s.sites?.find(x => x.id === d.id); const f = v && v.friend !== undefined && v.friend > 0 ? s.kingdoms[v.friend] : null; return `The elders of ${v?.name ?? 'the village'} come out to meet your men.${f ? ` They already send their carts to ${f.name}; for 60 gold they would send them to you instead.` : ' For 20 gold to seal it, their carts bring you food and gold every minute.'} Or hire their young men, or take what they have by force: every court would hear of it.`; }, choices: [
-    { label: 'Trade with them', costFn: d => ({ gold: d.price ?? 20 }), hint: 'Every minute: +15 gold, +10 food (more each age)', run: (s, _k, d) => { const v = s.sites?.find(x => x.id === d.id); if (!v) return 'The village is gone.'; v.friend = 0; v.next = s.time + 60; return `${v.name} will send its carts to your market every minute.`; } },
-    { label: 'Hire their men', cost: { gold: 45 }, hint: '45 gold: a company of spearmen at once', run: (s, k, d) => { const v = s.sites?.find(x => x.id === d.id); if (v) v.asked = s.time; if (armyRoster(s, 0).length + k.training.length >= k.rates.capCompanies) { k.res.gold += 45; return 'Your army is at its limit: they stay at home. Build a barracks first.'; } spawnCompany(s, k, 'militia'); return 'Thirty young men shoulder spears and follow your banner.'; } },
-    { label: 'Sack it', hint: '+120 gold, +80 food; every court trusts you less', run: (s, k, d) => { const v = s.sites?.find(x => x.id === d.id); if (!v) return 'The village is gone.'; s.sites!.splice(s.sites!.indexOf(v), 1); k.res.gold += 120; k.res.food += 80; for (const o of s.kingdoms) if (o.id && o.alive) noteRel(s, o.id, -10, `You sacked ${v.name}`); s.rubble.push({ x: v.x, y: v.y, t: s.time }); chronicle(s, `You sacked the village of ${v.name}.`, 'war'); return `${v.name} burns. +120 gold, +80 food. Every court has heard of it.`; } }] },
+    { label: 'Trade with them', costFn: d => ({ gold: d.price ?? 20 }), hint: 'Every minute: +15 gold, +10 food (more each age)', run: (s, _k, d) => { const v = s.sites?.find(x => x.id === d.id); if (!v) return 'The village is gone.'; v.friend = 0; v.next = s.time + 60;
+      chronicle(s, `${v.name} opened its market to your people.`);
+      return `${v.name} sends a cart each minute. In Army, tired companies nearby can use the next cart to recover at once.`; } },
+    { label: 'Hire their men', cost: { gold: 45 }, hint: '45 gold: a company of spearmen at once', run: (s, k, d) => { const v = s.sites?.find(x => x.id === d.id); if (v) v.asked = s.time; if (armyRoster(s, 0).length + k.training.length >= k.rates.capCompanies) { k.res.gold += 45; return 'Your army is at its limit: they stay at home. Build a barracks first.'; } if (!v) { k.res.gold += 45; return 'The village is gone.'; }
+      const company = spawnCompany(s, k, 'militia');
+      company.origin = v.name;
+      chronicle(s, `The spearmen of ${v.name} joined your army.`, 'war');
+      return `The spearmen of ${v.name} have mustered at your keep.`; } },
+    { label: 'Sack it', hint: '+120 gold, +80 food; every court trusts you less', run: (s, k, d) => { const v = s.sites?.find(x => x.id === d.id); if (!v) return 'The village is gone.'; s.sites!.splice(s.sites!.indexOf(v), 1); k.res.gold += 120; k.res.food += 80; for (const o of s.kingdoms) if (o.id && o.alive) noteRel(s, o.id, -10, `You sacked ${v.name}`); // The old embassy no longer has a destination.
+      if (s.dominion?.envoys) delete s.dominion.envoys[v.id];
+      (s.sackedVillages ??= []).push({ x:v.x, y:v.y, name:v.name, t:s.time });
+      chronicle(s, `You sacked ${v.name}. Every rival court lost 10 trust.`, 'war'); return `${v.name} burns. +120 gold, +80 food. Every court has heard of it.`; } }] },
 };
 Object.assign(EVENTS, moreEvents({ spawnCompany, companiesOf, removeBuilding, countOf, noteRel, chronicle, makePeace, random: rnd,
   leading: s => s.kingdoms.filter(o => o.id && o.alive && threat(s, o) >= .3 && (s.met ?? []).includes(o.id)).sort((a, b) => threat(s, b) - threat(s, a))[0] ?? null }));
@@ -3152,11 +3220,13 @@ export function step(s: State) {
   tickGenerals(s);
   formations(s);
   for (const v of s.ships ?? []) {
+    if(!s.multiplayer&&v.passenger)honorVeteran(s,v.passenger);
     if (v.passenger && desertion(s, v.passenger, s.kingdoms[v.owner])) {
       v.passenger = v.landing = undefined;
     }
   }
   if(!s.multiplayer)for(const b of s.buildings)if(b.garrison){
+    honorVeteran(s,b.garrison);
     if(desertion(s,b.garrison,s.kingdoms[b.owner]))b.garrison=undefined;
     else if(b.garrison.fatigue)fatigue(b.garrison,-DT*3);
   }
@@ -3165,6 +3235,7 @@ export function step(s: State) {
     if (c.hp > 0 && (c.owner < 0 || s.kingdoms[c.owner].alive)) {
       if(!s.multiplayer&&c.owner>=0){
         const {x,y}=c;
+        if(c.owner===0&&!c.honors?.name&&(c.xp??0)>=200)honorVeteran(s,c);
         if(startDuty(s,c))continue;
         tickCompany(s,c);
         finishDuty(s,c,x,y);

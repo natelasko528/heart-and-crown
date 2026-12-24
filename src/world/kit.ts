@@ -6,6 +6,8 @@ export function variant(seed:number,x:number,y:number) {
   h=Math.imul(h^(h>>>16),0x45d9f3b);
   return ((h^(h>>>16))>>>0)%variants;
 }
+// Variants 0–3 omit the bearer. Use the same formation with a standard.
+export function withStandard(v:number){return v<4?v+4:v}
 const stalls=['redstall','bluestall','greenstall','orangestall'];
 const yards=['well','rail','cart','flowers1','sheaves','casks','crates','hedge0','logs','shrine','sheep','bluestall'];
 const wings=['house0','house5','house1','mill','house3','tent1','house2','tent0','house4','house0','tent2','house5'];

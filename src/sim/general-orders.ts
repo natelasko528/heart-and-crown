@@ -155,7 +155,9 @@ function march(s: State, g: General, dest: number, path: number[]) {
 function engage(s: State, g: General, foe: StrikeTarget, directed: boolean) {
   if (inReach(s, g, foe)) {
     g.yaw = Math.atan2(foe.x - g.x, g.y - foe.y);
+    const intercept=directed&&g.owner===0&&'stolen' in foe&&foe.stolen;
     if (g.strikeAt <= s.time + 1e-7) strike(s, g, foe);
+    if(intercept&&'order' in foe&&'id' in foe&&!foe.stolen&&foe.hp>0)hold(s,g);
     if (directed && 'owner' in foe && foe.hp <= 0) hold(s, g);
     return true;
   }

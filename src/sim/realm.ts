@@ -1,3 +1,4 @@
+import { honorVeteran } from './honors';
 // Age boons and royal prizes. Solo only. The cards that offer them are in picks.ts.
 import { BOONS, BOON_FX, CONTRACT, type PerkId } from './data';
 import { armyRoster, chronicle, computeRates, favour, has, spawnCompany, toast, type Kingdom, type State } from './sim';
@@ -35,7 +36,7 @@ export function grantPerk(s: State, k: Kingdom, perk: PerkId) {
   if (perk === 'loy') favour(k, CONTRACT.loy);
   if (perk === 'veteran') {
     if (!k.human && armyRoster(s, k.id).length >= k.rates.capCompanies) k.res.gold += 150; // a rival with no room takes coin
-    else { const c = spawnCompany(s, k, has(k, 'fletching') ? 'archers' : 'militia'); c.xp = 200; }
+    else { const c = spawnCompany(s, k, has(k, 'fletching') ? 'archers' : 'militia'); c.xp = 200; honorVeteran(s,c); }
   }
   k.rates = computeRates(s, k);
 }

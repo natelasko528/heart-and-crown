@@ -1,3 +1,4 @@
+import { recordWin } from './honors';
 import { weapons, weapon, type Armory } from './armory';
 import { traceShot, type Flight } from './hero-shot';
 import { book, currentOfficer, earnTrait, hasTrait, rallyDelay, strikeFactor, type RecordBook } from './marshal';
@@ -241,7 +242,7 @@ export function strike(s: State, g: General, foe: StrikeTarget, power=1, shot?:F
   g.strikeAt = d?.hero===g ? d.ready : s.time + GENERAL.strikeCooldown;
   power*=strikeFactor(s,g,!('owner' in foe));
   if (!('owner' in foe)) {
-    hurtCamp(s, foe.camp, GENERAL.campDamage * power, g.owner);
+    hurtCamp(s, foe.camp, GENERAL.campDamage * power, g.owner, 'general');
     if(foe.camp.hp<=0&&earnTrait(s,g,'hunter'))
       toast(s,0,'Camp breaker earned. +20% damage against camps.','good',g.x,g.y);
     return;
@@ -249,7 +250,10 @@ export function strike(s: State, g: General, foe: StrikeTarget, power=1, shot?:F
   if ('downUntil' in foe) {
     const d=duel(s,foe.owner), damage=GENERAL.strikeDamage*1.5*power;
     const taken=d?.hero===foe?d.receive(s.time,shot??g,damage):damage;
-    if(taken>0)wound(s,foe,taken);
+    if(taken>0&&foe.hp>0){
+      wound(s,foe,taken);
+      if(foe.hp<=0)recordWin(s,g.owner,undefined,'general','general',foe.owner);
+    }
     return;
   }
   const k = s.kingdoms[foe.owner];

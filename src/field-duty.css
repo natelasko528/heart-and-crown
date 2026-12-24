@@ -12,3 +12,20 @@
  background:linear-gradient(#ffe5a9,#daa962);border:1px solid #fbd995;font:inherit}
 #sheet .duty-crew,#sheet .duty-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 #sheet .duty-crew span{flex:1 1 55%}
+#sheet .company-honors {display:block;overflow-wrap:anywhere;border-inline-start:3px solid #a37629;padding-inline-start:7px;margin-block:4px;line-height:1.25}
+#sheet .company-honors strong {font:700 clamp(14px,1.4vw,17px)/1.25 Georgia,serif;color:#68431b}
+#sheet .field-duty .company-honors {border-color:#e6b85e}
+#sheet .field-duty .company-honors strong {color:#ffdb91}
+#sheet .company-honors small {display:block;font:500 clamp(12px,1.2vw,14px)/1.35 system-ui,sans-serif}
+#sheet .field-duty .cart-paid {color:#ffdb91;font-weight:700}
+#sheet:has(.field-duty) {scroll-padding-top:48px}
+@media(max-height:500px) and (orientation:landscape) {
+  #sheet .field-duty:has([data-a^="provision:"],.cart-paid) {margin-block:2px;gap:3px;padding:5px 8px}
+  #sheet .field-duty:has([data-a^="provision:"],.cart-paid)>b {display:none}
+  #sheet .field-duty .company-honors {display:inline-block;margin:0 8px 0 0}
+  #sheet .field-duty .readiness {display:inline-block}
+}
+#sheet .rank-silk{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:27px;height:19px;margin-right:5px;color:#ffd461;background:#204d94;border:1px solid #aa813c;clip-path:polygon(0 0,100% 0,100% 100%,0 100%,17% 50%);padding-left:3px;font:bold 22px/1 Georgia,serif}
+#sheet .rank-silk i{color:#fff3d4;font:inherit}
+#sheet .company-honors small {font-size:clamp(13px,1.35vw,16px);line-height:1.45}
+#sheet .company-honors strong {font-size:clamp(16px,1.5vw,18px)}
