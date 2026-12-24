@@ -1,6 +1,6 @@
 import { allowance, branches, currentOfficer, emptyBook, hasTrait, kit, traits, type Asset, type Branch, type RecordBook } from './sim/marshal';
 import { officerRoster } from './sim/officers';
-import type { State } from './sim/sim';
+import { fmtTime, type State } from './sim/sim';
 import './marshal.css';
 
 export function commandLink(s:State){
@@ -12,6 +12,8 @@ export function commandLink(s:State){
 export function commandSchool(s:State,notice=''){
   const h=s.generals![0], b:RecordBook=h.command??emptyBook(), id=currentOfficer(h);
   const service=b.service?.[id];
+  const companion=s.standards?.beside;
+  const bond=companion?.first?`<p id="service-bond"><b>${companion.name}</b> · First victory with ${companion.first.officer} at ${fmtTime(companion.first.at)}</p>`:'';
   const {current,candidates,captain}=officerRoster(s), staff=[current,...candidates,captain];
   const points=allowance(s)-b.marshal-b.vanguard, gold=s.kingdoms[0].res.gold;
   const tree=(branch:Branch,title:string)=>`<section><h3>${title}</h3>${branches[branch].map((skill,i)=>{
@@ -30,6 +32,7 @@ export function commandSchool(s:State,notice=''){
     <div class="school-head"><button id="school-back" data-hero="council">‹ Back</button><strong>Command school</strong><span>${Math.floor(gold)} gold</span></div>
     ${service?`<h3>${current.name} · Service record</h3>
       <p id="hero-service">Victories ${service.wins} · In first person ${service.personal}<br>Last stands ${service.stands} · Rescues ${service.rescues}<br>Rival generals defeated ${service.rivals}</p>`:''}
+    ${bond}
     <p role="status">${notice||'Choose your next skill. Each tier costs one point.'}</p>
     <h3>Realm training · ${points} available</h3>
     <p>Start with one point. Earn one each for advancing an age, personally recovering supplies, and clearing a camp or defeating five companies.</p>

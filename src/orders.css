@@ -229,3 +229,10 @@
  #app.busy:has(#sheet[data-panel=army]) #toasts:has(.recovered) {left:auto;right:6px;width:70vw;max-width:70vw}
 }
 #app #toasts .watch-home{display:block;color:#bdf3d1;font:600 14px/1.3 system-ui,sans-serif}
+
+/* A live interception takes priority over routine building hints.
+   Keep urgent mission warnings and leave the clock in place. */
+@media (max-height:500px) and (orientation:landscape) {
+  #app:has(#cmd .pursuit) #top #mis:not(:has(.urgent)) {visibility:hidden}
+}
+#app #toasts .toast.good:not(.battle) {background:#f6e6be;color:#271a10}

@@ -1,7 +1,7 @@
 // The fog holds things worth the trip: free villages (trade, recruit or sack), an abandoned abbey whose books finish a study,
 // a shrine with a relic, caches of stone, iron, timber or gold. Also first contact: meeting a rival court reveals its capital.
 // Runs once a second for every game (see setSiteHook in sim.ts); the AI's scouts can claim sites too.
-import { State, Kingdom, Site, rnd, toast, chronicle, techCost, setSiteHook, offerEvent, findPath, threat, reveal as liveSight } from './sim';
+import { villageQuote, State, Kingdom, Site, rnd, toast, chronicle, techCost, setSiteHook, offerEvent, findPath, threat, reveal as liveSight } from './sim';
 import { T, TECH, PERSONALITY_BLURB, rulerOf, ResKey, type MapSize } from './data';
 import { trackEtas, SOUR_AT, coolRate } from './diplo';
 
@@ -33,7 +33,7 @@ export function siteReward(v: Site, s: State): string {
       if (v.friend === 0) return (v.next??0)>s.time+60+1e-7 ? `Troops supplied · Next cart in ${Math.ceil(v.next!-s.time)}s` : `Trading · ${income}`;
       const offer = s.event?.id === 'village' && s.event.data?.id === v.id ? s.event.data : undefined;
       if (!offer && waiting(v, s)) return `Return in ${Math.floor(PARLEY_WAIT + v.asked! - s.time) + 1}s to negotiate`;
-      return `Pay ${offer?.price ?? tradePrice(v, s)} gold for ${income}`;
+      return `Pay ${offer ? villageQuote(offer) : tradePrice(v, s)} gold for ${income}`;
     }
   }
 }

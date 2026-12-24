@@ -12,7 +12,7 @@ function serviceLine(c:Company){
   const h=c.honors;
   const origin=c.origin?'From '+escapeText(c.origin):'';
   const label=h?.name?escapeText(h.name):h?.oath?escapeText(h.oath.title):origin;
-  const deeds=h?[h.wins?'Victories '+h.wins:'',h.beside?'With general '+h.beside:'',h.rescues?'Rescues '+h.rescues:'',h.defended?'Raids stopped '+h.defended:''].filter(Boolean):[];
+  const deeds=h?[h.wins?'Victories '+h.wins:'',h.beside?(h.beside===1&&h.first?'With '+escapeText(h.first.officer)+' 1':'With general '+h.beside):'',h.rescues?'Rescues '+h.rescues:'',h.defended?'Raids stopped '+h.defended:''].filter(Boolean):[];
   if(!label&&!deeds.length)return '';
   const flag=h?.name?`<span class="rank-silk" role="img" aria-label="${h.beside?'Veteran victorious beside the general':'Veteran'}">‹${h.beside?'<i>‹</i>':''}</span>`:'';
   return '<span class="company-honors">'+flag+(label?'<strong>'+label+'</strong>':'')+
@@ -54,6 +54,13 @@ function oathChoice(s:State,c:Company){
   const goals={away:'Win away from the general',beside:'Win within 4 tiles of the general',rescues:'Stop a raid or recover a sack'};
   if(oath){
     const previous=s.priorDeeds?.[oath.kind];
+    // Suggest a destination only after the player has uncovered it.
+    const d=(v:{x:number;y:number})=>Math.hypot(c.x-v.x-.5,c.y-v.y-.5);
+    const camp=s.camps?.filter(v=>v.kind==='camp'&&v.hp>0&&s.explored[v.y*s.w+v.x])
+      .sort((a,b)=>d(a)-d(b))[0];
+    const opportunity=oath.kind==='rescues'?'':camp?
+      `<button data-a="camp:${camp.id}" id="oath-camp">Show discovered camp · ${Math.ceil(d(camp))} tiles</button>`:
+      '<button data-a="oath-scout" id="oath-scout">Send general to explore</button>';
     const tactics={
       away:'Scout a camp. Send the Vanguard to clear it while the general holds home.',
       beside:'Move the general beside this company before engaging the enemy.',
@@ -65,6 +72,7 @@ function oathChoice(s:State,c:Company){
       <span>${tactics[oath.kind]}</span>
       ${previous&&!oath.kept&&s.time<previous.at?`<small>Beat ${escapeText(previous.name)} · First deed before ${fmtTime(previous.at)}</small>`:''}
       <small>${oath.kept?'1 of 2 · One more deed for Veteran':'First deed → Seasoned. Earn 2 renown the first time you fulfil this role.'}</small>
+      ${opportunity}
     </section>`;
   }
   const paths=contests.map(key=>`<button data-a="swear:${key},${c.id}">${vows[key]}${key===s.standardTrial?.kind?' · Annals':''}<small>${goals[key]}${s.priorDeeds?.[key]?' · Best '+fmtTime(s.priorDeeds[key]!.at):''}</small></button>`);

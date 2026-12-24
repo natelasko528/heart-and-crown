@@ -2976,6 +2976,9 @@ function buyLeague(s: State, k: Kingdom | undefined, d: any): string {
   s.coalPaid = (s.coalPaid ?? 0) + 1; s.leagueAt = undefined; chronicle(s, 'You bought off a league of rival courts.', 'peace');
   return `They take your price and stand down for ${Math.round(d.truce / 60)} minutes. If you still lead when it runs out, they will gather again, and ask more.`;
 }
+// A pending village parley keeps its original price, even when its
+// former trading partner falls. Older saves did not store the 20g quote.
+export const villageQuote=(offer:{price?:number})=>offer.price===60?60:20;
 export const EVENTS: Record<string, EventDef> = {
   fealty: { pic: 'ev_laststand', title: 'A herald kneels', text: (s, d) => { const f = s.kingdoms[d.from]; return `${f.ruler} of ${f.name} offers to swear fealty. Their field army is broken and their keep is failing. As your vassal they keep their town, pay you ${Math.round(FEALTY.tribute * 100)}% of all they earn, make no war on you, and count toward your conquest. Let your army fall well below theirs and they rise again.`; }, choices: [
     { label: 'Take their oath', hint: 'A vassal: tribute every minute, and one rival fewer to conquer', run: (s, k, d) => { const f = s.kingdoms[d.from]; if (!f.alive) return 'Too late.'; swearFealty(s, f, k); return `${f.ruler} kneels. ${f.name} is your vassal and pays ${Math.round(FEALTY.tribute * 100)}% of its income.`; } },
@@ -3096,8 +3099,11 @@ export const EVENTS: Record<string, EventDef> = {
     { label: 'Give stone and timber', why: leagueRefusal, costFn: d => ((d.pay ?? d.ks).length ? { stone: d.stone, timber: d.timber } : {}), hint: 'The same truce, paid in building stuff', run: (s, k, d) => buyLeague(s, k, { ...d, gold: 0 }) },
     { label: 'Let them come', hint: 'War when the time is up', run: () => 'Your captains sharpen their swords. Call your companies home and guard what they will strike first.' }] },
   // a free village found in the fog
-  village: { title: 'A free village', text: (s, d) => { const v = s.sites?.find(x => x.id === d.id); const f = v && v.friend !== undefined && v.friend > 0 ? s.kingdoms[v.friend] : null; return `The elders of ${v?.name ?? 'the village'} come out to meet your men.${f ? ` They already send their carts to ${f.name}; for 60 gold they would send them to you instead.` : ' For 20 gold to seal it, their carts bring you food and gold every minute.'} Or hire their young men, or take what they have by force: every court would hear of it.`; }, choices: [
-    { label: 'Trade with them', costFn: d => ({ gold: d.price===60 ? 60 : 20 }), hint: 'Every minute: +15 gold, +10 food (more each age)', run: (s, _k, d) => { const v = s.sites?.find(x => x.id === d.id); if (!v) return 'The village is gone.'; v.friend = 0; v.next = s.time + 60;
+  village: { title: 'A free village', text: (s, d) => {
+    const v=s.sites?.find(x=>x.id===d.id);
+    return `The elders of ${v?.name ?? 'the village'} offer a trade route for ${villageQuote(d)} gold. Their carts bring you food and gold every minute. You can also hire their young men or sack the village. Every court would hear of the raid.`;
+  }, choices: [
+    { label: 'Trade with them', costFn: d => ({ gold: villageQuote(d) }), hint: 'Every minute: +15 gold, +10 food (more each age)', run: (s, _k, d) => { const v = s.sites?.find(x => x.id === d.id); if (!v) return 'The village is gone.'; v.friend = 0; v.next = s.time + 60;
       chronicle(s, `${v.name} opened its market to your people.`);
       return `${v.name} sends a cart each minute. In Army, tired companies nearby can use the next cart to recover at once.`; } },
     { label: 'Hire their men', cost: { gold: 45 }, hint: '45 gold: a company of spearmen at once', run: (s, k, d) => { const v = s.sites?.find(x => x.id === d.id); if (v) v.asked = s.time; if (armyRoster(s, 0).length + k.training.length >= k.rates.capCompanies) { k.res.gold += 45; return 'Your army is at its limit: they stay at home. Build a barracks first.'; } if (!v) { k.res.gold += 45; return 'The village is gone.'; }

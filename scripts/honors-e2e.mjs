@@ -38,7 +38,7 @@ export default async function honors({page,evalJs,shot,tapSel,wait}){
   await tap('#nav-army');
   const row='#co-'+id;await show(row);
   const story=await page.$eval(row,e=>e.innerText);
-  for(const text of ['of Ashby','With general 1','Rescues 1'])assert(story.includes(text),story);
+  for(const text of ['of Ashby','With Rowan Vale 1','Rescues 1'])assert(story.includes(text),story);
   assert(await page.$eval('#sheet',e=>e.scrollWidth<=e.clientWidth+1));
   if(await evalJs(()=>innerWidth>=360&&innerWidth<600&&innerHeight>=780)){
     assert(await evalJs(()=>{
@@ -78,6 +78,7 @@ export default async function honors({page,evalJs,shot,tapSel,wait}){
   }));
   assert(await page.$eval('#hero-service',e=>e.textContent.includes('Rescues 1')&&e.textContent.includes('Victories 1')));
   await checkContrast(page,[['#hero-service'],['#school-marshal-1'],['#school-marshal-2']]);
+  assert.match(await page.$eval('#service-bond',e=>e.innerText),/of Ashby.*First victory with Rowan Vale/);
   await shot('service');
   console.log('Army and Command school show the correct company and officer awards.');
 }

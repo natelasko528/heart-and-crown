@@ -89,6 +89,7 @@ export default async function supplies({page,evalJs,shot,tapSel,ff,wait}){
     console.log('Distance from original post',home);
     assert(home<.35,'Watch must be back at the original post');
     await page.waitForFunction(()=>document.querySelector('#toasts')?.innerText.includes('Archers back at post'),{timeout:6000});
+    assert((await page.$eval('#toasts',e=>e.innerText)).includes('25 food and 15 gold'));
     await shot('watch-post');
     console.log('One tap dispatched a watch, recovered the sack and restored its post without moving the general.');
     return;

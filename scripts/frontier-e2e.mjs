@@ -13,6 +13,17 @@ export default async function game({page,evalJs,shot,tapSel,wait}){
   await page.$eval('#seed',e=>{e.value='1739';e.dispatchEvent(new Event('input',{bubbles:true}))});
   for(const key of ['start','brief-go'])await tap('[data-s="'+key+'"]');
   await tap("#clock");
+  if(process.env.OATH_SCOUT==='1'){
+    await tap('#nav-army');await tap('#house-skill');
+    const id=await evalJs(()=>__hc.app.s.companies.find(c=>c.owner===0).id);
+    await tap('#co-'+id);await tap('[data-a="swear:away,'+id+'"]');
+    await page.waitForSelector('#oath-scout',{visible:true,timeout:5000});
+    await wait(350);await shot('vanguard');await tap('#oath-scout');
+    await page.waitForFunction(()=>__hc.app.s.generals[0].field?.kind==='explore');
+    assert(!await evalJs(()=>__hc.app.tab));await shot('exploring');
+    console.log('Vanguard oath to general exploration passed from a new game.');
+    return;
+  }
   const status=await evalJs(defend=>{
     const {app,sim,step}=__hc,s=app.s,k=s.kingdoms[0];
     app.speed=0;

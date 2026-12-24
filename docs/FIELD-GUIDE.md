@@ -238,6 +238,8 @@ In a regular solo game, select one recruit or seasoned company in **Army**, then
 - **Kingsguard** wins within four tiles of the general.
 - **Wardens** drive raiders back or recover a stolen sack.
 
+After swearing Vanguard or Kingsguard, tap **Send general to explore** to start scouting. Once you discover a camp, the same space offers **Show discovered camp**. You decide who attacks.
+
 If the Wardens are idle when the raid warning appears, tap **Send Wardens** to guard the threatened building. Wardens who struck the same band within five seconds take the defence credit even when another company lands the final blow. Other defenders can get credit if your general or a fort finishes a band within four seconds of their last hit.
 
 The Annals remember the fastest first deed in each role, even in defeat. In your next solo game look for the time to beat beside that oath. Ties to the second leave the record in place. Missing the time has no penalty.

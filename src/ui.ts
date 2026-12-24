@@ -319,7 +319,7 @@ export function keepArrow(s: State, hide: boolean) {
   }
   const z = app.cam.z, [sx,sy]=project(k.hx+.5,k.hy+.5), f = karWin, m = 26;
   const off = sx < -TS * z * 0.5 || sx > f.w + TS * z * 0.5 || sy < f.top - TS * z * 0.5 || sy > f.bottom + TS * z * 0.5;
-  home.classList.toggle('lost', off && !hide); if (!off || hide || !k.alive || app.place) { if (!el.hidden) el.hidden = true; return; }
+  home.classList.toggle('lost', off && !hide); if (!off || hide || !k.alive || app.place || app.tab==='army' && view.width<600) { if (!el.hidden) el.hidden = true; return; }
   const cx = f.w / 2, cy = (f.top + f.bottom) / 2, dx = sx - cx, dy = sy - cy, hw = f.w / 2 - m - 32, hh = (f.bottom - f.top) / 2 - m - 8, kk = Math.min(hw / Math.max(1, Math.abs(dx)), hh / Math.max(1, Math.abs(dy)));
   let ax = cx + dx * kk, ay = cy + dy * kk; if (isWide() && ax < 410) { const col = Math.max($('mis').getBoundingClientRect().bottom, $('toasts').getBoundingClientRect().bottom) - $('app').getBoundingClientRect().top + 40; if (ay < col) ay = Math.min(f.bottom - m - 28, col); } /* the mission and news column stands at the top left of a wide screen */
   if(!isWide()&&ax<avoidMission.right&&ay<avoidMission.bottom){
@@ -826,7 +826,8 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
         const why=dispatchWatch(s,carrier,unit);
         if(why){say(why,'warn');break;}
         deciding=undefined;
-        watchOrder={s,id:unit,band:id};
+        const guard=s.companies.find(c=>c.id===unit)!;
+        watchOrder={s,id:unit,band:id,rescues:guard.honors?.rescues??0,amount:supplyText(carrier.stolen!)};
         orderMark(carrier.x,carrier.y,'atk');sfx.muster();
         break;
       }
@@ -845,6 +846,15 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
         if (!carrier) { app.selE=0; warnTarget('Raider out of sight'); break; }
         selectGeneral(s);
         fieldTarget(s, Math.floor(carrier.x), Math.floor(carrier.y), { type: 'company', id: carrier.id });
+        break;
+      }
+      case 'oath-scout': {
+        const [c]=selected(s);
+        const role=c?.honors?.oath?.kind;
+        if(!cardForced&&!s.multiplayer&&app.sel.length===1&&(role==='away'||role==='beside')){
+          selectGeneral(s);
+          fieldAction(s,'explore');
+        }
         break;
       }
       case 'camp': {
@@ -1799,7 +1809,7 @@ export function warnTarget(message:string) {
 }
 // Only a current dispatch can report a watch returning. Do not revive old
 // receipts on reload, or invent a return if the player changed its orders.
-let watchOrder:{s:State; id:number; band:number; at?:number}|undefined;
+let watchOrder:{s:State; id:number; band:number; rescues:number; amount:string; at?:number}|undefined;
 function watchReturn(s:State){
   const order=watchOrder;
   if(!order)return;
@@ -1810,11 +1820,12 @@ function watchReturn(s:State){
   if(Math.hypot(guard.x-guard.order.tx-.5,guard.y-guard.order.ty-.5)<.35){
     watchOrder=undefined;
     const status=U[guard.type].name+' back at post';
-    const receipt=liveToasts.find(t=>t.text.startsWith('Recovered ')&&!t.html.includes('watch-home'));
+    const delivered=(guard.honors?.rescues??0)>order.rescues;
+    const receipt=delivered&&liveToasts.find(t=>t.text.startsWith('Recovered '+order.amount)&&!t.html.includes('watch-home'));
     if(receipt){
       receipt.html=receipt.html.replace('</span>',`<small class="watch-home" role="status">${esc(status)}</small></span>`);
       receipt.at=performance.now();receipt.extended=true;
-    }else say(status,'receipt');
+    }else say(delivered?'Recovered '+order.amount+' · '+status:status,'receipt');
   }
 }
 let shownToast = 0; const liveToasts: LiveToast[] = [], feed = new NewsFeed();
@@ -2110,7 +2121,7 @@ export function refresh() {
     // Recovery is a live order while the sack is visible. The news
     // archive must not compete with that shortcut or revive it in fog.
     if (ts.go?.a.startsWith('supplies:')){feed.add(ts,now,true);sfx.toast(ts);continue;}
-    if (answers.delete(ts.n) || ts.kind === 'receipt' && !/^Trade barge delivered/.test(ts.text)) { /* a receipt answers what you just did */ const i = liveToasts.findIndex(t => t.text === ts.text); if (i >= 0) liveToasts.splice(i, 1); const answer = { n: ts.n, at: now, extended:ts.text.endsWith(' back at post'), kind: ts.kind, text: ts.text, html: toastHtml(ts) };
+    if (answers.delete(ts.n) || ts.kind === 'receipt' && !/^Trade barge delivered/.test(ts.text)) { /* a receipt answers what you just did */ const i = liveToasts.findIndex(t => t.text === ts.text); if (i >= 0) liveToasts.splice(i, 1); const answer = { n: ts.n, at: now, extended:ts.text.startsWith('Recovered ')||ts.text.endsWith(' back at post'), kind: ts.kind, text: ts.text, html: toastHtml(ts) };
       if(ts.text.startsWith('Oath kept · ')){
         const pending=liveToasts.findIndex(t=>t.text.startsWith('Wardens guarding'));
         if(pending>=0)liveToasts.splice(pending,1);
@@ -2187,7 +2198,7 @@ export function refresh() {
   }
   // Bound the map of tap targets to current news, including paused play.
   if (toastAt.size > 200) for (const n of toastAt.keys()) if (n <= shownToast - 150) { toastAt.delete(n); openToast.delete(n); }
-  for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) ? 10000 : liveToasts[i].extended ? 8000 : 4500)) liveToasts.splice(i, 1);
+  for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) || liveToasts[i].extended ? 10000 : 4500)) liveToasts.splice(i, 1);
   updateRaids(s);
   const warnHint = liveToasts.some(x => x.kind === 'warn');
   // decision card and announcements: a full card when the map is free, a small pill under the top bar while a sheet is open
@@ -2735,7 +2746,7 @@ function armySheet(s: State, k: Kingdom): string {
   const {html:duty,priority:provision}=fieldDuty(s,selected(s));
   const aboard = (provision?'':duty)+(s.ships??[]).filter(v=>!v.owner&&v.passenger).map(vesselRow).join('');
   const oathHint=!sel&&!s.multiplayer&&!s.daily&&!s.decree&&s.tut<0&&mine.some(c=>(c.xp??0)<200)&&!roster.some(c=>c.honors?.oath);
-  const orders = mine.length ? `<p class="note army-tip">${oathHint?'Select one recruit or seasoned company to swear an oath. ':''}${sel ? 'Tap ground to march, a foe to attack or a building to guard.' : 'Select troops, then tap the map to give orders.'}</p>` : aboard || q ? '' : '<p class="note" style="margin-top:0">You have no soldiers. Spearmen can be raised without a barracks.</p>';
+  const orders = mine.length ? `<p class="note army-tip">${oathHint?'Choose a company to swear an oath. Two deeds earn Veteran. ':''}${sel ? 'Tap ground to march, a foe to attack or a building to guard.' : 'Select troops, then tap the map to give orders.'}</p>` : aboard || q ? '' : '<p class="note" style="margin-top:0">You have no soldiers. Spearmen can be raised without a barracks.</p>';
   // what the army costs to keep, said plainly (soldiers are paid whether they fight or not)
   let uf = 0, ug = 0; for (const c of roster) { uf += U[c.type].food; ug += U[c.type].gold; }
   const ai = armyInfo(s, k);

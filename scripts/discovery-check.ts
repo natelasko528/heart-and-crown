@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { canResume, looksLikeSave } from '../src/sim/checkpoint';
 import { sendEnvoy } from '../src/sim/dominion';
 import { useVillageCart, villageCart } from '../src/sim/field-duty';
-import { placeBuilding, newGame, resolveEvent, siteHook, step, techCost, type Site, type State } from '../src/sim/sim';
+import { EVENTS, placeBuilding, newGame, resolveEvent, siteHook, step, techCost, type Site, type State } from '../src/sim/sim';
 import { discoveredSites, siteReward } from '../src/sim/sites';
 
 function realm() {
@@ -232,3 +232,17 @@ for (const rival of [undefined, 1]) {
   assert.equal(s.sackedVillages?.length,0);
 }
 console.log('Discovery fog, study previews, village trade, field provisions, recruitment, sack and checkpoint recovery passed.');
+
+for(const price of [undefined,20,60]){
+  const s=realm(),v=s.sites!.find(p=>p.sk==='village')!,k=s.kingdoms[0];
+  const data={id:v.id,price},quote=price??20;
+  v.friend=price===60?undefined:1;
+  s.event={id:'village',until:s.time+45,data};
+  k.res.gold=100;
+  assert(canResume(JSON.parse(JSON.stringify(s))));
+  assert(siteReward(v,s).includes(quote+' gold'));
+  assert(EVENTS.village.text(s,data).includes(quote+' gold'));
+  resolveEvent(s,0);
+  assert.equal(k.res.gold,100-quote);
+}
+console.log('Pending village offers match their preview, story and price after changes of partner and legacy reloads.');
