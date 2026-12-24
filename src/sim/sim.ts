@@ -1665,7 +1665,9 @@ function shares(rec: Record<number, number> | undefined, last: number): { share:
 }
 const addDmg = (x: { dmgBy?: Record<number, number> }, by: number, dmg: number) => { if (by < 0) return; const r = x.dmgBy ??= {}; r[by] = (r[by] ?? 0) + dmg; };
 function returnBag(s:State,c:Company,bag:Supplies,attacker?:Company|'general'){
-  toast(s,0,recoverSupplies(s,bag,attacker,c.hp<=0),'receipt',Math.floor(c.x),Math.floor(c.y));
+  const x=Math.floor(c.x), y=Math.floor(c.y), visible=seesTile(s,0,x,y);
+  // Area damage can dislodge a sack without revealing the carrier.
+  toast(s,0,recoverSupplies(s,bag,attacker,c.hp<=0),'receipt',visible?x:undefined,visible?y:undefined);
 }
 function recoverSupplies(s: State, bag: Supplies, attacker: Company | 'general' | undefined, decisive:boolean) {
   const k = s.kingdoms[0];
@@ -1919,6 +1921,13 @@ function resolveAttack(s: State, source: Company | Building) {
   if (!target || target.hp <= 0 || !hostile(s, source.owner, 'owner' in target ? target.owner : -1) ||
       ('owner' in target && target.owner !== a.target.owner) || (company && source.route !== undefined)) {
     cancelWindup(source);
+    return;
+  }
+  // A loaded raider may have entered fog since the windup started.
+  if ('order' in target && target.stolen && source.owner===0 &&
+      !seesTile(s,0,Math.floor(target.x),Math.floor(target.y))) {
+    cancelWindup(source);
+    if (company) source.tgt=undefined;
     return;
   }
   if (!attackDue(s, a)) return;
@@ -2211,6 +2220,7 @@ function acquire(s: State, c: Company, R: number, ax: number, ay: number, L: num
     const d = Math.hypot(e.x - c.x, e.y - c.y);
     if (d > reach) continue;
     if (s.multiplayer ? !spots(s,c,e) : !clearRay(s,wallMap(s),c.x,c.y,e.x,e.y)) continue;
+    if (e.stolen && c.owner===0 && !spots(s,c,e)) continue;
     if (fixedReach !== undefined && fixedReach<=1.5 && !meleeLane(s,c,e)) continue;
     if (Math.hypot(e.x - ax, e.y - ay) > L && !(al && Math.hypot(e.x - al.x, e.y - al.y) <= 4)) continue;
     if ((c.order.kind==='amove'||c.order.kind==='patrol') && !localFight(s,c,e.x,e.y,d)) continue;

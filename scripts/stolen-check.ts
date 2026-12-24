@@ -150,6 +150,14 @@ for(const lethal of [false,true]){
   const s=raid(),carrier=s.companies[0],camp=s.camps![0];
   const bad=copy(s);bad.camps![0].dmgBy={9999:100};
   assert(!looksLikeSave(bad));
+  const cp=bad.camps![0];
+  cp.hp=cp.maxHp-100;
+  cp.dmgBy={0:45,1:60};
+  assert(!looksLikeSave(bad)&&!canResume(bad));
+  cp.dmgBy={0:45,1:55};
+  assert(looksLikeSave(bad)&&canResume(bad));
+  delete cp.dmgBy;
+  assert(looksLikeSave(bad)&&canResume(bad));
   const tx=Math.floor(carrier.x),ty=Math.floor(carrier.y);
   for(let y=ty-1;y<=ty+1;y++)for(let x=tx-1;x<=tx+1;x++)
     if(y!==ty||x!==tx)s.terrain[y*s.w+x]=T.WATER;
@@ -177,4 +185,24 @@ for(const lethal of [false,true]){
   assert.equal(saved.kingdoms[0].res.gold,before+Math.round(OUTLAW.campLoot.gold!*350/420)+15);
   assert.equal(saved.kingdoms[0].stats.camps,1);
   assert(!saved.generals![0].command?.service);
+}
+// A carrier leaves sight between the windup and impact. Explored ground
+// must not grant a tracking shot or a clickable receipt through the fog.
+{
+  const s=newGame({seed:4242,size:'small',difficulty:1,tutorial:false});
+  s.terrain.fill(T.FOREST);s.companies=[];s.camps=[];s.decree='night';s.explored.fill(1);
+  const archers=spawnCompany(s,s.kingdoms[0],'archers');
+  const band:Company={id:s.nextId++,owner:-1,type:'bandits',camp:-1,x:18.65,y:16.5,hp:80,maxHp:80,
+    order:{kind:'recall',tx:26,ty:16,k:-1},stolen:{gold:15,food:15},path:[],repath:0,fight:0};
+  s.companies.push(band);
+  Object.assign(archers,{x:16.98,y:16.5,order:{kind:'attack',tt:'c',id:band.id,k:-1,tx:18,ty:16}});
+  step(s);
+  assert(archers.swing&&!archers.swing.resolved);
+  for(let i=0;i<4;i++)step(s);
+  assert(!seesTile(s,0,Math.floor(band.x),16));
+  assert(band.stolen&&band.hp===80&&!archers.swing&&archers.tgt===undefined);
+  assert.equal(archers.order.tx,18);
+  hurtCompany(s,band,1,0,archers);
+  const receipt=s.toasts.find(t=>t.text.startsWith('Recovered '));
+  assert(receipt&&receipt.x===undefined&&receipt.y===undefined);
 }

@@ -161,7 +161,8 @@ export function looksLikeSave(s: State): boolean {
   if (s.camps !== undefined && (!Array.isArray(s.camps) || !s.camps.every(c => place(c) && (c.kind === 'camp' || c.kind === 'ruin')
     && [c.hp, c.maxHp, c.next, c.gar].every(Number.isFinite) && validSupplies(s,c) &&
     (c.dmgBy===undefined||record(c.dmgBy)&&Object.entries(c.dmgBy).every(([seat,dmg])=>
-      String(+seat)===seat&&owns(+seat)&&Number.isFinite(dmg)&&dmg>0&&dmg<=c.maxHp+1e-6))))) return false;
+      String(+seat)===seat&&owns(+seat)&&Number.isFinite(dmg)&&dmg>0) &&
+      Object.values(c.dmgBy).reduce((sum,dmg)=>sum+dmg,0)<=c.maxHp-c.hp+1e-6)))) return false;
   if (s.fights !== undefined && (!Array.isArray(s.fights) || !s.fights.every(f =>
       f && [f.x,f.y,f.seen].every(Number.isFinite) && f.seen <= s.time && (f.general === undefined || f.general === true) &&
       [f.mine,f.foes].every(ids => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id > 0 && id < s.nextId)) &&
