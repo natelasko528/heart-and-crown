@@ -194,6 +194,10 @@ export function looksLikeSave(s: State): boolean {
   if (s.event) {
     const { id, until, data } = s.event;
     if (!known(EVENTS, id) || !Number.isFinite(until) || !record(data)) return false;
+    // A quote can outlive the original trading partner. Retain the
+    // agreed price, including the 20-gold default of pre-quote saves.
+    if(id==='village'&&(!s.sites?.some(v=>v.sk==='village'&&v.id===data.id)||
+      (data.price!==undefined&&data.price!==20&&data.price!==60)))return false;
     if (['wedding', 'heir', 'tribute', 'lastpush', 'peace_offer', 'pact_offer', 'fealty'].includes(id) && !owns(data.from)) return false;
     if (id === 'coalition' && (!Array.isArray(data.ks) || !data.ks.every(owns) ||
       (data.pay !== undefined && (!Array.isArray(data.pay) || !data.pay.every(owns))) ||

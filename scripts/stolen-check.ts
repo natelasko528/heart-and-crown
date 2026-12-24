@@ -546,3 +546,19 @@ console.log('Instant saves after rival kill, lairless escape and truce retained 
   }
 }
 console.log('Wardens share a successful defence only when they struck the same band recently.');
+{
+  const s=newGame({seed:1739,difficulty:1,size:'grand',tutorial:false});
+  const camp=s.camps!.find(x=>x.kind==='camp')!;
+  const total=(key:'gold'|'food')=>s.kingdoms.reduce((n,k)=>n+k.res[key],0);
+  const food=total('food'),gold=total('gold');
+  for(const owner of [0,1,2])hurtCamp(s,camp,140,owner);
+  assert.equal(total('gold')-gold,OUTLAW.campLoot.gold);
+  assert.equal(total('food')-food,OUTLAW.campLoot.food);
+  (await import("../src/sim/sites")).genSites(s);
+  const village=s.sites!.find(x=>x.sk==='village')!;
+  for(const price of [undefined,20,60,-100,0,NaN,40]){
+    s.event={id:'village',data:{id:village.id,price},until:s.time+20};
+    assert.equal(canResume(copy(s)),price===undefined||price===20||price===60,'village price '+price);
+  }
+}
+console.log('Three-way loot conserved. Only valid, current or legacy village quotes accepted.');

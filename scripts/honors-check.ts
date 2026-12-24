@@ -101,8 +101,16 @@ for(const role of ['away','beside','rescues']){
   const bad=load(s);bad.swornDeeds!.away={name:'<injected>',at:0};assert(!canResume(bad));
   deed();assert.equal(unit.xp,200);assert.equal(unit.honors?.name,name);
   assert(canResume(load(s)));
+  const fake=load(s);
+  const stats=fake.companies.find(c=>c.id===unit.id)!.honors!;
+  stats.defended=stats.wins=stats.beside=stats.rescues=0;delete stats.first;
+  assert(!canResume(fake));
   hurtCompany(s,unit,10000,1);
+  if(role==='rescues')assert(remembered(s).some(e=>e.text.includes('Raids stopped 2')));
+  other.origin=unit.origin;
   assert(swear(s,other,role));
+  assert.notEqual(other.honors?.oath?.title,name);
+  assert(canResume(load(s)));
 }
 for(const mode of ['online','daily','night']){
   const s=game(),c=spawnCompany(s,s.kingdoms[0],'archers');

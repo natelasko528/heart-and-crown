@@ -1749,7 +1749,20 @@ export function hurtCamp(s: State, cp: Camp, dmg: number, by: number, attacker?:
   s.rubble.push({ x: cp.x, y: cp.y, t: s.time }); if (s.rubble.length > 30) s.rubble.shift();
   // the hoard is split by the damage each realm did; the camp (and any bounty) goes to whoever did the most
   const { share, best } = shares(cp.dmgBy, by); const finisher = by; by = best;
-  const k = s.kingdoms[by]; if (!k) return; for (const [o, f] of share) { const ko = s.kingdoms[o]; if (ko) for (const r of RES) ko.res[r] += Math.round((OUTLAW.campLoot[r] ?? 0) * f); } k.stats.razed++;
+  const k = s.kingdoms[by]; if (!k) return;
+  // Apportion whole resources by largest remainder, breaking ties in
+  // damage-ledger order. Three equal shares must not create extra loot.
+  for(const r of RES){
+    const total=OUTLAW.campLoot[r];
+    if(!total)continue;
+    const pieces=Array.from(share,([o,f])=>{
+      const exact=total*f,amount=Math.floor(exact);
+      return {o,amount,remainder:exact-amount};
+    }).sort((a,b)=>b.remainder-a.remainder);
+    const extra=total-pieces.reduce((n,p)=>n+p.amount,0);
+    for(const [i,p] of pieces.entries())s.kingdoms[p.o].res[r]+=p.amount+(i<extra?1:0);
+  }
+  k.stats.razed++;
   if (cp.kind === 'camp') k.stats.camps = (k.stats.camps ?? 0) + 1;
   if (finisher !== by && (finisher === 0 || by === 0)) toast(s, 0, by === 0 ? `${s.kingdoms[finisher].name} struck the last blow, but the camp is yours: your men did ${Math.round((share.get(0) ?? 0) * 100)}% of the work.` : `${s.kingdoms[by].name} did most of the work on that camp, so the camp and any bounty are theirs; you get ${Math.round((share.get(0) ?? 0) * 100)}% of the hoard.`, 'info', cp.x, cp.y);
   let bounty = 0;
@@ -3084,7 +3097,7 @@ export const EVENTS: Record<string, EventDef> = {
     { label: 'Let them come', hint: 'War when the time is up', run: () => 'Your captains sharpen their swords. Call your companies home and guard what they will strike first.' }] },
   // a free village found in the fog
   village: { title: 'A free village', text: (s, d) => { const v = s.sites?.find(x => x.id === d.id); const f = v && v.friend !== undefined && v.friend > 0 ? s.kingdoms[v.friend] : null; return `The elders of ${v?.name ?? 'the village'} come out to meet your men.${f ? ` They already send their carts to ${f.name}; for 60 gold they would send them to you instead.` : ' For 20 gold to seal it, their carts bring you food and gold every minute.'} Or hire their young men, or take what they have by force: every court would hear of it.`; }, choices: [
-    { label: 'Trade with them', costFn: d => ({ gold: d.price ?? 20 }), hint: 'Every minute: +15 gold, +10 food (more each age)', run: (s, _k, d) => { const v = s.sites?.find(x => x.id === d.id); if (!v) return 'The village is gone.'; v.friend = 0; v.next = s.time + 60;
+    { label: 'Trade with them', costFn: d => ({ gold: d.price===60 ? 60 : 20 }), hint: 'Every minute: +15 gold, +10 food (more each age)', run: (s, _k, d) => { const v = s.sites?.find(x => x.id === d.id); if (!v) return 'The village is gone.'; v.friend = 0; v.next = s.time + 60;
       chronicle(s, `${v.name} opened its market to your people.`);
       return `${v.name} sends a cart each minute. In Army, tired companies nearby can use the next cart to recover at once.`; } },
     { label: 'Hire their men', cost: { gold: 45 }, hint: '45 gold: a company of spearmen at once', run: (s, k, d) => { const v = s.sites?.find(x => x.id === d.id); if (v) v.asked = s.time; if (armyRoster(s, 0).length + k.training.length >= k.rates.capCompanies) { k.res.gold += 45; return 'Your army is at its limit: they stay at home. Build a barracks first.'; } if (!v) { k.res.gold += 45; return 'The village is gone.'; }

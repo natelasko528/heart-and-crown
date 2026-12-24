@@ -1,4 +1,4 @@
-import { contests,enterStandard,validVictory,type Contest,type SharedVictory } from './standards';
+import { contests,enterStandard,tally,validVictory,type Contest,type SharedVictory } from './standards';
 // Solo honors are cosmetic. Use existing unit IDs, never the simulation RNG.
 import { armyRoster, chronicle, toast, type Company, type State } from './sim';
 import { currentOfficer, emptyBook } from './marshal';
@@ -23,7 +23,7 @@ export function validHonors(s:State,c:Company){
   if(c.origin===undefined&&h===undefined)return true;
   if(s.multiplayer||c.owner!==0||c.origin!==undefined&&!word(c.origin))return false;
   return h===undefined||!!h&&typeof h==='object'&&!Array.isArray(h)&&[h.wins,h.beside,h.rescues].every(count)&&
-    (h.oath===undefined||!!h.oath&&contests.includes(h.oath.kind)&&word(h.oath.title)&&count(h.oath.kept)&&h.oath.kept<=2&&rank(c)>=h.oath.kept&&
+    (h.oath===undefined||!!h.oath&&contests.includes(h.oath.kind)&&word(h.oath.title)&&count(h.oath.kept)&&h.oath.kept<=2&&rank(c)>=h.oath.kept&&tally(h,h.oath.kind)>=h.oath.kept&&
       (!h.oath.kept||!!s.swornDeeds?.[h.oath.kind])&&
       (h.oath.contact===undefined||!!h.oath.contact&&Number.isSafeInteger(h.oath.contact.id)&&h.oath.contact.id>0&&
         h.oath.contact.id<s.nextId&&h.oath.contact.id!==c.id&&Number.isFinite(h.oath.contact.at)&&h.oath.contact.at>=0&&h.oath.contact.at<=s.time)&&
@@ -49,9 +49,11 @@ export const vows={away:'Vanguard',beside:'Kingsguard',rescues:'Wardens'};
 function titleFor(s:State,c:Company,title:string){
   const home=c.origin??houses[((s.seed+c.id)>>>0)%houses.length];
   const taken=new Set(armyRoster(s,0).map(other=>other.honors?.name??other.honors?.oath?.title));
+  // Preserve the name of a fallen record holder when they are succeeded.
+  for(const mark of [...Object.values(s.standards??{}),...Object.values(s.swornDeeds??{})])taken.add(mark.name);
   const base=title+' of '+home.slice(0,24);
   let name=base;
-  for(let i=2;taken.has(name);i++) name=base+' '+i;
+  for(let i=2;taken.has(name)||s.log.some(e=>e.kind==='war'&&(e.text.startsWith('The '+name+' fell ')||e.text.startsWith('The '+name+' were lost ')));i++) name=base+' '+i;
   return name;
 }
 export function canSwear(s:State,c:Company){
@@ -97,7 +99,7 @@ export function memorial(s:State,c:Company,attrition:boolean){
   if(!s.multiplayer&&c.owner===0&&h?.oath&&!h.name)
     chronicle(s,'The '+h.oath.title+' fell before earning their veteran standard.','war');
   if(!s.multiplayer&&c.owner===0&&h?.name)
-    chronicle(s,'The '+h.name+(attrition?' were lost on campaign.':' fell in battle.')+' Victories '+h.wins+' · Beside the general '+h.beside+' · Rescues '+h.rescues+'.','war');
+    chronicle(s,'The '+h.name+(attrition?' were lost on campaign.':' fell in battle.')+' Victories '+h.wins+' · Beside the general '+h.beside+' · Rescues '+h.rescues+(h.defended?' · Raids stopped '+h.defended:'')+'.','war');
 }
 const recent=new WeakMap<State,{message:string;rescue?:boolean}>();
 export const feat=(s:State)=>recent.get(s);
