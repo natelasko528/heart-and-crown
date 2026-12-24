@@ -39,7 +39,7 @@ import { failed, onProblem, passed, stalled, unsound } from './problem-card';
 import { checkpointLock, CheckpointChanged } from './checkpoint-lock';
 import { initRender, isVisible, draw, screenToTile, centerOn, clampCam, resetVisuals, viewSize, renderDebug, fitKnown } from './render';
 import { bootProgress, bootTitleUp, bootReady, whenReady, preloadArt, bootAlive, bootSlow, bootFailed } from './boot';
-import { interruptTap, soloBoxAllowed, applySoloArmy, selectionOnly, protectedTap, rivalTap, freeWindow, bannerKey, campAtPointer, campTap, commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
+import { decidingRaid, interruptTap, soloBoxAllowed, applySoloArmy, selectionOnly, protectedTap, rivalTap, freeWindow, bannerKey, campAtPointer, campTap, commandGeneral, fieldTarget, selectGeneral, centreTile, followCutter, followScout, initUI, resumeSpeed, refresh, resetUI, closeSheet, openTab, say, warnTarget, mapTap, noteMapTap, boxSelect, selectArmy, hoverAt, isWide, cardNow, keepArrow } from './ui';
 import { sfx, music, audioAway, buildingAudio } from './audio';
 import './sim/missions';
 import { briefingHtml, missionPageHtml, endReportHtml, missionGo, goWhere, setMissionPage, roadAsk } from './missionui';
@@ -47,7 +47,7 @@ import { chooseOpening, chooseRoad, skipObjective, Road } from './sim/missions';
 import { registerServiceWorker, initLifecycle, haptic, resetZoomOnMap } from './platform';
 import { frameMeter } from './field-preferences';
 import { loadSettings, saveSettings, changeSky, deleteAllData, resetPreferences, settingsHtml, aboutHtml, privacyHtml, KEYS } from './settings';
-import { annalsHtml, dailyHtml, annalsEndHtml, beginContest, bannerColor, setBanner, annals, shareLine } from './annals';
+import { trialReminder, beginReign, carryTrial, chooseTrial, annalsHtml, dailyHtml, annalsEndHtml, beginContest, bannerColor, setBanner, annals, shareLine } from './annals';
 import './annals.css';
 import { dayKey, dailyRealm, weeklyDecree } from './daily';
 import { slotKeys, readSlot, latestSlot, timestamp, realmsHtml, confirmSlotHtml, type Slot, type Save } from './save-slots';
@@ -444,7 +444,9 @@ function start(s: Save, continued = false) {
       if (active() && app.s===s && Math.hypot(app.cam.x-x,app.cam.y-y,app.cam.z-z)<.001) frameRealm(s,snapshot);
     },{once:true});
   }
-  hide(); refresh(); music.setState(musicState(s));
+  hide();
+  if(s.standardTrial&&!continued)say(trialReminder(s.standardTrial),'good');
+  refresh(); music.setState(musicState(s));
 }
 function frameRealm(s:State,snapshot?:Save['resume']) {
   if (snapshot && [snapshot.x, snapshot.y, snapshot.z].every(Number.isFinite) && snapshot.z >= 0.34 && snapshot.z <= 5) {
@@ -462,7 +464,9 @@ let contest: { setup: Setup; day?: string } | undefined;
 function prepareRealm() {
   const o = contest?.setup ?? opts;
   pending = newGame({ house:o.house, chapter:o.chapter, layout:o.layout, decree:o.decree, pace: o.pace, seed: o.seed, size: o.size, difficulty: o.difficulty, tutorial: o.tutorial });
+  beginReign(pending);
   pending.kingdoms[0].color = bannerColor();
+  if (!contest) carryTrial(pending);
   if (contest?.day) pending.daily = { key: contest.day, first: !annals().daily[contest.day]?.started };
   if (!contest && replay?.picked && sameSetup(opts, replay.source)) pending.challenge = replay.picked;
   chooseOpening(pending, pending.challenge?.kind === 'road' || pending.challenge?.kind === 'time' ? pending.challenge.road ?? 'hearth' : 'hearth');
@@ -662,6 +666,15 @@ screen.addEventListener('click', async ev => {
   }
   else if (a === 'daily') { contest = undefined; show(dailyHtml(), 'screen_chronicle'); }
   else if (a === 'annals') show(annalsHtml(), 'screen_chronicle');
+  else if (a === 'retry-annals' && app.s?.over) {
+    const panel=screen.querySelector('#annals-end');
+    if(panel)panel.outerHTML=annalsEndHtml(app.s);
+  }
+  else if (a === 'trial') {
+    const y=screen.scrollTop;
+    if(!chooseTrial(arg)){el.textContent='Could not save. Check device storage.';return;}
+    show(annalsHtml(),'screen_chronicle');screen.scrollTop=y;
+  }
   else if (a === 'banner') { setBanner(arg); const y = screen.scrollTop; show(annalsHtml(), 'screen_chronicle'); screen.scrollTop = y; }
   else if (a === 'share-daily') {
     const line = shareLine(annals(), el.dataset.s!.slice(a.length + 1));
@@ -1235,7 +1248,7 @@ function frameBody(t: number) {
   const commander=updateHero(s,dt,screen.classList.contains('on'));
   if(commander||touchBox.tracking())held.clear();else keyPan(dt);
   if (s && !s.over && !screen.classList.contains('on')) {
-    acc += dt * app.speed; let n = 0;
+    acc += dt * (app.speed && !s.multiplayer && decidingRaid() ? .25 : app.speed); let n = 0;
     try { while (acc >= DT && n++ < 12) { step(s); acc -= DT; passed('sim'); } if (n >= 12) acc = 0; }
     catch (e) { acc = 0; failed('sim', e); }
   }

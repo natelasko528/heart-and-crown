@@ -1,3 +1,4 @@
+import { realmCloth } from './world/livery';
 import { FieldVeil } from './field-veil';
 import { sightOwners } from './sim/field-sight';
 import { StructureChart } from './structure-chart';
@@ -178,7 +179,7 @@ function clampZoom(s: State) {
   let lo = 0.34; if (big) lo = Math.max(lo, Math.min(1, 0.85 * fitKnown(s, W - (W >= 900 ? 390 : 0), H)));
   c.z = Math.max(lo, Math.min(big ? 2 : 1.5, c.z));
 }
-export function clampCam() {
+export function clampCam(rightInset = 0) {
   const s = app.s; if (!s) return; const c = app.cam, big = W >= 600;
   clampZoom(s);
   if(active()){
@@ -192,7 +193,7 @@ export function clampCam() {
   // columns of scenery when jumping to a corner keep.
   const rail=s.multiplayer && big;
   const margin=rail?Math.min(pad,TS*.55+24/c.z):pad;
-  const pw = big && !rail ? panelW() / c.z : 0, lw = big && !rail ? cardsW() / c.z : 0;
+  const pw = !rail ? Math.max(rightInset, big ? panelW() : 0) / c.z : 0, lw = big && !rail ? cardsW() / c.z : 0;
   c.x = rail&&vw>mw ? (mw-vw)/2 : Math.max(-margin-lw,Math.min(mw-vw+margin+pw,c.x));
   c.y = Math.max(-pad - 100 / c.z, Math.min(mh - vh + pad + 260 / c.z, c.y));
   if (big) { const [x0, y0, x1, y1] = knownRect(s), mx = vw * 0.18, my = vh * 0.18; /* the explored land always keeps a good part of the view: at most 18% of it may be unexplored on each side */ if (x1 >= x0) { const lx = (x0 - 1) * TS - Math.max(mx, lw + vw * .06), hx = (x1 + 2) * TS + mx - vw + pw, ly = (y0 - 1) * TS - my, hy = (y1 + 2) * TS + my - vh; c.x = hx >= lx ? Math.max(lx, Math.min(hx, c.x)) : (lx + hx) / 2; c.y = hy >= ly ? Math.max(ly, Math.min(hy, c.y)) : (ly + hy) / 2; } }
@@ -249,13 +250,15 @@ type PlaceTile = { x: number; y: number; v: number; ok: boolean; recommended?: b
 let placeCache: { key: string; list: PlaceTile[]; best: number } = { key: '', list: [], best: 0 };
 export let shake = 0; export const addShake = (v: number) => { if (app.settings.shake !== false) shake = Math.max(shake, v); }; // off in Settings (reduced motion)
 
-function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number; snow?:number } = {}) {
+function spr(id: string, cx: number, by: number, w: number, o: { skew?: number; rot?: number; alpha?: number; sx?: number; sy?: number; clip?: number; unit?:number; snow?:number; cloth?:string } = {}) {
   const art=miniature(id,cx,by,o.unit);
-  const source=art?.img??atlas, f=art?.rect??frames[id]; if (!f || !source) { ctx.fillStyle = '#8a6a3c'; ctx.fillRect(cx - w / 3, by - w * 0.6, w / 1.5, w * 0.6); return; }
+  let source:CanvasImageSource|null|undefined=art?.img??atlas, f=art?.rect??frames[id]; if (!f || !source) { ctx.fillStyle = '#8a6a3c'; ctx.fillRect(cx - w / 3, by - w * 0.6, w / 1.5, w * 0.6); return; }
+  const cloth=o.cloth&&art?realmCloth(art.img,art.rect,o.cloth):undefined;
+  if(cloth){source=cloth;f=[0,0,cloth.width,cloth.height];}
   // Plain sprites already inherit the world matrix and the canopy's
   // alpha. Avoid pushing a full canvas state for each house and stone.
   const h = w;
-  const key = art?.key??id, snow = o.snow && cover > 0 ? cover * o.snow : 0;
+  const key = (art?.key??id)+(cloth?o.cloth:''), snow = o.snow && cover > 0 ? cover * o.snow : 0;
   const shaped = !!(o.rot || o.skew || o.sx || o.sy || o.clip !== undefined);
   // A sprite is scaled once to its on-screen size, with its snow crust baked in. A faded one keeps the crust separate.
   const whole = !snow || (o.alpha === undefined && ctx.globalAlpha === 1);
@@ -1127,7 +1130,7 @@ function drawBuilding(s: State, b: Building, now: number, dt: number, detail: bo
     spr(id, cx, by, w, { clip: v.progress, alpha: .97 });
     bar(cx, by + 4, TS * .8, b.prog, '#d9a531');
   } else {
-    spr(id, cx + jx, by, w, {snow:hurt<.6?.3:.96});
+    spr(id, cx + jx, by, w, {snow:hurt<.6?.3:.96,cloth:b.type==='keep'&&b.owner===0&&!s.multiplayer?k.color:undefined});
     if (detail && hurt >= .6) {
       if ((b.type === 'cottage' || b.type === 'keep' || b.type === 'monastery' || b.type === 'infirmary' || b.type === 'university') && localTime % 1.45 < dt) {
         emit('fx_smoke', cx + w * .12, by - w * .68, { vx: 4, vy: -12, max: 2.85, size: 9, grow: 17, spin: .21, a: .49 });
@@ -1333,7 +1336,7 @@ function drawCompany(s: State, actor: ReturnType<typeof prepareCompany>, time: n
     ctx.scale(scale,scale);
   }
   if (detail && !lowFx) shadow(ctx, v.x + lx + 2, v.y + ly + 5, size * .9, size * .37, .45);
-  if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx, actor.gap, z*dpr<=1.2,!s.multiplayer)) {
+  if (!drawFormation(ctx, s.seed, c, v, attack, time, v.x + lx, v.y + 7 + ly, k?.color ?? '#24191b', reduced, detail && !lowFx, actor.gap, z*dpr<=1.2,!s.multiplayer,detail && !lowFx && sel && app.sel.length<=6)) {
     if (out) sprDark(sprite, v.x + lx, v.y + 14 - bob + ly, size, v.face, sqy, rot, c.id);
     else spr(sprite, v.x + lx, v.y + 14 - bob + ly, size, { sx: v.face, sy: sqy, rot, unit:c.id });
   }

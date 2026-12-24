@@ -28,13 +28,13 @@ export function commandSchool(s:State,notice=''){
   };
   return `<article id="command-school">
     <div class="school-head"><button id="school-back" data-hero="council">‹ Back</button><strong>Command school</strong><span>${Math.floor(gold)} gold</span></div>
-    <p role="status">${notice||'Choose your next skill. Each tier costs one point.'}</p>
-    <h3>Realm training · ${points} available</h3>
-    <p>You start with one point. Gain one for entering the next age and one for clearing a camp or defeating five companies.</p>
-    <div class="school-trees">${tree('marshal','Marshal')}${tree('vanguard','Vanguard')}</div>
-    ${b.marshal||b.vanguard?`<button data-hero="train-reset" id="school-reset">Refund training points</button>`:''}
     ${service?`<h3>${current.name} · Service record</h3>
       <p id="hero-service">Victories ${service.wins} · In first person ${service.personal}<br>Last stands ${service.stands} · Rescues ${service.rescues}<br>Rival generals defeated ${service.rivals}</p>`:''}
+    <p role="status">${notice||'Choose your next skill. Each tier costs one point.'}</p>
+    <h3>Realm training · ${points} available</h3>
+    <p>Start with one point. Earn one each for advancing an age, personally recovering supplies, and clearing a camp or defeating five companies.</p>
+    <div class="school-trees">${tree('marshal','Marshal')}${tree('vanguard','Vanguard')}</div>
+    ${b.marshal||b.vanguard?`<button data-hero="train-reset" id="school-reset">Refund training points</button>`:''}
     <h3>${current.name} · Personal traits</h3>
     ${id==='captain'?'<p>Hire a general to earn personal traits and assign equipment.</p>':
       Object.entries(traits).map(([key,t])=>{

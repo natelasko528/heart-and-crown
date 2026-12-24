@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { addOverviewMeshes, chooseDetail, formationCosts, type Detail } from '../src/world/company-detail';
+import { closeOnMap, addOverviewMeshes, chooseDetail, formationCosts, type Detail } from '../src/world/company-detail';
 import { design, variant, variants, withStandard } from '../src/world/kit';
 import { honorStandard } from '../src/world/honor-standard';
 
@@ -41,12 +41,56 @@ assert.deepEqual(ranks.map(r=>r.item.overview),held);
 ranks[0].selected=true;
 ranks[1].close=true;
 chooseDetail(ranks,'map',home,true,false);
-assert.ok(!ranks[0].item.overview&&!ranks[1].item.overview&&ranks[1].item.detail==='map');
+assert.ok(!ranks[1].item.overview&&ranks[1].item.detail==='map');
 assert.equal(chooseDetail(ranks,'field',50,true,false),base+ranks[1].cost.extra);
 assert.ok(ranks.every(r=>!r.item.overview));
 ranks[1].close=false;
 assert.equal(chooseDetail(ranks,'map',130,true,false),base);
 assert.equal(chooseDetail(ranks.slice(0,1),'map',home,true,false),ranks[0].cost.base);
+// Stress both the usual mix and the maximum number of mounted figures.
+// Each knight formation here includes a veteran standard. The estimate
+// conservatively charges the full price of an ordinary flag.
+const mounted=(v:number)=>costs('knights','knights',withStandard(v));
+const largest=Array.from({length:variants},(_,i)=>mounted(i)).sort((a,b)=>b.base-a.base)[0];
+const veterans=ranks.map(({priority,c})=>({
+  priority,c,item:{} as Detail,selected:false,close:false,cost:mounted(variant(37,c.id,37))
+}));
+const mobile=chooseDetail(veterans,'map',home,true,false);
+const cpu=chooseDetail(veterans,'map',home,true,true);
+assert.ok(mobile<=190000&&cpu<=140000);
+for(const scale of [94,95,96,97,98,99,100])for(const cpu of [true,false]){
+  const fresh=veterans.map((f,i)=>({...f,selected:i===0,item:{} as Detail}));
+  assert(chooseDetail(fresh,'map',scale,true,cpu)<=(cpu?140000:190000),
+    'Distant formations must stay in budget through the last overview zoom');
+}
+for(const f of veterans)f.cost=largest;
+const worst=chooseDetail(veterans,'map',home,true,true);
+assert.ok(worst<=140000);
+for(const f of veterans)f.close=true;
+chooseDetail(veterans,'map',home,true,true);
+assert(veterans.every(f=>!f.item.overview),'Keep close formations off overview even on an exhausted detail budget');
+veterans[0].selected=true;
+veterans[0].priority=100;
+for(const cpu of [true,false]){
+  chooseDetail(veterans,'map',150,true,cpu);
+  assert.equal(veterans[0].item.detail,'map','Inspected formation takes priority in a close crowd');
+  const extra=veterans.reduce((n,v)=>n+(v.item.detail?v.cost.extra:0),0);
+  assert(extra>0 && extra<=(cpu?88000:166000));
+  assert(veterans.every(f=>!f.item.overview));
+}
+for(const count of [0,1,4,28])for(const held of [false,true]){
+  veterans.forEach((f,i)=>{
+    f.selected=i<count;
+    f.close=closeOnMap(f.c.id,home,held,f.selected&&count===1,veterans.length);
+  });
+  assert(chooseDetail(veterans,'map',home,true,true)<=140000);
+  assert(chooseDetail(veterans,'map',home,true,false)<=190000);
+}
+assert(closeOnMap(1,150,false,true,28));
+assert(chooseDetail(veterans,'map',home,true,true)<=140000);
+assert(chooseDetail(veterans,'map',home,true,false)<=190000);
+assert(veterans.some(f=>f.item.overview));
+console.log('28 mounted veterans', {mobile,cpu,worst});
 models.delete('militia-overview');
 models.get('militia-far')!.getAttribute('uv').setY(0,-100);
 addOverviewMeshes(models);

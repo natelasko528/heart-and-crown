@@ -1,3 +1,5 @@
+import { swear } from '../src/sim/honors';
+import { contests, surpassed, wonBanner, type Roll } from '../src/sim/standards';
 // npx tsx scripts/campaign-check.ts [--full]
 // --full also plays nine seeded, non-headless reigns. Seat zero uses the AI
 // planners, makes a road commitment and answers the actual decision cards.
@@ -68,17 +70,34 @@ function verifyEnd(s: State) {
 }
 
 function fullCampaigns() {
+  const archive:Roll={};
   const sizes = ['small', 'medium', 'large'] as const;
   const speeds = ['short', 'standard', 'long'] as const;
   for (const difficulty of [0, 1, 2]) for (const [i, road] of ROAD_ORDER.entries()) {
     if (process.env.DIFFICULTY && Number(process.env.DIFFICULTY) !== difficulty) continue;
     const size = sizes[(i + difficulty) % 3], pace = speeds[(i + 2 * difficulty) % 3], seed = 9821 + 101 * difficulty + i;
     let s = newGame({ seed, size, pace, difficulty, tutorial: false });
+    // Carry a previous record into the next match, cycling each available
+    // challenge. Only the planner plays, without boosts or staged raids.
+    const options=contests.filter(kind=>archive[kind]);
+    const kind=options[(i+difficulty)%options.length];
+    if(kind && archive[kind])s.standardTrial={kind,...archive[kind]!};
     s.kingdoms[0].ai.aim = road;
     let cards = 0;
+    const thieves=new Set<number>(),veterans=new Set<string>();
+    let firstVeteran=Infinity, firstSworn=Infinity;
+    const path=kind??'rescues';
     while (!s.over && s.tick <= s.limit / DT) {
       step(s);
       if (s.over) break;
+      for(const c of s.companies){
+        if(process.argv.includes('--oath')&&firstSworn===Infinity&&c.owner===0&&swear(s,c,path)){
+          firstSworn=s.time;
+          console.log('First oath',seed,fmtTime(s.time),c.honors!.oath!.title);
+        }
+        if(c.stolen)thieves.add(c.id);
+        if(c.honors?.name){veterans.add(c.honors.name);firstVeteran=Math.min(firstVeteran,s.time)}
+      }
       if (s.tick % 1500 === 0) {
         verifyState(s);
         const old = race(s).headline;
@@ -116,6 +135,13 @@ function fullCampaigns() {
     if (s.over!.winner === 0 && s.over!.type === road && missionState(s).ch === 4) {
       assert(endReport(s).chapters[4].done);
     }
+    if(s.standardTrial)console.log('Challenge',JSON.stringify({seed,...s.standardTrial,banner:wonBanner(s),broken:surpassed(s)}));
+    for(const kind of contests){
+      const m=s.standards?.[kind];
+      if(m&&m.score>(archive[kind]?.score??0))archive[kind]=m;
+    }
+    console.log('Field records', JSON.stringify({seed,raiders:thieves.size,veterans:veterans.size,sworn:s.swornDeeds,
+      first:Number.isFinite(firstVeteran)?fmtTime(firstVeteran):null,standards:s.standards??{}}));
     console.log(`seed ${seed} d${difficulty} ${size} ${pace} ${road}: seat ${s.over!.winner} by ${s.over!.type} at ${fmtTime(s.time)}, ${cards} cards, chapter ${missionState(s).ch + 1}`);
   }
 }

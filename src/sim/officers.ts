@@ -25,7 +25,7 @@ export interface OfficerState {
 }
 const find = (id: unknown) => staff.find(person => person.id === id);
 const clean = (name: string) => name.normalize('NFC').trim().replace(/ +/g, ' ');
-const proper = (n: unknown): n is string => typeof n === 'string' && n.length <= NAME_LIMIT &&
+export const proper = (n: unknown): n is string => typeof n === 'string' && n.length <= NAME_LIMIT &&
   n === clean(n) && /^\p{L}[\p{L}\p{M}]*(?:[ '’-]\p{L}[\p{L}\p{M}]*)*$/u.test(n);
 const names = (aliases: OfficerState['aliases']) => staff.map(person => aliases[person.id] ?? person.name);
 

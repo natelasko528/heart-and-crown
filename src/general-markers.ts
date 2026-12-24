@@ -1,3 +1,4 @@
+import { realmCloth } from './world/livery';
 import { weapon,weapons,type AttackForm,type Weapon } from './sim/armory';
 import { archery, missilePosition } from './world/hero-motion';
 import { duel } from './sim/duel';
@@ -212,7 +213,9 @@ function drawOfficer(g:Pen,p:Pose,colour:string,owner:number,night:number){
     g.rotate(-.065*flinch-.02*guard+.045*raise-.09*windup);
   }
   g.imageSmoothingEnabled=true;
-  const draw=()=>g.drawImage(strip,(i%columns)*size,Math.floor(i/columns)*size,size,size,marshalLeft(i,alternate)*scale,-top*scale,span*scale,span*scale);
+  const sx=(i%columns)*size,sy=Math.floor(i/columns)*size;
+  const uniform=owner===0&&!app.s?.multiplayer?realmCloth(strip,[sx,sy,size,size],colour):undefined;
+  const draw=()=>g.drawImage(uniform??strip,uniform?0:sx,uniform?0:sy,size,size,marshalLeft(i,alternate)*scale,-top*scale,span*scale,span*scale);
   draw();
   if(night>.05){
     g.globalCompositeOperation='lighter';g.globalAlpha*=night*(app.settings.clarity?.48:.32);
@@ -458,6 +461,9 @@ export function drawGenerals(s:State,g:Pen,visible:Visible,depth:boolean,povOwne
     if(!depth){
       g.save();g.scale(size*.01,size*.01);
       if(foe){g.shadowColor='#ffce8bc9';g.shadowBlur=2.6}
+      else if(owner===app.onlineSeat){
+        g.shadowColor='#ffe9a3ed';g.shadowBlur=3.5;
+      }
       drawOfficer(g,p,k.color,owner,night);g.restore();
     }
     if(badgeX!==x){

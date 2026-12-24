@@ -87,7 +87,7 @@ export function expireAttack(s: State, c: Source) {
 function atPost(c: Company) {
   return c.route === undefined && c.type === 'militia' &&
     (c.order.kind === 'hold' || c.order.kind === 'guard') &&
-    Math.hypot(c.x - c.order.tx - .5, c.y - c.order.ty - .5) <= .75;
+    Math.hypot(c.x - c.order.tx - .5, c.y - c.order.ty - .5) <= (c.returnedFrom===undefined?.75:.3);
 }
 export function posted(c: Company) {
   return atPost(c) && (c.stance === 1 || (c.stance === undefined && c.braceAt !== undefined));

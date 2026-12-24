@@ -33,9 +33,12 @@ export type RecordBook = {
 export const currentOfficer=(g:General):Officer=>g.officer?.id??'rowan';
 export const emptyBook=():RecordBook=>({marshal:0,vanguard:0,deeds:[]});
 export const book=(s:State,g:General)=>!s.multiplayer&&g.owner===0?g.command:undefined;
+// Personal leadership can fund the final branch. Only the first rescue
+// counts, even if the officer changes or multiple sacks fall together.
+export const rescuePoint=(s:State)=>!s.multiplayer && Object.values(s.generals?.[0]?.command?.service??{}).some(v=>v?.rescues>0);
 export function allowance(s:State){
   const {era,stats}=s.kingdoms[0];
-  return Math.min(3,1+Number(era>0)+Number((stats.camps??0)>0||stats.kills>=5));
+  return 1+Number(era>0)+Number((stats.camps??0)>0||stats.kills>=5)+Number(rescuePoint(s));
 }
 export function validBook(s:State,g:General) {
   const b=g.command;

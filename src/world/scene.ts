@@ -24,7 +24,7 @@ import { CompanyGround } from './company-ground';
 import { TroopDiscs } from './troop-discs';
 import { hostile } from '../sim/sim';
 import { rankScale, spaceRanks } from './company-layout';
-import { chooseDetail, formationCosts, type Detail } from './company-detail';
+import { closeOnMap, chooseDetail, formationCosts, type Detail } from './company-detail';
 import { companyModel, actor, advance, Motion, pose, type Actor, type Action, type Pose } from './motion';
 import { sfx } from '../audio';
 import { design, variant, withStandard } from './kit';
@@ -626,8 +626,30 @@ export class World {
     this.flush();
   }
   private pausedField='';
+  private dye='';
+  private originalSilk=new Map<string,THREE.BufferAttribute>();
+  private applyLivery(colour:string){
+    if(this.dye===colour)return;
+    this.dye=colour;
+    const tint=new THREE.Color(colour);
+    for(const key of ['flag1','flag-guard','flag-veteran']){
+      const g=this.lib.get(key)!;
+      const attr=g.getAttribute('color') as THREE.BufferAttribute;
+      if(!this.originalSilk.has(key))this.originalSilk.set(key,attr.clone());
+      const base=this.originalSilk.get(key)!;
+      for(let i=0;i<base.count;i++){
+        const r=base.getX(i),green=base.getY(i),b=base.getZ(i);
+        if(b<=Math.max(r,green))continue;
+        const light=b/(key==='flag1'?.38:.29);
+        if(colour==='#3b6fd6')attr.setXYZ(i,r,green,b);
+        else attr.setXYZ(i,light*tint.r,light*tint.g,light*tint.b);
+      }
+      attr.needsUpdate=true;
+    }
+  }
   game(ctx:DrawContext) {
     const {s,time}=ctx, now=battleTime(s);
+    this.applyLivery(s.multiplayer?'#3b6fd6':s.kingdoms[0].color);
     if(this.adaptive && app.speed && !s.over && !document.hidden)
       this.resolution.sample(ctx.dt);
     this.phase.value=this.clock=reduce.matches?0:now;
@@ -712,9 +734,9 @@ export class World {
       const distance=Math.hypot(item.x-x,item.z-z),held=item.detail===mode;
       // Stagger the change across ranks. A retained mesh has a wider
       // exit threshold to avoid repeated swaps during small pinch gestures.
-      const selected=app.sel.includes(c.id);
-      const entry=99+(c.id*17)%43-(selected?18:0);
-      const close=field ? distance<(this.cpu?2.55:3.75)+(held?.38:0) : scale>=entry-(held?15:0);
+      const selected=app.sel.includes(c.id)||app.selE===c.id;
+      const inspecting=selected&&app.sel.length<=1;
+      const close=field ? distance<(this.cpu?2.55:3.75)+(held?.38:0) : closeOnMap(c.id,scale,held,inspecting,units.length);
       const priority=distance-(held?.45:0)-(selected&&!field?2:0);
       const cost=this.cost(c.type,id,formation);
       return {c,item,motion,y:this.footHeight(item.x,item.z),id,formation,house,close,priority,selected,cost};
@@ -824,11 +846,11 @@ export class World {
       if(!field){
         const ours=c.owner===app.onlineSeat,picked=ours?app.sel.includes(c.id):app.selE===c.id;
         const radius=(c.type==='knights'?.47:.42)*size;
-        this.discs.add(item.x,y,item.z,radius,s.kingdoms[c.owner]?.color??'#2b2320',hostile(s,app.onlineSeat,c.owner),picked);
+        this.discs.add(item.x,y,item.z,radius,c.stolen?'#c9995e':s.kingdoms[c.owner]?.color??'#2b2320',hostile(s,app.onlineSeat,c.owner),picked);
       }
       this.place(id,formation,
         item.x+Math.sin(item.angle)*shift,item.z+Math.cos(item.angle)*shift,
-        y,.976*size,item.angle,(c.owner<0?1.04:1.4)*(1+(app.settings.clarity?1.4:1.05)*this.darkness.value),1,[c.x,c.y],house,motion,c.id);
+        y,.976*size,item.angle,(c.stolen?1.5:c.owner<0?1.15:1.57)*(1+(app.settings.clarity?1.4:1.05)*this.darkness.value),1,[c.x,c.y],house,motion,c.id);
     }
     for(const id of this.sites.keys())if(!this.tracked.has(id))this.sites.delete(id);
     for(const id of this.positions.keys())if(!this.tracked.has(id))this.positions.delete(id);

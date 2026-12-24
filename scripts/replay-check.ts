@@ -115,7 +115,7 @@ assert.equal(new Set(Object.values(RULERS).map(r => r.color)).size, 9);
 }
 
 // ---- The Annals
-assert.equal(A.DEEDS.length, 24); assert.equal(new Set(A.DEEDS.map(d => d.id)).size, 24);
+assert.equal(A.DEEDS.length, 28); assert.equal(new Set(A.DEEDS.map(d => d.id)).size, 28);
 for (const bad of ['nonsense', '{"v":1,"deeds":5,"facts":{"wins":"x"},"daily":{"a":1},"seen":[null],"banner":"sable","renown":-4}', '[]']) {
   store.set(A.ANNALS_KEY, bad);
   const a = A.annals(); assert.equal(a.renown, 0); assert.equal(a.banner, 'blue'); assert.deepEqual(a.seen, []); A.annalsHtml();
@@ -144,3 +144,130 @@ store.clear();
   assert.match(A.titleExtra(), /title-daily[\s\S]*title-annals/); assert.match(A.dailyHtml('2026-12-22'), /play-decree/);
 }
 console.log('Daily and decrees, roster, house signatures, chapter credit and the Royal Annals passed.', U.militia.name);
+
+// Veteran trials are a local opt-in. A loaded map keeps its original target,
+// even when another slot raises the personal best or the choice is cleared.
+{
+  const {enterStandard,surpassed,wonBanner,bannerGoal}=await import('../src/sim/standards');
+  store.clear();
+  const sample=(s:State,n:number)=>{
+    const c=spawnCompany(s,s.kingdoms[0],'militia');
+    c.xp=200;c.honors={name:'Wardens of Ashby',wins:n*2,beside:n,rescues:n};
+    enterStandard(s,c);
+    s.companies.splice(s.companies.indexOf(c),1);
+  };
+  const s=newGame(opts);A.beginReign(s);sample(s,1);s.time=181;
+  endReign(s,s.kingdoms[0],'conquest','Test');
+  A.chronicleReign(s);
+  assert.equal(A.annals().standards?.beside?.score,1);
+  assert(!A.chooseTrial('missing'));
+  for(const track of ['away','beside','rescues']){
+    assert(A.chooseTrial(track));
+    const t=newGame(opts);
+    A.beginReign(t);
+    assert(t.reignKey&&t.reignKey!==s.reignKey);
+    const id=t.reignKey;
+    A.beginReign(t);
+    assert.equal(t.reignKey,id);
+    A.carryTrial(t);
+    assert.equal(t.standardTrial?.kind,track);
+    assert(A.chooseTrial('off'));
+    sample(t,1);
+    assert(!surpassed(t)&&wonBanner(t));
+    assert.equal(bannerGoal({name:'Veterans',score:12}),3);
+    const saved=JSON.parse(JSON.stringify(t));
+    assert(canResume(saved));
+    saved.decree='night';
+    assert(!canResume(saved));
+    delete saved.decree;
+    saved.standardTrial.name='<img src=x>';
+    assert(!canResume(saved));
+    const invalid=JSON.parse(JSON.stringify(t));
+    invalid.standards.away.score=-1;
+    assert(!canResume(invalid));
+    sample(t,2);
+    assert(surpassed(t));
+    assert.equal(t.log.filter(e=>e.text.includes('broke the record')).length,1);
+    if(track==='rescues'){
+      t.time=181;
+      endReign(t,t.kingdoms[0],'conquest','Test');
+      const sum=A.chronicleReign(t)!;
+      assert(sum.deeds.includes('heir'));
+      assert.deepEqual(A.chronicleReign(t),sum);
+      assert.equal(A.annals().standards?.rescues?.score,2);
+      assert.equal(t.standardTrial?.score,1);
+    }
+  }
+  // Every challenge has a distinct standard to fly on a subsequent map.
+  assert(A.annalsHtml().includes('Copper'));
+  A.setBanner('copper');
+  assert.equal(A.bannerColor(),'#de8143');
+  A.setBanner('sun');
+  assert.equal(A.annals().banner,'copper');
+  for(const kind of ['away','beside']){
+    assert(A.chooseTrial(kind));
+    const next=newGame(opts);
+    A.beginReign(next);A.carryTrial(next);
+    sample(next,next.standardTrial!.score+1);
+    endReign(next,next.kingdoms[0],'conquest','Test');
+    A.chronicleReign(next);
+    const id=kind==='away'?'sun':'frost';
+    A.setBanner(id);
+    assert.equal(A.annals().banner,id);
+  }
+  assert(A.chooseTrial('rescues'));
+  const d=newGame(opts);
+  d.daily={key:'2026-12-20',first:true};
+  A.carryTrial(d);
+  assert(!d.standardTrial);
+  const a=A.annals();
+  a.standards!.away!.name='<b>invalid</b>';
+  store.set(A.ANNALS_KEY,JSON.stringify(a));
+  assert(!A.annals().standards&&!A.annalsHtml().includes('<b>invalid</b>'));
+  console.log('Three challenge paths, ties, fallen records, save validation, contest isolation and single awards passed.');
+}
+
+{
+  store.clear();
+  const finish=()=>{
+    const s=newGame(opts);A.beginReign(s);endReign(s,s.kingdoms[0],'conquest','Test');
+    return s;
+  };
+  const old=finish();
+  const writer=localStorage.setItem;
+  localStorage.setItem=()=>{throw Error('Quota exceeded')};
+  assert(A.annalsEndHtml(old).includes('retry-annals'));
+  assert.equal(A.annals().renown,0);
+  localStorage.setItem=writer;
+  assert(!A.annalsEndHtml(old).includes('retry-annals'));
+  const next=finish(),read=localStorage.getItem, stored=read(A.ANNALS_KEY);
+  localStorage.getItem=()=>{localStorage.getItem=read;throw Error('Temporary access error')};
+  assert(A.annalsEndHtml(next).includes('retry-annals'));
+  assert.equal(read(A.ANNALS_KEY),stored);
+  assert(!A.annalsEndHtml(next).includes('retry-annals'));
+  for(let i=0;i<21;i++)A.chronicleReign(finish());
+  const before=A.annals();
+  assert.equal(before.seen.length,20);
+  A.chronicleReign(old);
+  assert.deepEqual(A.annals(),before);
+}
+console.log('Storage denial, retry and old result deduplication passed.');
+{
+  const {swear,recordWin,recordDefence}=await import('../src/sim/honors');
+  for(const kind of ['away','beside','rescues'] as const){
+    const s=newGame(opts),g=s.generals![0];
+    A.beginReign(s);
+    const c=spawnCompany(s,s.kingdoms[0],'militia');
+    assert(swear(s,c,kind));
+    c.x=g.x+(kind==='away'?6:0);c.y=g.y;
+    if(kind==='rescues')recordDefence(s,c,'Farm');
+    else recordWin(s,0,c,undefined,'company');
+    assert.equal(c.xp,80);assert.equal(s.swornDeeds?.[kind]?.name,c.honors?.oath?.title);
+    endReign(s,s.kingdoms[1],'conquest','Test');
+    const result=A.chronicleReign(s)!;
+    assert(result.deeds.includes({away:'vanguard',beside:'kingsguard',rescues:'wardens'}[kind]));
+    assert(A.annalsEndHtml(s).includes(c.honors!.oath!.title));
+    assert.equal(A.annals().facts['sworn_'+kind],1);
+  }
+}
+console.log('Three oath rewards recorded once across three different reigns, including losses.');

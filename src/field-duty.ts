@@ -1,3 +1,5 @@
+import { canSwear, swear, vows } from './sim/honors';
+import { contests, bannerGoal, scores, surpassed, tally } from './sim/standards';
 import { cart as delivery } from './sim/sites';
 import { SUPPLY, U } from './sim/data';
 import { getB, isDone, type Building, type Company, type State } from './sim/sim';
@@ -9,19 +11,25 @@ import './field-duty.css';
 function serviceLine(c:Company){
   const h=c.honors;
   const origin=c.origin?'From '+escapeText(c.origin):'';
-  const label=h?.name?escapeText(h.name):origin;
-  const deeds=h?[h.wins?'Victories '+h.wins:'',h.beside?'With general '+h.beside:'',h.rescues?'Rescues '+h.rescues:''].filter(Boolean):[];
-  if(!label&&!h?.rescues)return '';
+  const label=h?.name?escapeText(h.name):h?.oath?escapeText(h.oath.title):origin;
+  const deeds=h?[h.wins?'Victories '+h.wins:'',h.beside?'With general '+h.beside:'',h.rescues?'Rescues '+h.rescues:'',h.defended?'Raids stopped '+h.defended:''].filter(Boolean):[];
+  if(!label&&!deeds.length)return '';
   const flag=h?.name?`<span class="rank-silk" role="img" aria-label="${h.beside?'Veteran victorious beside the general':'Veteran'}">‹${h.beside?'<i>‹</i>':''}</span>`:'';
   return '<span class="company-honors">'+flag+(label?'<strong>'+label+'</strong>':'')+
     (deeds.length?'<small>'+deeds.join(' · ')+'</small>':'')+'</span>';
 }
-export function readinessLabel(c:Company){
+export function readinessLabel(c:Company,s?:State){
+  const t=s?.standardTrial;
+  const challenge=s&&t&&tally(c.honors,t.kind)>t.score&&c.honors?.name?
+    '<small class="deed-holder">Record broken · '+escapeText(t.name)+' · '+tally(c.honors,t.kind)+' '+scores[t.kind]+'</small>':
+    s&&t&&!surpassed(s)?'<small>Beat '+escapeText(t.name)+' · '+tally(c.honors,t.kind)+'/'+(t.score+1)+' '+scores[t.kind]+' · Banner at '+bannerGoal(t)+'</small>':'';
   const level=rank(c),strain=Math.round(c.fatigue??0);
   const xp=ranks[level]+(level?' +'+level*6+'%':'')+(level<2?' · '+(c.xp??0)+'/'+(level===0?80:200)+' XP':'');
   const energy=c.camped?'Resting':strain?'Fatigue '+strain+'%':'Fresh';
   const stock=c.type==='siege'?' · '+(c.ammo??SHOTS)+'/'+SHOTS+' shots'+(c.reload!==undefined?' · Reloading '+Math.max(1,Math.ceil(SUPPLY.reload-c.reload))+'s':''):'';
-  return serviceLine(c)+'<small class="readiness'+(wear(c)>.2||c.ammo===0?' tired':'')+'">'+xp+' · '+energy+stock+(c.billet?' · To tower':'')+'</small>';
+  const oath=c.honors?.oath;
+  const promise=oath&&level<2?'<small>Oath · '+oath.kept+'/2 '+scores[oath.kind]+'</small>':'';
+  return serviceLine(c)+promise+challenge+'<small class="readiness'+(wear(c)>.2||c.ammo===0?' tired':'')+'">'+xp+' · '+energy+stock+(c.billet?' · To tower':'')+'</small>';
 }
 const distance=(c:Company,b:Building)=>Math.hypot(c.x-b.x-.5,c.y-b.y-.5);
 const slot=(s:State,b:Building)=>b.type==='tower'&&b.owner===0&&!b.garrison&&isDone(b)&&!s.companies.some(c=>c.billet===b.id);
@@ -39,6 +47,28 @@ export function towerDuty(s:State,b:Building){
   return '<section class="field-duty"><b>Garrison · +50% base arrow damage</b><small>One company takes shelter. If the tower falls, survivors lose 40% health.</small>'+action+'</section>';
 }
 
+function oathChoice(s:State,c:Company){
+  const oath=c.honors?.oath;
+  if(!oath&&!canSwear(s,c))return '';
+  if(oath&&rank(c)===2)return '';
+  const goals={away:'Win away from the general',beside:'Win within 4 tiles of the general',rescues:'Stop a raid or recover a sack'};
+  if(oath){
+    const tactics={
+      away:'Scout a camp. Send the Vanguard to clear it while the general holds home.',
+      beside:'Move the general beside this company before engaging the enemy.',
+      rescues:'Use Send Wardens on a raid warning, or hit a band carrying stolen supplies.',
+    };
+    return `<section class="oath-choice sworn" role="status">
+      <strong>✓ ${escapeText(oath.title)}</strong>
+      <b>${goals[oath.kind]}</b>
+      <span>${tactics[oath.kind]}</span>
+      <small>${oath.kept?'1 of 2 · One more deed for Veteran':'First deed → Seasoned. Earn 2 renown the first time you fulfil this role.'}</small>
+    </section>`;
+  }
+  const paths=contests.map(key=>`<button data-a="swear:${key},${c.id}">${vows[key]}${key===s.standardTrial?.kind?' · Annals':''}<small>${goals[key]}</small></button>`);
+  return `<section class="oath-choice"><strong>Company oath · Choose one role for life ↓</strong><small>First deed → Seasoned · Second → Veteran</small>${paths.join('')}</section>`;
+}
+
 export function fieldDuty(s:State,sel:Company[]){
   const empty={html:'',priority:false};
   if(s.multiplayer)return empty;
@@ -46,25 +76,38 @@ export function fieldDuty(s:State,sel:Company[]){
   if(!crews&&!sel.length)return empty;
   const actions=[];
   const cart=villageCart(s,sel);
-  const spent=sel.length&&s.sites?.find(v=>v.sk==='village'&&v.friend===0&&v.next!==undefined&&v.next>s.time+60.000001&&
-    s.explored[v.y*s.w+v.x]&&sel.some(c=>Math.hypot(c.x-v.x-.5,c.y-v.y-.5)<=2));
+  const spent=sel.length?s.sites?.find(v=>v.sk==='village'&&v.friend===0&&v.next!==undefined&&v.next>s.time+60.000001&&
+    s.explored[v.y*s.w+v.x]&&sel.some(c=>Math.hypot(c.x-v.x-.5,c.y-v.y-.5)<=2)):undefined;
+  let cost='';
   if(cart){
     const {gold,food}=delivery(s.kingdoms[0]);
-    actions.push(`<button data-a="provision:${cart.village.id}">Refresh ${cart.troops.length} now · Use ${escapeText(cart.village.name)}’s next cart (${gold} gold, ${food} food)</button>`);
+    cost=`<small id="cart-cost">Give up ${escapeText(cart.village.name)}’s next delivery of ${gold} gold, ${food} food. Nothing leaves storage.</small>`;
+    actions.push(`<button aria-describedby="cart-cost" data-a="provision:${cart.village.id}">Refresh now · ${cart.troops.length} ${cart.troops.length===1?"company":"companies"}</button>`);
   }
-  if(sel.some(c=>c.fatigue&&!c.camped))actions.push('<button data-a="encamp">Rest</button>');
+  if(sel.some(c=>c.fatigue&&!c.camped))actions.push('<button data-a="encamp">Rest'+(cart?'<small>Free</small>':'')+'</button>');
+  // Repeated taps on Rest must never land on an expanded cart purchase.
+  else if(cart)actions.push('<button disabled>Resting</button>');
   if(sel.some(c=>c.type==='siege'&&(c.ammo??SHOTS)<SHOTS))actions.push('<button data-a="rearm">Resupply</button>');
   if(sel.some(foot)&&s.buildings.some(b=>slot(s,b)))actions.push('<button data-a="station">Garrison nearest tower</button>');
+  const village=cart?.village??spent;
+  const oath=sel.length===1?oathChoice(s,sel[0]):'';
   const note=sel.length?`<b>Field orders · ${sel.length} selected</b>
     <small>${sel.length===1?readinessLabel(sel[0]):'Veterans hit harder. Fatigue above 40% slows marching and weakens attacks.'}</small>
-    ${spent?`<small class="cart-paid" role="status">${escapeText(spent.name)} · Cart spent · Next delivery in ${Math.ceil(spent.next!-s.time)}s</small>`:''}
+    ${spent?`<small class="cart-paid" role="status">${escapeText(spent.name)} · Cart spent<br>Delivery skipped · Next in ${Math.ceil(spent.next!-s.time)}s</small>`:''}
+    ${cost}
     ${actions.length?'<div class="duty-actions">'+actions.join('')+'</div>':''}
-    <small>${sel.some(c=>c.type==='siege')?`Spearmen or archers beside a trebuchet reload it in ${SUPPLY.reload}s. A keep or barracks reloads at once. `:''}${sel.some(c=>c.fatigue)?'Rest recovers fatigue three times faster while safe.':''}</small>`:'';
-  return {html:'<section class="field-duty">'+note+crews+'</section>',priority:!!(cart||spent)};
+    <small>${sel.some(c=>c.type==='siege')?`Spearmen or archers beside a trebuchet reload it in ${SUPPLY.reload}s. A keep or barracks reloads at once. `:''}${sel.some(c=>c.fatigue)?'Rest clears fatigue 3× faster while safe.':''}</small>`:'';
+  const tag=village?` data-village="${village.id}"`:'';
+  return {html:`<section class="field-duty"${tag}>${note}${oath}${crews}</section>`,priority:!!village};
 }
 
 export function giveDuty(s:State,sel:Company[],action:string,arg?:string){
   if(s.multiplayer||s.over)return '';
+  if(action==='swear'){
+    const [kind,id]=(arg??'').split(',');
+    const c=sel[0];
+    return c&&sel.length===1&&c.id===Number(id)&&swear(s,c,kind)?c.honors!.oath!.title+' · Sworn to the Crown':'Choose one eligible company.';
+  }
   if(action==='provision'){
     if(!villageCart(s,sel,Number(arg)))return 'No cart available. Tired troops must be nearby and clear of combat.';
     useVillageCart(s,sel,Number(arg));

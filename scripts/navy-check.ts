@@ -1,3 +1,4 @@
+import { swear } from '../src/sim/honors';
 // Run with npx tsx scripts/navy-check.ts
 import assert from 'node:assert/strict';
 import { DT, T, U } from '../src/sim/data';
@@ -369,6 +370,8 @@ function company(s: State, x = 6, y = Y - 1): Company {
 // barge crosses a ford. A voyage can be saved in transit and resumed.
 {
   const s = arena(), k = s.kingdoms[0], v = moored(s), c = company(s);
+  assert(swear(s,c,'away'));
+  const swornName=c.honors!.oath!.title;
   const before = computeRates(s, k), power = strength(s, 0);
   assert.equal(nearestPassenger(s, v), c);
   assert.equal(embark(s, v), '');
@@ -405,6 +408,7 @@ function company(s: State, x = 6, y = Y - 1): Company {
   assert.equal(JSON.stringify(s), JSON.stringify(copy));
   assert.equal(s.companies.length, 1);
   assert.equal(s.companies[0], c);
+  assert.equal(copy.companies[0].honors?.oath?.title,swornName);
   assert.deepEqual([c.id, c.x, c.y, c.hp, c.mor, c.ab, c.order.kind], [c.id, 14.5, Y + 1.5, 89, 72, 90, 'hold']);
   assert(!v.landing && !v.passenger && !v.pickup);
   assert(landTroops(s, v, 14, Y - 1));

@@ -3,7 +3,10 @@ import type { Camp, Company, State } from './sim';
 
 /** Only actual losses of the solo player are tracked. A sack belongs either
  * to its retreating carrier or to the camp that received it, never both. */
-export interface Supplies { food: number; gold: number }
+export interface Supplies { food: number; gold: number; depart?: number }
+
+export const PACK_SECONDS=6, NEAR_PACK_SECONDS=10;
+export const packing=(s:State,c:Company)=>Math.max(0,Math.ceil((c.stolen?.depart??0)-s.time-1e-7));
 
 export function storeSupplies(c: Company, camp: Camp) {
   const bag = c.stolen;
@@ -27,6 +30,8 @@ export function validSupplies(s: State, obj: Camp | Company) {
       !(obj.camp === -1 || s.camps?.some(cp => cp.id === obj.camp && cp.kind === 'camp'))
     : obj.kind !== 'camp') return false;
   // Each band can steal at most one sack before it is removed from play.
+  const depart=obj.stolen.depart;
+  if(depart!==undefined&&(!carrier||!Number.isFinite(depart)||depart<0||depart>s.time+NEAR_PACK_SECONDS+1e-6))return false;
   const count = carrier ? 1 : s.nextId;
   const {food, gold} = obj.stolen;
   return Number.isFinite(food) && Number.isFinite(gold) && food >= 0 && gold >= 0 &&

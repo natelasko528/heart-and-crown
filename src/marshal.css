@@ -54,3 +54,10 @@
 #hero-card #command-school {scroll-padding-top:60px}
 #hero-card:has(#command-school){overflow:clip}
 #hero-layer:has(#command-school){scroll-padding-top:60px}
+#hero-card #command-school {font-size:15px;line-height:1.45}
+#hero-card #command-school .school-trees button {font-size:15px;line-height:1.33}
+#hero-card #command-school .school-trees button:disabled:not(.learned){background:#e3d2ac;color:#45301d}
+#hero-card #command-school #hero-service {font-size:16px;background:#18362f;color:#fff2c9;border-color:#e2b456;border-radius:5px}
+#hero-card #command-school p{font-size:15px;line-height:1.45}
+#hero-card #command-school .school-head{margin-inline:-14px;padding-inline:14px}
+#hero-layer:has(#command-school){scroll-padding-top:65px}

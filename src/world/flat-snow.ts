@@ -145,7 +145,7 @@ export function snowGround(g:Pen,s:State,step:number,k:number,ox:number,oy:numbe
 // Preserve flags, lit windows, dark bark, mortar and shadowed rock faces.
 const coats=new Map<string,HTMLCanvasElement>();
 const side=112;
-function makeCoat(key:string,source:HTMLImageElement,f:number[]){
+function makeCoat(key:string,source:CanvasImageSource,f:number[]){
   const tile=document.createElement('canvas');
   tile.width=tile.height=side;
   const g=tile.getContext('2d',{willReadFrequently:true})!;
@@ -180,7 +180,7 @@ function makeCoat(key:string,source:HTMLImageElement,f:number[]){
 
 // Warm a bounded batch between frames. Recompose the static overview once
 // for the entire batch, even in a valley with many distinct tree variants.
-const pending=new Map<string,{source:HTMLImageElement; f:number[]}>();
+const pending=new Map<string,{source:CanvasImageSource; f:number[]}>();
 export let coatRevision=0;
 export function startCoats(){
   if(!pending.size)return;
@@ -205,13 +205,13 @@ export function releaseSnow(s:State){
 }
 
 /** The crust for one miniature, or nothing while it waits for its turn to be made. */
-export function snowCoat(key:string,source:HTMLImageElement,f:number[]){
+export function snowCoat(key:string,source:CanvasImageSource,f:number[]){
   const mask=coats.get(key);
   if(!mask&&!pending.has(key)&&pending.size<192)pending.set(key,{source,f});
   return mask;
 }
 
-export function snowSprite(g:Pen,key:string,source:HTMLImageElement,f:number[],width:number,amount:number){
+export function snowSprite(g:Pen,key:string,source:CanvasImageSource,f:number[],width:number,amount:number){
   const mask=snowCoat(key,source,f);
   if(!mask)return;
   // At a crossing the tree itself is already fading for the unit behind it.

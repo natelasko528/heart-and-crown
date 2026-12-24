@@ -1,4 +1,6 @@
-import { supplyText } from './sim/stolen';
+import { rescuePoint } from './sim/marshal';
+import { defendSite, wardens, dispatchWatch, nearestWatch } from './sim/pursuit';
+import { packing, supplyText } from './sim/stolen';
 import { NewsFeed, NEWS_GROUPS, type NewsItem } from './news';
 import { boxTools, eligibleSelection, nearbyTools, rosterTools, selectionTools, soloArmy } from './solo-selection';
 import { isBoxActive, selectables, type ArmySet } from './box-touch';
@@ -16,7 +18,7 @@ import { openGeneral } from './hero';
 import { canLeadArmy, leadArmy } from './sim/army-orders';
 import { firstPerson, generalMap } from './hero-view';
 import { generals, generalName, commandOrder, inspiredBy, rallyGeneral, unavailable } from './sim/generals';
-import { fieldLabel, issueFieldOrder, type FieldOrder } from './sim/general-orders';
+import { interceptionTime, fieldLabel, issueFieldOrder, type FieldOrder } from './sim/general-orders';
 import { officerBonus } from './sim/officers';
 import { view as fieldView } from './world/view';
 import { villageCart } from './sim/field-duty';
@@ -653,7 +655,7 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
       }
       case 'shelf': turnBuildingPage(Number(arg)); break;
       case 'close': closeSheet(); break;
-      case 'speed': app.speed = arg === 't' ? (app.speed ? 0 : lastSpeed) : +arg; if (app.speed) lastSpeed = app.speed; if (el.closest('#speed') && innerWidth < 600) $('speed').classList.toggle('open'); break;
+      case 'speed': deciding=undefined; app.speed = arg === 't' ? (app.speed ? 0 : lastSpeed) : +arg; if (app.speed) lastSpeed = app.speed; if (el.closest('#speed') && innerWidth < 600) $('speed').classList.toggle('open'); break;
       case 'hud': $('app').classList.toggle('hudoff'); break;
       case 'mispeek': togglePeek(); break;
       case 'home': centreTile(k.hx, k.hy); break;
@@ -714,9 +716,13 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
       case 'gomarket': { const m = s.buildings.find(b => b.owner === 0 && b.type === 'market' && isDone(b)); if (m) { app.selB = m.id; app.breakdown = ''; centreTile(m.x, m.y); } break; }
       case 'tech': { if (!availableTechs(k).includes(arg)) { sfx.deny(); say(`${TECH[arg]?.name ?? 'That study'} cannot be started yet: ${lockWhy(k, arg) || (TECH[arg]?.excl && k.techs.includes(TECH[arg].excl!) ? 'you chose its rival for good.' : 'it is not open to you now.')}`, 'warn'); break; } // round 9: a locked study used to be a dead button that did nothing, silently
         if (setResearch(s, k, arg)) { sfx.done(); k.chosen = true; } break; } // every study keeps its progress, so switching needs no second tap
-      case 'provision': case 'encamp': case 'rearm': case 'station': case 'sortie': {
+      case 'swear': case 'provision': case 'encamp': case 'rearm': case 'station': case 'sortie': {
         const answer=giveDuty(s,selected(s),a,arg);
-        if(answer)say(answer,'receipt');
+        // The village order already shows rest and its replacement, Refresh.
+        // A second receipt could cover the village and outlive the order.
+        if(a==='swear'&&selected(s)[0]?.honors?.oath){
+          requestAnimationFrame(()=>$('sheet').querySelector('.oath-choice.sworn')?.scrollIntoView({block:'start',behavior:'instant'}));
+        }else if(answer&&!(a==='encamp'&&$('sheet').querySelector('[data-village]')&&selected(s).some(c=>c.camped))) say(answer,'receipt');
         break;
       }
       case 'train': { const w = unitPath(s, k, arg as UType); if (w) {
@@ -742,6 +748,15 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
       case 'commander-toggle':
         generalMap.army=generalMap.army===s||!app.sel.length||!canLeadArmy(s,0)?null:s;
         break;
+      case 'defend-site': {
+        const [id,site]=arg.split(',').map(Number);
+        const why=defendSite(s,id,site);
+        if(why){say(why,'warn');break;}
+        const b=getB(s,site)!;
+        centreTile(b.x,b.y);
+        say('Wardens guarding your '+B[b.type].name.toLowerCase(),'receipt');
+        sfx.muster();break;
+      }
       case 'raidsend': { const [rx, ry] = (el.dataset.a!.split(':')[1] ?? '').split(',').map(Number); selectArmy(s); if (Number.isFinite(rx)) centreTile(rx, ry); say('Your army is ready. Tap the raiders to attack them.', 'info'); break; }
       case 'nextidle': nextIdle(s); return;
       case 'selidle': { const ids = idleCos(s).map(c => c.id); if (ids.length) { setSel(ids); sfx.muster(); } break; }
@@ -790,8 +805,38 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
         const target = visibleCarrier(s, +arg);
         if (!target) { say('Supplies out of sight. Scout for the raiders or their camp.', 'info'); break; }
         closeSheet(); setSel([]); app.boxNext=addMode=false;
+        inspectedCarriers.add(target);
+        deciding=app.speed?target:undefined;
         app.selE=target.id;
-        refresh(); centreTile(Math.floor(target.x), Math.floor(target.y));
+        refresh();
+        if(active()&&view.height<500&&view.width>view.height){
+          // Frame the band and a nearby defender between the HUD and orders.
+          const f=freeWindow();
+          app.cam.z=Math.max(.8,Math.min(1.66,(f.bottom-f.top)/105));
+          anchor(target.x,target.y,f.w*.55,f.top+(f.bottom-f.top)*.56);
+          clampCam();
+        }else centreTile(Math.floor(target.x), Math.floor(target.y));
+        break;
+      }
+      case 'watch': {
+        const [id,unit]=arg.split(',').map(Number);
+        if (id!==app.selE || cardForced) break;
+        const carrier=visibleCarrier(s,id);
+        if(!carrier){app.selE=0;warnTarget('Raider out of sight');break;}
+        const why=dispatchWatch(s,carrier,unit);
+        if(why){say(why,'warn');break;}
+        deciding=undefined;
+        watchOrder={s,id:unit,band:id};
+        orderMark(carrier.x,carrier.y,'atk');sfx.muster();
+        break;
+      }
+      case 'watch-back': {
+        const c=s.companies.find(c=>c.id===+arg&&c.owner===0&&c.order.rescue&&c.order.id===app.selE);
+        if(c?.then && !cardForced && !s.multiplayer){
+          watchOrder=undefined;
+          orderCompany(s,c,c.then);
+          deciding=app.speed?visibleCarrier(s,app.selE):undefined;
+        }
         break;
       }
       case 'intercept': {
@@ -1039,6 +1084,14 @@ function attackCompany(s: State, sel: Company[], e: Company) {
   orderMark(e.x, e.y, 'atk'); sfx.muster();
 }
 function attackCompanyOrAsk(s: State, sel: Company[], e: Company) { if (hostile(s, 0, e.owner)) attackCompany(s, sel, e); else { app.ask = { k: e.owner, what: 'c', id: e.id, at: performance.now() }; sfx.warn(); } }
+// Only a requested intercept slows play. A speed command, leaving the
+// target, or sending help immediately hands the clock back to the player.
+const inspectedCarriers=new WeakSet<Company>();
+let deciding:Company|undefined;
+export function decidingRaid(){
+  if(deciding && (!deciding.stolen||app.selE!==deciding.id||app.sel.length||app.tab||app.ship||firstPerson(app.s!)))deciding=undefined;
+  return !!deciding;
+}
 function visibleCarrier(s: State, id: number) {
   return s.companies.find(c => c.id === id && c.stolen && c.hp > 0 && isVisible(s, Math.floor(c.x), Math.floor(c.y)));
 }
@@ -1448,13 +1501,28 @@ function cmdBar(s: State): string {
     if (e && e.owner !== 0 && isVisible(s, Math.floor(e.x), Math.floor(e.y))) {
       const war = hostile(s, 0, e.owner);
       const home=e.owner<0 && knownCamp(s,e.camp);
-      if (e.stolen) return `<section class="orders camp-orders" aria-label="Recover stolen supplies">
-        <div><b>Intercept bandits</b> · ${Math.ceil(e.hp / e.maxHp * 100)}%
+      if(e.stolen){
+        const sent=s.companies.find(c=>c.owner===0&&c.order.rescue&&c.order.id===e.id&&c.then);
+        if(sent)return `<section class="orders pursuit responding" aria-label="Watch orders">
+          <div role="status"><b>${U[sent.type].name} sent</b> · ${packing(s,e)?'Flee in '+packing(s,e)+'s':'Fleeing'}
+          <small>One hit, then back to post</small></div>
+          <button data-a="watch-back:${sent.id}" id="watch-back">Recall now</button>
+          <button data-a="eclose" id="e-close" aria-label="Close">${orderIcon('x')}</button></section>`;
+        const watch=nearestWatch(s,e), seconds=packing(s,e);
+        const who=watch?U[watch.type].name:'';
+        const eta=seconds?interceptionTime(s,e):undefined;
+        const late=eta!==undefined&&eta>=(e.stolen.depart??0)-s.time;
+        const ride=eta===undefined?'Send general':eta>20?'Long ride':('General ~'+Math.ceil(eta)+'s');
+        const advice=late?'Likely late':rescuePoint(s)?'Ride out':'+1 training point';
+        return `<section class="orders camp-orders pursuit" aria-label="Recover stolen supplies">
+        <div><b>${decidingRaid()?'Orders · ¼ speed':'Bandits'}</b> · ${seconds?'Flee in '+seconds+'s':'Fleeing'}
           <small>Hit once for ${supplyText(e.stolen)}${e.camp === -1 ? ' · No camp' : ''}</small></div>
         <button data-a="eclose" id="e-close" aria-label="Close">${orderIcon('x')}</button>
-        <button data-a="intercept:${e.id}" class="skill" id="camp-general" ${unavailable(s,0)?'disabled':''}>Send general</button>
-        <button data-a="atkall" id="e-attack" ${n?'':'disabled'}>${n?'Send all ('+n+')':'No army'}</button>
+        <button data-a="intercept:${e.id}" id="camp-general" ${unavailable(s,0)?'disabled':''} aria-label="Send general · ${ride} · ${advice}" class="skill ${late?'long-ride':''}">${ride}<span>${advice}</span></button>
+        ${watch?`<button data-a="watch:${e.id},${watch.id}" id="send-watch">Send ${who.toLowerCase()}<span>Return to post</span></button>`:''}
+        ${n?`<button data-a="atkall" id="e-attack">Pursue · ${n}<span>Keep fighting</span></button>`:'<button id="e-attack" disabled>No troops</button>'}
         ${home?`<button id="outlaw-home" data-a="camp:${home.id}">Show bandit camp</button>`:''}</section>`;
+      }
       const relation = e.owner < 0 ? e.paid!==undefined?'Hired · no camp':home?'Outlaws':e.camp && e.camp>0 && e.order.kind!=='recall'?'Camp uncharted':'No active camp' : `${esc(realmOf(s, e.owner))} · ${war ? 'At war' : 'At peace'}`;
       return targetBar(`<b>${U[e.type].name} · ${Math.round(e.hp / e.maxHp * 100)}%</b><br>${relation}
         <span class="order-note">${war ? enemyHint(s, e) : 'Attacking declares war.'}</span>`, war ? 'Attack' : 'War…', n,home||undefined);
@@ -1553,8 +1621,11 @@ function fieldReport(s: State, sel: Company[], kinds: UType[]) {
     if (e.owner === 0 && app.sel.includes(e.source)) dealt += e.damage;
     if (e.targetOwner === 0 && app.sel.includes(e.target)) taken += e.damage;
   }
+  const honors=sel.length===1?sel[0].honors:undefined;
+  const service=honors?`<div>${U[sel[0].type].name} · ${honors.wins} wins · ${honors.rescues} rescues</div>`+
+    (honors.first?`<div>First victory with ${esc(honors.first.officer)} · ${fmtTime(honors.first.at)}</div>`:''):'';
   const exchange = dealt || taken ? `<div>Last 2s · ${Math.round(dealt)} dealt · ${Math.round(taken)} taken</div>` : '';
-  return `${boxTools(s)}${rosterTools(sel,generalMap.army===s)}${kindChips(s,sel)}<div class="order-report">${kinds.length > 1 ? `<b>${roster}</b>` : ''}
+  return `${boxTools(s)}${rosterTools(sel,generalMap.army===s)}${kindChips(s,sel)}<div class="order-report">${service}${kinds.length > 1 ? `<b>${roster}</b>` : ''}
     <div>Morale ${morale} · Cohesion ${cohesion} · ${support ? `${support} supported` : 'Isolated'}</div>${exchange}
     <div>${paceLabel(s,sel)}</div><div class="order-note">${hint}</div></div>`;
 }
@@ -1609,7 +1680,7 @@ function formationBar(s: State, sel: Company[]) {
   const kinds = UNIT_ORDER.filter(t => sel.some(c => c.type === t));
   const st = stanceIndex(sel);
   const hp = Math.max(0, Math.round(100 * sel.reduce((a, c) => a + c.hp, 0) / sel.reduce((a, c) => a + c.maxHp, 0)));
-  const title = generalMap.army===s ? `General + ${sel.length}` : sel.length === 1 ? U[sel[0].type].name : `${sel.length} selected`;
+  const title = generalMap.army===s ? `General + ${sel.length}` : sel.length === 1 ? esc(sel[0].honors?.name??sel[0].honors?.oath?.title??U[sel[0].type].name) : `${sel.length} selected`;
   const detail = formationStatus(s, sel, st);
   const compact = !!(app.tab || app.breakdown || app.selB || cardForced);
   if (compact || (orderPanel === 'skills' && kinds.length < 2)) orderPanel = '';
@@ -1726,6 +1797,26 @@ export function warnTarget(message:string) {
   say(message,'warn');
   targetHint = {id:app.s.toastN, ship:app.ship, sail:app.sail, place:app.place};
 }
+// Only a current dispatch can report a watch returning. Do not revive old
+// receipts on reload, or invent a return if the player changed its orders.
+let watchOrder:{s:State; id:number; band:number; at?:number}|undefined;
+function watchReturn(s:State){
+  const order=watchOrder;
+  if(!order)return;
+  const guard=order.s===s&&s.companies.find(c=>c.id===order.id);
+  if(!guard||guard.hp<=0){watchOrder=undefined;return}
+  if(guard.order.rescue)return;
+  if(guard.returnedFrom!==order.band||s.time-(order.at??=s.time)>30){watchOrder=undefined;return}
+  if(Math.hypot(guard.x-guard.order.tx-.5,guard.y-guard.order.ty-.5)<.35){
+    watchOrder=undefined;
+    const status=U[guard.type].name+' back at post';
+    const receipt=liveToasts.find(t=>t.text.startsWith('Recovered ')&&!t.html.includes('watch-home'));
+    if(receipt){
+      receipt.html=receipt.html.replace('</span>',`<small class="watch-home" role="status">${esc(status)}</small></span>`);
+      receipt.at=performance.now();
+    }else say(status,'receipt');
+  }
+}
 let shownToast = 0; const liveToasts: LiveToast[] = [], feed = new NewsFeed();
 /** Which decision card or notice is waiting right now ('' for none); the mission page closes when a new one arrives. */
 export const cardNow = () => app.s?.event ? 'e' + app.s.event.id + app.s.event.until : notice ? 'n' + notice.born : pickShown;
@@ -1813,12 +1904,15 @@ function updateRaids(s: State) {
 function raidChip(s: State): string {
   if (!raidLog.length) return '';
   const at = new Map<string, string>(); for (const r of raidLog) at.set(r.x + ',' + r.y, r.name); const names = [...new Set(at.values())]; const last = raidLog[raidLog.length - 1];
-  const send = companiesOf(s, 0).length && !app.sel.length
+  const duty=wardens(s), site=last.source?.order.kind==='raid'&&last.source.order.id;
+  const send = duty&&site&&duty.order.id!==site&&!app.sel.length?
+    `<button class="toast good battle raidsend" data-a="defend-site:${duty.id},${site}" id="raid-send">Send Wardens</button>`:
+    companiesOf(s, 0).length && !app.sel.length
     ? `<button class="toast good battle raidsend" data-a="raidsend:${last.x},${last.y}" id="raid-send">Select army</button>` : '';
   const location = at.size > 1 ? `${at.size} sites` : names[0];
   const base=knownCamp(s,last.source?.camp);
   const camp=base ? `<button class="toast battle raidsend" data-a="camp:${base.id}" id="raid-camp" aria-label="Show bandit camp">Camp</button>` : '';
-  const origin=last.source?.paid!==undefined?'Hired raid':last.source?.camp && last.source.camp>0 && !base?'Raid · camp hidden':'Raid';
+  const origin=last.source?.paid!==undefined?'Hired raid':last.source?.camp && last.source.camp>0 && !base?(innerWidth<600?'Raid':'Raid · camp hidden'):'Raid';
   return `<div class="raid-row"><button class="toast bad battle raid" data-a="toast:${last.x},${last.y}" id="raid"><span class="bt"><span>${origin}</span><i class="sep"> · </i><span>${esc(location)}</span></span><span class="go">›</span></button>${camp}${send}</div>`;
 }
 // Raiders in your workplaces (a realm's, not a bandit camp's): work has stopped there until troops drive them off.
@@ -1900,20 +1994,73 @@ function keepRaceChip(s: State): string {
 // The Build shelf can cover the settlement on short and narrow screens.
 // Temporarily fit the keep in the visible strip, unless the player is looking
 // elsewhere. Only return the camera if the player left it where we put it.
-let shelfView: { before: typeof app.cam; after: typeof app.cam; width: number; height: number } | undefined;
+let shelfView: { company?:number; village?: number; before: typeof app.cam; after: typeof app.cam; width: number; height: number } | undefined;
 function frameCommandShelf(k: Kingdom) {
   const cam = app.cam;
   const shelf = app.tab === 'build' ? $('cards') : app.tab === 'army' ? $('traincards') : null;
   const shortLandscape = view.height < 500 && view.width > view.height;
   const smallTown = app.tab === 'build' && view.width < 600 && view.height <= 700;
-  const open = !!shelf && !app.place && (shortLandscape || smallTown) && !isWide();
-  if (shelfView && !open) {
+  const villageId=app.tab==='army'?$('sheet').querySelector<HTMLElement>('[data-village]')?.dataset.village:undefined;
+  const village=villageId?app.s?.sites?.find(v=>v.id===Number(villageId)):undefined;
+  const crew = app.tab==='army' && !village && !isWide() && app.s ?
+    (app.sel.length?selected(app.s):companiesOf(app.s,0)):undefined;
+  const focus=crew?.length===1?crew[0]:undefined;
+  const open = !!shelf && !app.place && (shortLandscape || smallTown || !!village || !!focus) && !isWide();
+  if (shelfView && (!open || focus?.id!==shelfView.company || village?.id!==shelfView.village || view.width!==shelfView.width || view.height!==shelfView.height)) {
     const {before,after,width,height} = shelfView;
     if (view.width === width && view.height === height && Math.hypot(cam.x-after.x,cam.y-after.y) < .01 &&
         Math.abs(cam.z-after.z) < .001) Object.assign(cam,before);
     shelfView=undefined;
   }
   if (!open || shelfView) return;
+  if(focus){
+    const [u,v]=project(focus.x,focus.y);
+    // Keep an on-screen formation visible when the roster opens. Browsing
+    // a distant army should never drag the camera away from the current front.
+    if(u<0||u>view.width||v<0||v>view.height)return;
+    const f=freeWindow(),before={...cam};
+    f.top=Math.max(f.top,$('mis').getBoundingClientRect().bottom+6);
+    // Scrolling from training to the roster expands the portrait sheet
+    // to 52dvh. Frame once for that height so a swipe never hides a rank.
+    if(view.width<600 && view.height>view.width){
+      const extra=Math.max(0,view.height*.52-$('sheet').getBoundingClientRect().height);
+      f.bottom=Math.min(f.bottom,Math.max(f.top+85,f.bottom-extra));
+    }
+    if(f.bottom-f.top<74)return;
+    cam.z=Math.min(cam.z,Math.max(active()?.55:.34,(f.bottom-f.top)/115));
+    anchor(focus.x,focus.y,f.w/2,(f.top+f.bottom)/2+density()*.14);
+    clampCam();
+    shelfView={company:focus.id,before,after:{...cam},width:view.width,height:view.height};
+    return;
+  }
+  if (village && app.s) {
+    // Frame the actual cart and the company only once. Pans during an
+    // order still belong to the player and prevent restoration on close.
+    const x=village.x+.5,y=village.y+.5;
+    const crew=selected(app.s).filter(c=>Math.hypot(c.x-x,c.y-y)<=2);
+    if(!crew.length)return;
+    const f=freeWindow(), before={...cam};
+    const panel=$('sheet').getBoundingClientRect();
+    if(panel.left>view.width*.25)f.w=panel.left-$('app').getBoundingClientRect().left;
+    else if(view.width<600&&view.height>view.width){
+      // Reserve the fully expanded Army panel and the fixed selection strip
+      // even during its opening animation or a subsequent scroll.
+      const cmd=Math.max(62,$('cmd').getBoundingClientRect().height);
+      f.bottom=Math.min(f.bottom,view.height*.48-56-cmd);
+    }
+    f.top=Math.max(f.top,$('mis').getBoundingClientRect().bottom+6);
+    const points=[[x,y],...crew.map(c=>[c.x,c.y])];
+    const projected=points.map(([u,v])=>project(u,v));
+    const xs=projected.map(([u])=>u),ys=projected.map(([,v])=>v);
+    const dx=Math.max(...xs)-Math.min(...xs),dy=Math.max(...ys)-Math.min(...ys);
+    const [cx,cy]=projected[0],ox=cx-(Math.min(...xs)+dx/2),oy=cy-(Math.min(...ys)+dy/2);
+    const fit=Math.min(1.2,f.w/(dx+1.9*density()),(f.bottom-f.top)/(dy+1.7*density()));
+    cam.z=Math.max(active()?.55:.34,cam.z*fit);
+    anchor(x,y,f.w/2+ox*fit,(f.top+f.bottom)/2+oy*fit+density()*.12);
+    clampCam(view.width-f.w);
+    shelfView={village:village.id,before,after:{...cam},width:view.width,height:view.height};
+    return;
+  }
   const x=k.hx+.5, y=k.hy+.5, [px,py]=project(x,y);
   const f=freeWindow();
   if (Math.abs(px-f.w/2)>density()*1.5 || Math.abs(py-view.height/2)>density()*1.5 ||
@@ -1944,7 +2091,7 @@ export function refresh() {
     : !availableTechs(k).length ? '<span>No studies available</span>'
     : k.chosen && k.idleAt !== undefined ? s.time-k.idleAt>=45 ? '<span>Choose a study · Your decision</span>' : `<span>Pick a study · Auto in ${Math.ceil(45-s.time+k.idleAt)}s</span>`
     : '<span>Choose a study</span>';
-  const clock = app.speed === 0 && (app.sel.length || app.ship || generalMap.realm === s) ? fmtTime(s.time) : app.speed === 0 ? 'Paused' : left < 300 ? glyph('hourglass') + fmtTime(Math.max(0, left)) : fmtTime(s.time);
+  const clock = app.speed === 0 ? 'Paused' : left < 300 ? glyph('hourglass') + fmtTime(Math.max(0, left)) : fmtTime(s.time);
   set('strip', `<span class="era">${ERA_NAMES[k.era]}${skyReadout(s.time, s.seed)}</span><button class="study" data-a="tab:learn" title="Study: open Learn (L)">${glyph('learn')}<div>${study}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="${app.speed ? `Pause at ${fmtTime(s.time)}` : `Resume at ${lastSpeed}×`}" title="Pause or resume (Space)"><span>${clock}</span></button>`);
   void amHtml; // the ambition now shows on the mission page as a side goal (see missionui.ts)
   set('speed', [0, 1, 2, 3].map(v => {
@@ -1958,7 +2105,18 @@ export function refresh() {
   reportFights(s, currentBattles(s));
   // news: src/news.ts decides what deserves the map; what a card, banner or live chip already says only goes to the log
   for (const ts of s.toasts) if (ts.n > shownToast) { shownToast = ts.n; const now = performance.now(); toastAt.set(ts.n, ts.x !== undefined ? [ts.x, ts.y!] : null);
-    if (answers.delete(ts.n) || ts.kind === 'receipt' && !/^Trade barge delivered/.test(ts.text)) { /* a receipt answers what you just did */ const i = liveToasts.findIndex(t => t.text === ts.text); if (i >= 0) liveToasts.splice(i, 1); liveToasts.push({ n: ts.n, at: now, kind: ts.kind, text: ts.text, html: toastHtml(ts) }); feed.add(ts, now, true); sfx.toast(ts); continue; }
+    // Recovery is a live order while the sack is visible. The news
+    // archive must not compete with that shortcut or revive it in fog.
+    if (ts.go?.a.startsWith('supplies:')){feed.add(ts,now,true);sfx.toast(ts);continue;}
+    if (answers.delete(ts.n) || ts.kind === 'receipt' && !/^Trade barge delivered/.test(ts.text)) { /* a receipt answers what you just did */ const i = liveToasts.findIndex(t => t.text === ts.text); if (i >= 0) liveToasts.splice(i, 1); const answer = { n: ts.n, at: now, kind: ts.kind, text: ts.text, html: toastHtml(ts) };
+      if(ts.text.startsWith('Oath kept · ')){
+        const pending=liveToasts.findIndex(t=>t.text.startsWith('Wardens guarding'));
+        if(pending>=0)liveToasts.splice(pending,1);
+        liveToasts.splice(liveToasts[0]?.text.startsWith('Recovered ')?1:0,0,answer);
+      }else if (ts.text.startsWith('Recovered ')) {
+        liveToasts.unshift(answer);
+        if ($('watch-back') && !visibleCarrier(s,app.selE)) app.selE=0;
+      } else liveToasts.push(answer); feed.add(ts, now, true); sfx.toast(ts); continue; }
     if (rewardNews(s, ts)) { feed.add(ts, now, true); continue; }
     if (ts.pic) { feed.add(ts, now, true); const same = (n: Notice | null) => !!n && n.title === (ts.title ?? 'News') && n.html.includes(esc(ts.text)); if (same(notice) || noticeQ.some(same)) continue; noticeQ.push({ at: now, born: now, urgent: ts.kind === 'bad', reward: ts.reward, title: ts.title ?? 'News', html: `<div class="pic tall" style="background-image:url(${img(ts.pic)})"><h3>${esc(ts.title ?? '')}</h3></div><p>${esc(ts.text)}</p><div class="ch"><button class="btn" data-a="noticeok" style="flex:1;min-height:48px">So be it</button></div>` }); sfx.toast(ts); continue; }
     // Outlaw warnings are represented by live orders. Let the outcome
@@ -2069,6 +2227,7 @@ export function refresh() {
   { const ck = evEl.style.display === 'none' ? '' : ev ? 'e' + ev.id + ev.until : pickShown ? pickShown : notice ? 'n' + notice.born : ''; if (ck !== cardKey) { cardKey = ck; if (ck) cardAt = now; } }
   // One lane, most pressing first. Only a new toast slides in: the list is rebuilt several times a second (the battle chip), which used to restart every toast's fade.
   const phone = innerWidth < 600 || innerHeight < 500, raid = raidChip(s), loot = lootChip(s), battle = battleChip(s);
+  watchReturn(s);
   const hints = liveToasts.map(x => openToast.has(x.n) ? x.html.replace('class="toast ', 'class="toast open ') : x.html); /* an answer to a tap rides above the event pill, so it is always seen */
   const quietLane = !phone || !(battle || raid || hints.length || s.event || notice || (pc && !pickBusy));
   // A thief can be intercepted (or disappear in fog) while the warning is queued.
@@ -2081,7 +2240,10 @@ export function refresh() {
   const picked = feed.pick(now, phone ? 1 : 3, quietLane ? phone ? 1 : 2 : 0);
   const urgent = picked.filter(i => i.tier === 'alert' || i.tier === 'decide'), passing = picked.filter(i => !urgent.includes(i) && (!phone || !urgent.length || i.kind === 'receipt')).slice(0, phone ? 1 : Math.max(0, 3 - urgent.length));
   const card = (i: NewsItem) => { const h = toastHtml(i, i.cnt, i.tier); return i.vis < 280 ? h.replace('class="toast ', 'class="toast fresh ') : h; };
-  const rows: { html: string; item?: NewsItem }[] = [...hints, raid, loot, battle, pill].filter(Boolean).map(html => ({ html }));
+  const thief=!s.multiplayer&&!busy&&!app.selE&&!troops&&s.companies.find(c=>
+    c.stolen&&c.hp>0&&!inspectedCarriers.has(c)&&isVisible(s,Math.floor(c.x),Math.floor(c.y)));
+  const find=thief?`<button class="toast bad find-sack" data-a="supplies:${thief.id}">Stolen supplies · Find ›</button>`:'';
+  const rows: { html: string; item?: NewsItem }[] = [find,...hints, raid, loot, battle, pill].filter(Boolean).map(html => ({ html }));
   rows.push(...[...urgent, ...passing].map(item => ({ html: card(item), item })));
   // Phones fold the lane to its first row, but a decision waiting and fresh danger are never folded away.
   const must = rows.filter((r, i) => i === 0 || r.html === pill || r.item === urgent[0] && !!r.item);
@@ -2168,7 +2330,7 @@ export function refresh() {
     if (pk) keepTileVisible(app.place!.x, app.place!.y);
   }
 }
-export function resetUI() { $('app').classList.remove('tabs-open'); clearShip(); shelfView=undefined;
+export function resetUI() { deciding=undefined; $('app').classList.remove('tabs-open'); clearShip(); shelfView=undefined;
   pausedConstruction = newBuilding = undefined;
   targetHint = null;
   lastSpeed = app.speed || 1; volleySpeed = 0;
@@ -2180,6 +2342,7 @@ export function resetUI() { $('app').classList.remove('tabs-open'); clearShip();
   // A new realm reuses company and message IDs and starts its clock over at zero.
   follow = undefined;
   scoutView = undefined;
+  watchOrder=undefined;
   news = []; shownToast = app.s?.toastN ?? 0; liveToasts.length = 0; feed.reset(); answers.clear();
   openToast.clear(); toastAt.clear();
   for (const t of app.s?.toasts ?? []) feed.add(t, 0, true); // the saved reign's news is in the log, already read
@@ -2566,10 +2729,11 @@ function armySheet(s: State, k: Kingdom): string {
   const why = paths.length ? `<div class="unitwhy" id="unitwhy">${paths.map(({ t, w }) => `<button class="uw" id="why-${t}" data-a="unitgo:${t}"><span>${esc(w.text)}</span><b id="go-${t}">${w.btn} ›</b></button>`).join('')}</div>` : '';
   const q = musterReport(s,k,!!app.speed);
   const sts = ['', ' · defensive', ' · holding fire'];
-  const rows = mine.map(c => `<button class="item${app.sel.includes(c.id) ? ' sel' : ''}" data-a="selc:${c.id}" id="co-${c.id}"><img class="ic" src="${img(c.type)}" alt=""><span class="t"><b>${U[c.type].name}</b>${readinessLabel(c)}${ORDER_NOW[c.order.kind] ?? ''}${sts[c.stance ?? 0]}${s.time - c.fight < 2 ? ' · <b style="display:inline;color:#b3312a">fighting</b>' : ''}<div class="bar ${c.hp / c.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${c.hp / c.maxHp * 100}%"></u></div></span></button>`).join('');
+  const rows = mine.map(c => `<button class="item${app.sel.includes(c.id) ? ' sel' : ''}" data-a="selc:${c.id}" id="co-${c.id}"><img class="ic" src="${img(c.type)}" alt=""><span class="t"><b>${U[c.type].name}</b>${readinessLabel(c,s)}${ORDER_NOW[c.order.kind] ?? ''}${sts[c.stance ?? 0]}${s.time - c.fight < 2 ? ' · <b style="display:inline;color:#b3312a">fighting</b>' : ''}<div class="bar ${c.hp / c.maxHp > 0.5 ? 'g' : 'r'}"><u style="width:${c.hp / c.maxHp * 100}%"></u></div></span></button>`).join('');
   const {html:duty,priority:provision}=fieldDuty(s,selected(s));
   const aboard = (provision?'':duty)+(s.ships??[]).filter(v=>!v.owner&&v.passenger).map(vesselRow).join('');
-  const orders = mine.length ? `<p class="note" style="margin-top:0">${sel ? 'Tap ground to march, a foe to attack or your building to guard it.' : 'Tap companies to select them. Tap the map to give orders.'}</p>` : aboard || q ? '' : '<p class="note" style="margin-top:0">You have no soldiers. Spearmen can be raised without a barracks.</p>';
+  const oathHint=!sel&&!s.multiplayer&&!s.daily&&!s.decree&&s.tut<0&&mine.some(c=>(c.xp??0)<200)&&!roster.some(c=>c.honors?.oath);
+  const orders = mine.length ? `<p class="note army-tip">${oathHint?'Select one recruit or seasoned company to swear an oath. ':''}${sel ? 'Tap ground to march, a foe to attack or a building to guard.' : 'Select troops, then tap the map to give orders.'}</p>` : aboard || q ? '' : '<p class="note" style="margin-top:0">You have no soldiers. Spearmen can be raised without a barracks.</p>';
   // what the army costs to keep, said plainly (soldiers are paid whether they fight or not)
   let uf = 0, ug = 0; for (const c of roster) { uf += U[c.type].food; ug += U[c.type].gold; }
   const ai = armyInfo(s, k);

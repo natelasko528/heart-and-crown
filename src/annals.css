@@ -14,3 +14,10 @@
 #screen .share-line {padding:8px 10px;border:1px dashed #8a6a24;border-radius:8px;font:13px/1.4 system-ui,sans-serif;user-select:text;-webkit-user-select:text}
 #screen .annals > .btn, #screen .annals-end > .btn {margin-bottom:10px}
 #screen .stack.pin [data-s=title] {min-width:56px}
+#screen .btn[data-s^="trial:"] {min-height:52px;line-height:1.25}
+#screen .btn[data-s="trial:off"] {color:#fff4cd;background:linear-gradient(#295348,#14362e);border-color:#b68a39;text-shadow:none}
+#screen .btn[data-s="trial:off"] small {color:#ffe0a3;opacity:1}
+#screen .annals .btn[data-s^="trial:"] small{display:block;font:500 14px/1.35 system-ui,sans-serif}
+#screen .annals .banners .btn{font-size:15px;overflow-wrap:anywhere}
+#screen .annals .banners .btn:disabled{opacity:1;color:#544122;background:#e5d5b6;border:1px dashed #806844;box-shadow:none}
+#screen .annals .banners .btn small{font-size:13px;color:inherit;opacity:1}

@@ -1,3 +1,5 @@
+import { dispatchWatch, nearestWatch } from '../src/sim/pursuit';
+import { placeBuilding, useAbility } from '../src/sim/sim';
 import { beginDuel } from '../src/sim/duel';
 import { feat } from '../src/sim/honors';
 import { issueFieldOrder } from "../src/sim/general-orders";
@@ -53,6 +55,7 @@ for (const arrived of [0,1,2]) {
   const food = source.companies.reduce((t,c)=>t+c.stolen!.food,0);
   for (const c of source.companies.slice(0,arrived)) {
     c.x = base.x + .5; c.y = base.y + .5; c.swing = undefined;
+    delete c.stolen!.depart;
   }
   step(source);
   const s = copy(source);
@@ -136,7 +139,7 @@ console.log('Stolen supplies: exact loss, interception, flight, stash, save vali
     results.push(caught);
   }
   console.log('Full-health catches, 5 to 20 tiles, three delays',results);
-  assert(results.every(caught=>caught>=2));
+  assert(results.every(caught=>caught===3));
 }
 
 for(const lethal of [false,true]){
@@ -205,4 +208,298 @@ for(const lethal of [false,true]){
   hurtCompany(s,band,1,0,archers);
   const receipt=s.toasts.find(t=>t.text.startsWith('Recovered '));
   assert(receipt&&receipt.x===undefined&&receipt.y===undefined);
+}
+
+// A real chain of finished farms extends watch along the road. The general
+// starts at the keep. Test time to dispatch before the thief slips into fog.
+function outerFarm(distance:number) {
+  const s=raid(), band=s.companies[0],k=s.kingdoms[0],g=s.generals![0],cp=s.camps![0];
+  const dir=k.hy<s.h/2?1:-1;
+  cp.x=k.hx;cp.y=k.hy+(distance+6)*dir;
+  for(let j=1;j<=distance;j++)if(!s.bAt[(k.hy+j*dir)*s.w+k.hx])placeBuilding(s,k,'farm',k.hx,k.hy+j*dir,true);
+  const b=s.buildings.find(b=>b.x===k.hx&&b.y===k.hy+distance*dir)!;
+  g.x=k.hx+.5;g.y=k.hy+.5;
+  Object.assign(band,{x:b.x+.5,y:b.y+.5+dir,stolen:undefined,swing:undefined,pill:OUTLAW.pillage-DT,
+    order:{kind:'raid',k:0,id:b.id,tx:b.x,ty:b.y,px:cp.x,py:cp.y}});
+  k.res.food=k.res.gold=60;
+  step(s);
+  assert(band.stolen?.depart);
+  return s;
+}
+for(const distance of [5,7,9]){
+  const caught:number[]=[];
+  for(const delay of [0,1,3,6]){
+    const s=outerFarm(distance),g=s.generals![0],band=s.companies[0];
+    for(let i=0;i<delay/DT;i++)step(s);
+    const why=issueFieldOrder(s,0,'attack',Math.floor(band.x),Math.floor(band.y),{type:'company',id:band.id});
+    if(!why)for(let i=0;i<30/DT&&band.stolen&&s.companies.includes(band);i++)step(s);
+    if(g.command?.service?.rowan?.rescues)caught.push(delay);
+  }
+  console.log('Outlying farm',distance,'caught after delays',caught);
+  assert([0,1,3].every(t=>caught.includes(t)));
+}
+{
+  const s=outerFarm(9),band=s.companies[0],k=s.kingdoms[0];
+  const m=spawnCompany(s,k,'archers'),post={kind:'guard',tx:Math.floor(band.x),ty:Math.floor(band.y)-2,k:-1} as const;
+  Object.assign(m,{x:post.tx+.5,y:post.ty+.5,order:post});
+  const old=spawnCompany(s,k,'militia');
+  old.camped=true;
+  assert.equal(nearestWatch(s,band)?.id,m.id);
+  assert.equal(dispatchWatch(s,band,m.id),'');
+  assert(dispatchWatch(s,band,m.id));
+  const saved=copy(s);
+  assert(canResume(saved));
+  for(const run of [s,saved]){
+    for(let i=0;i<2/DT;i++)step(run);
+    const guard=run.companies.find(c=>c.id===m.id)!;
+    assert.equal(guard.honors?.rescues,1);
+    assert.deepEqual(guard.order,post);
+    assert(!guard.then);
+    assert(!run.companies.find(c=>c.id===band.id)?.stolen);
+    assert.equal(run.companies.find(c=>c.id===old.id)?.order.kind,'hold');
+  }
+  const bad=outerFarm(7);
+  bad.companies[0].stolen!.depart=bad.time+100;
+  assert(!looksLikeSave(bad));
+}
+{
+  const s=outerFarm(9), k=s.kingdoms[0], target=s.companies[0];
+  const g=spawnCompany(s,k,'militia');
+  const post={kind:'guard',tx:Math.floor(target.x),ty:Math.floor(target.y)-3,k:-1} as const;
+  Object.assign(g,{x:post.tx+.5,y:post.ty+.5,order:post,stance:1});
+  s.generals![0].guards=[g.id];
+  assert(dispatchWatch(s,target,g.id),'The personal escort has a moving post');
+  s.generals![0].guards=[];
+  g.proj=1;
+  assert(dispatchWatch(s,target,g.id));delete g.proj;
+  s.ships=[{pickup:g.id} as NonNullable<State['ships']>[number]];
+  assert(dispatchWatch(s,target,g.id));s.ships=[];
+  g.hp=g.maxHp*.1;
+  assert(dispatchWatch(s,target,g.id));
+  g.hp=g.maxHp;
+  assert.equal(dispatchWatch(s,target,g.id),'');
+  const second=spawnCompany(s,k,'archers');
+  assert(dispatchWatch(s,target,second.id),'Duplicate order must not redirect another company');
+  g.hp=g.maxHp*.1;
+  step(s);
+  assert.equal(g.order.kind,'recall');
+  assert.deepEqual(g.resume,post);
+  assert(!g.then);
+  assert(canResume(s));
+  console.log('Watch protects boarding, projects, wounded units, repeat dispatch and fallback posts.');
+}
+for(const routed of [false,true]){
+  const s=outerFarm(7),b=s.companies[0],k=s.kingdoms[0];
+  const horse=spawnCompany(s,k,'knights'),post={kind:'guard',tx:Math.floor(b.x)+2,ty:Math.floor(b.y),k:-1} as const;
+  Object.assign(horse,{x:b.x+2,y:b.y,order:post});
+  assert.equal(dispatchWatch(s,b,horse.id),'');
+  assert.equal(useAbility(s,horse),'');
+  const foot=spawnCompany(s,k,'militia');
+  assert(!nearestWatch(s,b)&&horse.order.rescue&&canResume(s));
+  for(const id of [-1,0,horse.id,s.nextId,1e8]){
+    const bad=copy(s);
+    bad.companies.find(c=>c.id===horse.id)!.order.id=id;
+    assert(!canResume(bad));
+  }
+  if(routed){
+    horse.mor=1;
+    hurtCompany(s,horse,5,-1,b);
+    assert(horse.route!==undefined&&!horse.then);
+    assert.deepEqual(horse.resume,post);
+    assert.equal(dispatchWatch(s,b,foot.id),'');
+  }else{
+    hurtCompany(s,b,1,0,horse);
+    assert(!horse.then&&!b.stolen);
+    assert.deepEqual(horse.order,post);
+  }
+  assert(canResume(s));
+}
+for(const outcome of ['killed','driven back','already fled','other kingdom'] as const){
+  const s=outerFarm(5),b=s.companies[0],unit=spawnCompany(s,s.kingdoms[0],'militia');
+  const yard=s.buildings.find(v=>v.type==='farm')!;
+  delete b.stolen;
+  b.order={kind:'raid',tx:yard.x,ty:yard.y,k:outcome==='other kingdom'?1:0,id:yard.id};
+  b.hp=outcome==='already fled'?1:b.maxHp;
+  unit.xp=200;
+  unit.honors={name:'Falcons of Ashby',wins:0,beside:0,rescues:0};
+  const before=s.kingdoms[0].res.gold;
+  hurtCompany(s,b,outcome==='driven back'?b.hp-1:1000,0,unit);
+  if(outcome==='driven back')assert(b.hp>0);
+  hurtCompany(s,b,1000,0,unit);
+  const earned=outcome==='killed'||outcome==='driven back'?1:0;
+  assert.equal(unit.honors.defended??0,earned);
+  assert.equal(s.standards?.rescues?.score??0,earned);
+  assert.equal(s.kingdoms[0].res.gold,before);
+  assert(canResume(s));
+}
+
+// Long Night: a visible target can slip out of cutter sight during aim.
+// Stay in range throughout so only the live visibility check stops the shot.
+for(const visible of [false,true,'volley'] as const){
+  const s=newGame({seed:4242,size:'small',difficulty:1,tutorial:false});
+  s.terrain.fill(T.GRASS);s.companies=[];s.camps=[];s.decree='night';s.explored.fill(1);
+  s.terrain[16*s.w+16]=T.WATER;
+  s.terrain[16*s.w+9]=T.WATER;
+  const dock=placeBuilding(s,s.kingdoms[0],'harbor',9,16,true)!;
+  const boat:NonNullable<State['ships']>[number]={id:s.nextId++,owner:0,type:'cutter',x:16.5,y:16.5,hp:100,maxHp:100,
+    home:dock.id,heading:0,path:[],order:{kind:'hold',tx:16,ty:16},cargo:0};
+  s.ships=[boat];
+  const thief:Company={id:s.nextId++,owner:-1,type:'bandits',camp:-1,x:visible?18.5:19.01,y:16.5,hp:5,maxHp:80,
+    order:{kind:'recall',tx:26,ty:16,k:-1},stolen:{gold:10,food:15,depart:s.time+4},path:[],repath:0,fight:0};
+  s.companies.push(thief);
+  if(visible==='volley'){
+    thief.hp=80;thief.stolen!.depart=0;
+    const bows=spawnCompany(s,s.kingdoms[0],'archers');
+    Object.assign(bows,{x:15.5,y:16.5,stance:2,abT:{x:18.5,y:16.5,t:.6}});
+    for(let n=0;n<2;n++){
+      step(s);assert.equal(boat.target,thief.id);
+    }
+    step(s);
+    assert(!seesTile(s,0,19,16)&&!thief.stolen&&!boat.target&&!boat.shot);
+    continue;
+  }
+  step(s);
+  assert.equal(boat.target,visible?thief.id:undefined);
+  thief.x=19.01;
+  for(let n=0;n<5;n++)step(s);
+  assert(!seesTile(s,0,19,16)&&thief.hp===5&&thief.stolen&&!boat.target&&!boat.shot);
+  thief.x=18.5;
+  for(let n=0;n<4;n++)step(s);
+
+  assert(!thief.stolen && boat.shot);
+}
+
+// Taking the lair during a watch windup releases the escort immediately.
+{
+  const s=newGame({seed:4242,size:'small',difficulty:1,tutorial:false});
+  s.terrain.fill(T.FOREST);s.companies=[];s.decree='night';s.explored.fill(1);
+  const cp=s.camps!.find(c=>c.kind==='camp')!;
+  s.camps=[cp];Object.assign(cp,{x:26,y:16,next:1e6,gar:1e6});
+  const a=spawnCompany(s,s.kingdoms[0],'archers');
+  const post={kind:'hold',tx:16,ty:16,k:-1} as const;
+  Object.assign(a,{x:16.98,y:16.5,order:post});
+  const b:Company={id:s.nextId++,owner:-1,type:'bandits',camp:cp.id,x:18.65,y:16.5,hp:80,maxHp:80,
+    order:{kind:'recall',tx:26,ty:16,k:-1},stolen:{gold:15,food:15},path:[],repath:0,fight:0};
+  s.companies.push(b);
+  assert.equal(dispatchWatch(s,b,a.id),'');
+  step(s);assert(a.swing&&!a.swing.resolved);
+  hurtCamp(s,cp,1000,0,'general');
+  assert(!a.swing&&a.order===post&&!a.then);
+  for(let i=0;i<3;i++)step(s);
+  assert.equal(b.hp,80);
+}
+
+{
+  const s=raid(), cp=s.camps![0];
+  s.bounty={camp:cp.id,until:700,gold:60};
+  assert(canResume(s));
+  for(const gold of ['broken',-5,1e9,1.5]){
+    const bad=copy(s);Object.assign(bad.bounty!,{gold});
+    assert(!canResume(bad));
+  }
+}
+for(const hp of [55,30]){
+  const s=outerFarm(5),b=s.companies[0],unit=spawnCompany(s,s.kingdoms[0],'archers');
+  const yard=s.buildings.find(v=>v.type==='farm')!;
+  delete b.stolen;
+  b.order={kind:'raid',tx:yard.x,ty:yard.y,k:0,id:yard.id};
+  b.hp=hp;b.mor=50;
+  unit.xp=200;
+  unit.honors={name:'Falcons of Ashby',wins:0,beside:0,rescues:0};
+  unit.abT={x:b.x,y:b.y,t:s.time};
+  step(s);
+  assert.equal(unit.honors.defended,1);
+  assert.equal(s.standards?.rescues?.score,1);
+}
+console.log('Bounty validation, secondary morale rout and one defense credit per band passed.');
+
+// Check actual movement after recovering cargo, including a delayed volley in fog.
+for(const night of [false,true]){
+  const s=raid(1,false),band=s.companies[0],k=s.kingdoms[0];
+  if(night)s.decree='night';
+  Object.assign(band,{x:night?18.9:19.5,y:16.5,order:{kind:'recall',tx:26,ty:16,k:-1}});
+  band.stolen!.depart=night?0:s.time+6;
+  const watch=spawnCompany(s,k,night?'militia':'knights');
+  Object.assign(watch,{x:16.5,y:16.5,order:{kind:'guard',tx:16,ty:16,k:-1}});
+  if(night){
+    const bows=spawnCompany(s,k,'archers');
+    Object.assign(bows,{x:16.5,y:15.5,stance:2});
+    assert.equal(useAbility(s,bows,18.5,16.5),'');
+  }
+  assert.equal(dispatchWatch(s,band,watch.id),'');
+  let furthest=Infinity,hidden=0;
+  for(let n=0;n<36;n++){
+    step(s);
+    if(band.stolen)continue;
+    if(!seesTile(s,0,Math.floor(band.x),Math.floor(band.y)))hidden++;
+    assert.notEqual(watch.tgt,band.id);
+    furthest=Math.min(furthest,watch.x);
+    assert(watch.x<=furthest+.2,'Pursuit resumed after recovery');
+  }
+  console.log({night,x:watch.x,y:watch.y,bag:band.stolen,order:watch.order,hidden});
+  assert(!band.stolen&&watch.x<17);
+  if(night)assert(hidden>=5);
+  assert(canResume(s));
+}
+console.log('Watch returned without chasing the relieved band or following it into fog.');
+{
+  const s=raid(1,false),band=s.companies[0],k=s.kingdoms[0];
+  for(let y=0;y<s.h;y++)s.terrain[y*s.w+15]=T.WATER;
+  Object.assign(band,{x:16.5,y:16.5});
+  const foot=spawnCompany(s,k,'militia'),mounted=spawnCompany(s,k,'knights');
+  Object.assign(foot,{x:14.5,y:16.5});Object.assign(mounted,{x:19.5,y:16.5});
+  assert.equal(nearestWatch(s,band),mounted);
+  assert.equal(dispatchWatch(s,band,mounted.id),'');
+  assert.equal(foot.order.kind,'hold');
+}
+{
+  const s=raid(1,false),band=s.companies[0],k=s.kingdoms[0],keep=s.buildings.find(b=>b.id===k.keepId)!;
+  s.decree='night';s.generals![0].downUntil=s.time+60;s.generals![0].hp=0;
+  Object.assign(band,{x:keep.x+3.08,y:keep.y+2.08});
+  delete keep.swing;
+  for(let i=0;i<5;i++){
+    step(s);
+    assert(!seesTile(s,0,Math.floor(band.x),Math.floor(band.y)));
+    assert(!keep.swing);
+  }
+}
+console.log('Watch chose the reachable bank. Keep never acquired a hidden carrier.');
+
+import {interceptionTime} from '../src/sim/general-orders';
+for(const distance of [2,3,4]){
+  const s=raid(1,false),band=s.companies[0],k=s.kingdoms[0];
+  Object.assign(band,{x:16.5+distance,y:16.5,order:{kind:'recall',tx:26,ty:16,k:-1}});
+  band.stolen!.depart=s.time+6;
+  const guard=spawnCompany(s,k,'militia');
+  Object.assign(guard,{x:16.5,y:16.5,stance:1,order:{kind:'guard',tx:16,ty:16,k:-1}});
+  const snapshot=JSON.stringify(s);
+  assert(interceptionTime(s,band)!>0);
+  assert.equal(JSON.stringify(s),snapshot);
+  assert.equal(dispatchWatch(s,band,guard.id),'');
+  for(let i=0;i<100;i++)step(s);
+  assert.equal(guard.honors?.rescues,1);
+  assert(Math.hypot(guard.x-16.5,guard.y-16.5)<.35);
+}
+console.log('Defensive spearmen completed their return from all three distances. Route preview did not mutate play.');
+{
+  const s=outerFarm(5),b=s.companies[0],k=s.kingdoms[0];
+  const shield=spawnCompany(s,k,'militia'),horse=spawnCompany(s,k,'knights');
+  Object.assign(shield,{x:b.x+2,y:b.y,abOn:s.time+10});
+  Object.assign(horse,{x:b.x+4,y:b.y});
+  assert.equal(nearestWatch(s,b),horse);
+  assert(dispatchWatch(s,b,shield.id));assert.equal(dispatchWatch(s,b,horse.id),'');
+}
+{
+  const s=outerFarm(5),b=s.companies[0],k=s.kingdoms[0];
+  const a=spawnCompany(s,k,'archers'),other=spawnCompany(s,k,'knights');
+  Object.assign(a,{x:b.x+1,y:b.y,order:{kind:'guard',tx:Math.floor(b.x)+1,ty:Math.floor(b.y),k:-1}}); other.stance=2;
+  assert.equal(dispatchWatch(s,b,a.id),'');
+  assert(canResume(s));
+  const wrong=copy(s);
+  wrong.companies.find(c=>c.id===a.id)!.order.id=other.id;
+  assert(!canResume(wrong));
+  const twice=copy(s);
+  const guard=twice.companies.find(c=>c.id===other.id)!;
+  guard.then=guard.order;guard.order={...a.order};
+  assert(!canResume(twice));
 }

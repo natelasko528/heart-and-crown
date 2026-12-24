@@ -1,3 +1,4 @@
+import { bannerGoal, wonBanner, contests, scores, surpassed, validRoll, type Contest, type Roll } from './sim/standards';
 // The Royal Annals: what carries over from reign to reign. Its own storage key, read defensively,
 // cleared with everything else by "delete all save data" (every hc_ key). Unlocks are looks only.
 import { prestige, fmtTime, type State } from './sim/sim';
@@ -30,24 +31,34 @@ export const DEEDS: { id: string; name: string; text: string; fact: Fact; goal: 
   ['admiral', 'Admiral', 'Win with two or more ships afloat.', 'naval', 1],
   ['keeps', 'Keep breaker', 'Take three rival keeps, over any number of reigns.', 'keeps', 3],
   ['trade', 'Merchant prince', 'Make 10 trades in one reign.', 'trades', 10],
+  ['heir', 'A name to live up to', 'Beat a veteran record chosen in the Royal Annals.', 'heir', 1],
   ['champion', 'Champion', 'Strike down an enemy general.', 'felled', 1],
   ['grand', 'Lord of the wide land', 'Win on a Grand map.', 'grand', 1],
   ['daily', 'Faithful', 'Score the Daily Realm three days running.', 'streak', 3],
+  ['vanguard','Beyond the standard','Keep the Vanguard oath by winning away from the general.','sworn_away',1],
+  ['kingsguard','Shoulder to shoulder','Keep the Kingsguard oath with the general nearby.','sworn_beside',1],
+  ['wardens','Safe passage','Keep the Wardens oath by saving a road or recovering a sack.','sworn_rescues',1],
   ['decree', 'Law-abiding', 'Win under a weekly decree.', 'decree', 1],
 ].map(([id, name, text, fact, goal]) => ({ id, name, text, fact, goal }) as { id: string; name: string; text: string; fact: string; goal: number });
 export const TITLES: [number, string][] = [[0, 'Reeve'], [6, 'Baron'], [16, 'Earl'], [32, 'Duke'], [52, 'Prince'], [76, 'High King']];
-export const BANNERS: { id: string; name: string; color: string; renown: number }[] = [
+export const BANNERS: { id: string; name: string; color: string; renown: number; trial?:Contest }[] = [
   { id: 'blue', name: 'Royal blue', color: '#3b6fd6', renown: 0 }, { id: 'sky', name: 'Summer sky', color: '#2f9fd0', renown: 6 },
   { id: 'ivory', name: 'Ivory', color: '#e6dcc0', renown: 16 }, { id: 'midnight', name: 'Midnight', color: '#27408f', renown: 32 },
   { id: 'slate', name: 'Slate', color: '#6b7385', renown: 52 }, { id: 'sable', name: 'Sable', color: '#2b2b33', renown: 76 },
+  {id:'sun',name:'Sun gold',color:'#efb536',renown:0,trial:'away'},
+  {id:'frost',name:'Glacier',color:'#85e2fc',renown:0,trial:'beside'},
+  {id:'copper',name:'Copper',color:'#de8143',renown:0,trial:'rescues'},
 ];
+const mottos={away:'Independent command',beside:'Stand together',rescues:'Protect the road'};
+const prize=(kind:Contest)=>BANNERS.find(b=>b.trial===kind)!;
+const earned=(a:Annals,b:typeof BANNERS[number])=>b.trial?!!a.facts['record_'+b.trial]:b.renown<=a.renown;
 export const DEED_RENOWN = 2;
 
 type Score = { score: number; won: boolean; road: string; time: number };
 type Day = { started?: true; first?: Score; best: number };
 export type Summary = { id: string; deeds: string[]; renown: number; daily?: string };
-export type Annals = { v: 1; renown: number; deeds: Record<string, string>; facts: Record<string, number>; maps: Record<string, string[]>;
-  seen: Summary[]; daily: Record<string, Day>; weekly: Record<string, { best: number; won: boolean }>; banner: string };
+export type Annals = { standards?: Roll; trial?: Contest; v: 1; renown: number; deeds: Record<string, string>; facts: Record<string, number>; maps: Record<string, string[]>;
+  archived?:string[]; seen: Summary[]; daily: Record<string, Day>; weekly: Record<string, { best: number; won: boolean }>; banner: string };
 
 const empty = (): Annals => ({ v: 1, renown: 0, deeds: {}, facts: {}, maps: {}, seen: [], daily: {}, weekly: {}, banner: 'blue' });
 const record = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -55,32 +66,44 @@ const count = (v: unknown): v is number => Number.isFinite(v) && (v as number) >
 const DATE = /^\d{4}-\d\d-\d\d$/;
 const own = <T>(o: unknown, ok: (key: string, v: any) => boolean) => Object.fromEntries(Object.entries(record(o) ? o : {}).filter(([k, v]) => k !== '__proto__' && ok(k, v))) as Record<string, T>;
 const score = (v: any): v is Score => record(v) && count(v.score) && typeof v.won === 'boolean' && typeof v.road === 'string' && count(v.time);
+// A transient read error is not an empty archive. Never overwrite player
+// progress with a fallback object when the original could not be read.
+const unreadable=new WeakSet<Annals>();
 /** Whatever is damaged is dropped; the rest is kept. */
 export function annals(): Annals {
   const a = empty();
   try {
     const j = JSON.parse(localStorage.getItem(ANNALS_KEY) || 'null');
     if (!record(j) || j.v !== 1) return a;
+    if(validRoll(j.standards)){
+      a.standards=j.standards;
+      if(contests.includes(j.trial)&&j.standards[j.trial])a.trial=j.trial;
+    }
     if (count(j.renown)) a.renown = j.renown;
     a.deeds = own(j.deeds, (k, v) => DEEDS.some(d => d.id === k) && typeof v === 'string' && DATE.test(v));
     a.facts = own(j.facts, (_k, v) => count(v));
     a.maps = own(j.maps, (_k, v) => Array.isArray(v) && v.every(r => typeof r === 'string'));
     a.daily = own<Day>(j.daily, (k, v) => DATE.test(k) && record(v) && count(v.best) && (v.first === undefined || score(v.first)));
     a.weekly = own(j.weekly, (k, v) => DATE.test(k) && record(v) && count(v.best) && typeof v.won === 'boolean');
+    if (Array.isArray(j.archived)) a.archived=j.archived.filter((key:unknown)=>typeof key==='string'&&key.length<=160);
     if (Array.isArray(j.seen)) a.seen = j.seen.filter((v: any) => record(v) && typeof v.id === 'string' && count(v.renown) && Array.isArray(v.deeds) && v.deeds.every((d: unknown) => typeof d === 'string'));
-    if (BANNERS.some(b => b.id === j.banner && b.renown <= a.renown)) a.banner = j.banner;
-  } catch { /* damaged or unavailable: start fresh */ }
+    if (BANNERS.some(b => b.id === j.banner && earned(a,b))) a.banner = j.banner;
+  } catch { unreadable.add(a); }
   return a;
 }
 function write(a: Annals) {
+  if(unreadable.has(a))return false;
   // Keep the file small: the latest 60 days, 30 weeks and 200 maps.
   const tail = <T>(o: Record<string, T>, n: number, sort = false) => Object.fromEntries((sort ? Object.entries(o).sort() : Object.entries(o)).slice(-n));
-  try { localStorage.setItem(ANNALS_KEY, JSON.stringify({ ...a, daily: tail(a.daily, 60, true), weekly: tail(a.weekly, 30, true), maps: tail(a.maps, 200), seen: a.seen.slice(-20) })); return true; }
+  // Retain IDs after the twenty detailed receipts expire. Old saves must
+  // not credit their result twice. A failed write leaves the old log intact.
+  const archived=[...(a.archived??[]),...a.seen.slice(0,-20).map(v=>v.id)];
+  try { localStorage.setItem(ANNALS_KEY, JSON.stringify({ ...a, archived, daily: tail(a.daily, 60, true), weekly: tail(a.weekly, 30, true), maps: tail(a.maps, 200), seen: a.seen.slice(-20) })); return true; }
   catch { return false; }
 }
-export const titleFor = (renown: number) => TITLES.filter(t => renown >= t[0]).slice(-1)[0][1];
+export const titleFor = (renown: number) => TITLES.filter(t => Math.max(0,renown) >= t[0]).slice(-1)[0][1];
 export const bannerColor = () => BANNERS.find(b => b.id === annals().banner)!.color;
-export function setBanner(id: string) { const a = annals(); if (BANNERS.some(b => b.id === id && b.renown <= a.renown)) { a.banner = id; write(a); } }
+export function setBanner(id: string) { const a = annals(); if (BANNERS.some(b => b.id === id && earned(a,b))) { a.banner = id; write(a); } }
 export const have = (a: Annals, d: typeof DEEDS[number]) => Math.min(d.goal, a.facts[d.fact] ?? 0);
 /** The unearned deed closest to done (first in the list when tied). */
 export const nextDeed = (a: Annals) => DEEDS.filter(d => !a.deeds[d.id]).sort((x, y) => have(a, y) / y.goal - have(a, x) / x.goal)[0];
@@ -99,16 +122,62 @@ export function beginContest(s: State) {
   s.daily.first = !day.started; day.started = true; write(a);
 }
 
+export function trialReminder(t:import('./sim/standards').Trial){
+  return mottos[t.kind]+' · Beat '+t.name+' · Aim for '+(t.score+1)+' '+scores[t.kind]+'.';
+}
+export function chooseTrial(key:string){
+  const a=annals(), kind=contests.find(k=>k===key);
+  if(kind && a.standards?.[kind])a.trial=kind;
+  else if(key==='off')delete a.trial;
+  else return false;
+  return write(a);
+}
+// The browser creates one identity per fresh solo game outside the
+// deterministic simulation. Saves and the result screen reuse it.
+export function beginReign(s:State){
+  if(s.multiplayer || s.reignKey)return;
+  s.reignKey=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
+}
+export function carryTrial(s:State){
+  if(s.multiplayer||s.daily||s.decree||s.standardTrial)return;
+  const a=annals(), kind=a.trial, m=kind&&a.standards?.[kind];
+  if(kind&&m)s.standardTrial={kind,name:m.name,score:m.score};
+}
+
+function trialChoices(a:Annals){
+  const rows=contests.map(kind=>{
+    const m=a.standards?.[kind];
+    if(!m)return '';
+    const active=kind===a.trial;
+    const label=m.score===1?scores[kind].replace('victories','victory').replace('raids stopped or sacks recovered','raid stopped or sack recovered'):scores[kind];
+    const motto=mottos[kind], banner=prize(kind);
+    const memory=m.first?`<small>First victory with ${m.first.officer} · ${fmtTime(m.first.at)}</small>`:'';
+    return `<button class="btn wide" data-s="trial:${active?'off':kind}" aria-pressed="${active}">${active?'✓ ':''}${motto}<small>${m.name} · ${m.score} ${label}</small>${memory}<small>Aim for ${m.score+1} · ${banner.name} ${earned(a,banner)?'earned':'at '+bannerGoal(m)}${active?' · Tap to clear':''}</small></button>`;
+  }).join('');
+  const missing=contests.filter(k=>!a.standards?.[k]);
+  const hint=missing.length?' Discover more records by '+missing.map(k=>({away:'fighting beyond four tiles of your general',beside:'fighting within four tiles of your general',rescues:'turning raiders back or retrieving their loot'})[k]).join(' or ')+'.':'';
+  return rows?`<label class="f">Veteran records</label><p>Pick one for your next solo reign. Use one company at 200 XP. Earn the banner at the marked score. Beat the record for a deed. Fallen veterans count. Excludes daily and weekly contests.</p>${rows}${hint?`<p>${hint}</p>`:""}`:'';
+}
+
 /** Enter a finished reign once. Returns what it earned. */
 export function chronicleReign(s: State): Summary | undefined {
   const o = s.over; if (!o || s.multiplayer) return;
-  const id = `${s.seed}:${s.size}:${s.difficulty}:${o.time.toFixed(1)}:${o.type}:${o.winner}`;
+  const id = s.reignKey??`${s.seed}:${s.size}:${s.difficulty}:${o.time.toFixed(1)}:${o.type}:${o.winner}`;
   const a = annals(), old = a.seen.find(v => v.id === id);
+  if (unreadable.has(a))return;
   if (old) return old;
+  if (a.archived?.includes(id))return {id,deeds:[],renown:0};
   const k = s.kingdoms[0], won = o.winner === 0, f = a.facts;
   const add = (fact: string, n = 1) => { f[fact] = (f[fact] ?? 0) + n; };
   const top = (fact: string, n: number) => { f[fact] = Math.max(f[fact] ?? 0, n); };
   const summary: Summary = { id, deeds: [], renown: won ? s.difficulty + 1 : 0 };
+  for(const role of contests)if(s.swornDeeds?.[role])add('sworn_'+role);
+  if (surpassed(s)) add('heir');
+  if(s.standardTrial && wonBanner(s))add('record_'+s.standardTrial.kind);
+  if(s.standards && validRoll(s.standards))for(const k of contests){
+    const mark=s.standards[k];
+    if(mark && mark.score>(a.standards?.[k]?.score??0))(a.standards??={})[k]={...mark};
+  }
   add('reigns'); add('seconds', Math.round(o.time)); add('kills', k.stats.kills); add('losses', k.stats.losses); add('built', k.stats.built); add('razed', k.stats.razed);
   add('keeps', k.stats.keeps ?? 0); add('felled', k.stats.felled ?? 0); top('trades', k.stats.trades ?? 0); top('best', prestige(s, k));
   if (s.saga?.choices.length === SAGA_ACTS) add('saga');
@@ -141,8 +210,7 @@ export function chronicleReign(s: State): Summary | undefined {
   for (const d of DEEDS) if (!a.deeds[d.id] && (f[d.fact] ?? 0) >= d.goal) { a.deeds[d.id] = dayKey(); summary.deeds.push(d.id); summary.renown += DEED_RENOWN; }
   a.renown += summary.renown;
   a.seen.push(summary);
-  write(a);
-  return summary;
+  return write(a)?summary:undefined;
 }
 
 // ---------- pages ----------
@@ -157,11 +225,19 @@ function rankLine(a: Annals) {
 }
 /** For the end of a reign: what it added to the Annals. */
 export function annalsEndHtml(s: State) {
-  const sum = chronicleReign(s); if (!sum) return '';
+  if (!s.over || s.multiplayer) return '';
+  const sum = chronicleReign(s);
+  if (!sum)return `<section class="annals-end" id="annals-end"><p role="alert">Royal Annals could not save your rewards. Allow storage or free space, then retry before leaving.</p><button class="btn wide" data-s="retry-annals">Retry saving rewards</button></section>`;
   const a = annals(), before = titleFor(a.renown - sum.renown);
   const deeds = sum.deeds.map(id => DEEDS.find(d => d.id === id)!).filter(Boolean);
   return `<section class="annals-end" id="annals-end"><label class="f">The Royal Annals</label>
     <p>+${sum.renown} renown. ${rankLine(a)}${before !== titleFor(a.renown) ? '. <b>A new title, and a new banner in the Annals.</b>' : ''}</p>
+    ${contests.map(role=>{
+      const feat=s.swornDeeds?.[role];
+      return feat?`<div class="deed done"><b>${feat.name} · ${fmtTime(feat.at)}</b><span>Oath kept · ${mottos[role]}</span></div>`:'';
+    }).join('')}
+    ${s.standardTrial?`<div class="deed ${surpassed(s)?'done':''}"><b>${surpassed(s)?'Record broken':'Record held'} · ${s.standardTrial.name}</b><span>${s.standards?.[s.standardTrial.kind]?.name??'Your veterans'} · ${s.standards?.[s.standardTrial.kind]?.score??0} / ${s.standardTrial.score+1} ${scores[s.standardTrial.kind]}</span>${wonBanner(s)&&earned(a,prize(s.standardTrial.kind))?`<span>${prize(s.standardTrial.kind).name} banner available in the Annals</span>`:''}</div>`:''}
+    ${s.standards?'<p>Choose a veteran record to challenge in the Royal Annals.</p>':''}
     ${remembered(s).map(e=>`<div class="deed done"><b>${fmtTime(e.t)} · Remembered in this reign</b><span>${e.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span></div>`).join('')}
     ${deeds.map(d => `<div class="deed done"><b>✓ Deed earned · ${d.name}</b><span>${d.text}</span></div>`).join('')}
     ${nextHtml(a)}${s.daily ? dailyResult(a, s.daily.key) : ''}</section>`;
@@ -172,7 +248,8 @@ export function annalsHtml() {
   const a = annals(), f = a.facts, n = (k: string) => f[k] ?? 0, hours = n('seconds') / 3600;
   const kv = (label: string, v: string | number) => `<div class="kv"><span>${label}</span><b>${v}</b></div>`;
   return page('Royal Annals', `${Object.keys(a.deeds).length} of ${DEEDS.length} deeds`, `<p>${rankLine(a)}</p>${nextHtml(a)}
-    <label class="f">Banner colour</label><div class="banners">${BANNERS.map(b => `<button class="btn" data-s="banner:${b.id}" aria-pressed="${a.banner === b.id}" ${b.renown > a.renown ? 'disabled' : ''}><i style="background:${b.color}"></i>${b.name}<small>${b.renown > a.renown ? `${b.renown} renown` : a.banner === b.id ? 'Flying' : 'Tap to fly'}</small></button>`).join('')}</div>
+    ${trialChoices(a)}
+    <label class="f">Banner colour</label><div class="banners">${BANNERS.map(b => `<button class="btn" data-s="banner:${b.id}" aria-pressed="${a.banner === b.id}" ${!earned(a,b) ? 'disabled' : ''}><i style="background:${b.color}"></i>${b.name}<small>${!earned(a,b) ? b.trial?mottos[b.trial]:`${b.renown} renown` : a.banner === b.id ? 'Flying' : 'Tap to fly'}</small></button>`).join('')}</div>
     <label class="f">Lifetime</label>${kv('Reigns finished', n('reigns'))}${kv('Victories', n('wins'))}${kv('Time on the throne', hours >= 1 ? hours.toFixed(1) + ' hours' : Math.round(n('seconds') / 60) + (Math.round(n('seconds') / 60) === 1 ? ' minute' : ' minutes'))}
     ${kv('Fastest victory', f.fastest ? fmtTime(f.fastest) : 'None yet')}${kv('Best prestige', n('best'))}${kv('Buildings raised', n('built'))}${kv('Companies slain / lost', `${n('kills')} / ${n('losses')}`)}${kv('Keeps taken', n('keeps'))}
     <label class="f">Deeds · ${DEED_RENOWN} renown each. A victory adds 1, 2 or 3 by rivals.</label><div class="deeds">${DEEDS.map(d => a.deeds[d.id]

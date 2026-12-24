@@ -195,3 +195,45 @@
 @media(prefers-reduced-motion:reduce){
   #hero-layer.field #hero-tools button{transition:none}
 }
+
+/* Above the fighting line and below the compass, separate from tactical
+   prompts. The chevrons echo a veteran company's field standard. */
+#hero-deed:not([hidden]){
+  pointer-events:none;position:absolute;left:50%;transform:translateX(-50%);
+  top:calc(var(--top) + var(--portrait) + 52px);
+  width:max-content;max-width:min(460px,100vw - 468px);text-align:center;
+  padding:6px 30px 7px;line-height:1.2;text-shadow:0 2px 2px #0a0d0e;
+  background:linear-gradient(90deg,transparent,#10232afa 9% 91%,transparent);
+  border-block:1px solid transparent;
+  border-image:linear-gradient(90deg,transparent,#be9251 15%,#ffeab4 50%,#be9251 85%,transparent) 1;
+}
+#hero-deed-title{
+  display:block;color:#ffebac;letter-spacing:.04em;
+  font:small-caps 700 clamp(18px,1.6vw,23px)/1.1 Georgia,serif
+}
+#hero-deed-detail:not(:empty){display:block;margin-top:2px;font:600 clamp(13px,1.1vw,16px)/1.2 system-ui;color:#fff5dd}
+#hero-deed.rare #hero-deed-title::before,#hero-deed.rare #hero-deed-title::after{
+  content:"";display:inline-block;width:.59em;height:.69em;vertical-align:baseline;margin:0 .48em;
+  background:linear-gradient(#fff0b2,#d39d4e 46%,#fff2bd 60%,#cc914a);
+  clip-path:polygon(0 0,50% 25%,100% 0,100% 24%,50% 49%,0 24%,0 52%,50% 77%,100% 52%,100% 76%,50% 100%,0 76%)
+}
+@media(prefers-reduced-motion:no-preference){
+  #hero-deed:not([hidden],.still){animation:deed-arrive .24s ease-out}
+  @keyframes deed-arrive{from{opacity:.45;transform:translate(-50%,-6px)}}
+}
+@media(max-width:719px) and (min-height:501px){
+  #hero-deed:not([hidden]){top:calc(var(--top) + var(--portrait) + 144px);max-width:94vw}
+  #hero-layer:has(#hero-decision:not([hidden])) #hero-deed{top:calc(var(--top) + var(--portrait) + 182px)}
+}
+@media(max-height:440px){
+  #hero-deed:not([hidden]){padding:4px 20px 5px;max-width:min(410px,100vw - 424px)}
+  #hero-deed-title{font-size:17px}
+}
+@media(max-width:719px) and (max-height:500px), (max-height:347px){
+  #hero-deed:not([hidden]){
+    top:auto;bottom:calc(var(--bottom) + 54px);
+    max-width:calc(100vw - 346px);padding:3px 13px
+  }
+  #hero-deed-title{font-size:16px}
+  #hero-deed-detail:not(:empty){font-size:12px}
+}

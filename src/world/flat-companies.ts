@@ -29,7 +29,7 @@ function rank(key:Family, v:number) {
 // The same flutter appears across every banner of a house. Cache only
 // distant flags at 2x density, retaining the full moving cloth up close.
 // Rows phase the fabric by under 0.1 px at 1x; columns follow march pace.
-type FlagPage={canvas:HTMLCanvasElement;filled:Uint8Array};
+type FlagPage=HTMLCanvasElement[];
 const flags=new Map<string,FlagPage>();
 function pennon(g:Pen,x:number,y:number,colour:string,t:number,pace:number,small:boolean,award:0|1|2){
   const flap=Math.sin(t*5.8)*1.4;
@@ -38,25 +38,27 @@ function pennon(g:Pen,x:number,y:number,colour:string,t:number,pace:number,small
   if(!small&&(!award||Math.abs(g.getTransform().a)>2)){paint(g,x,y,colour,flap,pace,award===2);return}
   const key=award?colour+award:colour;
   let page=flags.get(key);
-  const w=award?48:32,h=award?58:48,cols=6,rows=17;
+  const w=award?56:32,h=award?60:48,cols=6,rows=17;
   const dx=w-4,dy=h-4;
   if(!page){
     if(flags.size>=8)flags.delete(flags.keys().next().value!);
-    const canvas=document.createElement('canvas');
-    canvas.width=w*cols;canvas.height=h*rows;
-    page={canvas,filled:new Uint8Array(cols*rows)};
-    flags.set(key,page);
+    flags.set(key,page=[]);
   }
   const col=Math.round(pace*(cols-1)),row=Math.round((flap/1.4+1)*(rows-1)/2);
-  const left=col*w,top=row*h,i=row*cols+col;
-  if(!page.filled[i]){
-    const pen=page.canvas.getContext('2d')!;
-    pen.setTransform(2,0,0,2,left+dx,top+dy);
+  // Complete one pace strip before sampling it. Modifying a shared
+  // canvas between draws can trigger copies of its whole backing store.
+  let strip=page[col];
+  if(!strip){
+    strip=page[col]=document.createElement('canvas');
+    strip.width=w;strip.height=h*rows;
+    const pen=strip.getContext('2d')!;
     pen.lineCap='round';
-    paint(pen,0,0,colour,1.4*(row/8-1),col/(cols-1),award===2);
-    page.filled[i]=1;
+    for(let r=0;r<rows;r++){
+      pen.setTransform(2,0,0,2,dx,r*h+dy);
+      paint(pen,0,0,colour,1.4*(r/8-1),col/(cols-1),award===2);
+    }
   }
-  g.drawImage(page.canvas,left,top,w,h,x-dx/2,y-dy/2,w/2,h/2);
+  g.drawImage(strip,0,row*h,w,h,x-dx/2,y-dy/2,w/2,h/2);
 }
 function paintFlag(g:Pen,x:number,y:number,colour:string,flap:number,pace:number){
   const tip=y-16, fly=tip+flap;
@@ -85,13 +87,13 @@ function honorPennon(g:Pen,x:number,y:number,colour:string,flap:number,pace:numb
   g.fillStyle='#392416';g.fillRect(-.78,-1,1.56,22);
   g.fillStyle='#ffe298';
   g.beginPath();g.moveTo(0,-3.3);g.lineTo(-1.25,-.8);g.lineTo(1.25,-.8);g.fill();
-  g.scale(1+pace*.09,1);
+  g.scale(1.13+pace*.09,1.13);
   g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(-8,-2,-17,flap);
   g.lineTo(-14,flap+5.3);g.lineTo(-17,flap+10.5);
   g.quadraticCurveTo(-9,8.5,0,10.5);g.closePath();
   g.fillStyle=colour;g.fill();
-  g.strokeStyle='#3a2218';g.lineWidth=2;g.stroke();
-  g.strokeStyle='#fcd579';g.lineWidth=1;g.stroke();
+  g.strokeStyle='#170e08';g.lineWidth=2.7;g.stroke();
+  g.strokeStyle='#ffdf90';g.lineWidth=1.1;g.stroke();
   g.clip();
   const chevron=(offset:number,ink:string)=>{
     g.beginPath();g.moveTo(-offset,-2);g.lineTo(-offset-3,4.6+flap*.4);g.lineTo(-offset,12);
@@ -148,7 +150,7 @@ function drawDistant(g:Pen,src:HTMLImageElement,key:Family|'crew',frame:number,x
 
 export function drawFormation(g:Pen, seed:number, c:Company,
   v:{walk:number; moving:number; brace:number; face:number; hurt?:number},
-  attack:BattleState, time:number, x:number, y:number, colour:string, reduced:boolean, detail:boolean, gap=Infinity, small=false, solo=false){
+  attack:BattleState, time:number, x:number, y:number, colour:string, reduced:boolean, detail:boolean, gap=Infinity, small=false, solo=false, inspected=false){
   const src=poseSheet('companies'), key=c.type;
   if(!src)return false;
   const variation=variant(seed,c.id,37);
@@ -185,7 +187,18 @@ export function drawFormation(g:Pen, seed:number, c:Company,
       const award=honors?honors.beside?2:1:0;
       pennon(g,mx+(award&&m.key==='militia'?5:-3),grip,colour,now+delay,pace,small,award);
     }
-    if(small)drawDistant(g,src,crew?'crew':m.key,frame,mx,ground);
+    if(inspected){
+      // Light just the selected figures against foliage, leaving the terrain untouched.
+      g.save();
+      g.shadowBlur=4;
+      g.shadowColor='#ffdf97';
+      drawPose(g,src,crew?'crew':m.key,frame,mx,ground);
+      g.shadowBlur=0;
+      g.globalCompositeOperation='lighter';
+      g.globalAlpha*=.24;
+      drawPose(g,src,crew?'crew':m.key,frame,mx,ground);
+      g.restore();
+    }else if(small)drawDistant(g,src,crew?'crew':m.key,frame,mx,ground);
     else drawPose(g,src,crew?'crew':m.key,frame,mx,ground);
   }
   g.restore();

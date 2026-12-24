@@ -1,3 +1,4 @@
+import { contests, validMark, validRoll } from './standards';
 import { validSupplies } from './stolen';
 import { validArmory } from './armory';
 import { validItinerary } from './maneuvers';
@@ -12,7 +13,7 @@ import { validDominion } from './dominion';
 import { validSaga } from './saga';
 import { validOfficer } from './officers';
 import { validFieldOrder } from './general-orders';
-import { B, BOONS, CONTENT, CONTRACTS, DECREES, DT, EDICTS, ERA_NAMES, MAP_SIZES, RES, RULERS, T, TECH, U } from './data';
+import { B, BOONS, CONTENT, CONTRACTS, DECREES, DT, EDICTS, ERA_NAMES, MAP_SIZES, OUTLAW, RES, RULERS, T, TECH, U } from './data';
 import { AMB, EVENTS, step, type Company, type Kingdom, type Order, type State } from './sim';
 import type { Attack } from './battle';
 
@@ -107,6 +108,15 @@ export function looksLikeSave(s: State): boolean {
   if (![s.terrain, s.bAt, s.explored].every(a => Array.isArray(a) && a.length === cells && a.every(Number.isFinite)) ||
       !s.terrain.every(t => terrain.has(t))) return false;
 
+  if(s.reignKey!==undefined&&(s.multiplayer||typeof s.reignKey!=='string'||!/^[a-f0-9]{32}$/.test(s.reignKey)))return false;
+  if(s.standards!==undefined&&(s.multiplayer||!validRoll(s.standards)||Object.values(s.standards).some(m=>m.first&&m.first.at>s.time)))return false;
+  if(s.swornDeeds!==undefined){
+    const d=s.swornDeeds;
+    if(s.multiplayer||s.daily||s.decree||!d||typeof d!=='object'||Array.isArray(d)||
+      !Object.entries(d).every(([k,v])=>contests.some(c=>c===k)&&v&&validMark({name:v.name,score:1})&&
+        Number.isFinite(v.at)&&v.at>=0&&v.at<=s.time))return false;
+  }
+  if(s.standardTrial!==undefined&&(s.multiplayer||s.daily||s.decree||!validMark(s.standardTrial)||!contests.includes(s.standardTrial.kind)))return false;
   const ks = s.kingdoms;
   const owns = (owner: number) => Number.isInteger(owner) && !!ks[owner];
   const campsValid = (k: Kingdom) => k.ai.knownCamps === undefined || (Array.isArray(k.ai.knownCamps) &&
@@ -154,7 +164,8 @@ export function looksLikeSave(s: State): boolean {
       !s.sackedVillages.every(r => tile(r) && Number.isFinite(r.t) && r.t >= 0 && r.t <= s.time &&
         typeof r.name === 'string' && r.name.length > 0 && r.name.length <= 40))) return false;
   if (s.sites !== undefined && (!Array.isArray(s.sites) || !s.sites.every(v => place(v) && typeof v.name === 'string' &&
-    ['village', 'abbey', 'shrine', 'cache'].includes(v.sk) && optionalNumber(v.next) && (v.friend === undefined || owns(v.friend)) &&
+    ['village', 'abbey', 'shrine', 'cache'].includes(v.sk) && optionalNumber(v.next) &&
+    (v.sk!=='village'||v.next===undefined||v.next>=0&&v.next<=s.time+120.000001) && (v.friend === undefined || owns(v.friend)) &&
     (v.sk !== 'cache' || (v.res !== undefined && RES.includes(v.res) && Number.isFinite(v.amt)))))) return false;
   if (s.proj !== undefined && (!Array.isArray(s.proj) || !s.proj.every(p => place(p) && typeof p.name === 'string' &&
     ['manuscript', 'marble', 'hold'].includes(p.kind) && (p.owner === -1 || owns(p.owner))))) return false;
@@ -163,6 +174,9 @@ export function looksLikeSave(s: State): boolean {
     (c.dmgBy===undefined||record(c.dmgBy)&&Object.entries(c.dmgBy).every(([seat,dmg])=>
       String(+seat)===seat&&owns(+seat)&&Number.isFinite(dmg)&&dmg>0) &&
       Object.values(c.dmgBy).reduce((sum,dmg)=>sum+dmg,0)<=c.maxHp-c.hp+1e-6)))) return false;
+  if(s.bounty!=null && (!s.camps?.some(c=>c.kind==='camp'&&c.id===s.bounty!.camp) ||
+    !Number.isFinite(s.bounty.until)||s.bounty.until<0||!Number.isSafeInteger(s.bounty.gold)||
+    s.bounty.gold<0||s.bounty.gold>OUTLAW.bountyGold+20*(ERA_NAMES.length-1)))return false;
   if (s.fights !== undefined && (!Array.isArray(s.fights) || !s.fights.every(f =>
       f && [f.x,f.y,f.seen].every(Number.isFinite) && f.seen <= s.time && (f.general === undefined || f.general === true) &&
       [f.mine,f.foes].every(ids => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id > 0 && id < s.nextId)) &&
@@ -196,14 +210,29 @@ export function looksLikeSave(s: State): boolean {
     && (v.receipt === undefined || (v.receipt && [v.receipt.time, v.receipt.stone, v.receipt.gold].every(Number.isFinite)))
     && v.maxHp > 0 && path(v.path) && v.order && Number.isInteger(v.order.tx) && Number.isInteger(v.order.ty)
     && ['move', 'patrol', 'trade', 'hold', 'return'].includes(v.order.kind)))) return false;
+  let sworn=false;
   const company = (c: Company) => onMap(c) && register(c.id) && order(c.order,ks.length) && path(c.path)
     && [c.order,c.resume,c.then].every(o=>validItinerary(s,o)&&
+      (o?.rescue===undefined||(!s.multiplayer&&c.owner===0&&o===c.order&&o.rescue===true&&o.kind==='attack'&&o.tt==='c'&&o.k===-1&&
+        Number.isSafeInteger(o.id)&&o.id!>0&&o.id!<s.nextId&&o.id!==c.id&&
+        (c.then?.kind==='guard'||c.then?.kind==='hold')))&&
       (o?.meeting===undefined||(!s.multiplayer&&o.meeting===true&&o.kind==='move'&&!o.trip&&c.owner===0)))
     && [c.hp, c.maxHp, c.fight, c.repath].every(Number.isFinite) && c.maxHp > 0
     && [c.pace, c.mor, c.cohesion].every(optionalNumber) && attack(c.swing,ks.length)
     && (c.resume === undefined || order(c.resume,ks.length)) && (c.then === undefined || order(c.then,ks.length))
-    && (c.owner === -1 || owns(c.owner)) && known(U, c.type) && validReadiness(s,c) && validHonors(s,c) && validSupplies(s,c);
+    && (c.returnedFrom===undefined || !s.multiplayer && c.owner===0 && Number.isSafeInteger(c.returnedFrom) &&
+        c.returnedFrom>0 && c.returnedFrom<s.nextId && c.returnedFrom!==c.id)
+    && (c.owner === -1 || owns(c.owner)) && known(U, c.type) && validReadiness(s,c) && validHonors(s,c) && validSupplies(s,c)
+    && (!c.honors?.oath || (!sworn && (sworn=true)));
   if (!Array.isArray(s.companies) || !s.companies.every(company) || !validThreats(s)) return false;
+  if(!s.multiplayer){
+    const assigned=new Set<number>();
+    for(const c of s.companies)if(c.order.rescue){
+      const target=c.order.id!;
+      if(assigned.has(target)||!s.companies.some(u=>u.id===target&&u.owner<0&&u.stolen))return false;
+      assigned.add(target);
+    }
+  }
   for(const b of s.buildings)if(b.garrison!==undefined){
     const c=b.garrison;
     if(s.multiplayer||b.type!=='tower'||b.prog<1||b.hp<=0||!c||!company(c)||c.owner!==b.owner||
@@ -239,6 +268,8 @@ export function looksLikeSave(s: State): boolean {
  * every phase on a copy so validation never advances the player's clock. */
 export function canResume(s: State) {
   try {
+    // A malformed target may disappear during the first recovery tick.
+    if (!looksLikeSave(s)) return false;
     const probe: State = JSON.parse(JSON.stringify(s));
     for (let i = 0; i < Math.ceil(1 / DT); i++) step(probe);
     return looksLikeSave(probe);

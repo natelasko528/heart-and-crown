@@ -4,7 +4,8 @@ import { riverOverlay } from './river-overlay';
 import { app } from '../app';
 import { skyAt } from '../sky';
 import { atmosphere } from '../atmosphere';
-import { B, CATHEDRAL_STAGES, TACT, TIERS, VOLLEY } from '../sim/data';
+import {nearestWatch} from '../sim/pursuit';
+import { U, B, CATHEDRAL_STAGES, TACT, TIERS, VOLLEY } from '../sim/data';
 import { abilityOn, battleState, hostile, onHillRanged, walled, type Company } from '../sim/sim';
 import { projLabel, ZONE } from '../sim/projects';
 import { clearOfMap, currentBattles, TS, placementLabels, selectedSite } from '../render';
@@ -65,9 +66,9 @@ export function overlay(ctx:DrawContext) {
     stroke(color,weight);
     if(dashed)g.setLineDash([]);
   }
-  function label(text:string,[cx,cy]:Point,color=parchment,priority=false) {
+  function label(text:string,[cx,cy]:Point,color=parchment,priority=false,large=false) {
     if(!text || cx<0 || cx>width || cy<top+11 || cy>height)return;
-    g.font='600 12px system-ui,sans-serif';
+    g.font=large?'700 14px system-ui,sans-serif':'600 12px system-ui,sans-serif';
     const w=Math.min(width-10,g.measureText(text).width+15);
     const x=clearOfMap(clamp(cx,5+w/2,width-5-w/2),cy,w,20);
     let y=cy;
@@ -239,7 +240,8 @@ export function overlay(ctx:DrawContext) {
     // The solid token under each company is part of the 3D scene. A gold
     // front arc stays over walls and roofs so a selection is never lost.
     if(sel){
-      g.beginPath();g.ellipse(x,y,r*1.2,r*1.2*squash,0,-.32,Math.PI+.32);stroke('#ffd24a',marked?3.5:3);
+      const outer=r*(c.stolen?1.01:1.2);
+      g.beginPath();g.ellipse(x,y,outer,outer*squash,0,-.32,Math.PI+.32);stroke('#ffd24a',marked?3.5:3);
     }
   }
   battleFx(s,g,visible,altitude,centre);
@@ -279,10 +281,29 @@ export function overlay(ctx:DrawContext) {
       break;
     }
   }
+  // Name the two possible responders on the map, while there is room
+  // beside them. Reject any position that would cover a combatant.
+  const carrier=app.selE&&companies.find(u=>u.c.id===app.selE&&u.c.stolen);
+  if(carrier&&width>=700&&unit>=58){
+    const escort=nearestWatch(s,carrier.c),general=s.generals?.[0];
+    const identify=(subject:Point,name:string)=>{
+      const [x,y]=subject;
+      if(y<top+45||y>height-112||x<20||x>width-20)return;
+      const sign=x<carrier.x?-1:1,dx=Math.max(90,unit*.8);
+      const cx=x+sign*dx,cy=y-35;
+      if(cx<60||cx>width-60||companies.some(u=>Math.abs(cx-u.x)<u.r+38&&Math.abs(cy-u.y)<lift*.7))return;
+      label(name,[cx,cy],'#fff1bd',false,true);
+    };
+    if(general&&general.hp>0&&general.downUntil<=s.time)identify(ground(general.x,general.y),'General');
+    if(escort)identify(company(escort),U[escort.type].name);
+  }
   for(const {c,x,y0,sel,shown,nerve} of lines){
     const ours=c.owner===app.onlineSeat,fighting=s.time-c.fight<3;
-    if(!ours && (!compact || sel || !fighting))crest(x+clamp(.36*unit,19,37),y0,c.owner,compact?5:6);
-    if(sel){
+    if(!ours && !c.stolen && (!compact || sel || !fighting))crest(x+clamp(.36*unit,19,37),y0,c.owner,compact?5:6);
+    if(c.stolen) {
+      // One legible label replaces the stacked faction badge and pointer.
+      label('Loot',[x,Math.max(top+12,y0-15)],parchment,true,true);
+    }else if(sel){
       const tip=y0-9;
       g.beginPath();g.moveTo(x-7,tip-9);g.lineTo(x,tip);g.lineTo(x+7,tip-9);g.closePath();
       g.fillStyle='#ffd24a';g.strokeStyle='#1b1108';g.lineWidth=3;g.stroke();g.fill();
@@ -292,7 +313,7 @@ export function overlay(ctx:DrawContext) {
       if(nerve)bar(x,y0+7,(c.mor??100)/100,c.mor!<40?'#ffae67':blue,undefined,2);
     }
     const focused=sel && (!ours || app.sel.length===1);
-    if((focused || (!compact && unit>65 && s.time-(c.flank??-5)<1.4)) && !place) {
+    if(!c.stolen && (focused || (!compact && unit>65 && s.time-(c.flank??-5)<1.4)) && !place) {
       const status=c.route!==undefined ? 'Routing' : s.time-(c.flank??-5)<1.4 ? 'Flanked' :
         walled(s,c)?'Shield wall':abilityOn(s,c) && c.type==='knights'?'Charge':
         abilityOn(s,c) && c.type==='siege'?'Fire pots':focused && battleState(s,c).braced?'Braced':

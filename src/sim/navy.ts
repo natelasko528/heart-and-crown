@@ -4,7 +4,7 @@ import { HOUSES } from './dominion';
 import { attackDue, beginAttack, cancelWindup, expireAttack, recordHit, strengthFactor } from './battle';
 import { COMBAT, DT, RES, T, TACT, U, VOLLEY, type Cost } from './data';
 import { armsAtk, armsMail, atkMul, canAfford, fireMul, findPath, getB, orderCompany, hostile, hurtBuilding, hurtCompany, isDone, rangeOf, reveal, toast, walled,
-  storeCap, type Building, type Company, type State } from './sim';
+  seesTile, storeCap, type Building, type Company, type State } from './sim';
 import { banks } from './waterways';
 import { blockaded, convoyLanded, followFleet, gunDeck, releaseConvoy, shareConvoyGoal, updateConvoy } from './river-orders';
 
@@ -848,6 +848,9 @@ function nearest(s: State, v: Ship, targets: Foe[]): Foe | undefined {
     if (t.hp <= 0 || !hostile(s, v.owner, t.owner) || ('tut' in t && t.tut) ||
         (!('order' in t) && t.type !== 'harbor') || (v.target !== undefined && v.target !== t.id)) continue;
     const d = distance(v, t);
+    // Recheck on every windup tick. Night sight can be shorter than cutter range.
+    if (d < limit && v.owner===0 && !s.multiplayer && t.owner<0 && 'order' in t && t.order.kind==='recall' &&
+        !seesTile(s,0,Math.floor(t.x),Math.floor(t.y))) continue;
     if (d < limit) { limit = d; best = t; }
   }
   return best;

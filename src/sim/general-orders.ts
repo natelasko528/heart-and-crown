@@ -150,6 +150,24 @@ function march(s: State, g: General, dest: number, path: number[]) {
   return next === dest && g.x === x && g.y === y;
 }
 
+// Estimate time to land the first hit at the current loading site. Step
+// a copy along the real route; never predict where a hidden band will go.
+const forecasts=new WeakMap<State,{band:number;until:number;seconds:number}>();
+export function interceptionTime(s:State,band:Company){
+  const g=s.generals?.[0];
+  if(!g||s.multiplayer||!band.stolen||g.hp<=0)return;
+  const old=forecasts.get(s);
+  if(old?.band===band.id&&s.time<old.until)return old.seconds;
+  const dest=tile(s,band), path=pathTo(s,g,dest,false), rider={...g};
+  let seconds=Infinity;
+  if(path)for(let n=1;n<=100;n++){
+    if(inReach(s,rider,band)&&g.strikeAt<=s.time+n*DT+1e-7){seconds=n*DT;break}
+    if(!inReach(s,rider,band))march(s,rider,dest,path);
+  }
+  forecasts.set(s,{band:band.id,until:s.time+1,seconds});
+  return seconds;
+}
+
 // An attack move detours only for local contacts. A unit across an impassable
 // river, or a long ride around it, must not pin the march in place.
 function engage(s: State, g: General, foe: StrikeTarget, directed: boolean) {

@@ -28,6 +28,11 @@ for(const name of ['militia','archers','bandits','brigands','knights','siege']){
   // A locked vertex can still be orphaned as its neighbours collapse.
   // Check the support of each limb in 256 directions and pin the whole
   // supporting triangle if its projected edge retreats over half a pixel.
+  // Riders project at 79% scale. Keep the same half-pixel perimeter at
+  // 100px/tile, allowing interior facets up to 0.65px of displacement.
+  const mounted=name==='knights';
+  const edge=mounted?.00632:.005, interior=mounted?.0082:.005;
+  const goal=3*Math.floor(input.length/(mounted?10:9));
   const bounds=[];
   for(const part of joints.values())for(let i=0;i<256;i++){
     const y=2*i/255-1,r=Math.sqrt(Math.max(0,1-y*y)),x=r*Math.cos(i*2.39996),z=r*Math.sin(i*2.39996);
@@ -38,11 +43,11 @@ for(const name of ['militia','archers','bandits','brigands','knights','siege']){
   let indices,error;
   for(let attempt=0;attempt<10;attempt++){
     [indices,error]=MeshoptSimplifier.simplifyWithAttributes(input,position.array,3,uv.array,2,[0,0],lock,
-      3*Math.floor(input.length/9),.005,['ErrorAbsolute']);
+      goal,interior,['ErrorAbsolute']);
     const kept=new Set(indices);
     let changed=false;
     for(const {part,best,distance} of bounds){
-      const min=distance(best)-.005;
+      const min=distance(best)-edge;
       if(part.some(j=>kept.has(j)&&distance(j)>=min))continue;
       const face=3*Math.floor(part.indexOf(best)/3);
       for(let i=0;i<3;i++)lock[part[face+i]]=1;
@@ -51,7 +56,7 @@ for(const name of ['militia','archers','bandits','brigands','knights','siege']){
     if(!changed)break;
     assert.ok(attempt<9,name+' silhouette');
   }
-  assert.ok(error<=.005 && indices.length<input.length && indices.length%3===0,name);
+  assert.ok(error<=interior && indices.length<input.length && indices.length%3===0,name);
   // Keep every joint and material. Check for accidental connections across
   // moving parts, including the separate upper and lower legs.
   const tags=ids=>new Set(Array.from(ids,tag));

@@ -1,3 +1,4 @@
+import { swear } from '../src/sim/honors';
 import assert from 'node:assert/strict';
 import { T, U, CADENCE, type UType } from '../src/sim/data';
 import { canResume, looksLikeSave } from '../src/sim/checkpoint';
@@ -76,9 +77,12 @@ function restore(s:State){
 {
   let s=field(),tower=placeBuilding(s,s.kingdoms[0],'tower',13,14,true)!;
   const c=company(s,'archers',11),other=company(s,'militia',9);
+  assert(swear(s,c,'rescues'));
   assert(garrison(s,c,tower));assert(!garrison(s,other,tower));tick(s,40);
   assert.equal(tower.garrison,c);assert(!s.companies.includes(c));assert.equal(armyRoster(s,0).length,2);
   s=restore(s);tower=s.buildings.find(b=>b.id===tower.id)!;
+  assert.equal(tower.garrison?.honors?.oath?.kind,"rescues");
+  assert(!swear(s,s.companies.find(u=>u.id===other.id)!,"away"));
   const duplicate=copy(s);duplicate.companies.push(duplicate.buildings.find(b=>b.id===tower.id)!.garrison!);
   assert(!looksLikeSave(duplicate));
   assert(leaveTower(s,tower));assert(!leaveTower(s,tower));

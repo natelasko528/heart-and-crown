@@ -50,27 +50,39 @@ export function formationCosts(lib:Library){
   };
 }
 
+// Selecting the whole army at overview scale must not act like zooming
+// every model in. Retain the earlier transition for a lone inspection.
+export function closeOnMap(id:number,scale:number,held:boolean,inspecting:boolean,count:number){
+  const entry=99+(id*17)%43-(inspecting?18:0);
+  return scale>=Math.max(count>12?101:0,entry-(held?15:0));
+}
+
 export function chooseDetail(ranks:Rank[],mode:'map'|'field',scale:number,compact:boolean,cpu:boolean){
   let total=0,budget=cpu?88000:166000;
   for(const f of ranks){
     f.item.detail=undefined;
     total+=f.cost.base;
   }
-  const candidates=ranks.filter(f=>f.close).sort((a,b)=>a.priority-b.priority);
+  // Never spend the close-mesh budget on an off-centre bystander
+  // before the formation the player is inspecting at the same zoom.
+  const candidates=ranks.filter(f=>f.close).sort((a,b)=>
+    (mode==='map'?Number(b.selected)-Number(a.selected):0)||a.priority-b.priority);
   for(const {item,cost} of candidates){
     if(cost.extra>budget)continue;
     budget-=cost.extra;
     total+=cost.extra;
     item.detail=mode;
   }
-  // At 100 pixels per tile the nominal simplification error is half a pixel.
+  // At 100 pixels per tile the silhouette error stays within half a pixel.
   // Retain the same ranks during small pinches and pans. First-person,
-  // selected and close companies always keep their existing detail.
+  // small selections and close companies keep their existing detail.
+  // Select All uses the usual overview budget for distant formations.
   const target=cpu?140000:compact?190000:300000;
   if(mode==='map'&&total>target){
-    const distant=ranks.filter(f=>f.cost.saving>0&&!f.selected&&!f.item.detail&&
-      scale<=94+(f.c.id*17)%7+(f.item.overview?8:0));
-    const order=(f:Rank)=>f.priority+(f.item.overview?.45:0);
+    const massSelection=ranks.length>12||ranks.filter(f=>f.selected).length>4;
+    const distant=ranks.filter(f=>f.cost.saving>0&&(massSelection||!f.selected)&&!f.close&&
+      scale<=100+(f.item.overview?3:0));
+    const order=(f:Rank)=>f.priority+(f.item.overview?.45:0)-(f.selected?4:0);
     distant.sort((a,b)=>order(b)-order(a));
     for(const f of ranks)f.item.overview=false;
     for(const f of distant){

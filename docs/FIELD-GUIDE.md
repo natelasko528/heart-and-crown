@@ -225,3 +225,25 @@ Settings saves the touch delay, camera speeds, command size, tactical palette, g
 ## The River Oath
 
 Tap once to unlock the soundtrack. **Menu → Settings** lets you change music independently of effects and weather. As you sail, scout, build prosperity or pursue studies, the music follows sustained activity. Brief skirmishes can pass without a change. In multiplayer, your own ruler’s battles and nearby visible threats drive the combat music. The game downloads tracks as needed and can fall back to synthesized music offline.
+
+### Sending the watch
+
+Send troops to the threatened farm as soon as you get the warning. In solo play thieves spend six game seconds loading stolen food and gold, or ten if the camp is within three tiles. Use **Find** on the warning. While choosing an intercept, play slows to quarter speed. Giving an order, closing the choice or using a speed control ends the slowdown. A paused game stays paused. **Send general** recovers the sack with one damaging strike. The first personal recovery of a reign earns one extra point in Command school. To keep your general in place, choose the single company marked **Return to post**. The nearest available company holding or guarding will head back to its orders when the goods are safe or the trail goes cold. Use **Recall now** to break off and return early. The personal escort stays with the general. Resting, routing, garrison-bound, hold-fire and siege companies stay out of this watch. **Pursue** commits every field company to the attack. You can pause to decide. A distant farm is safer with a watch nearby.
+
+### Swearing an oath
+
+In a regular solo game, select one recruit or seasoned company in **Army**, then find **Field orders**. One company can swear an oath for life. It takes a name immediately. The first matching deed earns at least Seasoned rank. The second earns Veteran. Normal combat XP can promote the company sooner. A sworn company also shares a victory if its last hit was on the same enemy company or camp in the five seconds before another of your fighters finished it. Finish the reign to record its first deed and time. Your first success with each of the three roles earns two renown in the Annals.
+
+- **Vanguard** wins fights away from the general.
+- **Kingsguard** wins within four tiles of the general.
+- **Wardens** drive raiders back or recover a stolen sack.
+
+If the Wardens are idle when the raid warning appears, tap **Send Wardens** to guard the threatened building. A defending company can get credit if your general or a fort finishes a band within four seconds of its last hit.
+
+A sworn company keeps its name when it earns its veteran standard. Its oath stays with it in a tower or on a ship. If it falls, another company can take up an oath. The oath is optional and does not change which companies can earn standards.
+
+### Challenging a veteran record
+
+Finish a reign with a named company that has won a fight or recovered supplies. Fallen veterans count too. Open **Annals** on the title screen and pick a record for independent victories, victories within four tiles of the general or protecting the road. **Protect the road** counts both stolen sacks recovered and raiding parties turned back by your company before they could steal. Each victory counts toward only one of the two battle records. Tap it again to clear the choice. The first shared victory records the officer’s name at the time. Select one company and open its battlefield details to see that memory. Veteran record holders carry it into the Annals. Your best results are stored on this device.
+
+In your next regular solo game, look in **Army** to see each company's progress. One company needs to reach 200 XP and beat the old number. Ties leave the record with its holder. Complete the reign to earn the deed **A name to live up to** and two renown the first time. For a banner colour in the Annals, match the selected score or reach three, whichever comes first. Breaking the record is a separate achievement. Win **Independent command** for Sun gold, **Stand together** for Glacier and **Protect the road** for Copper. Select the colour to fly it in your next realm. Your selection stays active until you change or clear it. Each new reign uses the latest personal best. A save already in progress keeps the target it started with. This optional challenge is skipped in daily, weekly and online games.

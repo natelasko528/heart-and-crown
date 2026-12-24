@@ -146,3 +146,8 @@
     max-height:min(52dvh,calc(100dvh - var(--topH) - var(--tutH) - 68px - var(--sab)))!important
   }
 }
+@media(min-width:360px) and (max-width:599px) and (orientation:portrait) and (min-height:720px){
+  #app #top #chips:has(+ #strip) .chip img.stock-art {max-width:30px;max-height:30px}
+  #app.busy:has(#sheet[data-panel=army]) #top #chips .chip img.stock-art{width:28px;height:28px;max-width:28px;max-height:28px}
+  #app.busy:has(#sheet[data-panel=army]) #top #chips .chip {height:64px}
+}

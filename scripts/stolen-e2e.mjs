@@ -1,3 +1,4 @@
+import { checkContrast } from './control-contrast.mjs';
 // Stage a theft on the last pillage tick. Use the map controls to pursue the thief.
 import assert from 'node:assert/strict';
 export const waitUntil='load';
@@ -30,7 +31,68 @@ export default async function supplies({page,evalJs,shot,tapSel,ff,wait}){
   const intercept='[data-a="intercept:'+id+'"]';
   await page.waitForSelector(intercept,{visible:true,timeout:5000});
   assert(!await page.$('[data-a="supplies:'+id+'"]'), 'The finding prompt was consumed');
-  await shot('pursuit');
+  await shot('before-dispatch');
+  if(process.env.WATCH==='1'){
+    const guard=await evalJs(()=>{
+      const {app,sim}=__hc,s=app.s,k=s.kingdoms[0],archers=sim.spawnCompany(s,k,'archers');
+      Object.assign(archers,{x:k.hx+2.5,y:k.hy+.5+(k.hy<s.h/2?1:-1),order:{kind:'hold',tx:k.hx+2,ty:k.hy+(k.hy<s.h/2?1:-1),k:-1}});
+      app.ui++;
+      return archers.id;
+    });
+    await page.waitForSelector('#send-watch',{visible:true});
+    await wait(240);
+    assert(await page.$eval('#send-watch',b=>{
+      const r=b.getBoundingClientRect();
+      return r.height>=44&&r.left>=0&&r.right<=innerWidth&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }));
+    const controls=await evalJs(()=>[...document.querySelectorAll('.pursuit button')].map(b=>{
+      const r=b.getBoundingClientRect();
+      return [b.id,r.width,r.height,b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))];
+    }));
+    console.log('Dispatch buttons',controls);
+    assert(controls.every(([,w,h,active])=>w>=44&&h>=44&&active));
+    const overflow=await evalJs(()=>Math.max(document.documentElement.scrollWidth-innerWidth,...[...document.querySelectorAll('.pursuit')].map(e=>e.scrollWidth-e.clientWidth)));
+    console.log('Watch overflow',overflow);assert(overflow<=1);
+    await checkContrast(page,[['#send-watch'],['#camp-general'],['#e-attack']]);
+    assert(await page.$eval('.pursuit',e=>e.innerText.includes('Flee in')));
+    await shot('watch');
+    await tap('#send-watch');
+    assert(await evalJs(id=>__hc.app.s.companies.find(c=>c.id===id).order.rescue,guard));
+    await page.waitForSelector('#watch-back',{visible:true});
+    await tap('#watch-back');
+    assert.equal(await evalJs(id=>__hc.app.s.companies.find(c=>c.id===id).order.kind,guard),'hold');
+    await tap('#send-watch');
+    await wait(220);await shot('watch-sent');
+    const layout=await evalJs(()=>['#watch-back','#e-close','#clock'].map(q=>{
+      const b=document.querySelector(q),r=b.getBoundingClientRect();
+      return [q,r.width,r.height,b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))];
+    }));
+    console.log('Watch controls',layout);
+    assert(layout.every(([,w,h,active])=>w>=44&&h>=44&&active));
+    if(process.env.REALTIME==='1')await tap('#clock');
+    else await ff(3);
+    await page.waitForSelector('#toasts .recovered',{visible:true,timeout:15000});
+    assert(await page.$eval('#toasts .recovered',e=>e.textContent.includes('25 food and 15 gold')));
+    const result=await evalJs(id=>{const s=__hc.app.s,c=s.companies.find(c=>c.id===id);return [c.order.kind,c.honors?.rescues,!!s.generals[0].field]},guard);
+    assert.deepEqual(result,['hold',1,false]);
+    await wait(180);await shot('watch-recovered');
+    if(process.env.REALTIME==='1'){
+      await wait(1800);
+      assert(await page.$('#toasts .recovered'));
+    }
+    await ff(4);
+    await wait(240);
+    const home=await evalJs(id=>{
+      const s=__hc.app.s,c=s.companies.find(c=>c.id===id);
+      return Math.hypot(c.x-c.order.tx-.5,c.y-c.order.ty-.5);
+    },guard);
+    console.log('Distance from original post',home);
+    assert(home<.35,'Watch must be back at the original post');
+    await page.waitForFunction(()=>document.querySelector('#toasts')?.innerText.includes('Archers back at post'),{timeout:6000});
+    await shot('watch-post');
+    console.log('One tap dispatched a watch, recovered the sack and restored its post without moving the general.');
+    return;
+  }
   await tap(intercept);
   assert.deepEqual(await evalJs(()=>__hc.app.s.generals[0].field?.target),{type:'company',id});
   await ff(3); await wait(250);

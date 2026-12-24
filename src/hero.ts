@@ -62,6 +62,36 @@ const hint=(message:string,ms=2350)=>{
   hintUntil=performance.now()+ms;
 };
 
+// Keep a deed separate from the fast-changing interaction hints. At most one
+// exceptional deed waits behind another, so a melee cannot build a backlog.
+type Deed={title:string; detail:string; rare:boolean};
+let shown:Deed|undefined, pending:Deed|undefined, deedTime=0, deedFrame=0;
+function announce(deed:Deed){
+  if(shown?.rare){
+    if(deed.rare)pending=deed;
+    return;
+  }
+  shown=deed;
+  deedTime=deed.rare?4800:3200;
+  deedFrame=performance.now();
+  const banner=el('deed');
+  banner.hidden=false;
+  banner.classList.toggle('rare',deed.rare);
+  banner.classList.toggle('still',pov.reduced);
+  text('deed-title',deed.title);
+  text('deed-detail',deed.detail);
+}
+function advanceDeed(){
+  const now=performance.now();
+  // A paused, hidden or stalled frame is not time spent reading.
+  if(app.speed&&!kit&&!document.hidden)deedTime-=Math.min(350,now-deedFrame);
+  deedFrame=now;
+  if(deedTime>0)return;
+  shown=undefined;
+  el('deed').hidden=true;
+  if(pending){announce(pending);pending=undefined}
+}
+
 function kitRefresh(s:State,force=false){
   if(!kit)return;
   const g=generals(s)[room?.seat??0],id=weapon(g);
@@ -246,6 +276,9 @@ function start(s:State) {
       ${room?'<span id="hero-clock" aria-label="Time remaining"></span>':'<button data-hero="pause" id="hero-pause" aria-label="Pause"></button>'}<button data-hero="map" id="hero-map" aria-label="Return to map"><i class="hero-medal"></i><span>Map</span> ${key('Esc')}</button>
     </header>
     <button id="hero-decision" data-hero="map" hidden>Decision waiting · Map</button>
+    <div id="hero-deed" role="status" aria-atomic="true" hidden>
+      <strong id="hero-deed-title"></strong><span id="hero-deed-detail"></span>
+    </div>
     <div id="hero-hint" role="status"></div><i id="hero-aim"></i>
     <div id="hero-impact" aria-live="polite"></div>
     <div id="hero-stick" aria-label="Movement stick"><i id="hero-thumb"></i></div>
@@ -331,6 +364,7 @@ export function leaveGeneral(){
   pov.realm=null;
   current=null;
   clearHeroInput();
+  shown=pending=undefined;
   layer.close();
   layer.classList.remove('field','using-pad');
   root().classList.remove('hero-active');
@@ -465,7 +499,7 @@ export function heroFrame(s:State){
       if(d.perfect){sfx.heroDefend(true);hint('Timed block · Counter now',1000);haptic(14)}
       else sfx.heroContact(0,true);
     }
-    const gold=s.kingdoms[0].res.gold, camps=s.kingdoms[0].stats.camps??0;
+    const {food,gold}=s.kingdoms[0].res, camps=s.kingdoms[0].stats.camps??0;
     const before=feat(s);
     const contact=d.resolve(now,power=>directContact(s,g,power));
     if(contact){
@@ -474,13 +508,24 @@ export function heroFrame(s:State){
         haptic(d.index===2?18:9);
         const label=d.hit.camp?'Camp':d.hit.down?'Defeated':d.hit.blocked?'Guarded':d.counter?'Counter':d.index===2?'Finisher':'Hit';
         text('impact',label+'  −'+Number(d.hit.damage.toFixed(1)));
-        if(d.hit.camp && d.hit.down){
-          const earned=Math.round(s.kingdoms[0].res.gold-gold);
-          const training=!camps&&rallyTrainingEarned(s)?' · Rally training unlocked in Army → General':'';
-          const result=feat(s);
-          const victory=result&&result!==before?result.message:'Bandit camp destroyed';
-          hint((result?.rescue?'Camp destroyed · ':'')+victory+(earned>0?' · +'+earned+' gold':'')+training,training?4500:2350);
-        }else if(feat(s)!==before)hint(feat(s)!.message,2000);
+        const after=feat(s),result=after!==before?after:undefined;
+        const camp=!!d.hit.camp&&d.hit.down;
+        if(camp||result){
+          const stand=result?.message.startsWith('Last stand · ');
+          const title=stand?'Last stand':result?.rescue?'Supplies recovered':camp?'Camp destroyed':'Victory';
+          const lines=[];
+          if(camp&&!result)lines.push('Camp claimed by another realm');
+          if(camp&&title!=='Camp destroyed')lines.push('Camp destroyed');
+          if(result&&(!camp||(stand&&result.rescue))){
+            const deed=result.message.replace(/^Last stand · /,'');
+            if(deed!==title)lines.push(deed);
+          }
+          const foodGain=Math.round(s.kingdoms[0].res.food-food),goldGain=Math.round(s.kingdoms[0].res.gold-gold);
+          if(foodGain>0)lines.push('+'+foodGain+' food');
+          if(goldGain>0)lines.push('+'+goldGain+' gold');
+          announce({title,detail:lines.join(' · '),rare:!!(stand||result?.rescue||camp)});
+          if(camp&&!camps&&rallyTrainingEarned(s))hint('Rally training unlocked in Army → General',4800);
+        }
       }else if(!padStrike && strikeFinger<0 && !held.has(' ')) hint(strikeHint(s),1200);
     }
     if(!weapons[weapon(g)].ranged&&!contact&&!d.attacking(now)&&(d.queued||strikeFinger>=0||padStrike||held.has(' ')))swing(s);
@@ -604,6 +649,7 @@ function drive(s:State,dt:number){
 }
 function readout(s:State){
   const h=generals(s)[room?.seat??0],k=s.kingdoms[h.owner];
+  if(shown)advanceDeed();
   if(kit){kitRefresh(s);return}
   const a=k.hx+.5-h.x,b=k.hy+.5-h.y;
   const cool=seconds(h.readyAt,s),buff=seconds(h.rallyUntil,s);
