@@ -13,6 +13,31 @@ export default async function game({page,evalJs,shot,tapSel,wait}){
   await page.$eval('#seed',e=>{e.value='1739';e.dispatchEvent(new Event('input',{bubbles:true}))});
   for(const key of ['start','brief-go'])await tap('[data-s="'+key+'"]');
   await tap("#clock");
+  if(process.env.FARM_WATCH==='1'){
+    await evalJs(()=>{
+      const {app,step,sim}=__hc,s=app.s,k=s.kingdoms[0];
+      const cell=s.explored.map((_,i)=>({x:i%s.w,y:Math.floor(i/s.w)}))
+        .filter(t=>!sim.canPlace(s,k,'farm',t.x,t.y)).sort((a,b)=>Math.hypot(a.x-k.hx,a.y-k.hy)-Math.hypot(b.x-k.hx,b.y-k.hy))[0];
+      const farm=sim.placeBuilding(s,k,'farm',cell.x,cell.y);
+      while(farm.prog<1&&s.time<80)step(s);
+      app.ui++;
+    });
+    await tap('#nav-army');await tap('#house-skill');
+    const id=await evalJs(()=>__hc.app.s.companies.find(c=>c.owner===0).id);
+    await tap('#co-'+id);await tap('[data-a="swear:rescues,'+id+'"]');
+    await page.waitForSelector('#watch-farm',{visible:true,timeout:5000});
+    await wait(300);await shot('farm-order');await tap('#watch-farm');
+    const data=await evalJs(()=>{
+      const {app,step}=__hc,s=app.s;
+      while(!s.swornDeeds&&s.time<150)step(s);
+      app.ui++;
+      const company=s.companies.find(c=>c.honors?.oath);
+      return [s.time,company.honors,company.xp];
+    });
+    console.log('Farm watch from a fresh game',data);
+    assert(data[1].oath.kept===1&&data[2]===80&&!data[1].defended&&!data[1].rescues);
+    await wait(500);await shot('watch-earned');return;
+  }
   if(process.env.OATH_SCOUT==='1'){
     await tap('#nav-army');await tap('#house-skill');
     const id=await evalJs(()=>__hc.app.s.companies.find(c=>c.owner===0).id);

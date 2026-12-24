@@ -748,6 +748,17 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
       case 'commander-toggle':
         generalMap.army=generalMap.army===s||!app.sel.length||!canLeadArmy(s,0)?null:s;
         break;
+      case 'watch-farm': {
+        const [id,site]=arg.split(',').map(Number);
+        const [c]=selected(s),farm=getB(s,site);
+        if(cardForced||s.multiplayer||app.sel.length!==1||c?.id!==id||c.honors?.oath?.kind!=='rescues'||
+          c.honors.oath.kept||!farm||farm.owner!==0||farm.hp<=0||!isDone(farm)||farm.type!=='farm')break;
+        if(wardens(s)!==c){say('Wardens are busy. Select them and tap a farm to redirect.','warn');break;}
+        if(!canReach(s,c,farm.x,farm.y)){say('No land route. Tap another farm.','warn');break;}
+        orderGroup(s,[c],'guard',farm.x,farm.y,{id:farm.id});
+        closeSheet();centreTile(farm.x,farm.y);orderMark(farm.x+.5,farm.y+.5,'guard');
+        say('Wardens sent · Guard the farm for 45s','receipt');break;
+      }
       case 'defend-site': {
         const [id,site]=arg.split(',').map(Number);
         const why=defendSite(s,id,site);

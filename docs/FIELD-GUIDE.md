@@ -236,7 +236,7 @@ In a regular solo game, select one recruit or seasoned company in **Army**, then
 
 - **Vanguard** wins fights away from the general.
 - **Kingsguard** wins within four tiles of the general.
-- **Wardens** drive raiders back or recover a stolen sack.
+- **Wardens** drive raiders back or recover a stolen sack. For their first deed they can also guard completed farms for a total of 45 game seconds. Choose **Guard nearest farm** or tap a farm with the company selected. Stay within two tiles on guard with hold fire off. Leaving pauses the watch. This quiet duty never adds a raid or rescue to a veteran record.
 
 After swearing Vanguard or Kingsguard, tap **Send general to explore** to start scouting. Once you discover a camp, the same space offers **Show discovered camp**. You decide who attacks.
 

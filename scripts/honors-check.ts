@@ -147,3 +147,8 @@ for(const outcome of ['joint','expired','other','solo'] as const){
   }
 }
 console.log('One credit for a timely assist or personal blow. No credit for stale or unrelated targets.');
+{
+  const s=game(),trebuchet=spawnCompany(s,s.kingdoms[0],'siege');
+  assert(!swear(s,trebuchet,'rescues'));
+  assert(swear(s,trebuchet,'away'));
+}

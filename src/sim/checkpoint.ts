@@ -5,7 +5,7 @@ import { validItinerary } from './maneuvers';
 import { validateSteward } from './steward';
 import {validRiverOrders} from './river-orders';
 import { validBook } from './marshal';
-import { validHonors, validService } from './honors';
+import { validCompanyName, validHonors, validService } from './honors';
 import { validReadiness, foot } from './readiness';
 import { validBanners } from './banners';
 import { validThreats } from './duel';
@@ -160,7 +160,7 @@ export function looksLikeSave(s: State): boolean {
       !s.sackedVillages.every(r => tile(r) && Number.isFinite(r.t) && r.t >= 0 && r.t <= s.time &&
         typeof r.name === 'string' && r.name.length > 0 && r.name.length <= 40))) return false;
   if (s.sites !== undefined && (!Array.isArray(s.sites) || !s.sites.every(v => place(v) && typeof v.name === 'string' &&
-    ['village', 'abbey', 'shrine', 'cache'].includes(v.sk) && optionalNumber(v.next) &&
+    (v.sk!=='village'||validCompanyName(v.name)) && ['village', 'abbey', 'shrine', 'cache'].includes(v.sk) && optionalNumber(v.next) &&
     (v.sk!=='village'||v.next===undefined||v.next>=0&&v.next<=s.time+120.000001) && (v.friend === undefined || owns(v.friend)) &&
     (v.sk !== 'cache' || (v.res !== undefined && RES.includes(v.res) && Number.isFinite(v.amt)))))) return false;
   if (s.proj !== undefined && (!Array.isArray(s.proj) || !s.proj.every(p => place(p) && typeof p.name === 'string' &&
@@ -217,7 +217,7 @@ export function looksLikeSave(s: State): boolean {
         Number.isSafeInteger(o.id)&&o.id!>0&&o.id!<s.nextId&&o.id!==c.id&&
         (c.then?.kind==='guard'||c.then?.kind==='hold')))&&
       (o?.meeting===undefined||(!s.multiplayer&&o.meeting===true&&o.kind==='move'&&!o.trip&&c.owner===0)))
-    && [c.hp, c.maxHp, c.fight, c.repath].every(Number.isFinite) && c.maxHp > 0
+    && [c.hp, c.maxHp, c.fight, c.repath].every(Number.isFinite) && c.hp > 0 && c.maxHp > 0
     && [c.pace, c.mor, c.cohesion].every(optionalNumber) && attack(c.swing,ks.length)
     && (c.resume === undefined || order(c.resume,ks.length)) && (c.then === undefined || order(c.then,ks.length))
     && (c.returnedFrom===undefined || !s.multiplayer && c.owner===0 && Number.isSafeInteger(c.returnedFrom) &&

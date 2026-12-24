@@ -1,7 +1,8 @@
-import { canSwear, swear, vows } from './sim/honors';
+import { wardens } from './sim/pursuit';
+import { WATCH_TICKS, canSwear, swear, vows } from './sim/honors';
 import { contests, bannerGoal, scores, surpassed, tally } from './sim/standards';
 import { cart as delivery } from './sim/sites';
-import { SUPPLY, U } from './sim/data';
+import { DT, SUPPLY, U } from './sim/data';
 import { fmtTime, getB, isDone, type Building, type Company, type State } from './sim/sim';
 import { escapeText } from './court';
 import { useVillageCart, villageCart, garrison, leaveTower, restCompany, resupply } from './sim/field-duty';
@@ -28,7 +29,7 @@ export function readinessLabel(c:Company,s?:State){
   const energy=c.camped?'Resting':strain?'Fatigue '+strain+'%':'Fresh';
   const stock=c.type==='siege'?' · '+(c.ammo??SHOTS)+'/'+SHOTS+' shots'+(c.reload!==undefined?' · Reloading '+Math.max(1,Math.ceil(SUPPLY.reload-c.reload))+'s':''):'';
   const oath=c.honors?.oath;
-  const promise=oath&&level<2?'<small>Oath · '+oath.kept+'/2 '+scores[oath.kind]+'</small>':'';
+  const promise=oath&&level<2?'<small>Oath · '+oath.kept+'/2 '+vows[oath.kind]+' deeds'+'</small>':'';
   return serviceLine(c)+promise+challenge+'<small class="readiness'+(wear(c)>.2||c.ammo===0?' tired':'')+'">'+xp+' · '+energy+stock+(c.billet?' · To tower':'')+'</small>';
 }
 const distance=(c:Company,b:Building)=>Math.hypot(c.x-b.x-.5,c.y-b.y-.5);
@@ -51,31 +52,36 @@ function oathChoice(s:State,c:Company){
   const oath=c.honors?.oath;
   if(!oath&&!canSwear(s,c))return '';
   if(oath&&rank(c)===2)return '';
-  const goals={away:'Win away from the general',beside:'Win within 4 tiles of the general',rescues:'Stop a raid or recover a sack'};
+  const goals={away:'Win away from the general',beside:'Win within 4 tiles of the general',rescues:oath?.kept?'Stop a raid or recover a sack':'Guard a farm for 45s or stop a raid'};
   if(oath){
     const previous=s.priorDeeds?.[oath.kind];
     // Suggest a destination only after the player has uncovered it.
     const d=(v:{x:number;y:number})=>Math.hypot(c.x-v.x-.5,c.y-v.y-.5);
     const camp=s.camps?.filter(v=>v.kind==='camp'&&v.hp>0&&s.explored[v.y*s.w+v.x])
       .sort((a,b)=>d(a)-d(b))[0];
-    const opportunity=oath.kind==='rescues'?'':camp?
+    const farm=oath.kind==='rescues'&&!oath.kept?s.buildings.filter(b=>b.owner===0&&b.type==='farm'&&b.hp>0&&isDone(b)).sort((a,b)=>d(a)-d(b))[0]:undefined;
+    const guarding=c.order.kind==='guard'&&c.order.id&&getB(s,c.order.id)?.type==='farm';
+    const post=farm&&!guarding&&wardens(s)===c?
+      `<button id="watch-farm" data-a="watch-farm:${c.id},${farm.id}">Guard nearest farm</button>`:'';
+    const opportunity=oath.kind==='rescues'?post:camp?
       `<button data-a="camp:${camp.id}" id="oath-camp">Show discovered camp · ${Math.ceil(d(camp))} tiles</button>`:
       '<button data-a="oath-scout" id="oath-scout">Send general to explore</button>';
     const tactics={
       away:'Scout a camp. Send the Vanguard to clear it while the general holds home.',
       beside:'Move the general beside this company before engaging the enemy.',
-      rescues:'Use Send Wardens on a raid warning, or hit a band carrying stolen supplies.',
+      rescues:oath.kept?'Use Send Wardens on a raid warning, or hit a band carrying stolen supplies.':
+        `Farm watch · ${Math.ceil((WATCH_TICKS-(oath.watch??0))*DT)}s left. Stand within 2 tiles on guard. Recovering a sack also counts.`,
     };
     return `<section class="oath-choice sworn" role="status">
       <strong>✓ ${escapeText(oath.title)}</strong>
       <b>${goals[oath.kind]}</b>
       <span>${tactics[oath.kind]}</span>
       ${previous&&!oath.kept&&s.time<previous.at?`<small>Beat ${escapeText(previous.name)} · First deed before ${fmtTime(previous.at)}</small>`:''}
-      <small>${oath.kept?'1 of 2 · One more deed for Veteran':'First deed → Seasoned. Earn 2 renown the first time you fulfil this role.'}</small>
+      <small>${oath.kept?'1 of 2 · One more deed for Veteran':'First deed → at least Seasoned. Earn 2 renown the first time you fulfil this role.'}</small>
       ${opportunity}
     </section>`;
   }
-  const paths=contests.map(key=>`<button data-a="swear:${key},${c.id}">${vows[key]}${key===s.standardTrial?.kind?' · Annals':''}<small>${goals[key]}${s.priorDeeds?.[key]?' · Best '+fmtTime(s.priorDeeds[key]!.at):''}</small></button>`);
+  const paths=contests.filter(key=>c.type!=='siege'||key!=='rescues').map(key=>`<button data-a="swear:${key},${c.id}">${vows[key]}${key===s.standardTrial?.kind?' · Annals':''}<small>${goals[key]}${s.priorDeeds?.[key]?' · Best '+fmtTime(s.priorDeeds[key]!.at):''}</small></button>`);
   return `<section class="oath-choice"><strong>Company oath · Choose one role for life ↓</strong><small>First deed → Seasoned · Second → Veteran</small>${paths.join('')}</section>`;
 }
 

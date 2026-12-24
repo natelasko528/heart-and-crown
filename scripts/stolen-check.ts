@@ -562,3 +562,12 @@ console.log('Wardens share a successful defence only when they struck the same b
   }
 }
 console.log('Three-way loot conserved. Only valid, current or legacy village quotes accepted.');
+{
+  const s=raid(),camp=s.camps![0],before=s.kingdoms[0].res.gold;
+  delete s.companies[0].stolen;
+  hurtCamp(s,camp,3,1);
+  hurtCamp(s,camp,417,0);
+  assert.equal(s.kingdoms[0].res.gold-before,79);
+  assert(s.toasts.some(t=>t.text.includes('Camp destroyed')&&t.text.includes('+79 gold')));
+}
+console.log('Near-unanimous camp reward receipt matches the apportioned payment.');

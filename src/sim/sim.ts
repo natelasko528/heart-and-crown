@@ -1,6 +1,6 @@
 import { rescuePoint } from './marshal';
 import { PACK_SECONDS, NEAR_PACK_SECONDS, packing, storeSupplies, supplyText, type Supplies } from './stolen';
-import { assist, swornHit, recordDefence, honorVeteran, memorial, recordRescue, recordWin, type Honors } from './honors';
+import { farmWatch, assist, swornHit, recordDefence, honorVeteran, memorial, recordRescue, recordWin, type Honors } from './honors';
 import { meetGeneral, nextPost, type Facing, type Itinerary } from './maneuvers';
 import { arrange, joinBanner, selectedBanner, type Banners } from './banners';
 import { allocation, kitDiscount, staffed, stewardTick, trainingLanes } from './steward';
@@ -1650,7 +1650,7 @@ export function hurtCompany(s: State, c: Company, dmg: number, by: number, attac
   {
     // One defence credit per band. Prefer participating Wardens even if
     // another friendly company landed the last blow in the same skirmish.
-    const wardens=s.companies.find(u=>{
+    const wardens=armyRoster(s,0).find(u=>{
       const oath=u.honors?.oath,hit=oath?.contact;
       return u.owner===0&&u.hp>0&&oath?.kind==='rescues'&&hit?.id===c.id&&s.time-hit.at<=5;
     });
@@ -1752,6 +1752,7 @@ export function hurtCamp(s: State, cp: Camp, dmg: number, by: number, attacker?:
   const k = s.kingdoms[by]; if (!k) return;
   // Apportion whole resources by largest remainder, breaking ties in
   // damage-ledger order. Three equal shares must not create extra loot.
+  const award:Cost={};
   for(const r of RES){
     const total=OUTLAW.campLoot[r];
     if(!total)continue;
@@ -1760,7 +1761,11 @@ export function hurtCamp(s: State, cp: Camp, dmg: number, by: number, attacker?:
       return {o,amount,remainder:exact-amount};
     }).sort((a,b)=>b.remainder-a.remainder);
     const extra=total-pieces.reduce((n,p)=>n+p.amount,0);
-    for(const [i,p] of pieces.entries())s.kingdoms[p.o].res[r]+=p.amount+(i<extra?1:0);
+    for(const [i,p] of pieces.entries()){
+      const amount=p.amount+(i<extra?1:0);
+      s.kingdoms[p.o].res[r]+=amount;
+      if(p.o===by)award[r]=amount;
+    }
   }
   k.stats.razed++;
   if (cp.kind === 'camp') k.stats.camps = (k.stats.camps ?? 0) + 1;
@@ -1779,7 +1784,7 @@ export function hurtCamp(s: State, cp: Camp, dmg: number, by: number, attacker?:
   if(by===finisher)assist(s,by,cp.id,typeof victor==='object'?victor:undefined);
   const recovered = cp.stolen && by === 0 && !s.multiplayer ? ' · ' + recoverSupplies(s, cp.stolen, victor,true) : '';
   delete cp.stolen;
-  const loot=(share.get(by)??1)>.99 ? lootText(OUTLAW.campLoot) : Math.round((share.get(by)??0)*100)+'% of the hoard';
+  const loot=lootText(award);
   toast(s, by, `Camp destroyed${recovered} · ${loot}${bounty?' · +'+bounty+' gold bounty':''}${cp.kind==='camp' && k.stats.camps===1?' · Rally training unlocked in Army → General':''}`, 'receipt', cp.x, cp.y);
   if (by!==0 && s.explored[cp.y*s.w+cp.x]) toast(s,0,`${k.name} burned out a bandit camp.`,'info',cp.x,cp.y);
 }
@@ -3326,6 +3331,7 @@ export function step(s: State) {
         const {x,y}=c;
         if(c.owner===0&&!c.honors?.name&&(c.xp??0)>=200)honorVeteran(s,c);
         if(startDuty(s,c))continue;
+        if(c.honors?.oath)farmWatch(s,c);
         tickCompany(s,c);
         finishDuty(s,c,x,y);
       }else tickCompany(s,c);

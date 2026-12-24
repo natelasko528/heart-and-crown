@@ -246,3 +246,9 @@ for(const price of [undefined,20,60]){
   assert.equal(k.res.gold,100-quote);
 }
 console.log('Pending village offers match their preview, story and price after changes of partner and legacy reloads.');
+for(const name of ['High-Fell','','<village>']){
+  const s=realm(),v=s.sites!.find(site=>site.sk==='village')!;
+  v.name=name;
+  s.event={id:'village',until:s.time+45,data:{id:v.id,price:20}};
+  assert(!canResume(s));
+}

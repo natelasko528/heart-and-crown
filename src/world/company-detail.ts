@@ -80,8 +80,10 @@ export function chooseDetail(ranks:Rank[],mode:'map'|'field',scale:number,compac
   const target=cpu?140000:compact?190000:300000;
   if(mode==='map'&&total>target){
     const massSelection=ranks.length>12||ranks.filter(f=>f.selected).length>4;
+    // Stagger each formation's exit from overview across the pinch.
+    // Switching a whole cavalry screen at one scale caused a frame spike.
     const distant=ranks.filter(f=>f.cost.saving>0&&(massSelection||!f.selected)&&!f.close&&
-      scale<=100+(f.item.overview?3:0));
+      scale<=100+(massSelection?(f.c.id*17)%25:0)+(f.item.overview?3:0));
     const order=(f:Rank)=>f.priority+(f.item.overview?.45:0)-(f.selected?4:0);
     distant.sort((a,b)=>order(b)-order(a));
     for(const f of ranks)f.item.overview=false;

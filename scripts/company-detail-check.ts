@@ -90,6 +90,17 @@ assert(closeOnMap(1,150,false,true,28));
 assert(chooseDetail(veterans,'map',home,true,true)<=140000);
 assert(chooseDetail(veterans,'map',home,true,false)<=190000);
 assert(veterans.some(f=>f.item.overview));
+{
+  let last=0,peak=0;
+  for(let z=100;z<=130;z++){
+    veterans.forEach(f=>{f.selected=false;f.close=closeOnMap(f.c.id,z,!!f.item.detail,false,28)});
+    const total=chooseDetail(veterans,'map',z,true,true);
+    if(last)peak=Math.max(peak,total-last);
+    last=total;
+  }
+  console.log('Peak triangle increase per zoom step',peak);
+  assert(peak<130000);
+}
 console.log('28 mounted veterans', {mobile,cpu,worst});
 models.delete('militia-overview');
 models.get('militia-far')!.getAttribute('uv').setY(0,-100);

@@ -1,14 +1,15 @@
 import { contests,enterStandard,tally,validVictory,type Contest,type SharedVictory } from './standards';
 // Solo honors are cosmetic. Use existing unit IDs, never the simulation RNG.
-import { armyRoster, chronicle, toast, type Company, type State } from './sim';
+import { armyRoster, getB, isDone, chronicle, toast, type Company, type State } from './sim';
 import { currentOfficer, emptyBook } from './marshal';
 import { GENERAL, generalName, type General } from './generals';
 import { duel } from './duel';
+import { DT } from './data';
 import { rank } from './readiness';
 
 export type Honors = {
   name?: string;
-  oath?: {kind:Contest; title:string; kept:number; contact?:{id:number;at:number}};
+  oath?: {kind:Contest; title:string; kept:number; watch?:number; contact?:{id:number;at:number}};
   wins:number;
   beside:number;
   rescues:number;
@@ -17,19 +18,22 @@ export type Honors = {
 };
 export type Service = { wins:number; personal:number; stands:number; rescues:number; rivals:number };
 const count=(n:number)=>Number.isSafeInteger(n)&&n>=0;
-const word=(s:unknown)=>typeof s==='string'&&/^[A-Za-z][A-Za-z0-9 ]{0,47}$/.test(s);
+export const validCompanyName=(s:unknown)=>typeof s==='string'&&/^[A-Za-z][A-Za-z0-9 ]{0,47}$/.test(s);
 export function validHonors(s:State,c:Company){
   const h=c.honors;
   if(c.origin===undefined&&h===undefined)return true;
-  if(s.multiplayer||c.owner!==0||c.origin!==undefined&&!word(c.origin))return false;
+  if(s.multiplayer||c.owner!==0||c.origin!==undefined&&!validCompanyName(c.origin))return false;
   return h===undefined||!!h&&typeof h==='object'&&!Array.isArray(h)&&[h.wins,h.beside,h.rescues].every(count)&&
-    (h.oath===undefined||!!h.oath&&contests.includes(h.oath.kind)&&word(h.oath.title)&&count(h.oath.kept)&&h.oath.kept<=2&&rank(c)>=h.oath.kept&&tally(h,h.oath.kind)>=h.oath.kept&&
+    (h.oath===undefined||!!h.oath&&contests.includes(h.oath.kind)&&validCompanyName(h.oath.title)&&count(h.oath.kept)&&h.oath.kept<=2&&rank(c)>=h.oath.kept&&
+      (h.oath.watch===undefined||h.oath.kind==='rescues'&&count(h.oath.watch)&&h.oath.watch<=WATCH_TICKS&&
+        h.oath.watch<=s.tick&&(h.oath.watch<WATCH_TICKS||h.oath.kept>0))&&
+      tally(h,h.oath.kind)+Number(h.oath.watch===WATCH_TICKS)>=h.oath.kept&&
       (!h.oath.kept||!!s.swornDeeds?.[h.oath.kind])&&
       (h.oath.contact===undefined||!!h.oath.contact&&Number.isSafeInteger(h.oath.contact.id)&&h.oath.contact.id>0&&
         h.oath.contact.id<s.nextId&&h.oath.contact.id!==c.id&&Number.isFinite(h.oath.contact.at)&&h.oath.contact.at>=0&&h.oath.contact.at<=s.time)&&
       !s.daily&&!s.decree&&s.tut<0&&(!h.name||h.name===h.oath.title))&&
     (h.first===undefined||h.beside>0&&validVictory(h.first)&&h.first.at<=s.time)&&
-    (h.defended===undefined||count(h.defended))&&h.beside<=h.wins&&(h.name===undefined||rank(c)===2&&word(h.name));
+    (h.defended===undefined||count(h.defended))&&h.beside<=h.wins&&(h.name===undefined||rank(c)===2&&validCompanyName(h.name));
 }
 export function validService(g:General){
   const r=g.command?.service;
@@ -62,11 +66,24 @@ export function canSwear(s:State,c:Company){
 }
 export function swear(s:State,c:Company,key:string){
   const kind=contests.find(v=>v===key);
-  if(!kind||!canSwear(s,c))return false;
+  if(!kind||!canSwear(s,c)||kind==='rescues'&&c.type==='siege')return false;
   const title=titleFor(s,c,vows[kind]);
   history(c).oath={kind,title,kept:0};
   chronicle(s,'The '+title+' swore their oath to the Crown.','war');
   return true;
+}
+// Guarding a working farm can earn the first Warden rank, once. Only
+// actual fighting or recovery can earn the second and set road records.
+export const WATCH_TICKS=Math.round(45/DT);
+export function farmWatch(s:State,c:Company){
+  const oath=c.honors?.oath;
+  if(!oath||oath.kind!=='rescues'||oath.kept||c.owner!==0||s.multiplayer||c.hp<=0||
+    c.order.kind!=='guard'||!c.order.id||c.route!==undefined||c.camped||c.stance===2)return;
+  const farm=getB(s,c.order.id);
+  if(!farm||farm.type!=='farm'||farm.owner!==0||farm.hp<=0||!isDone(farm)||
+    Math.hypot(c.x-farm.x-.5,c.y-farm.y-.5)>2)return;
+  oath.watch=(oath.watch??0)+1;
+  if(oath.watch===WATCH_TICKS)keepOath(s,c,'rescues');
 }
 function keepOath(s:State,c:Company,kind:Contest){
   const oath=c.honors?.oath;
@@ -77,7 +94,7 @@ function keepOath(s:State,c:Company,kind:Contest){
   c.xp=Math.min(200,Math.max(oath.kept===1?80:200,xp+40));
   if(oath.kept===1){
     (s.swornDeeds??={})[kind]??={name:oath.title,at:s.time};
-    const text=oath.title+' kept their oath · '+(kind==='away'?'Independent victory':kind==='beside'?'Victory with '+generalName(s,0):'Road defended');
+    const text=oath.title+' kept their oath · '+(kind==='away'?'Independent victory':kind==='beside'?'Victory with '+generalName(s,0):oath.watch===WATCH_TICKS?'Guarded a farm for 45 seconds':'Road defended');
     chronicle(s,text,'war');
     toast(s,0,'Oath kept · '+oath.title+' · '+(c.xp<200?'Seasoned':'Veteran'),'receipt',c.x,c.y);
   }
@@ -146,7 +163,7 @@ export function swornHit(s:State,c:Company|undefined,id:number){
 }
 export function assist(s:State,by:number,id:number,finisher?:Company){
   if(by!==0||s.multiplayer||finisher?.honors?.oath)return;
-  const c=s.companies.find(u=>u.honors?.oath);
+  const c=armyRoster(s,0).find(u=>u.honors?.oath);
   const hit=c?.honors?.oath?.contact;
   if(!c||c.hp<=0||!hit||hit.id!==id||s.time-hit.at>5)return;
   delete c.honors!.oath!.contact;

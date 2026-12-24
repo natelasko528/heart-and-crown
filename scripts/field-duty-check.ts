@@ -2,7 +2,7 @@ import { swear } from '../src/sim/honors';
 import assert from 'node:assert/strict';
 import { T, U, CADENCE, type UType } from '../src/sim/data';
 import { canResume, looksLikeSave } from '../src/sim/checkpoint';
-import { armyRoster, declareWar, demolish, dps, hurtBuilding, newGame, orderCompany,
+import { hurtCompany, armyRoster, declareWar, demolish, dps, hurtBuilding, newGame, orderCompany,
   placeBuilding, reveal, seesTile, step, type Company, type State } from '../src/sim/sim';
 import { garrison, leaveTower, restCompany, resupply } from '../src/sim/field-duty';
 import { rank, SHOTS } from '../src/sim/readiness';
@@ -137,4 +137,48 @@ console.log('Field duty passed ranks, fatigue, rest, siege resupply, tower loss,
   tick(s,2);
   assert(!tower.garrison);assert.equal(k.stats.losses,losses+1);
   assert.equal(s.log.filter(l=>l.text.includes('were lost on campaign')).length,1);
+}
+
+{
+  const s=field(),tower=placeBuilding(s,s.kingdoms[0],'tower',13,14,true)!;
+  const c=company(s,'archers',11);
+  assert(swear(s,c,'beside'));
+  const dead=copy(s);dead.companies[0].hp=0;assert(!canResume(dead));
+  assert(garrison(s,c,tower));tick(s,40);assert.equal(tower.garrison,c);
+  const enemy=company(s,'militia',14,1);
+  Object.assign(s.generals![0],{x:c.x,y:c.y});
+  hurtCompany(s,enemy,1,0,undefined,c);
+  hurtCompany(s,enemy,1000,0,'general');
+  assert.equal(c.honors?.oath?.kept,1);
+  assert.equal(c.honors?.beside,1);
+  restore(s);
+}
+console.log('A garrison sharing the kill with the general earned its oath, and a dead company cannot occupy the oath slot.');
+for(const seed of [1739,4242,9821,9822,9823,9922]){
+  const {callMuster,canPlace,orderGroup,isDone}=await import('../src/sim/sim');
+  let s=newGame({seed,difficulty:1,size:'small',tutorial:false});
+  const k=s.kingdoms[0];
+  const cell=s.explored.map((_,i)=>({x:i%s.w,y:Math.floor(i/s.w)}))
+    .filter(t=>!canPlace(s,k,'farm',t.x,t.y)).sort((a,b)=>Math.hypot(a.x-k.hx,a.y-k.hy)-Math.hypot(b.x-k.hx,b.y-k.hy))[0];
+  const farm=placeBuilding(s,k,'farm',cell.x,cell.y)!;
+  for(let i=0;i<400&&!isDone(farm);i++)step(s);
+  assert(isDone(farm));assert.equal(callMuster(s,k),'');
+  let c=s.companies.find(v=>v.owner===0)!;
+  assert(swear(s,c,'rescues'));
+  const post=()=>orderGroup(s,[c],'guard',farm.x,farm.y,{id:farm.id});
+  post();tick(s,100);
+  const elapsed=c.honors!.oath!.watch!;
+  assert(elapsed>0&&elapsed<225);
+  const forged=copy(s);forged.companies.find(v=>v.id===c.id)!.honors!.oath!.watch=225;
+  assert(!canResume(forged));
+  s=restore(s);c=s.companies.find(v=>v.id===c.id)!;
+  orderCompany(s,c,{kind:'hold',tx:Math.floor(c.x),ty:Math.floor(c.y),k:-1});
+  tick(s,20);assert.equal(c.honors?.oath?.watch,elapsed);
+  post();tick(s,225-elapsed-1);assert(!s.swornDeeds);
+  step(s);assert.equal(c.honors?.oath?.kept,1);
+  assert.equal(c.xp,80);assert(!s.standards?.rescues);
+  console.log('Farm duty',seed,s.time.toFixed(1),c.honors?.oath?.title);
+  tick(s,230);assert.equal(c.honors?.oath?.kept,1);
+  assert(!c.honors?.defended&&!c.honors?.rescues);
+  restore(s);
 }
