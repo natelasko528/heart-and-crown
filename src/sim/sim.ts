@@ -102,7 +102,8 @@ export type Layout = 'classic' | 'straits';
 export interface State {
   reignKey?: string;
   standards?: import('./standards').Roll;
-  swornDeeds?:Partial<Record<import('./standards').Contest,{name:string;at:number}>>;
+  swornDeeds?:import('./standards').OathTimes;
+  priorDeeds?:import('./standards').OathTimes;
   standardTrial?: import('./standards').Trial;
   content?: number; // Stamped on checkpoints: the newest content the writing build knew (data.ts CONTENT).
   decree?: Decree; // the weekly decree this reign is played under
@@ -1646,10 +1647,16 @@ export function hurtCompany(s: State, c: Company, dmg: number, by: number, attac
   loseNerve(s, c, loss * TACT.morLoss * pressure * (flanked ? TACT.flankMor : 1) * (src ? 1 : 0.4));
   if (src) { c.hitBy = src.id; c.hitAt = s.time; if (k) k.alarm = { x: c.x, y: c.y, t: s.time }; } // a company under attack calls its neighbours
   if(defended?.owner===0&&defended.hp>0&&dmg>0&&(c.hp<c.maxHp*OUTLAW.flee||c.route!==undefined))
-    // A fort or the general finishing a band shouldn't erase a recent
-    // contribution by the defending company. Credit only one company.
-    recordDefence(s,src??garrison??(c.hitAt!==undefined&&s.time-c.hitAt<=4?
+  {
+    // One defence credit per band. Prefer participating Wardens even if
+    // another friendly company landed the last blow in the same skirmish.
+    const wardens=s.companies.find(u=>{
+      const oath=u.honors?.oath,hit=oath?.contact;
+      return u.owner===0&&u.hp>0&&oath?.kind==='rescues'&&hit?.id===c.id&&s.time-hit.at<=5;
+    });
+    recordDefence(s,wardens??src??garrison??(c.hitAt!==undefined&&s.time-c.hitAt<=4?
       s.companies.find(u=>u.id===c.hitBy&&u.owner===0&&u.hp>0):undefined),B[defended.type].name);
+  }
   // A pursuing troop only needs to land a blow to make a band drop its sack.
   // Passive fort fire still has to defeat the raiders to recover anything.
   const dropped=c.stolen&&by===0&&!s.multiplayer&&dmg>0&&(attacker||garrison||c.hp<=0)?c.stolen:undefined;
@@ -1660,6 +1667,7 @@ export function hurtCompany(s: State, c: Company, dmg: number, by: number, attac
     if(c.hp>0)returnBag(s,c,dropped,attacker??garrison);
   }
   if (c.hp <= 0) { const i = s.companies.indexOf(c); if (i >= 0) s.companies.splice(i, 1);
+    if(c.stolen)releaseWatch(s,c); // A rival may have landed the killing blow.
     memorial(s,c,by<0&&!src);
     if(i>=0){
       recordWin(s,by,src??garrison,attacker==='general'?'general':undefined,'company');
@@ -2326,10 +2334,10 @@ function tickOutlaw(s: State, c: Company) {
     // marchTo also finishes when blocked. A loaded band must physically
     // reach the gate before it can deposit supplies or leave the map.
     if(c.stolen&&Math.hypot(c.x-hx,c.y-hy)>.8)return;
+    if(c.stolen)releaseWatch(s,c); // Hired bands leave the map without a camp.
     if (cp?.kind === 'camp'&&c.stolen) {
       if(!cp.stolen && seesTile(s,0,cp.x,cp.y))
         toast(s,0,'The raiders reached camp. Destroy it to recover supplies.','warn',cp.x,cp.y,undefined,undefined,{a:'camp:'+cp.id,label:'Camp'});
-      if(c.stolen)releaseWatch(s,c);
       storeSupplies(c, cp);
     }
     const i = s.companies.indexOf(c);
@@ -3275,6 +3283,7 @@ export function step(s: State) {
     const by = s.companies[i].paid;
     if (by !== undefined && !canSponsor(s, s.kingdoms[by])) {
       const [band] = s.companies.splice(i, 1);
+      if(band.stolen)releaseWatch(s,band);
       finishOutlawRaid(s, band.order, true);
     }
   }

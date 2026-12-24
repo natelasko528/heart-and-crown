@@ -9,6 +9,11 @@ export type Contest=typeof contests[number];
 export type SharedVictory={officer:string; at:number};
 export const validVictory=(v:SharedVictory)=>!!v&&officerName(v.officer)&&Number.isFinite(v.at)&&v.at>=0&&v.at<86400;
 export type Mark={name:string; score:number; first?:SharedVictory};
+export type OathTimes=Partial<Record<Contest,{name:string;at:number}>>;
+export function validTimes(d:OathTimes,until=86400){
+  return !!d&&typeof d==='object'&&!Array.isArray(d)&&Object.entries(d).every(([k,v])=>
+    contests.some(c=>c===k)&&!!v&&validMark({name:v.name,score:1})&&Number.isFinite(v.at)&&v.at>=0&&v.at<=until);
+}
 export type Roll=Partial<Record<Contest,Mark>>;
 export type Trial=Mark & {kind:Contest};
 // One victory can only advance one of the two battle paths.

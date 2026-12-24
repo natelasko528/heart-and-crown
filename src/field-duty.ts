@@ -2,7 +2,7 @@ import { canSwear, swear, vows } from './sim/honors';
 import { contests, bannerGoal, scores, surpassed, tally } from './sim/standards';
 import { cart as delivery } from './sim/sites';
 import { SUPPLY, U } from './sim/data';
-import { getB, isDone, type Building, type Company, type State } from './sim/sim';
+import { fmtTime, getB, isDone, type Building, type Company, type State } from './sim/sim';
 import { escapeText } from './court';
 import { useVillageCart, villageCart, garrison, leaveTower, restCompany, resupply } from './sim/field-duty';
 import { rank, ranks, SHOTS, foot, wear } from './sim/readiness';
@@ -53,6 +53,7 @@ function oathChoice(s:State,c:Company){
   if(oath&&rank(c)===2)return '';
   const goals={away:'Win away from the general',beside:'Win within 4 tiles of the general',rescues:'Stop a raid or recover a sack'};
   if(oath){
+    const previous=s.priorDeeds?.[oath.kind];
     const tactics={
       away:'Scout a camp. Send the Vanguard to clear it while the general holds home.',
       beside:'Move the general beside this company before engaging the enemy.',
@@ -62,10 +63,11 @@ function oathChoice(s:State,c:Company){
       <strong>✓ ${escapeText(oath.title)}</strong>
       <b>${goals[oath.kind]}</b>
       <span>${tactics[oath.kind]}</span>
+      ${previous&&!oath.kept&&s.time<previous.at?`<small>Beat ${escapeText(previous.name)} · First deed before ${fmtTime(previous.at)}</small>`:''}
       <small>${oath.kept?'1 of 2 · One more deed for Veteran':'First deed → Seasoned. Earn 2 renown the first time you fulfil this role.'}</small>
     </section>`;
   }
-  const paths=contests.map(key=>`<button data-a="swear:${key},${c.id}">${vows[key]}${key===s.standardTrial?.kind?' · Annals':''}<small>${goals[key]}</small></button>`);
+  const paths=contests.map(key=>`<button data-a="swear:${key},${c.id}">${vows[key]}${key===s.standardTrial?.kind?' · Annals':''}<small>${goals[key]}${s.priorDeeds?.[key]?' · Best '+fmtTime(s.priorDeeds[key]!.at):''}</small></button>`);
   return `<section class="oath-choice"><strong>Company oath · Choose one role for life ↓</strong><small>First deed → Seasoned · Second → Veteran</small>${paths.join('')}</section>`;
 }
 

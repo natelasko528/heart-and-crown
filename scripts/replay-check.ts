@@ -271,3 +271,31 @@ console.log('Storage denial, retry and old result deduplication passed.');
   }
 }
 console.log('Three oath rewards recorded once across three different reigns, including losses.');
+{
+  store.clear();
+  for(const [name,time,leader] of [['Ashby',35,'Ashby'],['Stone',35,'Ashby'],['North',22,'North'],['South',50,'North']] as const){
+    const s=newGame(opts);
+    A.beginReign(s);A.carryTrial(s);
+    if(name!=='Ashby'){
+      assert(s.priorDeeds?.rescues);
+      const save=JSON.parse(JSON.stringify(s));
+      assert(canResume(save));
+      save.priorDeeds.rescues.name='<bad>';
+      assert(!canResume(save));
+    }
+    run(s,time);
+    s.swornDeeds={rescues:{name:'Wardens of '+name,at:s.time}};
+    endReign(s,s.kingdoms[1],'conquest','Test');
+    const result=A.annalsEndHtml(s);
+    assert.equal(result.includes('Faster than Wardens of Ashby'),name==='North');
+    assert.equal(A.annals().fastest?.rescues?.name,'Wardens of '+leader);
+    assert.equal(A.annalsEndHtml(s),result);
+  }
+  assert(A.annalsHtml().includes('Fastest first deeds'));
+  assert.equal(A.annals().facts.sworn_rescues,4);
+  const a=A.annals();
+  a.fastest!.rescues!.name='<invalid>';
+  store.set(A.ANNALS_KEY,JSON.stringify(a));
+  assert(!A.annals().fastest&&A.annals().facts.sworn_rescues===4);
+  console.log('First-deed races persist across four reigns, including a tie, a new best, a slower run and a corrupt record.');
+}

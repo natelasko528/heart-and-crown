@@ -71,6 +71,7 @@ export default async function game({page,evalJs,shot,tapSel,wait}){
   }
   await wait(450);
   await shot('theft');await tap('#clock');await tap('[data-a="supplies:'+status.id+'"]');
+  await page.waitForFunction(()=>document.querySelector("#speed .on")?.textContent==="¼×",{timeout:5000});
   await wait(250);await shot('respond');await tap('[data-a="intercept:'+status.id+'"]');
   if(!await evalJs(()=>__hc.app.speed))await tap('#field-clock');
   await page.waitForSelector('#toasts .recovered',{visible:true,timeout:20000});

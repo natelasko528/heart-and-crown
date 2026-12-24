@@ -1,4 +1,4 @@
-import { contests, validMark, validRoll } from './standards';
+import { contests, validMark, validRoll, validTimes } from './standards';
 import { validSupplies } from './stolen';
 import { validArmory } from './armory';
 import { validItinerary } from './maneuvers';
@@ -110,12 +110,8 @@ export function looksLikeSave(s: State): boolean {
 
   if(s.reignKey!==undefined&&(s.multiplayer||typeof s.reignKey!=='string'||!/^[a-f0-9]{32}$/.test(s.reignKey)))return false;
   if(s.standards!==undefined&&(s.multiplayer||!validRoll(s.standards)||Object.values(s.standards).some(m=>m.first&&m.first.at>s.time)))return false;
-  if(s.swornDeeds!==undefined){
-    const d=s.swornDeeds;
-    if(s.multiplayer||s.daily||s.decree||!d||typeof d!=='object'||Array.isArray(d)||
-      !Object.entries(d).every(([k,v])=>contests.some(c=>c===k)&&v&&validMark({name:v.name,score:1})&&
-        Number.isFinite(v.at)&&v.at>=0&&v.at<=s.time))return false;
-  }
+  if(s.swornDeeds!==undefined&&(s.multiplayer||s.daily||s.decree||!validTimes(s.swornDeeds,s.time)))return false;
+  if(s.priorDeeds!==undefined&&(s.multiplayer||s.daily||s.decree||!validTimes(s.priorDeeds)))return false;
   if(s.standardTrial!==undefined&&(s.multiplayer||s.daily||s.decree||!validMark(s.standardTrial)||!contests.includes(s.standardTrial.kind)))return false;
   const ks = s.kingdoms;
   const owns = (owner: number) => Number.isInteger(owner) && !!ks[owner];

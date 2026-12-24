@@ -238,7 +238,9 @@ In a regular solo game, select one recruit or seasoned company in **Army**, then
 - **Kingsguard** wins within four tiles of the general.
 - **Wardens** drive raiders back or recover a stolen sack.
 
-If the Wardens are idle when the raid warning appears, tap **Send Wardens** to guard the threatened building. A defending company can get credit if your general or a fort finishes a band within four seconds of its last hit.
+If the Wardens are idle when the raid warning appears, tap **Send Wardens** to guard the threatened building. Wardens who struck the same band within five seconds take the defence credit even when another company lands the final blow. Other defenders can get credit if your general or a fort finishes a band within four seconds of their last hit.
+
+The Annals remember the fastest first deed in each role, even in defeat. In your next solo game look for the time to beat beside that oath. Ties to the second leave the record in place. Missing the time has no penalty.
 
 A sworn company keeps its name when it earns its veteran standard. Its oath stays with it in a tower or on a ship. If it falls, another company can take up an oath. The oath is optional and does not change which companies can earn standards.
 

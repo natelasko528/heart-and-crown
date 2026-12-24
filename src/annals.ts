@@ -1,4 +1,4 @@
-import { bannerGoal, wonBanner, contests, scores, surpassed, validRoll, type Contest, type Roll } from './sim/standards';
+import { bannerGoal, wonBanner, contests, scores, surpassed, validRoll, validTimes, type OathTimes, type Contest, type Roll } from './sim/standards';
 // The Royal Annals: what carries over from reign to reign. Its own storage key, read defensively,
 // cleared with everything else by "delete all save data" (every hc_ key). Unlocks are looks only.
 import { prestige, fmtTime, type State } from './sim/sim';
@@ -57,7 +57,7 @@ export const DEED_RENOWN = 2;
 type Score = { score: number; won: boolean; road: string; time: number };
 type Day = { started?: true; first?: Score; best: number };
 export type Summary = { id: string; deeds: string[]; renown: number; daily?: string };
-export type Annals = { standards?: Roll; trial?: Contest; v: 1; renown: number; deeds: Record<string, string>; facts: Record<string, number>; maps: Record<string, string[]>;
+export type Annals = { fastest?:OathTimes; standards?: Roll; trial?: Contest; v: 1; renown: number; deeds: Record<string, string>; facts: Record<string, number>; maps: Record<string, string[]>;
   archived?:string[]; seen: Summary[]; daily: Record<string, Day>; weekly: Record<string, { best: number; won: boolean }>; banner: string };
 
 const empty = (): Annals => ({ v: 1, renown: 0, deeds: {}, facts: {}, maps: {}, seen: [], daily: {}, weekly: {}, banner: 'blue' });
@@ -75,6 +75,7 @@ export function annals(): Annals {
   try {
     const j = JSON.parse(localStorage.getItem(ANNALS_KEY) || 'null');
     if (!record(j) || j.v !== 1) return a;
+    if(validTimes(j.fastest))a.fastest=j.fastest;
     if(validRoll(j.standards)){
       a.standards=j.standards;
       if(contests.includes(j.trial)&&j.standards[j.trial])a.trial=j.trial;
@@ -141,6 +142,7 @@ export function beginReign(s:State){
 export function carryTrial(s:State){
   if(s.multiplayer||s.daily||s.decree||s.standardTrial)return;
   const a=annals(), kind=a.trial, m=kind&&a.standards?.[kind];
+  if(a.fastest&&!s.priorDeeds)s.priorDeeds=a.fastest;
   if(kind&&m)s.standardTrial={kind,name:m.name,score:m.score};
 }
 
@@ -171,7 +173,13 @@ export function chronicleReign(s: State): Summary | undefined {
   const add = (fact: string, n = 1) => { f[fact] = (f[fact] ?? 0) + n; };
   const top = (fact: string, n: number) => { f[fact] = Math.max(f[fact] ?? 0, n); };
   const summary: Summary = { id, deeds: [], renown: won ? s.difficulty + 1 : 0 };
-  for(const role of contests)if(s.swornDeeds?.[role])add('sworn_'+role);
+  if(s.swornDeeds&&validTimes(s.swornDeeds,s.time))for(const role of contests){
+    const deed=s.swornDeeds[role];
+    if(!deed)continue;
+    add('sworn_'+role);
+    if(Math.floor(deed.at)<Math.floor(a.fastest?.[role]?.at??Infinity))
+      (a.fastest??={})[role]={name:deed.name,at:deed.at};
+  }
   if (surpassed(s)) add('heir');
   if(s.standardTrial && wonBanner(s))add('record_'+s.standardTrial.kind);
   if(s.standards && validRoll(s.standards))for(const k of contests){
@@ -234,7 +242,10 @@ export function annalsEndHtml(s: State) {
     <p>+${sum.renown} renown. ${rankLine(a)}${before !== titleFor(a.renown) ? '. <b>A new title, and a new banner in the Annals.</b>' : ''}</p>
     ${contests.map(role=>{
       const feat=s.swornDeeds?.[role];
-      return feat?`<div class="deed done"><b>${feat.name} · ${fmtTime(feat.at)}</b><span>Oath kept · ${mottos[role]}</span></div>`:'';
+      const previous=s.priorDeeds?.[role];
+      const result=feat&&previous&&Math.floor(feat.at)<Math.floor(previous.at)?
+        ' · Faster than '+previous.name+' ('+fmtTime(previous.at)+')':'';
+      return feat?`<div class="deed done"><b>${feat.name} · ${fmtTime(feat.at)}</b><span>Oath kept · ${mottos[role]}${result}</span></div>`:'';
     }).join('')}
     ${s.standardTrial?`<div class="deed ${surpassed(s)?'done':''}"><b>${surpassed(s)?'Record broken':'Record held'} · ${s.standardTrial.name}</b><span>${s.standards?.[s.standardTrial.kind]?.name??'Your veterans'} · ${s.standards?.[s.standardTrial.kind]?.score??0} / ${s.standardTrial.score+1} ${scores[s.standardTrial.kind]}</span>${wonBanner(s)&&earned(a,prize(s.standardTrial.kind))?`<span>${prize(s.standardTrial.kind).name} banner available in the Annals</span>`:''}</div>`:''}
     ${s.standards?'<p>Choose a veteran record to challenge in the Royal Annals.</p>':''}
@@ -249,6 +260,10 @@ export function annalsHtml() {
   const kv = (label: string, v: string | number) => `<div class="kv"><span>${label}</span><b>${v}</b></div>`;
   return page('Royal Annals', `${Object.keys(a.deeds).length} of ${DEEDS.length} deeds`, `<p>${rankLine(a)}</p>${nextHtml(a)}
     ${trialChoices(a)}
+    ${a.fastest?`<label class="f">Fastest first deeds</label>${contests.map(role=>{
+      const best=a.fastest?.[role];
+      return best?`<p>${best.name} · ${fmtTime(best.at)}</p>`:'';
+    }).join('')}`:''}
     <label class="f">Banner colour</label><div class="banners">${BANNERS.map(b => `<button class="btn" data-s="banner:${b.id}" aria-pressed="${a.banner === b.id}" ${!earned(a,b) ? 'disabled' : ''}><i style="background:${b.color}"></i>${b.name}<small>${!earned(a,b) ? b.trial?mottos[b.trial]:`${b.renown} renown` : a.banner === b.id ? 'Flying' : 'Tap to fly'}</small></button>`).join('')}</div>
     <label class="f">Lifetime</label>${kv('Reigns finished', n('reigns'))}${kv('Victories', n('wins'))}${kv('Time on the throne', hours >= 1 ? hours.toFixed(1) + ' hours' : Math.round(n('seconds') / 60) + (Math.round(n('seconds') / 60) === 1 ? ' minute' : ' minutes'))}
     ${kv('Fastest victory', f.fastest ? fmtTime(f.fastest) : 'None yet')}${kv('Best prestige', n('best'))}${kv('Buildings raised', n('built'))}${kv('Companies slain / lost', `${n('kills')} / ${n('losses')}`)}${kv('Keeps taken', n('keeps'))}

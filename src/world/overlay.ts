@@ -68,7 +68,7 @@ export function overlay(ctx:DrawContext) {
   }
   function label(text:string,[cx,cy]:Point,color=parchment,priority=false,large=false) {
     if(!text || cx<0 || cx>width || cy<top+11 || cy>height)return;
-    g.font=large?'700 14px system-ui,sans-serif':'600 12px system-ui,sans-serif';
+    g.font=large?'700 16px system-ui,sans-serif':'600 12px system-ui,sans-serif';
     const w=Math.min(width-10,g.measureText(text).width+15);
     const x=clearOfMap(clamp(cx,5+w/2,width-5-w/2),cy,w,20);
     let y=cy;

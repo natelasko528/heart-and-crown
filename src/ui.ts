@@ -400,7 +400,7 @@ function fieldBar(s:State){
       ${btn('enter','First person',fieldView.failed?'disabled title="First person needs WebGL 2"':'')}
       ${btn('close','×','aria-label="Deselect general"')}
     </div>
-    <div class="field-note"><span>${line}</span>${group}<button data-a="speed:t" id="field-clock" aria-label="${app.speed?'Pause':'Resume'}">${orderIcon(app.speed?'pause':'play')}${app.speed?app.speed+'×':'Play'}</button>${pocketTabs}</div>
+    <div class="field-note"><span>${line}</span>${group}<button data-a="speed:t" id="field-clock" aria-label="${app.speed?'Pause':'Resume'}">${orderIcon(app.speed?'pause':'play')}${app.speed?decidingRaid()?'¼×':app.speed+'×':'Play'}</button>${pocketTabs}</div>
     ${group&&selectionTools.generalTools?boxTools(s):''}
     <div class="field-buttons">
       ${btn('attack',intent?'Cancel':'Attack','aria-pressed="'+intent+'"','ord_assault')}
@@ -812,7 +812,7 @@ export function initUI(actions: { embassy?:()=>void; atlas: () => void; story: (
         if(active()&&view.height<500&&view.width>view.height){
           // Frame the band and a nearby defender between the HUD and orders.
           const f=freeWindow();
-          app.cam.z=Math.max(.8,Math.min(1.66,(f.bottom-f.top)/105));
+          app.cam.z=Math.max(.8,Math.min(1.66,(f.bottom-f.top)/126));
           anchor(target.x,target.y,f.w*.55,f.top+(f.bottom-f.top)*.56);
           clampCam();
         }else centreTile(Math.floor(target.x), Math.floor(target.y));
@@ -1515,7 +1515,7 @@ function cmdBar(s: State): string {
         const ride=eta===undefined?'Send general':eta>20?'Long ride':('General ~'+Math.ceil(eta)+'s');
         const advice=late?'Likely late':rescuePoint(s)?'Ride out':'+1 training point';
         return `<section class="orders camp-orders pursuit" aria-label="Recover stolen supplies">
-        <div><b>${decidingRaid()?'Orders · ¼ speed':'Bandits'}</b> · ${seconds?'Flee in '+seconds+'s':'Fleeing'}
+        <div><b>${app.speed&&decidingRaid()?'Orders · ¼ speed':'Bandits'}</b> · ${seconds?'Flee in '+seconds+'s':'Fleeing'}
           <small>Hit once for ${supplyText(e.stolen)}${e.camp === -1 ? ' · No camp' : ''}</small></div>
         <button data-a="eclose" id="e-close" aria-label="Close">${orderIcon('x')}</button>
         <button data-a="intercept:${e.id}" id="camp-general" ${unavailable(s,0)?'disabled':''} aria-label="Send general · ${ride} · ${advice}" class="skill ${late?'long-ride':''}">${ride}<span>${advice}</span></button>
@@ -1781,7 +1781,7 @@ export function counterLine(t: UType) { const others = (['militia', 'archers', '
   return `strong vs ${U[best].name} / weak vs ${U[worst].name}`; }
 interface Notice { reward?: string; at: number; born: number; pillAt?: number; title: string; html: string; urgent?: boolean }
 let notice: Notice | null = null, noticeEnd = -1e9; const noticeQ: Notice[] = []; /* round 8: when the last card closed; the next ordinary one waits NOTICE_GAP s (an urgent one does not) */ // announcements wait their turn; none is dropped unread
-interface LiveToast { n: number; at: number; html: string; kind: string; text: string } // an answer to a tap
+interface LiveToast { n: number; at: number; extended?: boolean; html: string; kind: string; text: string } // an answer to a tap
 // Targeting errors belong only to the current order, unlike battle news.
 let targetHint: {id:number; ship:number; sail:typeof app.sail; place:typeof app.place} | null = null;
 function dismissTargetHint() {
@@ -1813,7 +1813,7 @@ function watchReturn(s:State){
     const receipt=liveToasts.find(t=>t.text.startsWith('Recovered ')&&!t.html.includes('watch-home'));
     if(receipt){
       receipt.html=receipt.html.replace('</span>',`<small class="watch-home" role="status">${esc(status)}</small></span>`);
-      receipt.at=performance.now();
+      receipt.at=performance.now();receipt.extended=true;
     }else say(status,'receipt');
   }
 }
@@ -2094,10 +2094,12 @@ export function refresh() {
   const clock = app.speed === 0 ? 'Paused' : left < 300 ? glyph('hourglass') + fmtTime(Math.max(0, left)) : fmtTime(s.time);
   set('strip', `<span class="era">${ERA_NAMES[k.era]}${skyReadout(s.time, s.seed)}</span><button class="study" data-a="tab:learn" title="Study: open Learn (L)">${glyph('learn')}<div>${study}</div></button><button class="clock${app.speed === 0 ? ' paused' : ''}" data-a="speed:t" id="clock" aria-label="${app.speed ? `Pause at ${fmtTime(s.time)}` : `Resume at ${lastSpeed}×`}" title="Pause or resume (Space)"><span>${clock}</span></button>`);
   void amHtml; // the ambition now shows on the mission page as a side goal (see missionui.ts)
+  const slowing=app.speed && decidingRaid();
   set('speed', [0, 1, 2, 3].map(v => {
     const resume = !v && !app.speed;
-    const label = v ? `Speed ${v}×` : resume ? `Resume at ${lastSpeed}×` : 'Pause';
-    return `<button data-a="speed:${resume ? 't' : v}" class="${app.speed === v ? 'on' : ''}" aria-pressed="${app.speed === v}" aria-label="${label}" title="${label} (${v || 'Space'})">${v ? v + '×' : resume ? '▶' : '❚❚'}</button>`;
+    const slow=slowing&&app.speed===v;
+    const label = slow ? `Quarter speed. Return to ${v}×` : v ? `Speed ${v}×` : resume ? `Resume at ${lastSpeed}×` : 'Pause';
+    return `<button data-a="speed:${resume ? 't' : v}" class="${app.speed === v ? 'on' : ''}" aria-pressed="${app.speed === v}" aria-label="${label}" title="${label} (${v || 'Space'})">${slow?'¼×':v ? v + '×' : resume ? '▶' : '❚❚'}</button>`;
   }).join(''));
   for (const tb of ['build', 'army', 'learn', 'realm', 'menu']) $('nav-' + tb).className = (app.tab === tb || (tb==='army' && (app.tab==='fleet'||app.tab==='banners'))) && !app.breakdown && !app.place && !app.selB ? 'on' : '';
   const dot = (id: string, on: boolean) => { const el = $('nav-' + id); const has2 = !!el.querySelector('.dot'); if (on && !has2) el.insertAdjacentHTML('beforeend', '<span class="dot"></span>'); else if (!on && has2) el.querySelector('.dot')!.remove(); };
@@ -2108,7 +2110,7 @@ export function refresh() {
     // Recovery is a live order while the sack is visible. The news
     // archive must not compete with that shortcut or revive it in fog.
     if (ts.go?.a.startsWith('supplies:')){feed.add(ts,now,true);sfx.toast(ts);continue;}
-    if (answers.delete(ts.n) || ts.kind === 'receipt' && !/^Trade barge delivered/.test(ts.text)) { /* a receipt answers what you just did */ const i = liveToasts.findIndex(t => t.text === ts.text); if (i >= 0) liveToasts.splice(i, 1); const answer = { n: ts.n, at: now, kind: ts.kind, text: ts.text, html: toastHtml(ts) };
+    if (answers.delete(ts.n) || ts.kind === 'receipt' && !/^Trade barge delivered/.test(ts.text)) { /* a receipt answers what you just did */ const i = liveToasts.findIndex(t => t.text === ts.text); if (i >= 0) liveToasts.splice(i, 1); const answer = { n: ts.n, at: now, extended:ts.text.endsWith(' back at post'), kind: ts.kind, text: ts.text, html: toastHtml(ts) };
       if(ts.text.startsWith('Oath kept · ')){
         const pending=liveToasts.findIndex(t=>t.text.startsWith('Wardens guarding'));
         if(pending>=0)liveToasts.splice(pending,1);
@@ -2185,7 +2187,7 @@ export function refresh() {
   }
   // Bound the map of tap targets to current news, including paused play.
   if (toastAt.size > 200) for (const n of toastAt.keys()) if (n <= shownToast - 150) { toastAt.delete(n); openToast.delete(n); }
-  for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) ? 10000 : 4500)) liveToasts.splice(i, 1);
+  for (let i = liveToasts.length - 1; i >= 0; i--) if (now - liveToasts[i].at > (openToast.has(liveToasts[i].n) ? 10000 : liveToasts[i].extended ? 8000 : 4500)) liveToasts.splice(i, 1);
   updateRaids(s);
   const warnHint = liveToasts.some(x => x.kind === 'warn');
   // decision card and announcements: a full card when the map is free, a small pill under the top bar while a sheet is open

@@ -503,3 +503,46 @@ console.log('Defensive spearmen completed their return from all three distances.
   guard.then=guard.order;guard.order={...a.order};
   assert(!canResume(twice));
 }
+// The autosave taken on the very tick a watched carrier vanishes must
+// restore cleanly, even when the player's watch never lands a hit.
+for(const exit of ['rival','escape','truce']){
+  const s=outerFarm(5),band=s.companies[0],k=s.kingdoms[0];
+  const guard=spawnCompany(s,k,'militia');
+  const post={kind:'guard',tx:k.hx,ty:k.hy,k:-1} as const;
+  Object.assign(guard,{x:k.hx+.5,y:k.hy+.5,order:post});
+  band.camp=-1;
+  if(exit==='escape'){
+    band.order.tx=Math.floor(band.x);band.order.ty=Math.floor(band.y);
+    delete band.swing;band.stolen!.depart=s.time+1;
+  }
+  if(exit==='truce'){
+    band.paid=1;s.truce[1][0]=s.truce[0][1]=s.time+60;
+  }
+  assert.equal(dispatchWatch(s,band,guard.id),'');
+  assert(canResume(copy(s)),exit+' before');
+  const gold=k.res.gold;
+  if(exit==='escape')for(let i=1;i<Math.round(1/DT);i++){step(s);assert(canResume(copy(s)));}
+  if(exit==='rival')hurtCompany(s,band,999,1);
+  else step(s);
+  assert(!s.companies.includes(band),exit+' removed carrier');
+  assert(canResume(copy(s)),exit+' after');
+  assert(!guard.then&&guard.order.kind===post.kind&&!guard.order.rescue);
+  assert(k.res.gold<gold+1&&!guard.honors?.rescues);
+}
+console.log('Instant saves after rival kill, lairless escape and truce retained the post without a refund.');
+{
+  const {swear}=await import('../src/sim/honors');
+  for(const delay of [0,6]){
+    const s=outerFarm(5),band=s.companies[0],k=s.kingdoms[0],b=s.buildings.find(x=>x.type==='farm')!;
+    const w=spawnCompany(s,k,'militia'),other=spawnCompany(s,k,'archers');
+    assert(swear(s,w,'rescues'));
+    delete band.stolen;
+    band.order={kind:'raid',tx:b.x,ty:b.y,k:0,id:b.id};
+    hurtCompany(s,band,1,0,w);
+    s.time+=delay;
+    hurtCompany(s,band,500,0,other);
+    assert.equal(w.honors?.defended??0,delay?0:1);
+    assert.equal(other.honors?.defended??0,delay?1:0);
+  }
+}
+console.log('Wardens share a successful defence only when they struck the same band recently.');
